@@ -14,8 +14,8 @@ Setup (Windows, CPython 3.13):
   powershell -ExecutionPolicy Bypass -File scripts/make_fixtures.ps1   # .bench/venv + pinned fp32 model
   py -3 -m venv .bench/venv-dml
   .bench/venv-dml/Scripts/python.exe -m pip install --no-deps --require-hashes -r scripts/requirements-bench-tts-dml.txt
-  (optional) kokoro-v1.0.int8.onnx / kokoro-v1.0.fp16.onnx from the same kokoro-onnx model-files-v1.0 release
-  into .bench/kokoro-models/ for the int8 / fp16 rows; they are not pinned by make_fixtures.py.
+  The int8 / fp16 models (and the fp32 model and voices) are downloaded on demand into .bench/kokoro-models/
+  and verified against the SHA-256 and size pinned in PINNED below; a mismatch aborts.
 
 Usage:
   .bench/venv/Scripts/python.exe -I scripts/bench_tts.py --all
@@ -38,13 +38,23 @@ import statistics
 import subprocess
 import sys
 import time
+import urllib.request
 import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_DIR = ROOT / ".bench" / "kokoro-models"
-# Variants of the Kokoro v1.0 release (kokoro-onnx model-files-v1.0). fp32 is the pinned model from
-# make_fixtures.py; int8 and fp16 were downloaded for this benchmark only, SHA-256 recorded in the results.
+# Files of the kokoro-onnx release model-files-v1.0 (fixed URLs). Every file is verified against the pinned
+# SHA-256 and size below before use; a download goes to a .part file and replaces the target only after the
+# check passes. The fp32 model and voices digests are the ones in make_fixtures.py; the int8 and fp16 digests
+# were recorded on first download (trust on first use, same as the fp32 files) on 2026-12-02.
+BASE_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+PINNED = {
+    "kokoro-v1.0.onnx": ("7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5", 325532387),
+    "kokoro-v1.0.fp16.onnx": ("c1610a859f3bdea01107e73e50100685af38fff88f5cd8e5c56df109ec880204", 177464787),
+    "kokoro-v1.0.int8.onnx": ("6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb", 92361271),
+    "voices-v1.0.bin": ("bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d", 28214398),
+}
 MODEL_FILES = {
     "fp32": "kokoro-v1.0.onnx",
     "fp16": "kokoro-v1.0.fp16.onnx",
@@ -158,6 +168,27 @@ def sha256_of(path: Path) -> str:
     return h.hexdigest()
 
 
+def ensure_asset(name: str) -> Path:
+    """Return the verified path of a pinned model file, downloading it first if missing or wrong."""
+    expected, size = PINNED[name]
+    path = MODEL_DIR / name
+    if path.exists() and path.stat().st_size == size and sha256_of(path) == expected:
+        return path
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    print(f"downloading {name} ...", flush=True)
+    part = path.with_name(name + ".part")
+    urllib.request.urlretrieve(BASE_URL + name, part)
+    actual = sha256_of(part)
+    if part.stat().st_size != size or actual != expected:
+        part.unlink()
+        sys.exit(
+            f"SHA-256/size mismatch for {name}\n  expected {expected} ({size} bytes)\n  actual   {actual}\n"
+            "Refusing to use the download; investigate before trusting it."
+        )
+    os.replace(part, path)
+    return path
+
+
 def decode_ort_error(e: Exception) -> str:
     # ORT can raise UnicodeDecodeError when a localized Windows message is not UTF-8; recover the text.
     if isinstance(e, UnicodeDecodeError):
@@ -172,7 +203,8 @@ def run_config(name: str, variant: str, kind: str, threads: int | None, device_i
     from kokoro_onnx import Kokoro
 
     t_setup = time.perf_counter()
-    model = MODEL_DIR / MODEL_FILES[variant]
+    model = ensure_asset(MODEL_FILES[variant])
+    ensure_asset("voices-v1.0.bin")
     sess, load_s = build_session(model, kind, threads, device_id)
     if kind == "dml" and sess.get_providers()[0] != "DmlExecutionProvider":
         # ORT silently falls back to CPU if the DirectML EP cannot be created; do not report CPU numbers as DML.
@@ -244,9 +276,9 @@ def run_config(name: str, variant: str, kind: str, threads: int | None, device_i
             short_tot.append(time.perf_counter() - t0)
         short_dur = len(audio) / rate
 
-        # 10 different 12-word sentences, each new shape seen once after warm-up.
+        # Up to 10 different 12-word sentences (all of them if --runs > 10), each new shape seen once after warm-up.
         varied_tot = []
-        for s in varied[:runs]:
+        for s in varied[: min(runs, len(varied))]:
             t0 = time.perf_counter()
             ph, _ = phonemize(s, lang)
             synth_phonemes(ph, voice, lang)

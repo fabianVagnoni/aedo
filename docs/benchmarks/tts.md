@@ -51,8 +51,8 @@ overhead here is small because the time is inside the single `session.run` call)
 | kokoro-onnx | 0.6.1 |
 | phonemizer / espeakng-loader | 3.6.0 / 0.2.4 |
 | `kokoro-v1.0.onnx` (fp32, 325,532,387 bytes) | SHA-256 `7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5` (pinned in `make_fixtures.py`) |
-| `kokoro-v1.0.int8.onnx` (92,361,271 bytes) | SHA-256 `6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb` (computed on download, not pinned upstream) |
-| `kokoro-v1.0.fp16.onnx` (177,464,787 bytes) | SHA-256 `c1610a859f3bdea01107e73e50100685af38fff88f5cd8e5c56df109ec880204` (computed on download, not pinned upstream) |
+| `kokoro-v1.0.int8.onnx` (92,361,271 bytes) | SHA-256 `6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb` (pinned in `bench_tts.py`, trust on first use, as for fp32) |
+| `kokoro-v1.0.fp16.onnx` (177,464,787 bytes) | SHA-256 `c1610a859f3bdea01107e73e50100685af38fff88f5cd8e5c56df109ec880204` (pinned in `bench_tts.py`, trust on first use, as for fp32) |
 | `voices-v1.0.bin` | SHA-256 `bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d` |
 
 Model files come from the kokoro-onnx release `model-files-v1.0`. The venvs install only hash-verified
@@ -117,7 +117,7 @@ Notes on the numbers:
   the next chunks are synthesized about 4 to 5 times faster than they play. Only the first chunk is the
   latency problem.
 - **Audio sanity** (cannot be listened to here): the 40-word WAVs for the default CPU config are 13.70 s
-  (RMS 0.077) for EN and 12.48 s (RMS 0.067) for ES, i.e. about 175 words per minute and not silent. The
+  (RMS 0.077) for EN and 12.48 s (RMS 0.067) for ES, i.e. about 175 words per minute for EN and about 190 for ES, and not silent. The
   int8 WAVs are 13.72 s (RMS 0.076) and 12.44 s (RMS 0.064). Written to `.bench/tts-out/` (not committed).
   Intelligibility is checked by round-trip WER in Task 9 step 4.
 
