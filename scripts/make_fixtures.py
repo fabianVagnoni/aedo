@@ -8,6 +8,7 @@ against pinned SHA-256 digests.
 """
 
 import hashlib
+import os
 import sys
 import urllib.request
 import wave
@@ -87,15 +88,18 @@ def ensure_models() -> None:
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     for name, expected in MODELS.items():
         path = MODEL_DIR / name
-        if not path.exists():
+        if not path.exists() or sha256_of(path) != expected:
             print(f"downloading {name} ...", flush=True)
-            urllib.request.urlretrieve(BASE_URL + name, path)
-        actual = sha256_of(path)
-        if actual != expected:
-            sys.exit(
-                f"SHA-256 mismatch for {path}\n  expected {expected}\n  actual   {actual}\n"
-                "Delete the file and re-run, or investigate before trusting it."
-            )
+            part = path.with_name(name + ".part")
+            urllib.request.urlretrieve(BASE_URL + name, part)
+            actual = sha256_of(part)
+            if actual != expected:
+                part.unlink()
+                sys.exit(
+                    f"SHA-256 mismatch for {name}\n  expected {expected}\n  actual   {actual}\n"
+                    "Refusing to use the download; investigate before trusting it."
+                )
+            os.replace(part, path)
 
 
 def to_16k(samples: np.ndarray, rate: int) -> np.ndarray:
