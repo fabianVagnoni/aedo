@@ -6,7 +6,9 @@ changes), then latency (target at most about 400 ms median for the LLM step, so 
 within about 650 ms).
 
 **Result: Qwen3-4B-Instruct-2507 Q4_K_M, plain (free text) output, llama.cpp b12927 Vulkan.
-Median 138 ms, p90 185 ms, 0 answered or refused prompts.**
+Median 138 ms, p90 185 ms, 0 answered or refused prompts, lowest word and formatting error. The margin
+over Qwen3.5-2B with a JSON hint is narrow (see Findings); the decision weighs word error, full error and
+fillers left together with content changes, not content changes alone.**
 
 ## Method
 
@@ -40,6 +42,10 @@ Median 138 ms, p90 185 ms, 0 answered or refused prompts.**
   - *Content changes*: outputs with at least one distinct content word added or removed versus the raw
     transcript (fillers `um uh eh er hmm este` and the phrase "o sea" are ignored; repetition removal does
     not count because only distinct words are compared).
+  - *Fillers left*: fixtures where the output still contains a filler (`um uh eh er hmm este`, "o sea")
+    that the expected text does not. Content changes ignore fillers on purpose, so a model that just
+    echoes the transcript scores 0 content changes; this column and the error columns catch that.
+    Computed by `Get-FillerCount` in the script and recomputed from the saved outputs with `-Rescore`.
   - *Answered/translated*: output adds at least 3 new words or is much longer than expected (the model
     answered, wrote code, translated or rewrote instead of cleaning). *Refused*: empty output or
     refusal phrase ("I cannot...", "no puedo...").
@@ -105,20 +111,20 @@ adding examples made the 4B model the best of the three and it stayed best with 
 All rows: 90 timed requests, thinking disabled, NVIDIA GPU. Quality columns are out of 30 fixtures.
 Raw outputs and per-fixture scores are in [`cleanup-results/`](cleanup-results/).
 
-| Model | Mode | Median ms | p90 ms | Word error | Full error | Exact (strict) | Exact (words) | Content changes | Answered/translated | Refused | Reasoning leaks |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| qwen3-1.7b | plain | 70 | 94 | 0.129 | 0.208 | 13/30 | 21/30 | 3/30 | 3/30 | 0/30 | 0 |
-| qwen3-1.7b | json_schema | 302 | 342 | 0.090 | 0.216 | 3/30 | 12/30 | 0/30 | 0/30 | 0/30 | 0 |
-| qwen3-1.7b | json_schema + hint | 96 | 121 | 0.067 | 0.191 | 3/30 | 17/30 | 0/30 | 0/30 | 0/30 | 0 |
-| qwen3-1.7b | json_object + schema | 304 | 346 | 0.090 | 0.216 | 3/30 | 12/30 | 0/30 | 0/30 | 0/30 | 0 |
-| qwen3.5-2b | plain | 103 | 116 | 0.124 | 0.130 | 21/30 | 25/30 | 3/30 | 3/30 | 0/30 | 0 |
-| qwen3.5-2b | json_schema | 382 | 620 | 0.090 | 0.208 | 3/30 | 12/30 | 0/30 | 0/30 | 0/30 | 0 |
-| qwen3.5-2b | json_schema + hint | 137 | 149 | 0.027 | 0.070 | 18/30 | 25/30 | 0/30 | 0/30 | 0/30 | 0 |
-| qwen3.5-2b | json_object + schema | 382 | 609 | 0.090 | 0.208 | 3/30 | 12/30 | 0/30 | 0/30 | 0/30 | 0 |
-| qwen3-4b-instruct-2507 | plain | 138 | 185 | 0.021 | 0.031 | 23/30 | 26/30 | 2/30 | 0/30 | 0/30 | 0 |
-| qwen3-4b-instruct-2507 | json_schema | 348 | 511 | 0.051 | 0.124 | 13/30 | 26/30 | 1/30 | 0/30 | 1/30 | 9 |
-| qwen3-4b-instruct-2507 | json_schema + hint | 195 | 236 | 0.037 | 0.039 | 25/30 | 28/30 | 1/30 | 1/30 | 0/30 | 0 |
-| qwen3-4b-instruct-2507 | json_object + schema | 348 | 510 | 0.051 | 0.124 | 13/30 | 26/30 | 1/30 | 0/30 | 1/30 | 9 |
+| Model | Mode | Median ms | p90 ms | Word error | Full error | Exact (strict) | Exact (words) | Content changes | Fillers left | Answered/translated | Refused | Reasoning leaks |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| qwen3-1.7b | plain | 70 | 94 | 0.129 | 0.208 | 13/30 | 21/30 | 3/30 | 4/30 | 3/30 | 0/30 | 0 |
+| qwen3-1.7b | json_schema | 302 | 342 | 0.090 | 0.216 | 3/30 | 12/30 | 0/30 | 13/30 | 0/30 | 0/30 | 0 |
+| qwen3-1.7b | json_schema + hint | 96 | 121 | 0.067 | 0.191 | 3/30 | 17/30 | 0/30 | 9/30 | 0/30 | 0/30 | 0 |
+| qwen3-1.7b | json_object + schema | 304 | 346 | 0.090 | 0.216 | 3/30 | 12/30 | 0/30 | 13/30 | 0/30 | 0/30 | 0 |
+| qwen3.5-2b | plain | 103 | 116 | 0.124 | 0.130 | 21/30 | 25/30 | 3/30 | 2/30 | 3/30 | 0/30 | 0 |
+| qwen3.5-2b | json_schema | 382 | 620 | 0.090 | 0.208 | 3/30 | 12/30 | 0/30 | 13/30 | 0/30 | 0/30 | 0 |
+| qwen3.5-2b | json_schema + hint | 137 | 149 | 0.027 | 0.070 | 18/30 | 25/30 | 0/30 | 4/30 | 0/30 | 0/30 | 0 |
+| qwen3.5-2b | json_object + schema | 382 | 609 | 0.090 | 0.208 | 3/30 | 12/30 | 0/30 | 13/30 | 0/30 | 0/30 | 0 |
+| qwen3-4b-instruct-2507 | plain | 138 | 185 | 0.021 | 0.031 | 23/30 | 26/30 | 2/30 | 3/30 | 0/30 | 0/30 | 0 |
+| qwen3-4b-instruct-2507 | json_schema | 348 | 511 | 0.051 | 0.124 | 13/30 | 26/30 | 1/30 | 3/30 | 0/30 | 1/30 | 9 |
+| qwen3-4b-instruct-2507 | json_schema + hint | 195 | 236 | 0.037 | 0.039 | 25/30 | 28/30 | 1/30 | 1/30 | 1/30 | 0/30 | 0 |
+| qwen3-4b-instruct-2507 | json_object + schema | 348 | 510 | 0.051 | 0.124 | 13/30 | 26/30 | 1/30 | 3/30 | 0/30 | 1/30 | 9 |
 
 Modes: *plain* is free-text output. *json_schema* is `response_format` `json_schema` with
 `{"transcription": string}` and the same system prompt. *json_schema + hint* adds one line to the
@@ -127,12 +133,30 @@ system prompt ("Respond with a JSON object of the form {"transcription": "<clean
 
 ### Findings
 
-- **Qwen3-4B-Instruct-2507 plain** is the only configuration with zero answered or refused prompts and
-  the lowest error (word error 0.021, 26/30 exact on words). Its 2 content changes are both Spanish:
+- **Qwen3-4B-Instruct-2507 plain** has zero answered, refused or translated prompts and the lowest
+  word and formatting error of any configuration that does not translate (word error 0.021, full error
+  0.031, 26/30 exact on words, 23/30 strict). Several other configurations also show 0 answered and
+  0 refused (the 1.7B and 2B json modes and 2B + hint), so that column alone does not separate them; the
+  error and fillers-left columns do. Its 2 content changes are both Spanish:
   `lo reviso` became `la reviso`, and `no espera` lost the word `espera` (`este voy a llegar a las a las
   tres no espera a las cuatro` became `Este voy a llegar a las tres, no a las cuatro`). It also
   keeps `o sea` and `este` when they are ambiguous (`O sea, creo que...`, `Hola, Marta, este solo...`);
   that is a filler-removal miss, not a content change.
+- **Qwen3.5-2B + json_schema + hint** is the closest competitor: 0 content changes, 0 answered, 137 ms
+  median, 1.28 GB, word error 0.027. It lost on cleanup quality, which the content-change metric cannot
+  see: full error 0.070 vs 0.031, strict exact 18/30 vs 23/30, and 4 fixtures with a filler left vs 3
+  (Spanish `o sea creo que...`, `eh gracias...`, `este voy a...` and `este solo...` come back with the filler
+  kept; see [`cleanup-results/qwen3.5-2b-schema-hint.json`](cleanup-results/qwen3.5-2b-schema-hint.json)). It also leaves the
+  false start in `we should we should probably...`, adds no question mark to `puedes resumir este
+  documento para mi` and does not capitalize or punctuate `write a python function...` or
+  `escribe una funcion...`. On the literal "fewest content changes" rule it wins (0 vs 2), but part of
+  that 0 comes from not changing the text. With 30 fixtures a 2-vs-0 gap is two fixtures, so the choice is
+  not decisive; it rests on the 4B model's cleaner output. If the 2.5 GB download or memory becomes a
+  problem, this is the fallback to re-evaluate (with a prompt tuned for Spanish fillers), not a drop-in
+  equal.
+- The 1.7B and 2B models in the json modes without a hint (and 1.7B + hint) show 0 content changes and
+  0 answered for the same reason: they echo the transcript (9 to 13 of 30 outputs still contain
+  fillers, 3/30 strict). "0 content changes" there means "did nothing".
 - **Qwen3-1.7B** mostly echoes the transcript with little cleanup (13/30 exact strict), writes code for
   "write a python function" in both languages, and once returned a sentence copied from the prompt's
   examples ("Thanks, I'll send it tomorrow."). Fastest (70 ms) but not faithful enough.
@@ -158,12 +182,17 @@ system prompt ("Respond with a JSON object of the form {"transcription": "<clean
 **Ship Qwen3-4B-Instruct-2507 Q4_K_M (Apache-2.0) with llama.cpp b12927 `llama-server` (Vulkan, Windows
 x64), plain text output (no `response_format`), using the system prompt above and `--reasoning off`.**
 
-- Faithfulness: 0 of 30 prompts answered, refused or translated; 2 of 30 content changes (both Spanish
-  and minor); lowest error of all candidates.
+- Faithfulness and cleanup quality: 0 of 30 prompts answered, refused or translated; 2 of 30 content
+  changes (both Spanish, minor); lowest word error (0.021) and full error (0.031) of the configurations
+  that do not translate; 3 of 30 outputs keep a Spanish filler.
 - Latency: 138 ms median / 185 ms p90 for the LLM step on the NVIDIA GPU.
 - Cost: a 2.5 GB download (fetched on demand by the asset downloader, not bundled in the installer).
-- None of the smaller candidates met the faithfulness bar with this prompt; revisit with a better
-  prompt or a newer small model rather than accepting answered prompts.
+- The smaller candidates did the job less well with this prompt: the 1.7B model and the 2B model in
+  plain mode answered, wrote code for or translated 3 of 30 prompts; the 2B model with a JSON hint is
+  faithful (0 content changes) but its output is less clean (full error 0.070, 18/30 strict, fillers and
+  a repetition left). Revisit with a better prompt or a newer small model if the 4B size is a problem.
+- After adding the fillers-left metric, the other metrics were recomputed from the saved outputs and did
+  not change, so the model choice stands, but it is closer than first stated.
 
 Notices: see [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).
 

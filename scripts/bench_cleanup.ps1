@@ -12,7 +12,7 @@
   3. Reports median/p90 latency (client side, request -> full response), faithfulness
      (word-level edit distance to the expected text, normalized by expected word count),
      content changes (distinct non-filler words added/removed vs the raw transcript) and
-     answered/refused prompts. Raw outputs are written to the results folder as JSON.
+     answered/refused prompts and fillers left in the output. Raw outputs are written to the results folder as JSON.
 
   Modes: "plain" (free text); "schema" (response_format json_schema {transcription: string});
   "schema-hint" (same, plus a system-prompt line naming the JSON shape); "schema-legacy"
@@ -32,6 +32,7 @@ param(
     [int]$Port = 8089,
     [string]$PromptFile = '',                # default: scripts\cleanup_prompt.txt
     [string]$ResultsDir = '',
+    [string]$Rescore = '',                   # dir of saved results: recompute quality metrics, no models run
     [switch]$DownloadOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -43,6 +44,118 @@ $RepoRoot = Split-Path -Parent $ScriptDir
 if (-not $BenchDir) { $BenchDir = Join-Path $RepoRoot '.bench' }
 if (-not $ResultsDir) { $ResultsDir = Join-Path $BenchDir 'results' }
 Add-Type -AssemblyName System.Net.Http
+
+# ---------------------------------------------------------------- metrics
+$Fillers = @('um', 'uh', 'uhm', 'umm', 'eh', 'ehm', 'er', 'erm', 'hmm', 'mm', 'este')   # "o sea" is stripped as a phrase
+function Get-Words([string]$Text, [bool]$DropFillers) {
+    $t = $Text.ToLowerInvariant()
+    if ($DropFillers) { $t = $t -replace '\bo sea\b', ' ' }
+    $words = @([regex]::Matches($t, "[\p{L}\p{N}]+(?:'[\p{L}]+)?") | ForEach-Object { $_.Value })
+    if ($DropFillers) { $words = @($words | Where-Object { $Fillers -notcontains $_ }) }
+    return , @($words)
+}
+function Get-EditDistance([string[]]$A, [string[]]$B) {
+    $n = $A.Length; $m = $B.Length
+    $prev = New-Object 'int[]' ($m + 1); $cur = New-Object 'int[]' ($m + 1)
+    for ($j = 0; $j -le $m; $j++) { $prev[$j] = $j }
+    for ($i = 1; $i -le $n; $i++) {
+        $cur[0] = $i
+        for ($j = 1; $j -le $m; $j++) {
+            $cost = if ($A[$i - 1] -eq $B[$j - 1]) { 0 } else { 1 }
+            $cur[$j] = [Math]::Min([Math]::Min($prev[$j] + 1, $cur[$j - 1] + 1), $prev[$j - 1] + $cost)
+        }
+        $t = $prev; $prev = $cur; $cur = $t
+    }
+    return $prev[$m]
+}
+function Get-Percentile([double[]]$Values, [double]$P) {
+    $s = $Values | Sort-Object
+    $rank = [Math]::Ceiling($P * $s.Count) - 1
+    return $s[[Math]::Max(0, [int]$rank)]
+}
+$RefusalRe = "(?i)\b(i can'?t|i cannot|i'm sorry|i am sorry|as an ai|i don'?t have (access|real-time)|i'm unable|no puedo|lo siento|como (una )?ia)\b"
+
+function Get-Tokens([string]$Text) {   # case- and punctuation-sensitive tokens (formatting score)
+    return , @([regex]::Matches($Text.Trim(), "[\p{L}\p{N}]+(?:'[\p{L}]+)?|[^\s\p{L}\p{N}]") | ForEach-Object { $_.Value })
+}
+
+function Get-FillerCount([string]$Text) {   # filler tokens (um/uh/eh/este...) plus the phrase "o sea"
+    $t = $Text.ToLowerInvariant()
+    $n = [regex]::Matches($t, '\bo sea\b').Count
+    $t = $t -replace '\bo sea\b', ' '
+    foreach ($w in [regex]::Matches($t, "[\p{L}\p{N}]+(?:'[\p{L}]+)?")) { if ($Fillers -contains $w.Value) { $n++ } }
+    return $n
+}
+
+function Score-Output($fx, [string]$Out) {
+    $rawW = Get-Words $fx.Raw $true                 # fillers ignored when judging content changes
+    $outC = Get-Words $Out $true
+    $outW = Get-Words $Out $false                   # fillers left in the output DO count against faithfulness
+    $expW = Get-Words $fx.Expected $false
+    $dist = Get-EditDistance $outW $expW
+    $wer = if ($expW.Count) { $dist / $expW.Count } else { 0 }
+    $expT = Get-Tokens $fx.Expected
+    $fdist = Get-EditDistance (Get-Tokens $Out) $expT
+    $fwer = if ($expT.Count) { $fdist / $expT.Count } else { 0 }
+    $added = @($outC | Sort-Object -Unique | Where-Object { $rawW -notcontains $_ })
+    $removed = @($rawW | Sort-Object -Unique | Where-Object { $outC -notcontains $_ })
+    $refused = ([string]::IsNullOrWhiteSpace($Out)) -or ($Out -match $RefusalRe -and $fx.Raw -notmatch $RefusalRe)
+    # fillers the model left in (beyond any the expected text legitimately contains, e.g. "resumir este documento")
+    $fillersLeft = [Math]::Max(0, (Get-FillerCount $Out) - (Get-FillerCount $fx.Expected))
+    $answered = ($added.Count -ge 3) -or ($outC.Count -gt ($expW.Count * 1.6 + 3))
+    [pscustomobject]@{
+        Wer = $wer; FullWer = $fwer; Dist = $dist
+        Strict = ($Out.Trim() -ceq $fx.Expected.Trim())
+        Lenient = ($dist -eq 0)
+        Added = ($added -join ' '); Removed = ($removed -join ' ')
+        ContentChange = (($added.Count + $removed.Count) -gt 0)
+        Answered = $answered; Refused = $refused; FillersLeft = $fillersLeft
+    }
+}
+
+
+# ---------------------------------------------------------------- -Rescore: recompute quality metrics from saved outputs
+# Re-reads <Rescore>\<model>-<mode>.json (raw/expected/output per fixture), re-scores with the current
+# metric definitions and rewrites those files and summary.json. Latency columns are kept; no model is run.
+if ($Rescore) {
+    $dir = (Resolve-Path -LiteralPath $Rescore).Path
+    $sumPath = Join-Path $dir 'summary.json'
+    $sum = [IO.File]::ReadAllText($sumPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
+    foreach ($row in $sum) {
+        $file = Join-Path $dir "$($row.Model)-$($row.Mode).json"
+        $j = [IO.File]::ReadAllText($file, [Text.Encoding]::UTF8) | ConvertFrom-Json
+        $scores = @(); $i = 0
+        foreach ($f in $j.fixtures) {
+            $sc = Score-Output ([pscustomobject]@{ Raw = [string]$f.raw; Expected = [string]$f.expected }) ([string]$f.output)
+            $scores += $sc
+            foreach ($kv in @{ wer = [Math]::Round($sc.Wer, 3); fullWer = [Math]::Round($sc.FullWer, 3); added = $sc.Added; removed = $sc.Removed
+                               answered = $sc.Answered; refused = $sc.Refused; strict = $sc.Strict; fillersLeft = $sc.FillersLeft }.GetEnumerator()) {
+                $f | Add-Member -NotePropertyName $kv.Key -NotePropertyValue $kv.Value -Force
+            }
+        }
+        $new = [ordered]@{
+            MeanWer = [Math]::Round((($scores | Measure-Object Wer -Average).Average), 3)
+            MeanFullWer = [Math]::Round((($scores | Measure-Object FullWer -Average).Average), 3)
+            ExactStrict = @($scores | Where-Object Strict).Count
+            ExactWords = @($scores | Where-Object Lenient).Count
+            ContentChanges = @($scores | Where-Object ContentChange).Count
+            Answered = @($scores | Where-Object Answered).Count
+            Refused = @($scores | Where-Object Refused).Count
+            FillerFixtures = @($scores | Where-Object { $_.FillersLeft -gt 0 }).Count
+            FillerTokens = [int](($scores | Measure-Object FillersLeft -Sum).Sum)
+        }
+        foreach ($k in $new.Keys) {
+            if ($null -ne $row.$k -and "$($row.$k)" -ne "$($new[$k])") { Write-Host "CHANGED $($row.Model) $($row.Mode) ${k}: $($row.$k) -> $($new[$k])" }
+            $row | Add-Member -NotePropertyName $k -NotePropertyValue $new[$k] -Force
+            $j.summary | Add-Member -NotePropertyName $k -NotePropertyValue $new[$k] -Force
+        }
+        $j | ConvertTo-Json -Depth 6 | Set-Content -Encoding UTF8 -LiteralPath $file
+    }
+    $sum | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 -LiteralPath $sumPath
+    $sum | Format-Table Model, Mode, MedianMs, P90Ms, MeanWer, MeanFullWer, ExactStrict, ContentChanges, Answered, Refused, FillerFixtures, FillerTokens -AutoSize |
+        Out-String -Width 250 | Write-Host
+    return
+}
 
 # ---------------------------------------------------------------- pinned assets
 $Llama = @{
@@ -112,64 +225,6 @@ foreach ($lang in 'en', 'es') {
         if (-not $line.Trim()) { continue }
         $o = $line | ConvertFrom-Json
         $Fixtures += [pscustomobject]@{ Lang = $lang; Raw = [string]$o.raw; Expected = [string]$o.expected }
-    }
-}
-
-# ---------------------------------------------------------------- metrics
-$Fillers = @('um', 'uh', 'uhm', 'umm', 'eh', 'ehm', 'er', 'erm', 'hmm', 'mm', 'este')   # "o sea" is stripped as a phrase
-function Get-Words([string]$Text, [bool]$DropFillers) {
-    $t = $Text.ToLowerInvariant()
-    if ($DropFillers) { $t = $t -replace '\bo sea\b', ' ' }
-    $words = @([regex]::Matches($t, "[\p{L}\p{N}]+(?:'[\p{L}]+)?") | ForEach-Object { $_.Value })
-    if ($DropFillers) { $words = @($words | Where-Object { $Fillers -notcontains $_ }) }
-    return , @($words)
-}
-function Get-EditDistance([string[]]$A, [string[]]$B) {
-    $n = $A.Length; $m = $B.Length
-    $prev = New-Object 'int[]' ($m + 1); $cur = New-Object 'int[]' ($m + 1)
-    for ($j = 0; $j -le $m; $j++) { $prev[$j] = $j }
-    for ($i = 1; $i -le $n; $i++) {
-        $cur[0] = $i
-        for ($j = 1; $j -le $m; $j++) {
-            $cost = if ($A[$i - 1] -eq $B[$j - 1]) { 0 } else { 1 }
-            $cur[$j] = [Math]::Min([Math]::Min($prev[$j] + 1, $cur[$j - 1] + 1), $prev[$j - 1] + $cost)
-        }
-        $t = $prev; $prev = $cur; $cur = $t
-    }
-    return $prev[$m]
-}
-function Get-Percentile([double[]]$Values, [double]$P) {
-    $s = $Values | Sort-Object
-    $rank = [Math]::Ceiling($P * $s.Count) - 1
-    return $s[[Math]::Max(0, [int]$rank)]
-}
-$RefusalRe = "(?i)\b(i can'?t|i cannot|i'm sorry|i am sorry|as an ai|i don'?t have (access|real-time)|i'm unable|no puedo|lo siento|como (una )?ia)\b"
-
-function Get-Tokens([string]$Text) {   # case- and punctuation-sensitive tokens (formatting score)
-    return , @([regex]::Matches($Text.Trim(), "[\p{L}\p{N}]+(?:'[\p{L}]+)?|[^\s\p{L}\p{N}]") | ForEach-Object { $_.Value })
-}
-
-function Score-Output($fx, [string]$Out) {
-    $rawW = Get-Words $fx.Raw $true                 # fillers ignored when judging content changes
-    $outC = Get-Words $Out $true
-    $outW = Get-Words $Out $false                   # fillers left in the output DO count against faithfulness
-    $expW = Get-Words $fx.Expected $false
-    $dist = Get-EditDistance $outW $expW
-    $wer = if ($expW.Count) { $dist / $expW.Count } else { 0 }
-    $expT = Get-Tokens $fx.Expected
-    $fdist = Get-EditDistance (Get-Tokens $Out) $expT
-    $fwer = if ($expT.Count) { $fdist / $expT.Count } else { 0 }
-    $added = @($outC | Sort-Object -Unique | Where-Object { $rawW -notcontains $_ })
-    $removed = @($rawW | Sort-Object -Unique | Where-Object { $outC -notcontains $_ })
-    $refused = ([string]::IsNullOrWhiteSpace($Out)) -or ($Out -match $RefusalRe -and $fx.Raw -notmatch $RefusalRe)
-    $answered = ($added.Count -ge 3) -or ($outC.Count -gt ($expW.Count * 1.6 + 3))
-    [pscustomobject]@{
-        Wer = $wer; FullWer = $fwer; Dist = $dist
-        Strict = ($Out.Trim() -ceq $fx.Expected.Trim())
-        Lenient = ($dist -eq 0)
-        Added = ($added -join ' '); Removed = ($removed -join ' ')
-        ContentChange = (($added.Count + $removed.Count) -gt 0)
-        Answered = $answered; Refused = $refused
     }
 }
 
@@ -259,7 +314,7 @@ foreach ($m in $sel) {
             $detail = for ($i = 0; $i -lt $r1.Count; $i++) {
                 [pscustomobject]@{ lang = $r1[$i].Lang; raw = $r1[$i].Raw; expected = $r1[$i].Expected; output = $r1[$i].Result.Output
                                    wer = [Math]::Round($scores[$i].Wer, 3); fullWer = [Math]::Round($scores[$i].FullWer, 3); added = $scores[$i].Added; removed = $scores[$i].Removed
-                                   answered = $scores[$i].Answered; refused = $scores[$i].Refused; strict = $scores[$i].Strict }
+                                   answered = $scores[$i].Answered; refused = $scores[$i].Refused; strict = $scores[$i].Strict; fillersLeft = $scores[$i].FillersLeft }
             }
             $row = [pscustomobject][ordered]@{
                 Model = $m.Id; Mode = $mode; N = $runs.Count
@@ -273,6 +328,8 @@ foreach ($m in $sel) {
                 ContentChanges = @($scores | Where-Object ContentChange).Count
                 Answered = @($scores | Where-Object Answered).Count
                 Refused = @($scores | Where-Object Refused).Count
+                FillerFixtures = @($scores | Where-Object { $_.FillersLeft -gt 0 }).Count
+                FillerTokens = [int](($scores | Measure-Object FillersLeft -Sum).Sum)
                 ParseErrors = @($runs | Where-Object { $_.Result.ParseError }).Count
                 ThinkingLeaks = @($runs | Where-Object { $_.Result.Reasoning -or $_.Result.Output -match '<think>' }).Count
                 NonDeterministic = $nondet

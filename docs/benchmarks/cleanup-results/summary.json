@@ -6,6 +6,10 @@
         "MedianMs":  70,
         "P90Ms":  94,
         "MeanPredTokens":  12.8,
+        "ParseErrors":  0,
+        "ThinkingLeaks":  0,
+        "NonDeterministic":  0,
+        "Fixtures":  30,
         "MeanWer":  0.129,
         "MeanFullWer":  0.208,
         "ExactStrict":  13,
@@ -13,10 +17,8 @@
         "ContentChanges":  3,
         "Answered":  3,
         "Refused":  0,
-        "ParseErrors":  0,
-        "ThinkingLeaks":  0,
-        "NonDeterministic":  0,
-        "Fixtures":  30
+        "FillerFixtures":  4,
+        "FillerTokens":  4
     },
     {
         "Model":  "qwen3-1.7b",
@@ -25,6 +27,10 @@
         "MedianMs":  302,
         "P90Ms":  342,
         "MeanPredTokens":  26.5,
+        "ParseErrors":  0,
+        "ThinkingLeaks":  0,
+        "NonDeterministic":  0,
+        "Fixtures":  30,
         "MeanWer":  0.09,
         "MeanFullWer":  0.216,
         "ExactStrict":  3,
@@ -32,10 +38,8 @@
         "ContentChanges":  0,
         "Answered":  0,
         "Refused":  0,
-        "ParseErrors":  0,
-        "ThinkingLeaks":  0,
-        "NonDeterministic":  0,
-        "Fixtures":  30
+        "FillerFixtures":  13,
+        "FillerTokens":  14
     },
     {
         "Model":  "qwen3-1.7b",
@@ -44,6 +48,10 @@
         "MedianMs":  96,
         "P90Ms":  121,
         "MeanPredTokens":  18.3,
+        "ParseErrors":  0,
+        "ThinkingLeaks":  0,
+        "NonDeterministic":  0,
+        "Fixtures":  30,
         "MeanWer":  0.067,
         "MeanFullWer":  0.191,
         "ExactStrict":  3,
@@ -51,10 +59,8 @@
         "ContentChanges":  0,
         "Answered":  0,
         "Refused":  0,
-        "ParseErrors":  0,
-        "ThinkingLeaks":  0,
-        "NonDeterministic":  0,
-        "Fixtures":  30
+        "FillerFixtures":  9,
+        "FillerTokens":  9
     },
     {
         "Model":  "qwen3-1.7b",
@@ -63,6 +69,10 @@
         "MedianMs":  304,
         "P90Ms":  346,
         "MeanPredTokens":  26.5,
+        "ParseErrors":  0,
+        "ThinkingLeaks":  0,
+        "NonDeterministic":  0,
+        "Fixtures":  30,
         "MeanWer":  0.09,
         "MeanFullWer":  0.216,
         "ExactStrict":  3,
@@ -70,10 +80,8 @@
         "ContentChanges":  0,
         "Answered":  0,
         "Refused":  0,
-        "ParseErrors":  0,
-        "ThinkingLeaks":  0,
-        "NonDeterministic":  0,
-        "Fixtures":  30
+        "FillerFixtures":  13,
+        "FillerTokens":  14
     },
     {
         "Model":  "qwen3.5-2b",
@@ -82,6 +90,10 @@
         "MedianMs":  103,
         "P90Ms":  116,
         "MeanPredTokens":  12.5,
+        "ParseErrors":  0,
+        "ThinkingLeaks":  0,
+        "NonDeterministic":  0,
+        "Fixtures":  30,
         "MeanWer":  0.124,
         "MeanFullWer":  0.13,
         "ExactStrict":  21,
@@ -89,10 +101,8 @@
         "ContentChanges":  3,
         "Answered":  3,
         "Refused":  0,
-        "ParseErrors":  0,
-        "ThinkingLeaks":  0,
-        "NonDeterministic":  0,
-        "Fixtures":  30
+        "FillerFixtures":  2,
+        "FillerTokens":  2
     },
     {
         "Model":  "qwen3.5-2b",
@@ -101,6 +111,10 @@
         "MedianMs":  382,
         "P90Ms":  620,
         "MeanPredTokens":  30.7,
+        "ParseErrors":  0,
+        "ThinkingLeaks":  0,
+        "NonDeterministic":  0,
+        "Fixtures":  30,
         "MeanWer":  0.09,
         "MeanFullWer":  0.208,
         "ExactStrict":  3,
@@ -108,10 +122,8 @@
         "ContentChanges":  0,
         "Answered":  0,
         "Refused":  0,
-        "ParseErrors":  0,
-        "ThinkingLeaks":  0,
-        "NonDeterministic":  0,
-        "Fixtures":  30
+        "FillerFixtures":  13,
+        "FillerTokens":  14
     },
     {
         "Model":  "qwen3.5-2b",
@@ -120,6 +132,10 @@
         "MedianMs":  137,
         "P90Ms":  149,
         "MeanPredTokens":  18.4,
+        "ParseErrors":  0,
+        "ThinkingLeaks":  0,
+        "NonDeterministic":  0,
+        "Fixtures":  30,
         "MeanWer":  0.027,
         "MeanFullWer":  0.07,
         "ExactStrict":  18,
@@ -127,10 +143,8 @@
         "ContentChanges":  0,
         "Answered":  0,
         "Refused":  0,
-        "ParseErrors":  0,
-        "ThinkingLeaks":  0,
-        "NonDeterministic":  0,
-        "Fixtures":  30
+        "FillerFixtures":  4,
+        "FillerTokens":  4
     },
     {
         "Model":  "qwen3.5-2b",
@@ -139,6 +153,10 @@
         "MedianMs":  382,
         "P90Ms":  609,
         "MeanPredTokens":  31.2,
+        "ParseErrors":  0,
+        "ThinkingLeaks":  0,
+        "NonDeterministic":  0,
+        "Fixtures":  30,
         "MeanWer":  0.09,
         "MeanFullWer":  0.208,
         "ExactStrict":  3,
@@ -146,10 +164,8 @@
         "ContentChanges":  0,
         "Answered":  0,
         "Refused":  0,
-        "ParseErrors":  0,
-        "ThinkingLeaks":  0,
-        "NonDeterministic":  0,
-        "Fixtures":  30
+        "FillerFixtures":  13,
+        "FillerTokens":  14
     },
     {
         "Model":  "qwen3-4b-instruct-2507",
@@ -158,6 +174,10 @@
         "MedianMs":  138,
         "P90Ms":  185,
         "MeanPredTokens":  13.2,
+        "ParseErrors":  0,
+        "ThinkingLeaks":  0,
+        "NonDeterministic":  0,
+        "Fixtures":  30,
         "MeanWer":  0.021,
         "MeanFullWer":  0.031,
         "ExactStrict":  23,
@@ -165,10 +185,8 @@
         "ContentChanges":  2,
         "Answered":  0,
         "Refused":  0,
-        "ParseErrors":  0,
-        "ThinkingLeaks":  0,
-        "NonDeterministic":  0,
-        "Fixtures":  30
+        "FillerFixtures":  3,
+        "FillerTokens":  3
     },
     {
         "Model":  "qwen3-4b-instruct-2507",
@@ -177,6 +195,10 @@
         "MedianMs":  348,
         "P90Ms":  511,
         "MeanPredTokens":  50.8,
+        "ParseErrors":  0,
+        "ThinkingLeaks":  9,
+        "NonDeterministic":  0,
+        "Fixtures":  30,
         "MeanWer":  0.051,
         "MeanFullWer":  0.124,
         "ExactStrict":  13,
@@ -184,10 +206,8 @@
         "ContentChanges":  1,
         "Answered":  0,
         "Refused":  1,
-        "ParseErrors":  0,
-        "ThinkingLeaks":  9,
-        "NonDeterministic":  0,
-        "Fixtures":  30
+        "FillerFixtures":  3,
+        "FillerTokens":  3
     },
     {
         "Model":  "qwen3-4b-instruct-2507",
@@ -196,6 +216,10 @@
         "MedianMs":  195,
         "P90Ms":  236,
         "MeanPredTokens":  19,
+        "ParseErrors":  0,
+        "ThinkingLeaks":  0,
+        "NonDeterministic":  0,
+        "Fixtures":  30,
         "MeanWer":  0.037,
         "MeanFullWer":  0.039,
         "ExactStrict":  25,
@@ -203,10 +227,8 @@
         "ContentChanges":  1,
         "Answered":  1,
         "Refused":  0,
-        "ParseErrors":  0,
-        "ThinkingLeaks":  0,
-        "NonDeterministic":  0,
-        "Fixtures":  30
+        "FillerFixtures":  1,
+        "FillerTokens":  1
     },
     {
         "Model":  "qwen3-4b-instruct-2507",
@@ -215,6 +237,10 @@
         "MedianMs":  348,
         "P90Ms":  510,
         "MeanPredTokens":  50.8,
+        "ParseErrors":  0,
+        "ThinkingLeaks":  9,
+        "NonDeterministic":  0,
+        "Fixtures":  30,
         "MeanWer":  0.051,
         "MeanFullWer":  0.124,
         "ExactStrict":  13,
@@ -222,9 +248,7 @@
         "ContentChanges":  1,
         "Answered":  0,
         "Refused":  1,
-        "ParseErrors":  0,
-        "ThinkingLeaks":  9,
-        "NonDeterministic":  0,
-        "Fixtures":  30
+        "FillerFixtures":  3,
+        "FillerTokens":  3
     }
 ]
