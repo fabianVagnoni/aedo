@@ -14,7 +14,7 @@ Local, system-wide speech-to-text and text-to-speech, running open models on you
 
 ## Status
 
-Research phase. No code yet.
+In development (Windows first). Built on [Handy](https://github.com/cjpais/Handy) by CJ Pais (MIT), whose code and history are merged into this repo (`upstream` remote). See the [v1 design spec](docs/superpowers/specs/2026-12-02-local-voice-design.md).
 
 ## Docs
 

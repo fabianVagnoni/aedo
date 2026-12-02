@@ -1,25 +1,47 @@
-# Models and audio
-models/
-*.onnx
-*.gguf
-*.bin
-*.safetensors
-*.wav
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
 
-# Python
-__pycache__/
-*.pyc
-.venv/
-venv/
+package-lock.json
 
-# Rust / Node
-target/
-node_modules/
-dist/
+node_modules
+dist
+dist-ssr
+*.local
+*.local.*
 
-# Env / editor / OS
-.env
-.vscode/
-.idea/
-Thumbs.db
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
 .DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+.claude/
+
+/target/
+recording_*
+.crush/
+
+# Playwright
+playwright-report/
+test-results/
+blob-report/
+
+.direnv
+.envrc
+
+# Nix build output
+result
+
+# Python bytecode (scripts/)
+__pycache__/
