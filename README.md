@@ -1,8 +1,16 @@
 # local-voice
 
-Local, system-wide speech-to-text and text-to-speech for Windows 11, running open models on an NVIDIA GPU (RTX 5070).
+Local, system-wide speech-to-text and text-to-speech, running open models on your own GPU.
 
-Goal: dictate into any text field in any app, and have any selected text read aloud — with all inference on-device.
+## Objectives
+
+- **Works everywhere:** Windows, Linux and macOS. Assumes at least an NVIDIA RTX 5060 (Apple Silicon / Metal on Mac).
+- **Minimal latency:** it should feel instant.
+- **Two-minute setup:** elegant and simple, in the spirit of Mullvad VPN's install.
+- **Intuitive use:**
+  - Focus any text box, press a key, speak: it transcribes.
+  - Select any text, press a key: it is read aloud.
+- **Fully local:** all inference on-device.
 
 ## Status
 
@@ -10,11 +18,7 @@ Research phase. No code yet.
 
 ## Docs
 
-- [Research report: Local system wide voice tools](docs/reports/Local%20system%20wide%20voice%20tools.md) — landscape of existing tools (open source, commercial, OS built-ins), how they are built, state-of-the-art open STT/TTS models for this hardware, and gaps a new tool could fill.
-- [Research notes](docs/research_notes/Local%20system%20wide%20voice%20tools/) — the six underlying source notes:
-  - Open-source dictation apps
-  - Commercial and built-in dictation
-  - System-wide TTS / read-aloud tools
-  - Open STT models
-  - Open TTS models
-  - Windows integration mechanisms (hotkeys, text insertion, selection capture, overlays, packaging)
+1. [Local system wide voice tools](docs/reports/Local%20system%20wide%20voice%20tools.md): what exists (open source, commercial, OS built-ins), how it is built, state-of-the-art open STT/TTS models for this hardware, and gaps a new tool could fill.
+   [Notes](docs/research_notes/Local%20system%20wide%20voice%20tools/)
+2. [Fast setup and Claude Code voice](docs/reports/Fast%20setup%20and%20Claude%20Code%20voice.md): how Mullvad VPN achieves its fast setup, how Claude Code's voice mode works, cross-platform onboarding and packaging for a 2-minute first run, and latency and interaction design. Ends with concrete design recommendations.
+   [Notes](docs/research_notes/Fast%20setup%20and%20Claude%20Code%20voice/)
