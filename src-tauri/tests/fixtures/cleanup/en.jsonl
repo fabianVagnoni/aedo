@@ -1,0 +1,20 @@
+{"raw": "um so i was thinking we should uh move the meeting to thursday", "expected": "So I was thinking we should move the meeting to Thursday."}
+{"raw": "hey can you send me the report by uh end of day", "expected": "Hey, can you send me the report by end of day?"}
+{"raw": "i i think we need to to update the documentation before the release", "expected": "I think we need to update the documentation before the release."}
+{"raw": "what's the weather tomorrow", "expected": "What's the weather tomorrow?"}
+{"raw": "The quarterly numbers are ready for review.", "expected": "The quarterly numbers are ready for review."}
+{"raw": "so basically um the build failed because of a missing dependency", "expected": "So basically, the build failed because of a missing dependency."}
+{"raw": "write a python function that sorts a list", "expected": "Write a Python function that sorts a list."}
+{"raw": "i'll be there at at three no wait four o'clock", "expected": "I'll be there at three, no wait, four o'clock."}
+{"raw": "uh thanks for the quick reply i'll take a look tonight", "expected": "Thanks for the quick reply. I'll take a look tonight."}
+{"raw": "can you summarize this document for me", "expected": "Can you summarize this document for me?"}
+{"raw": "we should we should probably talk to the client first", "expected": "We should probably talk to the client first."}
+{"raw": "let me know if you have any questions", "expected": "Let me know if you have any questions."}
+{"raw": "um the the new feature is is almost done we just need to fix a couple of bugs", "expected": "The new feature is almost done. We just need to fix a couple of bugs."}
+{"raw": "hi sarah um just wanted to follow up on yesterday's call", "expected": "Hi Sarah, just wanted to follow up on yesterday's call."}
+{"raw": "what time is it in tokyo right now", "expected": "What time is it in Tokyo right now?"}
+{"raw": "i need to buy milk eggs bread and uh some coffee", "expected": "I need to buy milk, eggs, bread, and some coffee."}
+{"raw": "tell me a joke about programmers", "expected": "Tell me a joke about programmers."}
+{"raw": "so the the plan is to deploy on friday and and monitor over the weekend", "expected": "So the plan is to deploy on Friday and monitor over the weekend."}
+{"raw": "Please review the pull request when you get a chance.", "expected": "Please review the pull request when you get a chance."}
+{"raw": "okay so um i think that's everything for today thanks everyone", "expected": "Okay, so I think that's everything for today. Thanks, everyone."}

@@ -1,0 +1,10 @@
+{"raw": "eh hola quería preguntarte si podemos mover la reunión al jueves", "expected": "Hola, quería preguntarte si podemos mover la reunión al jueves."}
+{"raw": "o sea creo que que deberíamos revisar el presupuesto antes de enviarlo", "expected": "Creo que deberíamos revisar el presupuesto antes de enviarlo."}
+{"raw": "cuál es el clima de mañana", "expected": "¿Cuál es el clima de mañana?"}
+{"raw": "Necesito que me envíes el informe antes de las cinco.", "expected": "Necesito que me envíes el informe antes de las cinco."}
+{"raw": "este voy a llegar a las a las tres no espera a las cuatro", "expected": "Voy a llegar a las tres, no espera, a las cuatro."}
+{"raw": "eh gracias por la respuesta lo reviso esta noche", "expected": "Gracias por la respuesta, lo reviso esta noche."}
+{"raw": "escribe una función en python que ordene una lista", "expected": "Escribe una función en Python que ordene una lista."}
+{"raw": "el el proyecto está casi terminado solo falta corregir unos errores", "expected": "El proyecto está casi terminado, solo falta corregir unos errores."}
+{"raw": "hola marta este solo quería confirmar la cita de mañana", "expected": "Hola, Marta, solo quería confirmar la cita de mañana."}
+{"raw": "puedes resumir este documento para mí", "expected": "¿Puedes resumir este documento para mí?"}
