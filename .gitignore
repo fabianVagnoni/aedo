@@ -1,0 +1,25 @@
+# Models and audio
+models/
+*.onnx
+*.gguf
+*.bin
+*.safetensors
+*.wav
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Rust / Node
+target/
+node_modules/
+dist/
+
+# Env / editor / OS
+.env
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
