@@ -19,8 +19,9 @@
   --dark-color-logo-primary: #f28cbb;
 
   /* Status colors. Each has a -wash tint below. */
-  /* Light warning text needs this depth for 4.5:1 on the background. */
-  --light-color-warning: #b45309;
+  /* Light warning text needs this depth for 4.5:1 on its own wash (4.88:1),
+     where alerts put it, as well as on the background (5.80:1). */
+  --light-color-warning: #a14a0a;
   --light-color-error: #dc2626;
   --dark-color-warning: #fbbf24;
   --dark-color-error: #f87171;

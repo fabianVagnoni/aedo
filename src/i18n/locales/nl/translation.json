@@ -558,7 +558,7 @@
         "description": "Start op de achtergrond in het systeemvak zonder het hoofdvenster te openen."
       },
       "autostart": {
-        "label": "Starten bij opstarten",
+        "label": "Local Voice starten als ik inlog",
         "description": "Local Voice automatisch starten zodra je inlogt op je computer."
       },
       "showTrayIcon": {

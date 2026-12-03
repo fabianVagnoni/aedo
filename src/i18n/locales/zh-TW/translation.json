@@ -558,7 +558,7 @@
         "description": "啟動至系統匣而不開啟視窗"
       },
       "autostart": {
-        "label": "開機啟動",
+        "label": "登入時啟動 Local Voice",
         "description": "登入電腦時自動啟動 Local Voice"
       },
       "showTrayIcon": {

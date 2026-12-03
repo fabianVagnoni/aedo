@@ -558,7 +558,7 @@
         "description": "Starta i systemfältet utan att öppna fönstret."
       },
       "autostart": {
-        "label": "Starta vid uppstart",
+        "label": "Starta Local Voice när jag loggar in",
         "description": "Starta Local Voice automatiskt när du loggar in på din dator."
       },
       "showTrayIcon": {

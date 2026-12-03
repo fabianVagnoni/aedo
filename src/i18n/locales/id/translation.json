@@ -558,7 +558,7 @@
         "description": "Jalankan ke baki sistem tanpa membuka jendela."
       },
       "autostart": {
-        "label": "Jalankan saat Komputer Dinyalakan",
+        "label": "Jalankan Local Voice saat saya masuk",
         "description": "Mulai Local Voice secara otomatis saat Anda masuk ke komputer."
       },
       "showTrayIcon": {

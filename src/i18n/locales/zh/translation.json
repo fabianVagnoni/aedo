@@ -558,7 +558,7 @@
         "description": "启动到系统托盘而不打开窗口。"
       },
       "autostart": {
-        "label": "开机启动",
+        "label": "登录时启动 Local Voice",
         "description": "登录计算机时自动启动 Local Voice。"
       },
       "showTrayIcon": {

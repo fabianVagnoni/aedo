@@ -197,7 +197,7 @@ Job Object (kill on close) + no console window; the worker also exits when its s
 
 ## Contrast
 
-Text meets WCAG AA (4.5:1) in both themes, set once in `src/styles/theme.css`: the primary pink (`--color-background-ui`, #c03f7a, white text 4.96:1; hover darkens to #a8336a, 6.27:1), the light warning (#b45309, 4.85:1), and the caption grey `ink-3` per theme (#6b6b6b on light, 5.15:1; #a0a0a0 on dark, 5.41:1). The overlay's live signs use `--color-live`: the button pink on light (4.79:1) and the logo pink on dark (6.23:1).
+Text meets WCAG AA (4.5:1) in both themes, set once in `src/styles/theme.css`: the primary pink (`--color-background-ui`, #c03f7a, white text 4.96:1; hover darkens to #a8336a, 6.27:1), the light warning (#a14a0a: 5.80:1 on the background, 4.88:1 on its own wash, where alerts put it), and the caption grey `ink-3` per theme (#6b6b6b on light, 5.15:1; #a0a0a0 on dark, 5.41:1). The overlay's live signs use `--color-live`: the button pink on light (4.79:1) and the logo pink on dark (6.23:1).
 
 ## Onboarding
 

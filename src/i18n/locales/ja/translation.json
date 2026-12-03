@@ -558,7 +558,7 @@
         "description": "ウィンドウを開かずにシステムトレイに起動。"
       },
       "autostart": {
-        "label": "起動時に実行",
+        "label": "ログイン時に Local Voice を起動する",
         "description": "コンピューターにログインしたときに Local Voice を自動的に起動。"
       },
       "showTrayIcon": {

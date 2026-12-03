@@ -558,7 +558,7 @@
         "description": "Uruchom w zasobniku systemowym bez otwierania okna."
       },
       "autostart": {
-        "label": "Uruchamiaj przy starcie",
+        "label": "Uruchamiaj Local Voice po zalogowaniu",
         "description": "Automatycznie uruchamiaj Local Voice po zalogowaniu."
       },
       "showTrayIcon": {

@@ -558,7 +558,7 @@
         "description": "Khởi động vào khay hệ thống mà không mở cửa sổ."
       },
       "autostart": {
-        "label": "Khởi động cùng hệ thống",
+        "label": "Khởi động Local Voice khi tôi đăng nhập",
         "description": "Tự động khởi động Local Voice khi bạn đăng nhập vào máy tính."
       },
       "showTrayIcon": {

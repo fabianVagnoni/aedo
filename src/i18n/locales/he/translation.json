@@ -558,7 +558,7 @@
         "description": "הפעל לתוך מגש המערכת בלי לפתוח את החלון."
       },
       "autostart": {
-        "label": "הפעל עם עליית המערכת",
+        "label": "הפעל את Local Voice כשאני נכנס למערכת",
         "description": "הפעל את Local Voice אוטומטית כשאתה מתחבר למחשב."
       },
       "showTrayIcon": {

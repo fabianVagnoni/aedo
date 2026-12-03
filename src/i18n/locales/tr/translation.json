@@ -558,7 +558,7 @@
         "description": "Pencereyi açmadan sistem tepsisinde başlatır."
       },
       "autostart": {
-        "label": "Başlangıçta Çalıştır",
+        "label": "Oturum açtığımda Local Voice'u başlat",
         "description": "Bilgisayara giriş yaptığınızda Local Voice otomatik olarak başlatılır."
       },
       "showTrayIcon": {

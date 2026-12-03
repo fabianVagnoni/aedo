@@ -558,7 +558,7 @@
         "description": "Iniciar na bandeja do sistema sem abrir a janela."
       },
       "autostart": {
-        "label": "Iniciar na Inicialização",
+        "label": "Abrir o Local Voice quando eu entrar",
         "description": "Iniciar automaticamente o Local Voice quando você fizer login no seu computador."
       },
       "showTrayIcon": {

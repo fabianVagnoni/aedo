@@ -558,7 +558,7 @@
         "description": "Lancer dans la barre système sans ouvrir la fenêtre."
       },
       "autostart": {
-        "label": "Lancer au démarrage",
+        "label": "Lancer Local Voice à l'ouverture de ma session",
         "description": "Démarrer automatiquement Local Voice lorsque vous vous connectez à votre ordinateur."
       },
       "showTrayIcon": {

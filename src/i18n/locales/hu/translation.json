@@ -558,7 +558,7 @@
         "description": "Indítás a tálcára, az ablak megnyitása nélkül."
       },
       "autostart": {
-        "label": "Automatikus indítás",
+        "label": "A Local Voice indítása bejelentkezéskor",
         "description": "A Local Voice automatikus indítása, amikor bejelentkezel a számítógépedre."
       },
       "showTrayIcon": {

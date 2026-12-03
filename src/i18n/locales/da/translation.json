@@ -558,7 +558,7 @@
         "description": "Vis på meddelelsesområdet uden at åbne vinduet."
       },
       "autostart": {
-        "label": "Start ved opstart",
+        "label": "Start Local Voice, når jeg logger ind",
         "description": "Start Local Voice automatisk, når du logger ind på din computer."
       },
       "showTrayIcon": {

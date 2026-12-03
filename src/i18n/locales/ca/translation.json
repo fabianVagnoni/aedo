@@ -558,7 +558,7 @@
         "description": "Inicia a la safata del sistema sense obrir la finestra."
       },
       "autostart": {
-        "label": "Inicia en entrar a la sessió",
+        "label": "Inicia el Local Voice quan entri a la sessió",
         "description": "Inicia automàticament el Local Voice quan entreu a la sessió de l'ordinador."
       },
       "showTrayIcon": {

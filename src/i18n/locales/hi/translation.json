@@ -558,7 +558,7 @@
         "description": "विंडो खोले बिना सिस्टम ट्रे में लॉन्च करें."
       },
       "autostart": {
-        "label": "स्टार्टअप पर लॉन्च करें",
+        "label": "लॉग इन करने पर Local Voice शुरू करें",
         "description": "कंप्यूटर में लॉग इन करने पर Local Voice अपने आप शुरू हो जाए."
       },
       "showTrayIcon": {

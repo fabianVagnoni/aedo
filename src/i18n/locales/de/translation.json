@@ -558,7 +558,7 @@
         "description": "In den Systembereich starten, ohne das Fenster zu öffnen."
       },
       "autostart": {
-        "label": "Beim Start ausführen",
+        "label": "Local Voice beim Anmelden starten",
         "description": "Local Voice automatisch beim Anmelden starten."
       },
       "showTrayIcon": {

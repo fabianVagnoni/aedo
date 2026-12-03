@@ -558,7 +558,7 @@
         "description": "Avvia l'applicazione in background senza aprire la finestra."
       },
       "autostart": {
-        "label": "Avvia all'Accensione",
+        "label": "Avvia Local Voice quando accedo",
         "description": "Avvia Local Voice automaticamente quando accedi al computer."
       },
       "showTrayIcon": {
