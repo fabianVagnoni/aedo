@@ -329,9 +329,11 @@ Terminal rule: class `ConsoleWindowClass`, `CASCADIA_HOSTING_WINDOW_CLASS`, `Pse
 - [ ] **Step 3: On-device** — delete app data (`%APPDATA%\com.localvoice.app`, models), launch, go through onboarding with a stopwatch log; screenshot every screen; review each screenshot as a first-time user (clarity, one primary action, no jargon) and fix what reads poorly. Record timings in `docs/benchmarks/setup.md`.
 - [ ] **Step 4:** Commits `feat: auto-pick models and download them from the first screen`, `feat: add a try-read-aloud onboarding step`, `refactor: drop model and demo screens from first run`; push.
 
-### Task 15: Mullvad-style main window and overlay polish
+### Task 15: Mullvad-style tray panel and overlay polish
 
 **Files:** Create `src/components/home/Home.tsx`; Modify `src/App.tsx` (Home as the landing view; gear opens settings), `src/components/Sidebar.tsx` and settings pages (General: microphone, dictation shortcut, read-aloud shortcut, language, cleanup toggle, voice speed; Advanced: everything inherited), `src/overlay/RecordingOverlay.{tsx,css}`; add screenshots to `docs/screenshots/`; update AGENTS.md frontend structure.
+
+**Tray panel (spec §5.7, owner decision 2026-12-03):** the main window becomes a frameless, always-on-top panel (~360×560, `decorations: false`, `skipTaskbar: true`, not resizable) toggled by a left click on the tray icon, positioned above the tray icon from the tray click rect (clamped to the work area of that monitor), hidden on blur and on Esc. Onboarding (Task 14) and settings render inside it with a back arrow. "Keep microphone ready" (`always_on_microphone`) moves from Debug to General, default off. Test: a pure `panel_position(tray_rect, panel_size, work_area) -> (x, y)` with cases for a bottom taskbar, a top taskbar, and an icon near the screen edge.
 
 **Interfaces:** Home shows: status line (Ready / Getting ready… with progress / problem with one action), two keycap rows ("Hold Ctrl Win to dictate", "Tap Alt Win to read aloud"), a small test text area. No other controls.
 

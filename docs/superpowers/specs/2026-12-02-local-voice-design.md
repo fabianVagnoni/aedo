@@ -103,8 +103,10 @@ Why A: the owner's objective is that it "works well" and installs in two minutes
 - Budget (100 Mbps): ~0.5 GB Parakeet + ~0.1–0.35 GB Kokoro ≈ 45–75 s of downloading overlapped with screens.
 
 ### 5.7 UI (G7)
-- Main window, Mullvad-style: status ("Ready" / "Downloading…" / problem), the two shortcuts shown as keycaps, and a small test area. Everything else behind a gear (upstream settings reorganized: a short "General" page — microphone, shortcuts, language, cleanup toggle, voice speed — and "Advanced" for everything inherited).
-- Tray icon with the same status. Closing the window keeps the app in the tray.
+- **Tray panel, not a regular window** (owner decision, 2026-12-03, after using the M1 build: "Mullvad doesn't open a real app, it opens something like a menu on top of the Windows bar; easier to navigate and more intuitive"). Clicking the tray icon toggles a small frameless panel anchored above the tray (about 360×560), with no title bar and no taskbar button. It hides when it loses focus or on Esc. It is the only UI: first run, home and settings all happen inside it, with a back arrow for sub-pages, as in Mullvad.
+- Home: status ("Ready" / "Getting ready…" / problem with one action), the two shortcuts shown as keycaps, and a small test area. Everything else behind a gear: a short "General" page (microphone, "Keep microphone ready", shortcuts, language, cleanup toggle, voice speed) and "Advanced" for everything inherited.
+- "Keep microphone ready" (owner decision, 2026-12-03): off by default, with a short line explaining the trade-off. On means the first word is never clipped, and Windows shows the mic as in use while the app runs. It is upstream's `always_on_microphone`, moved out of the Debug page.
+- Tray icon with the same status. The app lives in the tray; there is no window to close.
 - Overlay: one small pill bottom-center with states: listening (level meter + live text), inserting, reading (stop), hint/error.
 - Visual polish is iterated with screenshots after each UI change.
 
