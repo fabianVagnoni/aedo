@@ -320,3 +320,11 @@ and 507), which froze two runs for about 190 s.
   650 ms after the start (the first 0.5 s tail plus its decode). In one single-run smoke test before
   these passes, the first tail decode in a fresh process took 1.8 s despite the warm-up. That did not
   happen in the 30 measured runs, including the first run of each pass.
+
+## On-device results (session 1)
+
+2026-12-03, debug build at f27f075, RTX 5070 laptop. The workstation was locked for the whole session, and the built-in mic array's Realtek APO cancels the laptop's own speaker output. So the hotkey and paste checks and the acoustic loopback could not run: T4-7 and T5-2 are **not measured** (details in `.superpowers/sdd/2026-12-02-local-voice-v1/ondevice-1-report.md`). What the logs did give, with dictation driven by `--toggle-transcription`:
+
+- **T4-7 (first-word clipping): not measured.** The risk is visible: opening the mic (`Recording request accepted in`) took 748 / 143 / 640 / 198 / 629 / 630 ms over 6 starts (p50 about 630 ms). The rest of the start path takes about 1 to 2 ms. Speech in the first ~0.6 s after the key press is likely lost on this mic.
+- **T5-2 (release to paste): not measured.** Partial stop path: stop to samples 48 to 53 ms, final decode 146 to 147 ms for 1.9 to 3.6 s of audio. The live log has no per-emit lines and only 1 s timestamps, so preview refresh intervals need the overlay recorder in `scripts/ondevice/cdp.ps1`.
+- Warm-up after load: 49 ms on the RTX 5070. Model load during the first take: 1182 ms.
