@@ -163,9 +163,93 @@ distribution size goals.
 6. Task 9 should also try the sherpa-onnx Kokoro path on CPU (same model, different runtime and possibly
    different threading) and check whether `ort` in Rust matches these numbers before choosing.
 
-## Rust engine choice (Task 9)
+## Kokoro on the GPU (Task 9 spike)
 
-_Placeholder. To be filled in by Task 9 step 1 and the later steps: the `tts-rs` versus sherpa-onnx
-comparison (builds on Windows MSVC, EN and ES intelligibility, TTFA for a 12-word sentence on CPU, install
-size), the chosen engine, the first-chunk size and model variant (fp32 or int8) decision, and the
-round-trip WER results (target at most 10 % EN and 15 % ES)._
+**Result: Kokoro runs on the RTX 5070 through ONNX Runtime's WebGPU execution provider (Dawn over
+Direct3D 12) once the graph's one `STFT` node is rewritten as a convolution: 5 words in about 245 ms
+and 12 words in about 505 to 530 ms, using 50 to 80 ms of CPU time per sentence instead of 2.5 to 5.7
+s. DirectML, TensorRT-RTX and the Vulkan backend of Dawn do not work for this graph.**
+
+The owner's rule for this task: use the NVIDIA GPU rather than the Radeon or the CPU wherever possible,
+without shipping the CUDA runtime or cuDNN. The spike tried, in order, ONNX Runtime's WebGPU provider,
+the NVIDIA TensorRT-RTX provider (also what Windows ML uses on NVIDIA), and DirectML on a modified graph.
+Pass criterion: beat CPU int8 time-to-first-audio, with a 5-word first chunk at or under about 300 ms.
+
+### Method
+
+- Same sentences, voices and token ids as the pre-measurement (tokens from kokoro-onnx's phonemizer),
+  timing the model run alone (`session.run`; warm phonemization adds under 1 ms in Python, about 5 to
+  10 ms with the espeak-ng program used in Rust, see below). Median of 5 to 10 runs after 2 warm-ups,
+  each configuration in a fresh Python process at below-normal priority. "CPU time" is the process CPU
+  time per run (all threads), the measure of the owner's "the CPU is running at very high capacity".
+- Packages (Python 3.13, each in its own venv under `.bench/`): `onnxruntime-webgpu` 1.27.0,
+  `onnxruntime-directml` 1.24.4, `onnxruntime-trt-rtx` 1.23.2, `onnxruntime` 1.32.0 (CPU).
+- The adapter used was read from the `\GPU Engine(pid_*)\Utilization Percentage` and
+  `\GPU Process Memory(pid_*)\Dedicated Usage` counters of the Python process during a 40 s loop:
+  WebGPU picked the NVIDIA adapter (LUID 0x180ba, 3D engine 75 % busy, 660 MB dedicated memory), not the
+  Radeon (0x157b6), with no option set (Dawn asks for the high-performance adapter by default).
+- Graph rewrites were made with the `onnx` package on the pinned fp32 model and checked against the
+  original on the CPU provider (identical output for rewrites that change nothing numerically).
+- Machine and load as in the pre-measurement, except that the owner was using the laptop (timings
+  of the same configuration varied by up to about 10 % between runs).
+
+### Results
+
+Model run only, ms (p50). EN / ES. Synthesis on the GPU leaves little for the CPU, so CPU time is the
+column to compare with the CPU rows.
+
+| Path | Model | Result | 5 words | 12 words | CPU time per 12-word run | Why it fails, or what limits it |
+|---|---|---|---:|---:|---:|---|
+| CPU provider, 8 threads (pre-measurement) | int8 | works | 381 / 359 | 813 / 692 | about 5,000 | the baseline to beat |
+| WebGPU, D3D12, stock graph | fp32 | works, on the NVIDIA GPU | 329 / 320 | 696 / 649 | 166 / 197 | 178 shape nodes and the `STFT` stay on the CPU; `STFT` alone takes about 117 ms per run plus a GPU-to-CPU-to-GPU round trip |
+| WebGPU, stock graph | fp16 | works | 371 / 354 | 744 / 705 | 2,200 | slower, and many nodes fall back to the CPU |
+| WebGPU, stock graph | int8 | works | 1,727 / 2,057 | 3,701 / 3,727 | 22,000 | the quantized operators run on the CPU |
+| **WebGPU, `STFT` rewritten as `Conv`** | fp32 | **works, on the NVIDIA GPU** | **243 / 243** | **530 / 508** | **62 to 78** | everything but shape bookkeeping on the GPU |
+| WebGPU, Dawn's Vulkan backend | fp32, rewritten | Python: same times (the option seemed ignored); Rust `ort`: the process crashes (access violation) | | | | |
+| DirectML, stock graph (pre-measurement) | fp32, fp16 | first run fails | | | | `ConvTranspose` `/encoder/F0.1/pool/ConvTranspose` E_INVALIDARG, ORT-DirectML 1.22 to 1.24.4 |
+| DirectML, depthwise `ConvTranspose` made dense (group 1) | fp32 | first run fails | | | | the same node still fails with E_INVALIDARG |
+| DirectML, `ConvTranspose` as zero-interleave plus depthwise `Conv`, `STFT` as `Conv` | fp32 | runs | 289 / 294 | 564 / 535 | 300 to 580 (= wall time) | only the first input shape a session sees is fast (73 to 95 ms for 12 words); every other shape rebuilds DirectML operators on the CPU on every run (`ep.dml.disable_graph_fusion` does not change it). Kokoro's internal shapes change with every sentence, so this is a CPU path with extra steps |
+| TensorRT-RTX (`NvTensorRTRTXExecutionProvider`) | fp32, rewritten | session creation fails | | | | `/decoder/decoder/generator/istft/stft/NonZero has no runners`; would also need the 153 MB `tensorrt_rtx_1_2.dll` plus `cudart` shipped with the app |
+| Windows ML | | not tried separately | | | | on NVIDIA it uses the same TensorRT-RTX provider (fails above), and its execution-provider catalog downloads providers from Microsoft at run time, which the privacy rule (fixed URL, SHA-256) does not allow |
+| ggml / Vulkan Kokoro | | not tried | | | | no ggml Kokoro implementation with a Vulkan backend that builds on MSVC was found within the time box |
+| CPU provider, `STFT` rewritten, default threads | fp32 | works | 320 / 305 | 722 / 655 | 5,723 / 4,961 | for comparison: the rewrite also helps the CPU (fp32 was 459 / 428 and 979 / 834) |
+| CPU provider, `STFT` rewritten, 4 threads | fp32 | works | 361 / 320 | 751 / 636 | 2,986 / 2,525 | same speed as 8 threads within noise, half the CPU time |
+
+What the rewrite does: Kokoro's iSTFTNet generator takes an STFT of its harmonic source (`n_fft` 20,
+hop 5, periodic Hann window, one-sided). That STFT is exactly a stride-5 1-D convolution with 22 fixed
+filters (11 cosine and 11 sine rows times the window), followed by a reshape and a transpose. ONNX
+Runtime has no GPU kernel for `STFT` on WebGPU (or a fast one on the CPU); `Conv` runs everywhere. The
+spectrum matches ONNX Runtime's `STFT` to 8e-7. One detail matters: the graph computes the phase as
+`atan(im / re)` plus `Where` branches, which gives -pi where `im` is exactly 0 and `re` is negative,
+while `torch.angle`, used in training, gives +pi. ONNX Runtime's `STFT` (a Bluestein FFT for `n_fft` 20)
+leaves rounding noise of either sign in the DC and Nyquist bins, so the original graph gets a random
++-pi there; an exact convolution gets -pi everywhere, and the output then correlates only 0.94 with the
+original graph's. A bias of 1e-20 on the imaginary part of those two bins gives +pi, as in training; the
+output then correlates 0.98 with the original graph's (the rest is that sign noise), and its loudness
+moves from 18 % below the original's to 3 % above. Both transcribe perfectly (below).
+
+Round trip through speech-to-text (Parakeet TDT 0.6B v3 Q8_0 with `bench_stt`, 24 kHz resampled to
+16 kHz): the 12-word EN and ES sentences from the original graph on the CPU and from the rewritten graph
+on WebGPU all give WER 0.
+
+### Decision
+
+- **Device: the GPU through ONNX Runtime's WebGPU provider**, on the adapter Dawn chooses as
+  high-performance (the RTX 5070 here). It passes: 5 words in about 245 ms (criterion about 300 ms)
+  and 12 words in about 510 to 530 ms, against 360 to 380 ms and 690 to 810 ms for CPU int8, at about 2
+  % of the CPU time.
+- **Model: fp32** (`kokoro-v1.0.onnx`, already pinned): on WebGPU int8 is five times slower and fp16 is
+  slower too.
+- **Fallback: the CPU provider with 4 intra-op threads**, same rewritten fp32 graph, when no WebGPU
+  adapter works: as fast as 8 threads, half the CPU time.
+- **No DirectML, no TensorRT-RTX, no CUDA.** Only ONNX Runtime with WebGPU is needed: Microsoft's
+  `onnxruntime-webgpu` 1.27.0 build (`onnxruntime.dll` 24 MB, plus the DirectX Shader Compiler
+  `dxcompiler.dll` 18 MB and `dxil.dll` 1.5 MB that Dawn needs on D3D12; without them the process
+  crashes). It is downloaded on demand as one pinned asset (below), not shipped in the installer.
+- The rewrite is done in memory at load by the engine (`tts-rs` `onnx_patch`), so the asset stays the
+  pinned upstream file.
+
+## Rust engine (Task 9)
+
+_To be filled in with the Rust engine's measurements and the round-trip WER (target at most 10 % EN
+and 15 % ES)._
