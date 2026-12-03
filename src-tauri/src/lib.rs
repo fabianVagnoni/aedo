@@ -1184,6 +1184,8 @@ pub fn run(cli_args: CliArgs) {
             tauri::WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _res = window.hide();
+                // Local Voice: a hidden window has nothing selected.
+                selection::clear_own_selection();
 
                 #[cfg(target_os = "macos")]
                 {

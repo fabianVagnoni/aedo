@@ -76,7 +76,7 @@ for (const strings of [en, es]) {
   assert.equal(typeof without, "string");
   // Without read aloud, no promise to hear the selection.
   assert.notEqual(without, withRead);
-  assert.doesNotMatch(without as string, /hear|o[i�]r/i);
+  assert.doesNotMatch(without as string, /hear|o[ií]r/i);
 }
 
 /* ---------- the steps ---------- */

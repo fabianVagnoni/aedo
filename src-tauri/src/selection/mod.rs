@@ -210,6 +210,20 @@ pub fn set_own_selection(text: Option<String>) {
     *OWN_SELECTION.lock().unwrap_or_else(|e| e.into_inner()) = text;
 }
 
+/// The main window was hidden: its text is no longer selected. It reports
+/// it again once it's shown and focused.
+pub fn clear_own_selection() {
+    set_own_selection(None);
+}
+
+/// What our own window last reported as selected.
+fn reported_selection() -> Option<String> {
+    OWN_SELECTION
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
 /// With the main window (onboarding's) in front, the selection the frontend
 /// reported, so the capture never sends Ctrl+C to ourselves; `None` means
 /// capture as in any app. Windows are compared by handle: another window of
@@ -231,15 +245,7 @@ fn own_selection(
 /// and the time it took, never the text.
 pub fn capture_selection(app: &AppHandle) -> Selection {
     let main = main_window(app);
-    let reported = {
-        let mut own = OWN_SELECTION.lock().unwrap_or_else(|e| e.into_inner());
-        // A hidden window's text is no longer selected; it reports it again
-        // when it's back and focused.
-        if main.is_none() {
-            *own = None;
-        }
-        own.clone()
-    };
+    let reported = reported_selection();
     if let Some(own) = own_selection(foreground_window(), main, reported.as_deref()) {
         info!("[selection] reported by our own window");
         return own;
@@ -523,6 +529,15 @@ mod tests {
         // The main window hidden.
         assert_eq!(own_selection(main, None, Some("Hello there.")), None);
         assert_eq!(own_selection(None, None, Some("Hello there.")), None);
+    }
+
+    /// Hiding the window drops what it reported at once, so nothing it
+    /// selected before can be read after it is shown again.
+    #[test]
+    fn hiding_the_window_forgets_its_selection() {
+        set_own_selection(Some("Hello there.".into()));
+        clear_own_selection();
+        assert_eq!(reported_selection(), None);
     }
 
     #[test]
