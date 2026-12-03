@@ -31,7 +31,7 @@ use handy_keys::{Hotkey, HotkeyId, HotkeyManager, HotkeyState, Key, KeyEvent, Ke
 use log::{debug, error, info, warn};
 use serde::Serialize;
 use specta::Type;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -123,9 +123,10 @@ impl HandyKeysState {
         // Modifier-only hotkeys (Ctrl+Win) also fire inside chords such as
         // Ctrl+Win+Right, which the hotkey manager can't see. While one is
         // registered (Windows only) this listener observes keys to tell the
-        // coordinator a chord is under way. See `sync_key_watch`.
+        // coordinator a chord is under way. See `sync_key_watch`, `HeldChords`.
         let mut key_watch: Option<KeyboardListener> = None;
-        let mut chords: Vec<Hotkey> = Vec::new();
+        let mut chords: HashSet<Hotkey> = HashSet::new();
+        let mut held = HeldChords::default();
 
         loop {
             // Check for hotkey events (non-blocking)
@@ -136,13 +137,14 @@ impl HandyKeysState {
                         binding_id, hotkey_string, event.state
                     );
                     let is_pressed = event.state == HotkeyState::Pressed;
+                    held.on_hotkey(binding_id, hotkey_string, is_pressed);
                     handle_shortcut_event(&app, binding_id, hotkey_string, is_pressed);
                 }
             }
 
             if let Some(watch) = &key_watch {
                 while let Some(key_event) = watch.try_recv() {
-                    if is_chord_key(&key_event, &chords) {
+                    if held.is_chord_key(&key_event) {
                         if let Some(coordinator) =
                             app.try_state::<crate::TranscriptionCoordinator>()
                         {
@@ -167,8 +169,12 @@ impl HandyKeysState {
                             &binding_id,
                             &hotkey_string,
                         );
-                        chords = chord_hotkeys(Self::registered(&hotkey_to_binding));
-                        sync_key_watch(&mut key_watch, &chords);
+                        Self::bindings_changed(
+                            &hotkey_to_binding,
+                            &mut chords,
+                            &mut held,
+                            &mut key_watch,
+                        );
                         let _ = response.send(result);
                     }
                     ManagerCommand::Unregister {
@@ -181,8 +187,12 @@ impl HandyKeysState {
                             &mut hotkey_to_binding,
                             &binding_id,
                         );
-                        chords = chord_hotkeys(Self::registered(&hotkey_to_binding));
-                        sync_key_watch(&mut key_watch, &chords);
+                        Self::bindings_changed(
+                            &hotkey_to_binding,
+                            &mut chords,
+                            &mut held,
+                            &mut key_watch,
+                        );
                         let _ = response.send(result);
                     }
                     ManagerCommand::Shutdown => {
@@ -203,12 +213,25 @@ impl HandyKeysState {
         info!("handy-keys manager thread stopped");
     }
 
-    /// The `(binding id, hotkey string)` pairs currently registered.
-    fn registered(hotkey_to_binding: &HashMap<HotkeyId, (String, String)>) -> Vec<(&str, &str)> {
-        hotkey_to_binding
-            .values()
-            .map(|(id, hotkey)| (id.as_str(), hotkey.as_str()))
-            .collect()
+    /// After a register or unregister: forget held hotkeys that are gone, and
+    /// touch the key listener only if the set of chord hotkeys changed (a
+    /// re-register of everything must not restart its hook thread).
+    fn bindings_changed(
+        hotkey_to_binding: &HashMap<HotkeyId, (String, String)>,
+        chords: &mut HashSet<Hotkey>,
+        held: &mut HeldChords,
+        key_watch: &mut Option<KeyboardListener>,
+    ) {
+        held.retain(|id| hotkey_to_binding.values().any(|(bound, _)| bound == id));
+        let now = chord_hotkeys(
+            hotkey_to_binding
+                .values()
+                .map(|(id, hotkey)| (id.as_str(), hotkey.as_str())),
+        );
+        if now != *chords {
+            *chords = now;
+            sync_key_watch(key_watch, chords);
+        }
     }
 
     /// Register a hotkey
@@ -411,43 +434,74 @@ impl Drop for HandyKeysState {
     }
 }
 
+/// Whether a binding is a modifier-only transcribe hotkey. Unlike a hotkey
+/// with its own key, Ctrl+Win also fires inside chords such as Ctrl+Win+Right.
+fn is_chord_hotkey(binding_id: &str, hotkey: &str) -> bool {
+    is_transcribe_binding(binding_id)
+        && hotkey
+            .parse::<Hotkey>()
+            .is_ok_and(|hotkey| hotkey.key.is_none())
+}
+
 /// The modifier-only transcribe hotkeys among `(binding id, hotkey string)`
-/// pairs. Unlike a hotkey with its own key, Ctrl+Win also fires inside chords
-/// such as Ctrl+Win+Right, which is what [`is_chord_key`] watches for.
-fn chord_hotkeys<'a>(bindings: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<Hotkey> {
+/// pairs.
+fn chord_hotkeys<'a>(bindings: impl IntoIterator<Item = (&'a str, &'a str)>) -> HashSet<Hotkey> {
     bindings
         .into_iter()
-        .filter(|(id, _)| is_transcribe_binding(id))
+        .filter(|(id, hotkey)| is_chord_hotkey(id, hotkey))
         .filter_map(|(_, hotkey)| hotkey.parse::<Hotkey>().ok())
-        .filter(|hotkey| hotkey.key.is_none())
         .collect()
 }
 
 /// Whether the observe-only key listener is needed: on Windows (the platform
 /// whose default hotkey is modifier-only), while one is registered.
-fn should_watch_keys(chords: &[Hotkey]) -> bool {
+fn should_watch_keys(chords: &HashSet<Hotkey>) -> bool {
     cfg!(target_os = "windows") && !chords.is_empty()
 }
 
-/// A keyboard key going down while a registered modifier-only hotkey's
-/// modifiers are held: a real chord with it. Mouse buttons, key-ups and keys
-/// pressed before the modifiers completed do not count.
-fn is_chord_key(event: &KeyEvent, chords: &[Hotkey]) -> bool {
-    let is_mouse_button = matches!(
-        event.key,
-        Some(Key::MouseLeft | Key::MouseRight | Key::MouseMiddle | Key::MouseX1 | Key::MouseX2)
-    );
-    event.is_key_down
-        && event.key.is_some()
-        && !is_mouse_button
-        && chords
-            .iter()
-            .any(|hotkey| hotkey.modifiers.matches(event.modifiers))
+/// The modifier-only hotkeys currently held, by binding id, as reported by the
+/// manager's own Pressed and Released events.
+///
+/// The key watcher's own modifier stamp can't say this: the manager swallows
+/// the press that completes Ctrl+Win, so the system never sees that key as
+/// down, and the watcher (which tracks no swallowed keys) drops it from its
+/// modifiers on the next key. The manager's events are the only source that
+/// knows the chord completed.
+#[derive(Default)]
+struct HeldChords(HashSet<String>);
+
+impl HeldChords {
+    fn on_hotkey(&mut self, binding_id: &str, hotkey: &str, pressed: bool) {
+        if !is_chord_hotkey(binding_id, hotkey) {
+            return;
+        }
+        if pressed {
+            self.0.insert(binding_id.to_string());
+        } else {
+            self.0.remove(binding_id);
+        }
+    }
+
+    /// Forget bindings that were unregistered while held.
+    fn retain(&mut self, mut registered: impl FnMut(&str) -> bool) {
+        self.0.retain(|id| registered(id));
+    }
+
+    /// A keyboard key going down while one is held is a chord with it. Mouse
+    /// buttons and key-ups are not; neither is a key pressed before the hotkey
+    /// completed, since nothing is held yet.
+    fn is_chord_key(&self, event: &KeyEvent) -> bool {
+        let is_mouse_button = matches!(
+            event.key,
+            Some(Key::MouseLeft | Key::MouseRight | Key::MouseMiddle | Key::MouseX1 | Key::MouseX2)
+        );
+        !self.0.is_empty() && event.is_key_down && event.key.is_some() && !is_mouse_button
+    }
 }
 
 /// Start or stop the key listener to match the registered hotkeys. Dropping
 /// it removes the system hook, so it costs nothing when not needed.
-fn sync_key_watch(watch: &mut Option<KeyboardListener>, chords: &[Hotkey]) {
+fn sync_key_watch(watch: &mut Option<KeyboardListener>, chords: &HashSet<Hotkey>) {
     match (should_watch_keys(chords), watch.is_some()) {
         (true, false) => match KeyboardListener::new() {
             Ok(listener) => *watch = Some(listener),
@@ -612,96 +666,93 @@ mod tests {
     use super::*;
     use handy_keys::Modifiers;
 
-    fn key_event(modifiers: Modifiers, key: Option<Key>, is_key_down: bool) -> KeyEvent {
+    fn key_event(key: Option<Key>, is_key_down: bool) -> KeyEvent {
         KeyEvent {
-            modifiers,
+            // What the watcher really stamps once the manager has swallowed
+            // the Win press: Ctrl only. The filter must not look at it.
+            modifiers: Modifiers::CTRL_LEFT,
             key,
             is_key_down,
             changed_modifier: None,
         }
     }
 
-    fn ctrl_win() -> Vec<Hotkey> {
+    fn ctrl_win() -> HashSet<Hotkey> {
         chord_hotkeys([("transcribe", "ctrl+super")])
     }
 
     #[test]
     fn only_modifier_only_transcribe_hotkeys_are_chord_hotkeys() {
+        assert!(is_chord_hotkey("transcribe", "ctrl+super"));
+        assert!(is_chord_hotkey("transcribe_with_post_process", "alt+shift"));
+        assert!(!is_chord_hotkey("transcribe", "ctrl+space"));
+        assert!(!is_chord_hotkey("transcribe", "not a hotkey"));
+        assert!(!is_chord_hotkey("transcribe", ""));
+        assert!(!is_chord_hotkey("cancel", "ctrl+super"));
         assert_eq!(ctrl_win().len(), 1);
-        assert_eq!(ctrl_win()[0].key, None);
-        let others = chord_hotkeys([
-            ("transcribe", "ctrl+space"),
-            ("cancel", "escape"),
-            ("test", "ctrl+super"),
-            ("transcribe", "not a hotkey"),
-        ]);
-        assert!(others.is_empty());
         let both = chord_hotkeys([
             ("transcribe", "ctrl+super"),
             ("transcribe_with_post_process", "alt+shift"),
+            ("cancel", "escape"),
         ]);
         assert_eq!(both.len(), 2);
     }
 
     #[test]
     fn keys_are_watched_only_on_windows_and_only_for_modifier_only_hotkeys() {
-        assert!(!should_watch_keys(&[]));
+        assert!(!should_watch_keys(&HashSet::new()));
         assert_eq!(should_watch_keys(&ctrl_win()), cfg!(target_os = "windows"));
     }
 
     #[test]
-    fn a_key_pressed_with_the_held_modifiers_is_a_chord() {
-        let held = Modifiers::CTRL_LEFT | Modifiers::CMD_LEFT;
-        let right = key_event(held, Some(Key::RightArrow), true);
-        assert!(is_chord_key(&right, &ctrl_win()));
-        let right_side = Modifiers::CTRL_RIGHT | Modifiers::CMD_RIGHT;
-        assert!(is_chord_key(
-            &key_event(right_side, Some(Key::D), true),
-            &ctrl_win()
-        ));
+    fn a_key_pressed_while_a_chord_hotkey_is_held_is_a_chord() {
+        let mut held = HeldChords::default();
+        held.on_hotkey("transcribe", "ctrl+super", true);
+        assert!(held.is_chord_key(&key_event(Some(Key::RightArrow), true)));
+        assert!(held.is_chord_key(&key_event(Some(Key::D), true)));
+    }
+
+    #[test]
+    fn nothing_is_a_chord_before_the_hotkey_completes_or_after_it_ends() {
+        let mut held = HeldChords::default();
+        // Win+Right pressed, then Ctrl: the Right went down before Pressed.
+        assert!(!held.is_chord_key(&key_event(Some(Key::RightArrow), true)));
+
+        held.on_hotkey("transcribe", "ctrl+super", true);
+        held.on_hotkey("transcribe", "ctrl+super", false);
+        assert!(!held.is_chord_key(&key_event(Some(Key::RightArrow), true)));
     }
 
     #[test]
     fn mouse_buttons_key_ups_and_modifier_events_are_not_chords() {
-        let held = Modifiers::CTRL_LEFT | Modifiers::CMD_LEFT;
-        for button in [Key::MouseLeft, Key::MouseRight, Key::MouseMiddle] {
-            assert!(!is_chord_key(
-                &key_event(held, Some(button), true),
-                &ctrl_win()
-            ));
+        let mut held = HeldChords::default();
+        held.on_hotkey("transcribe", "ctrl+super", true);
+        for button in [
+            Key::MouseLeft,
+            Key::MouseRight,
+            Key::MouseMiddle,
+            Key::MouseX1,
+            Key::MouseX2,
+        ] {
+            assert!(!held.is_chord_key(&key_event(Some(button), true)));
         }
-        assert!(!is_chord_key(
-            &key_event(held, Some(Key::RightArrow), false),
-            &ctrl_win()
-        ));
-        assert!(!is_chord_key(&key_event(held, None, true), &ctrl_win()));
+        assert!(!held.is_chord_key(&key_event(Some(Key::RightArrow), false)));
+        assert!(!held.is_chord_key(&key_event(None, true)));
     }
 
     #[test]
-    fn a_key_pressed_before_the_chord_completed_is_not_a_chord() {
-        // Win+Right, then Ctrl: the Right went down without Ctrl.
-        let only_win = Modifiers::CMD_LEFT;
-        assert!(!is_chord_key(
-            &key_event(only_win, Some(Key::RightArrow), true),
-            &ctrl_win()
-        ));
-        // Extra modifier: the hotkey no longer matches (it was released).
-        let with_shift = Modifiers::CTRL_LEFT | Modifiers::CMD_LEFT | Modifiers::SHIFT_LEFT;
-        assert!(!is_chord_key(
-            &key_event(with_shift, Some(Key::RightArrow), true),
-            &ctrl_win()
-        ));
-        assert!(!is_chord_key(
-            &key_event(Modifiers::empty(), Some(Key::A), true),
-            &ctrl_win()
-        ));
-        assert!(!is_chord_key(
-            &key_event(
-                Modifiers::CTRL_LEFT | Modifiers::CMD_LEFT,
-                Some(Key::A),
-                true
-            ),
-            &[]
-        ));
+    fn hotkeys_with_their_own_key_never_arm_the_chord_rule() {
+        let mut held = HeldChords::default();
+        held.on_hotkey("transcribe", "ctrl+space", true);
+        held.on_hotkey("cancel", "ctrl+super", true);
+        assert!(!held.is_chord_key(&key_event(Some(Key::A), true)));
+    }
+
+    #[test]
+    fn an_unregistered_hotkey_stops_counting_as_held() {
+        let mut held = HeldChords::default();
+        held.on_hotkey("transcribe", "ctrl+super", true);
+        held.retain(|id| id != "transcribe");
+        assert!(!held.is_chord_key(&key_event(Some(Key::A), true)));
     }
 }
