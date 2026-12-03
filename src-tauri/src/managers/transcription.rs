@@ -906,7 +906,8 @@ impl TranscriptionManager {
         };
         self.touch_activity();
 
-        while let Ok(cmd) = rx.recv() {
+        // Local Voice: frames queued behind a slow decode are fed as one.
+        for cmd in preview::coalesce_feeds(&rx) {
             match cmd {
                 StreamCmd::Feed(pcm) => {
                     // Audio queued ahead of a cancel is dropped, not decoded.

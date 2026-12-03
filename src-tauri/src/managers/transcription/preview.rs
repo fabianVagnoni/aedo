@@ -1,29 +1,32 @@
 //! Local Voice: live preview for a chunked decode (spec §5.3). A model that
 //! doesn't stream (Parakeet v3) shows each chunk's text once it is decoded,
-//! and, every [`PREVIEW_INTERVAL`], the audio after the last cut decoded
-//! again as tentative text. The final text never uses the preview.
+//! and, [`PREVIEW_INTERVAL`] after each decode, the audio after the last cut
+//! decoded again as tentative text. The final text never uses the preview.
 
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use log::debug;
 use transcribe_cpp::RunOptions;
 
 use super::chunked::ChunkSetup;
-use super::TranscriptionManager;
+use super::{StreamCmd, TranscriptionManager};
 use crate::engine_supervisor::CancelMark;
 
-/// How often the audio after the last cut is decoded again while recording
-/// (spec §5.8: the preview updates at least every ~600 ms).
-pub(super) const PREVIEW_INTERVAL: Duration = Duration::from_millis(500);
+/// How long after a tail decode finishes the next one starts. A refresh
+/// takes this plus the decode (about 100 to 200 ms for a tail of 8 s or
+/// less), so it stays near the spec's "at least every ~600 ms" (§5.8).
+pub(super) const PREVIEW_INTERVAL: Duration = Duration::from_millis(400);
 
 /// A shorter tail isn't worth a decode.
 const MIN_TAIL_SAMPLES: usize = 16_000 / 2;
 
 /// When the next tail decode may start: `interval` after the last one
-/// started, and never while one is running, so a slow decode never queues
-/// another behind it.
+/// finished, and never while one is running, so a decode slower than the
+/// interval never starts the next one at once and falls behind the audio.
 pub(super) struct PreviewClock {
     interval: Duration,
+    /// When the last tail decode finished.
     last: Option<Instant>,
     in_flight: bool,
 }
@@ -46,15 +49,42 @@ impl PreviewClock {
         if self.in_flight || waiting {
             return false;
         }
-        self.last = Some(now);
         self.in_flight = true;
         true
     }
 
-    /// The running tail decode finished.
+    /// The running tail decode finished: the next is due `interval` from now.
     pub(super) fn done(&mut self) {
         self.in_flight = false;
+        self.last = Some(Instant::now());
     }
+}
+
+/// Commands from `rx` as they arrive, with the audio frames already queued
+/// behind each feed merged into it. A live decode that fell behind (a slow
+/// tail decode, a model load) then catches up in one step, and the next
+/// tick sees all the audio so far. Other commands keep their place.
+pub(super) fn coalesce_feeds(rx: &Receiver<StreamCmd>) -> impl Iterator<Item = StreamCmd> + '_ {
+    let mut held: Option<StreamCmd> = None;
+    std::iter::from_fn(move || {
+        let cmd = match held.take() {
+            Some(cmd) => cmd,
+            None => rx.recv().ok()?,
+        };
+        let StreamCmd::Feed(mut pcm) = cmd else {
+            return Some(cmd);
+        };
+        while let Ok(next) = rx.try_recv() {
+            match next {
+                StreamCmd::Feed(more) => pcm.extend_from_slice(&more),
+                other => {
+                    held = Some(other);
+                    break;
+                }
+            }
+        }
+        Some(StreamCmd::Feed(pcm))
+    })
 }
 
 /// Where preview text goes: the overlay in the app, a recorder in a test.
@@ -184,35 +214,69 @@ mod tests {
     }
 
     #[test]
-    fn the_clock_is_due_at_once_then_every_interval() {
+    fn first_call_is_due() {
+        let mut clock = PreviewClock::new(ms(500));
+        assert!(clock.due(Instant::now()));
+    }
+
+    #[test]
+    fn second_call_within_500_ms_is_not_due() {
         let mut clock = PreviewClock::new(ms(500));
         let t0 = Instant::now();
         assert!(clock.due(t0));
         clock.done();
         assert!(!clock.due(t0 + ms(499)));
-        assert!(clock.due(t0 + ms(500)));
     }
 
     #[test]
-    fn the_clock_is_not_due_while_a_decode_runs() {
+    fn not_due_while_in_flight() {
         let mut clock = PreviewClock::new(ms(500));
         let t0 = Instant::now();
         assert!(clock.due(t0));
         assert!(!clock.due(t0 + ms(600)));
         assert!(!clock.due(t0 + ms(2000)));
-        clock.done();
-        assert!(clock.due(t0 + ms(2000)));
     }
 
     #[test]
-    fn the_clock_is_due_again_500_ms_after_done() {
+    fn due_again_500_ms_after_done() {
         let mut clock = PreviewClock::new(ms(500));
-        let t0 = Instant::now();
-        assert!(clock.due(t0));
-        assert!(!clock.due(t0 + ms(100)));
+        assert!(clock.due(Instant::now()));
         clock.done();
-        assert!(!clock.due(t0 + ms(400)));
-        assert!(clock.due(t0 + ms(500)));
+        let after = Instant::now();
+        assert!(clock.due(after + ms(500)));
+    }
+
+    /// A decode slower than the interval must not start the next one at
+    /// once: that would decode again after every frame and fall behind.
+    #[test]
+    fn a_decode_longer_than_the_interval_waits_a_full_interval_after_done() {
+        let mut clock = PreviewClock::new(ms(500));
+        let started = Instant::now().checked_sub(ms(2000)).unwrap();
+        assert!(clock.due(started));
+        let before = Instant::now();
+        clock.done();
+        assert!(!clock.due(before + ms(499)));
+        let after = Instant::now();
+        assert!(clock.due(after + ms(500)));
+    }
+
+    /// Frames queued behind a slow decode are fed as one, so the next tick
+    /// sees all the audio so far; other commands keep their place.
+    #[test]
+    fn queued_frames_are_fed_as_one() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(StreamCmd::Feed(vec![1.0])).unwrap();
+        tx.send(StreamCmd::Feed(vec![2.0, 3.0])).unwrap();
+        tx.send(StreamCmd::Cancel).unwrap();
+        tx.send(StreamCmd::Feed(vec![4.0])).unwrap();
+        drop(tx);
+        let got: Vec<Option<Vec<f32>>> = coalesce_feeds(&rx)
+            .map(|cmd| match cmd {
+                StreamCmd::Feed(pcm) => Some(pcm),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(got, vec![Some(vec![1.0, 2.0, 3.0]), None, Some(vec![4.0])]);
     }
 
     #[test]
@@ -242,7 +306,8 @@ mod tests {
         assert!(preview.tail_due(t0, MIN_TAIL_SAMPLES));
         preview.show_tail(None);
         assert!(shown.lock().unwrap().is_empty());
-        assert!(preview.tail_due(t0 + PREVIEW_INTERVAL, MIN_TAIL_SAMPLES));
+        let after = Instant::now();
+        assert!(preview.tail_due(after + PREVIEW_INTERVAL, MIN_TAIL_SAMPLES));
     }
 
     #[test]
