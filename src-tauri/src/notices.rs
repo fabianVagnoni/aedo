@@ -57,6 +57,7 @@ pub enum NoticeCode {
     CleanupDownloadFailed,
     CleanupStartFailed,
     CleanupSkipped,
+    CleanupDownloading,
 }
 
 impl NoticeCode {
@@ -77,7 +78,9 @@ impl NoticeCode {
             | Self::FilePostProcessFailed
             | Self::CleanupDownloadFailed
             | Self::CleanupStartFailed
-            | Self::CleanupSkipped => NoticeLevel::Warning,
+            | Self::CleanupSkipped
+            // Dictation pastes without cleanup until it's done.
+            | Self::CleanupDownloading => NoticeLevel::Warning,
         }
     }
 
@@ -99,6 +102,7 @@ impl NoticeCode {
             Self::CleanupDownloadFailed => &strings.cleanup_download_failed_title,
             Self::CleanupStartFailed => &strings.cleanup_start_failed_title,
             Self::CleanupSkipped => &strings.cleanup_skipped_title,
+            Self::CleanupDownloading => &strings.cleanup_downloading_title,
         }
     }
 }
@@ -288,6 +292,7 @@ mod tests {
         );
         assert_eq!(NoticeCode::CleanupStartFailed.level(), NoticeLevel::Warning);
         assert_eq!(NoticeCode::CleanupSkipped.level(), NoticeLevel::Warning);
+        assert_eq!(NoticeCode::CleanupDownloading.level(), NoticeLevel::Warning);
     }
 
     #[test]

@@ -967,6 +967,8 @@
     "cleanupStartFailed": "O mecanismo de limpeza local não foi iniciado, então o ditado é colado sem limpeza. Será tentado novamente na próxima vez.",
     "cleanupSkippedTitle": "Limpeza ignorada",
     "cleanupSkipped": "A limpeza não terminou a tempo ou o resultado não parecia correto, então a transcrição foi colada como estava.",
+    "cleanupDownloadingTitle": "Baixando o modelo de limpeza",
+    "cleanupDownloading": "Baixando {{size}} em segundo plano. Até terminar, o ditado é colado sem limpeza.",
     "fileTranscriptionFailedTitle": "Falha na transcrição do arquivo",
     "transcriptionFailedTitle": "Falha na transcrição"
   },

@@ -967,6 +967,8 @@
     "cleanupStartFailed": "Die lokale Bereinigung ist nicht gestartet, daher wird das Diktat unbereinigt eingefügt. Beim nächsten Mal wird es erneut versucht.",
     "cleanupSkippedTitle": "Bereinigung übersprungen",
     "cleanupSkipped": "Die Bereinigung wurde nicht rechtzeitig fertig oder das Ergebnis sah nicht richtig aus, daher wurde das Transkript unverändert eingefügt.",
+    "cleanupDownloadingTitle": "Bereinigungsmodell wird geladen",
+    "cleanupDownloading": "{{size}} werden im Hintergrund heruntergeladen. Bis dahin wird das Diktat unbereinigt eingefügt.",
     "fileTranscriptionFailedTitle": "Dateitranskription fehlgeschlagen",
     "transcriptionFailedTitle": "Transkription fehlgeschlagen"
   },

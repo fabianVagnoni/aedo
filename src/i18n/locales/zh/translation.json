@@ -967,6 +967,8 @@
     "cleanupStartFailed": "本地清理引擎未启动，因此听写内容未经清理直接粘贴。下次会重试。",
     "cleanupSkippedTitle": "已跳过清理",
     "cleanupSkipped": "清理未能及时完成或结果看起来不对，因此按原样粘贴了转录文本。",
+    "cleanupDownloadingTitle": "正在下载清理模型",
+    "cleanupDownloading": "正在后台下载 {{size}}。下载完成前，听写内容将不经清理直接粘贴。",
     "fileTranscriptionFailedTitle": "文件转录失败",
     "transcriptionFailedTitle": "转录失败"
   },

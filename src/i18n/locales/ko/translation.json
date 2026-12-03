@@ -967,6 +967,8 @@
     "cleanupStartFailed": "로컬 정리 엔진이 시작되지 않아 받아쓰기가 정리 없이 붙여넣어집니다. 다음에 다시 시도합니다.",
     "cleanupSkippedTitle": "정리 건너뜀",
     "cleanupSkipped": "정리가 제시간에 끝나지 않았거나 결과가 올바르지 않아 보여 받아쓴 내용을 그대로 붙여넣었습니다.",
+    "cleanupDownloadingTitle": "정리 모델 다운로드 중",
+    "cleanupDownloading": "백그라운드에서 {{size}}를 다운로드하고 있습니다. 완료될 때까지 받아쓰기는 정리 없이 붙여넣어집니다.",
     "fileTranscriptionFailedTitle": "파일 음성 인식 실패",
     "transcriptionFailedTitle": "음성 인식 실패"
   },

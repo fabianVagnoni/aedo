@@ -967,6 +967,8 @@
     "cleanupStartFailed": "De lokale opschoonengine is niet gestart, dus het dictaat wordt zonder opschonen geplakt. De volgende keer wordt het opnieuw geprobeerd.",
     "cleanupSkippedTitle": "Opschonen overgeslagen",
     "cleanupSkipped": "Het opschonen was niet op tijd klaar of het resultaat leek niet te kloppen, dus het transcript is ongewijzigd geplakt.",
+    "cleanupDownloadingTitle": "Opschoonmodel downloaden",
+    "cleanupDownloading": "Er wordt {{size}} op de achtergrond gedownload. Tot dat klaar is, wordt het dictaat zonder opschonen geplakt.",
     "fileTranscriptionFailedTitle": "Transcriptie van bestand mislukt",
     "transcriptionFailedTitle": "Transcriptie mislukt"
   },

@@ -967,6 +967,8 @@
     "cleanupStartFailed": "ローカル整形エンジンが起動しなかったため、音声入力は整形せずに貼り付けられます。次回もう一度試します。",
     "cleanupSkippedTitle": "整形をスキップしました",
     "cleanupSkipped": "整形が時間内に終わらなかったか、結果が正しくなさそうだったため、文字起こしをそのまま貼り付けました。",
+    "cleanupDownloadingTitle": "整形モデルをダウンロード中",
+    "cleanupDownloading": "{{size}} をバックグラウンドでダウンロードしています。完了するまで、音声入力は整形せずに貼り付けられます。",
     "fileTranscriptionFailedTitle": "ファイルの文字起こしに失敗しました",
     "transcriptionFailedTitle": "文字起こしに失敗しました"
   },

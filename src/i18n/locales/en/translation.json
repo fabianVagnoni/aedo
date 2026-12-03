@@ -967,6 +967,8 @@
     "cleanupStartFailed": "The local cleanup engine didn't start, so dictation is pasted without cleanup. It will try again next time.",
     "cleanupSkippedTitle": "Cleanup Skipped",
     "cleanupSkipped": "Cleanup didn't finish in time or its result didn't look right, so the transcript was pasted as is.",
+    "cleanupDownloadingTitle": "Downloading Cleanup Model",
+    "cleanupDownloading": "Downloading {{size}} in the background. Until it finishes, dictation is pasted without cleanup.",
     "fileTranscriptionFailedTitle": "File Transcription Failed",
     "transcriptionFailedTitle": "Transcription Failed"
   },

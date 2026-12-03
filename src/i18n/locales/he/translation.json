@@ -967,6 +967,8 @@
     "cleanupStartFailed": "מנוע הניקוי המקומי לא התחיל, ולכן ההכתבה מודבקת ללא ניקוי. ייעשה ניסיון נוסף בפעם הבאה.",
     "cleanupSkippedTitle": "הניקוי דולג",
     "cleanupSkipped": "הניקוי לא הסתיים בזמן או שהתוצאה לא נראתה תקינה, ולכן התמלול הודבק כפי שהוא.",
+    "cleanupDownloadingTitle": "מוריד את מודל הניקוי",
+    "cleanupDownloading": "מוריד {{size}} ברקע. עד שההורדה תסתיים, ההכתבה מודבקת ללא ניקוי.",
     "fileTranscriptionFailedTitle": "תמלול הקובץ נכשל",
     "transcriptionFailedTitle": "התמלול נכשל"
   },

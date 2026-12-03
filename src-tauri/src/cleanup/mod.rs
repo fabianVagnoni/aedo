@@ -9,6 +9,7 @@
 //! `docs/architecture.md` ("Cleanup engine", "Cleanup in dictation").
 
 pub mod dictation;
+pub mod download;
 pub mod guard;
 pub mod prompt;
 pub mod server;
@@ -126,6 +127,10 @@ struct Shared {
     /// The start a recording kicked off, for its stop to await
     /// ([`dictation`]).
     pending: Mutex<Option<tauri::async_runtime::JoinHandle<dictation::Prepared>>>,
+    /// A background download ([`download`]) is running.
+    downloading: AtomicBool,
+    /// When the last background download failed.
+    download_failed_at: Mutex<Option<Instant>>,
 }
 
 impl Shared {

@@ -967,6 +967,8 @@
     "cleanupStartFailed": "Místní modul pro čištění se nespustil, takže diktát se vkládá bez čištění. Příště se to zkusí znovu.",
     "cleanupSkippedTitle": "Čištění přeskočeno",
     "cleanupSkipped": "Čištění nebylo hotové včas nebo výsledek nevypadal správně, proto byl přepis vložen beze změn.",
+    "cleanupDownloadingTitle": "Stahuje se model pro čištění",
+    "cleanupDownloading": "Na pozadí se stahuje {{size}}. Dokud stahování neskončí, diktát se vkládá bez čištění.",
     "fileTranscriptionFailedTitle": "Přepis souboru selhal",
     "transcriptionFailedTitle": "Přepis selhal"
   },

@@ -967,6 +967,8 @@
     "cleanupStartFailed": "Den lokala rensningsmotorn startade inte, så dikteringen klistras in utan rensning. Det görs ett nytt försök nästa gång.",
     "cleanupSkippedTitle": "Rensning hoppades över",
     "cleanupSkipped": "Rensningen blev inte klar i tid eller resultatet såg inte rätt ut, så transkriptionen klistrades in som den var.",
+    "cleanupDownloadingTitle": "Laddar ned rensningsmodellen",
+    "cleanupDownloading": "Laddar ned {{size}} i bakgrunden. Tills det är klart klistras dikteringen in utan rensning.",
     "fileTranscriptionFailedTitle": "Transkriptionen av filen misslyckades",
     "transcriptionFailedTitle": "Transkriptionen misslyckades"
   },

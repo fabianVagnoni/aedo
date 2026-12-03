@@ -967,6 +967,8 @@
     "cleanupStartFailed": "Lokalny silnik porządkowania się nie uruchomił, więc dyktowany tekst jest wklejany bez porządkowania. Następnym razem nastąpi ponowna próba.",
     "cleanupSkippedTitle": "Pominięto porządkowanie",
     "cleanupSkipped": "Porządkowanie nie skończyło się na czas albo jego wynik nie wyglądał poprawnie, więc transkrypcja została wklejona bez zmian.",
+    "cleanupDownloadingTitle": "Pobieranie modelu porządkowania",
+    "cleanupDownloading": "Pobieranie {{size}} w tle. Do czasu zakończenia dyktowany tekst jest wklejany bez porządkowania.",
     "fileTranscriptionFailedTitle": "Transkrypcja pliku nie powiodła się",
     "transcriptionFailedTitle": "Transkrypcja nie powiodła się"
   },

@@ -967,6 +967,8 @@
     "cleanupStartFailed": "Mesin pembersihan lokal tidak dimulai, jadi dikte ditempel tanpa dibersihkan. Akan dicoba lagi lain kali.",
     "cleanupSkippedTitle": "Pembersihan Dilewati",
     "cleanupSkipped": "Pembersihan tidak selesai tepat waktu atau hasilnya tampak tidak benar, jadi transkrip ditempel apa adanya.",
+    "cleanupDownloadingTitle": "Mengunduh Model Pembersihan",
+    "cleanupDownloading": "Mengunduh {{size}} di latar belakang. Sampai selesai, dikte ditempel tanpa dibersihkan.",
     "fileTranscriptionFailedTitle": "Transkripsi File Gagal",
     "transcriptionFailedTitle": "Transkripsi Gagal"
   },

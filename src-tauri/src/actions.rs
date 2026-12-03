@@ -1004,6 +1004,11 @@ impl ShortcutAction for TranscribeAction {
                                             sample_count,
                                             stop_time,
                                         );
+                                        // Local Voice: fetch the cleanup model
+                                        // once dictation works.
+                                        if outcome == TranscriptionOutcome::Typed {
+                                            crate::cleanup::download::on_dictation_typed(&ah_clone);
+                                        }
                                     })
                                     .map(|_| ())
                                     .unwrap_or_else(|e| {

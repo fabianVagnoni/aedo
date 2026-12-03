@@ -1,11 +1,14 @@
 import type { TFunction } from "i18next";
 import { platform } from "@tauri-apps/plugin-os";
 import type { NoticeCode } from "@/bindings";
+import { BYTES_PER_MB, formatModelSize } from "@/lib/utils/format";
 
 interface NoticeDisplay {
   title: string;
   // Without one, the Live overlay shows the notice's detail instead.
-  explanation?: (t: TFunction) => string;
+  explanation?: (t: TFunction, detail?: string | null) => string;
+  // The explanation already says what the detail holds, so it isn't shown.
+  detailInExplanation?: boolean;
 }
 
 // See "Error notices" in AGENTS.md for how to add a code.
@@ -69,6 +72,15 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
   CleanupSkipped: {
     title: "errors.cleanupSkippedTitle",
     explanation: (t) => t("errors.cleanupSkipped"),
+  },
+  // The detail is the download's size in bytes.
+  CleanupDownloading: {
+    title: "errors.cleanupDownloadingTitle",
+    explanation: (t, detail) =>
+      t("errors.cleanupDownloading", {
+        size: formatModelSize(Number(detail) / BYTES_PER_MB),
+      }),
+    detailInExplanation: true,
   },
 };
 
