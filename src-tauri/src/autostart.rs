@@ -29,12 +29,19 @@ pub fn apply_autostart(app: &AppHandle, enabled: bool) {
     let manager = app.autolaunch();
     let result = if enabled {
         manager.enable()
-    } else if manager.is_enabled().unwrap_or(true) {
-        // Local Voice: deleting a Run value that isn't there logs os error 2.
-        manager.disable()
     } else {
-        Ok(())
+        manager.disable()
     };
+    // Local Voice: disabling with no entry to remove fails with os error 2
+    // (not found), and then it is already off. The plugin keeps only the message.
+    let result = result.or_else(|e| {
+        let already_off = !enabled && e.to_string().contains("(os error 2)");
+        if already_off {
+            Ok(())
+        } else {
+            Err(e)
+        }
+    });
     if let Err(e) = result {
         log::warn!(
             "Failed to apply autostart setting (enabled={}): {}",
