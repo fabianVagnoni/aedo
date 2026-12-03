@@ -11,6 +11,7 @@
 pub mod dictation;
 pub mod download;
 pub mod guard;
+pub mod local_only;
 pub mod prompt;
 pub mod server;
 

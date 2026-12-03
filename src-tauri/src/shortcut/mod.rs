@@ -353,7 +353,9 @@ pub fn resume_all_shortcuts(app: &AppHandle) {
         if id == "cancel" {
             continue;
         }
-        if id == "transcribe_with_post_process" && !settings.post_process_enabled {
+        if id == "transcribe_with_post_process"
+            && !crate::cleanup::local_only::post_process_shortcut_allowed(&settings)
+        {
             continue;
         }
         if let Err(e) = register_shortcut(app, binding.clone()) {
@@ -549,7 +551,9 @@ fn register_all_shortcuts_for_implementation(
         }
 
         // Skip post-processing shortcut when the feature is disabled
-        if id == "transcribe_with_post_process" && !current_settings.post_process_enabled {
+        if id == "transcribe_with_post_process"
+            && !crate::cleanup::local_only::post_process_shortcut_allowed(&current_settings)
+        {
             continue;
         }
 
@@ -1165,7 +1169,8 @@ pub fn change_post_process_enabled_setting(app: AppHandle, enabled: bool) -> Res
         .get("transcribe_with_post_process")
         .cloned()
     {
-        if enabled {
+        // Local Voice: only while post-processing is local.
+        if crate::cleanup::local_only::post_process_shortcut_allowed(&settings) {
             let _ = register_shortcut(&app, binding);
         } else {
             let _ = unregister_shortcut(&app, binding);

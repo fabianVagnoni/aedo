@@ -1191,7 +1191,10 @@ pub fn get_settings(app: &AppHandle) -> AppSettings {
         default_settings
     };
 
-    if ensure_post_process_defaults(&mut settings) {
+    let defaults_changed = ensure_post_process_defaults(&mut settings);
+    // Local Voice: transcripts never go to a cloud provider an old store names.
+    let made_local = crate::cleanup::local_only::keep_post_processing_local(&mut settings);
+    if defaults_changed || made_local {
         store.set("settings", serde_json::to_value(&settings).unwrap());
     }
 
@@ -2179,7 +2182,7 @@ mod tests {
 
         assert!(ensure_post_process_defaults(&mut settings));
         assert!(settings.post_process_provider("local_builtin").is_some());
-        // A provider the user picked is left alone.
+        // Left to `cleanup::local_only`, which moves it to the local one.
         assert_eq!(settings.post_process_provider_id, "openai");
     }
 
