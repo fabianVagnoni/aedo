@@ -24,6 +24,25 @@
   "panel": {
     "back": "Atrás"
   },
+  "home": {
+    "settings": "Ajustes",
+    "ready": "Listo",
+    "readySub": "Funciona en cualquier app",
+    "preparing": "Preparando…",
+    "percent": "{{percent}} %",
+    "preparingSub": "Descargando el modelo de voz y la voz. Solo pasa una vez.",
+    "noModel": "Sin modelo de voz",
+    "noModelSub": "El dictado necesita uno.",
+    "chooseModel": "Elegir uno",
+    "voiceFailed": "La descarga de la voz se detuvo",
+    "voiceFailedSub": "La lectura en voz alta la necesita.",
+    "retry": "Reintentar",
+    "hold": "Mantén <keys/> para dictar",
+    "tap": "Toca <keys/> para leer en voz alta",
+    "tapSub": "Lee el texto que tengas seleccionado.",
+    "tryLabel": "Pruébalo aquí",
+    "tryPlaceholder": "Haz clic aquí, mantén las teclas y habla."
+  },
   "onboarding": {
     "customModelDescription": "Sin soporte oficial",
     "migration": {

@@ -24,6 +24,25 @@
   "panel": {
     "back": "Back"
   },
+  "home": {
+    "settings": "Settings",
+    "ready": "Ready",
+    "readySub": "Works in any app",
+    "preparing": "Getting ready…",
+    "percent": "{{percent}}%",
+    "preparingSub": "Downloading the speech model and voice. This happens once.",
+    "noModel": "No speech model",
+    "noModelSub": "Dictation needs one to work.",
+    "chooseModel": "Choose one",
+    "voiceFailed": "The voice download stopped",
+    "voiceFailedSub": "Read aloud needs it.",
+    "retry": "Try again",
+    "hold": "Hold <keys/> to dictate",
+    "tap": "Tap <keys/> to read aloud",
+    "tapSub": "Reads the text you've selected.",
+    "tryLabel": "Try it here",
+    "tryPlaceholder": "Click here, then hold the keys and talk."
+  },
   "onboarding": {
     "customModelDescription": "Não suportado oficialmente",
     "migration": {

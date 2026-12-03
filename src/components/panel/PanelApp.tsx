@@ -8,23 +8,23 @@ import { ErrorBoundary } from "../ErrorBoundary";
 import { FileDropOverlay } from "../FileDropOverlay";
 import { SECTIONS_CONFIG, type SidebarSection } from "../Sidebar";
 import { WhatsNewGate } from "../whats-new";
-import { LocalVoiceWordmark } from "../icons/LocalVoiceMark";
 import ModelSelector from "../model-selector";
 import NoticeChip from "../footer/NoticeChip";
 import TranscriptionStatus from "../footer/TranscriptionStatus";
 import type { OnboardingStep } from "../onboarding/onboardingStore";
 import { useSettings } from "@/hooks/useSettings";
+import { Home } from "../home/Home";
 import { NavGroup, NavRow, PanelPage } from "./PanelPage";
 
-/** A page of the panel: the settings list, or one section of it. */
-export type PanelView = "settings" | SidebarSection;
+/** A page of the panel: Home, the settings list, or one section of it. */
+export type PanelView = "home" | "settings" | SidebarSection;
 
 interface PanelNav {
-  /** Pages opened, the current one last; empty on the landing page. */
+  /** Pages opened from Home, the current one last; empty on Home. */
   stack: PanelView[];
   open: (view: PanelView) => void;
   back: () => void;
-  /** Straight to one page from the landing page, as the tray menu does. */
+  /** Straight to one page from Home, as the tray menu does. */
   jump: (view: PanelView) => void;
 }
 
@@ -46,7 +46,7 @@ export const PanelApp: React.FC<PanelAppProps> = (debug) => {
   const { t } = useTranslation();
   const { settings } = useSettings();
   const { stack, open, back, jump } = usePanelNav();
-  const view: PanelView = stack[stack.length - 1] ?? "settings";
+  const view: PanelView = stack[stack.length - 1] ?? "home";
   const showHistory = useCallback(() => jump("history"), [jump]);
 
   // The tray menu's "Settings…".
@@ -68,14 +68,17 @@ export const PanelApp: React.FC<PanelAppProps> = (debug) => {
   );
 
   let page: React.ReactNode;
-  if (view === "settings") {
+  if (view === "home") {
     page = (
-      <PanelPage
-        title={<LocalVoiceWordmark />}
-        onBack={stack.length > 0 ? back : undefined}
-        scrollRef={scroll}
+      <Home
+        onSettings={() => open("settings")}
+        onModels={() => open("models")}
         footer={<PanelFooter onShowHistory={showHistory} />}
-      >
+      />
+    );
+  } else if (view === "settings") {
+    page = (
+      <PanelPage title={t("home.settings")} onBack={back} scrollRef={scroll}>
         <SecureInputWarning />
         <NavGroup>
           {sections.map((id) => {

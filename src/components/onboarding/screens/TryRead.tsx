@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { commands, events, type VoiceAssetsProgress } from "@/bindings";
 import { useSettings } from "@/hooks/useSettings";
+import { commands, events } from "@/bindings";
+import { useVoiceDownload } from "@/hooks/useVoiceDownload";
 import type { OSType } from "@/lib/utils/keyboard";
 import { BYTES_PER_MB, formatModelSize } from "@/lib/utils/format";
 import { Button } from "../../ui/Button";
@@ -13,37 +14,6 @@ import { OnboardingShell, ScreenHeader, ScreenMain } from "../OnboardingShell";
 import { useOnboardingStore } from "../onboardingStore";
 import { useShortcutsOn } from "../useShortcutsOn";
 import { sentenceToRead } from "../readSentence";
-
-/**
- * The voice download that Welcome started (or joined), followed by its
- * events. A reply older than an event is dropped, so it can't undo "ready".
- */
-const useVoiceDownload = (preview: boolean) => {
-  const [progress, setProgress] = useState<VoiceAssetsProgress | null>(
-    preview ? { state: "ready", downloaded: 0, total: 0 } : null,
-  );
-  const seen = useRef(0);
-  const start = () => {
-    if (preview) return;
-    const asked = seen.current;
-    commands
-      .startVoiceAssetsDownload()
-      .then((now) => seen.current === asked && setProgress(now))
-      .catch(console.error);
-  };
-  useEffect(() => {
-    if (preview) return;
-    const off = events.voiceAssetsProgress.listen(({ payload }) => {
-      seen.current++;
-      setProgress(payload);
-    });
-    start();
-    return () => {
-      off.then((stop) => stop());
-    };
-  }, [preview]);
-  return { progress, retry: start };
-};
 
 interface TryReadProps {
   progress: { index: number; count: number };
