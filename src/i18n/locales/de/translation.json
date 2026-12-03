@@ -112,6 +112,8 @@
     "shell": {
       "back": "Zurück",
       "continue": "Weiter",
+      "close": "Close",
+      "closeHint": "Local Voice keeps running in the tray, by the clock.",
       "progress": "Schritt {{step}} von {{count}}"
     },
     "welcome": {

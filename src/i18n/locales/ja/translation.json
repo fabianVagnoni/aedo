@@ -112,6 +112,8 @@
     "shell": {
       "back": "戻る",
       "continue": "続ける",
+      "close": "Close",
+      "closeHint": "Local Voice keeps running in the tray, by the clock.",
       "progress": "ステップ {{step}} / {{count}}"
     },
     "welcome": {

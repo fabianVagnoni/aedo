@@ -112,6 +112,8 @@
     "shell": {
       "back": "返回",
       "continue": "繼續",
+      "close": "Close",
+      "closeHint": "Local Voice keeps running in the tray, by the clock.",
       "progress": "第 {{step}} 步，共 {{count}} 步"
     },
     "welcome": {

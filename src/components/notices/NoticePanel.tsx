@@ -77,7 +77,10 @@ const NoticeCard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   useEffect(() => {
     if (!panelOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") hide();
+      if (event.key !== "Escape") return;
+      // Local Voice: this Esc is the list's, not the panel's.
+      event.preventDefault();
+      hide();
     };
     const handleClickOutside = (event: MouseEvent) => {
       if (!(event.target as Element).closest("[data-notices]")) hide();

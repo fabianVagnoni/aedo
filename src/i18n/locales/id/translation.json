@@ -112,6 +112,8 @@
     "shell": {
       "back": "Kembali",
       "continue": "Lanjutkan",
+      "close": "Close",
+      "closeHint": "Local Voice keeps running in the tray, by the clock.",
       "progress": "Langkah {{step}} dari {{count}}"
     },
     "welcome": {

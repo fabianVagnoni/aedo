@@ -1098,10 +1098,18 @@ async setOwnSelection(text: string | null) : Promise<void> {
     await TAURI_INVOKE("set_own_selection", { text });
 },
 /**
- * Esc in the panel.
+ * Esc in the panel. It hides the panel, unless Esc is cancelling a
+ * dictation or a read, or the window isn't a panel.
  */
 async hidePanel() : Promise<void> {
     await TAURI_INVOKE("hide_panel");
+},
+/**
+ * The window's own close button (it has no frame): hides it to the tray,
+ * or minimizes it when there is no tray icon.
+ */
+async dismissWindow() : Promise<void> {
+    await TAURI_INVOKE("dismiss_window");
 }
 }
 

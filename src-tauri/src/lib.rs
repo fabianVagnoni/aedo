@@ -840,6 +840,7 @@ pub fn run(cli_args: CliArgs) {
             tts::read_aloud::change_read_aloud_speed_setting,
             selection::set_own_selection,
             panel::hide_panel,
+            panel::dismiss_window,
         ])
         .events(collect_events![
             managers::history::HistoryUpdatePayload,
@@ -1039,14 +1040,13 @@ pub fn run(cli_args: CliArgs) {
             let mut win_builder =
                 tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("/".into()))
                     .title("Local Voice")
-                    // Local Voice: a frameless panel above the tray icon.
+                    // Local Voice: a frameless panel above the tray icon;
+                    // on top and out of the taskbar once `panel::apply_mode`
+                    // says so.
                     .inner_size(panel::PANEL_SIZE.0, panel::PANEL_SIZE.1)
                     .resizable(false)
                     .maximizable(false)
-                    .minimizable(false)
                     .decorations(false)
-                    .skip_taskbar(true)
-                    .always_on_top(true)
                     .visible(false);
 
             if let Some(data_dir) = portable::data_dir() {
@@ -1060,6 +1060,7 @@ pub fn run(cli_args: CliArgs) {
                 allow(unused_variables)
             )]
             let main_window = win_builder.build()?;
+            panel::apply_mode(app.handle());
 
             // macOS draws the title bar inside the inner size; grow the window to fit it.
             #[cfg(target_os = "macos")]
@@ -1215,7 +1216,8 @@ pub fn run(cli_args: CliArgs) {
                     // No tray: keep the dock icon visible so the user can reopen
                 }
             }
-            // Local Voice: the panel hides when it loses focus.
+            // Local Voice: the panel hides when it loses focus (a normal
+            // window, at first run or without a tray, stays).
             tauri::WindowEvent::Focused(false) if window.label() == "main" => {
                 panel::on_blur(window.app_handle());
             }

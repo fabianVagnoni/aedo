@@ -112,6 +112,8 @@
     "shell": {
       "back": "رجوع",
       "continue": "متابعة",
+      "close": "Close",
+      "closeHint": "Local Voice keeps running in the tray, by the clock.",
       "progress": "الخطوة {{step}} من {{count}}"
     },
     "welcome": {

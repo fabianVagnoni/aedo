@@ -112,6 +112,8 @@
     "shell": {
       "back": "Terug",
       "continue": "Doorgaan",
+      "close": "Close",
+      "closeHint": "Local Voice keeps running in the tray, by the clock.",
       "progress": "Stap {{step}} van {{count}}"
     },
     "welcome": {

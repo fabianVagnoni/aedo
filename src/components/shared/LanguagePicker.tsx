@@ -164,6 +164,7 @@ export const languageSearchKeys = (
     return true;
   }
   if (e.key === "Escape" && query) {
+    e.preventDefault();
     clear();
     return true;
   }

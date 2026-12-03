@@ -112,6 +112,8 @@
     "shell": {
       "back": "Vissza",
       "continue": "Tovább",
+      "close": "Close",
+      "closeHint": "Local Voice keeps running in the tray, by the clock.",
       "progress": "{{step}}/{{count}}. lépés"
     },
     "welcome": {

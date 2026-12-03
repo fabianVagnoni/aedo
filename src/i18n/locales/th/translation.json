@@ -112,6 +112,8 @@
     "shell": {
       "back": "ย้อนกลับ",
       "continue": "ดำเนินการต่อ",
+      "close": "Close",
+      "closeHint": "Local Voice keeps running in the tray, by the clock.",
       "progress": "ขั้นตอนที่ {{step}} จาก {{count}}"
     },
     "welcome": {

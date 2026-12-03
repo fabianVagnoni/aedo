@@ -112,6 +112,8 @@
     "shell": {
       "back": "Atrás",
       "continue": "Continuar",
+      "close": "Cerrar",
+      "closeHint": "Local Voice sigue funcionando en la bandeja, junto al reloj.",
       "progress": "Paso {{step}} de {{count}}"
     },
     "welcome": {

@@ -1,5 +1,8 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
+import { X } from "lucide-react";
+import { commands } from "@/bindings";
+import { Tooltip } from "../ui/Tooltip";
 
 interface OnboardingShellProps {
   /** Where this screen is in the flow; no dashes on a standalone screen. */
@@ -65,7 +68,10 @@ export const OnboardingShell: React.FC<OnboardingShellProps> = ({
           ) : (
             <span />
           )}
-          {pill}
+          <div className="flex items-center gap-[2px]">
+            {pill}
+            <CloseButton />
+          </div>
         </div>
         <div className="min-h-0">{children}</div>
         <div className="px-gutter pt-[8px] pb-[14px]">
@@ -184,3 +190,24 @@ export const ScreenSub: React.FC<{
     {children}
   </p>
 );
+
+/**
+ * Local Voice: the window has no frame, so this is its close button. It
+ * hides the window to the tray (minimizes it without one); the tip says
+ * where the app went.
+ */
+const CloseButton: React.FC = () => {
+  const { t } = useTranslation();
+  return (
+    <Tooltip text={t("onboarding.shell.closeHint")} placement="below">
+      <button
+        type="button"
+        onClick={() => commands.dismissWindow().catch(console.error)}
+        aria-label={t("onboarding.shell.close")}
+        className="grid size-[30px] cursor-pointer place-items-center rounded-lg text-ink-3 hover:bg-wash hover:text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary"
+      >
+        <X size={17} />
+      </button>
+    </Tooltip>
+  );
+};

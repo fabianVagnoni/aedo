@@ -1,6 +1,8 @@
 //! Local Voice: the main window is a small panel above the tray icon, as in
 //! Mullvad (spec §5.7). A left click on the icon toggles it; it hides when
-//! it loses focus and on Esc.
+//! it loses focus and on Esc. During first run, and whenever there is no
+//! tray icon to open it from, it is a normal window instead (see
+//! [`window_mode`]).
 //!
 //! Positions are in physical pixels throughout: the tray reports the icon's
 //! rect in them, and the monitor's work area comes in them too, so nothing
@@ -19,9 +21,9 @@ pub const PANEL_SIZE: (f64, f64) = (360.0, 560.0);
 /// physical pixels.
 const GAP: i32 = 12;
 
-/// A click on the icon this soon after the panel lost focus is the click
-/// that took it: the panel has already hidden for it.
-const BLUR_DEBOUNCE: Duration = Duration::from_millis(250);
+/// A click on the icon this soon after losing focus hid the panel is the
+/// click that took the focus: the panel has already hidden for it.
+const BLUR_DEBOUNCE: Duration = Duration::from_millis(400);
 
 /// Two clicks this close are a double click (Windows' default).
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
@@ -119,29 +121,91 @@ pub enum TrayClick {
 }
 
 /// A click on the icon, with the panel `visible`, `since_shown` after the
-/// panel last opened and `since_blur` after it last lost focus.
+/// panel last opened and `since_blur_hid` after losing focus last hid it.
 pub fn tray_click(
     visible: bool,
     since_shown: Option<Duration>,
-    since_blur: Option<Duration>,
+    since_blur_hid: Option<Duration>,
 ) -> TrayClick {
     let within = |since: Option<Duration>, limit| since.is_some_and(|d| d < limit);
     if visible && within(since_shown, DOUBLE_CLICK) {
         TrayClick::Refocus
     } else if visible {
         TrayClick::Hide
-    } else if within(since_blur, BLUR_DEBOUNCE) {
+    } else if within(since_blur_hid, BLUR_DEBOUNCE) {
         TrayClick::Nothing
     } else {
         TrayClick::Show
     }
 }
 
-/// Whether the panel hides when it loses focus, `since_shown` after it
-/// opened. Not during first run, while the user doesn't know where it
-/// lives yet, and not right after it opened (a double click's second press).
-pub fn hides_on_blur(set_up: bool, since_shown: Option<Duration>) -> bool {
-    set_up && !since_shown.is_some_and(|d| d < DOUBLE_CLICK)
+/// How the main window behaves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowMode {
+    /// Over the tray icon, on top, out of the taskbar; hides on blur and Esc.
+    Panel,
+    /// A normal (still frameless) window with a taskbar button, which stays
+    /// when it loses focus.
+    Window,
+}
+
+/// A panel only once set up and with a tray icon to open it from. During
+/// first run onboarding sends the user to other apps and back, and they
+/// don't know the tray yet; without a tray icon nothing could reopen it.
+pub fn window_mode(set_up: bool, tray: bool) -> WindowMode {
+    if set_up && tray {
+        WindowMode::Panel
+    } else {
+        WindowMode::Window
+    }
+}
+
+/// What losing focus does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Blur {
+    Stay,
+    /// Look again after this long, and hide unless focus came back.
+    CheckAfter(Duration),
+}
+
+/// Losing focus `since_shown` after the window opened. A panel looks again
+/// once focus has settled, and a blur right after it opened (a double
+/// click's second press) once the double click is over, so it's never lost.
+pub fn blur(mode: WindowMode, since_shown: Option<Duration>) -> Blur {
+    if mode == WindowMode::Window {
+        return Blur::Stay;
+    }
+    let rest = since_shown.map_or(Duration::ZERO, |d| DOUBLE_CLICK.saturating_sub(d));
+    Blur::CheckAfter(rest.max(BLUR_SETTLE))
+}
+
+/// Whether Esc hides the window: only a panel, and not while Esc is
+/// cancelling a dictation or a read (`busy`).
+pub fn esc_hides(mode: WindowMode, busy: bool) -> bool {
+    mode == WindowMode::Panel && !busy
+}
+
+/// What the window's close button does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dismiss {
+    Hide,
+    Minimize,
+}
+
+/// Hide to the tray; with no tray icon, minimize, so the taskbar brings it
+/// back.
+pub fn dismiss(tray: bool) -> Dismiss {
+    if tray {
+        Dismiss::Hide
+    } else {
+        Dismiss::Minimize
+    }
+}
+
+/// Whether the tray icon shows. On Windows always, whatever an old store
+/// says: the panel opens from it.
+pub fn shows_tray_icon(windows: bool, stored: bool) -> bool {
+    windows || stored
 }
 
 /// Whether the panel opens by itself when the app starts: only at first
@@ -150,17 +214,17 @@ pub fn opens_at_start(set_up: bool) -> bool {
     !set_up
 }
 
-/// When the panel last opened and last lost focus, and the rect of the
-/// tray click that is opening it.
+/// When the panel last opened and when losing focus last hid it, and the
+/// rect of the tray click that is opening it.
 struct Timing {
     shown: Option<Instant>,
-    blurred: Option<Instant>,
+    blur_hid: Option<Instant>,
     clicked: Option<Rect>,
 }
 
 static TIMING: Mutex<Timing> = Mutex::new(Timing {
     shown: None,
-    blurred: None,
+    blur_hid: None,
     clicked: None,
 });
 
@@ -170,6 +234,30 @@ fn timing() -> std::sync::MutexGuard<'static, Timing> {
 
 fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window("main")
+}
+
+/// Whether there is a tray icon to open the window from.
+fn tray_available(app: &AppHandle) -> bool {
+    let no_tray = app
+        .try_state::<crate::cli::CliArgs>()
+        .is_some_and(|args| args.no_tray);
+    !no_tray && crate::settings::get_settings(app).show_tray_icon
+}
+
+fn mode(app: &AppHandle) -> WindowMode {
+    let set_up = crate::settings::get_settings(app).onboarding_completed;
+    window_mode(set_up, tray_available(app))
+}
+
+/// Makes the main window a panel or a normal window, as [`window_mode`]
+/// says: at start, and when onboarding completes.
+pub fn apply_mode(app: &AppHandle) {
+    let Some(window) = main_window(app) else {
+        return;
+    };
+    let panel = mode(app) == WindowMode::Panel;
+    let _ = window.set_always_on_top(panel);
+    let _ = window.set_skip_taskbar(panel);
 }
 
 /// The tray icon's rect in physical pixels, if the tray can tell.
@@ -298,11 +386,14 @@ pub fn on_tray_click(app: &AppHandle, rect: &tauri::Rect, show: fn(&AppHandle)) 
         return;
     };
     let visible = window.is_visible().unwrap_or(false);
-    let (since_shown, since_blur) = {
+    let (since_shown, since_blur_hid) = {
         let t = timing();
-        (t.shown.map(|i| i.elapsed()), t.blurred.map(|i| i.elapsed()))
+        (
+            t.shown.map(|i| i.elapsed()),
+            t.blur_hid.map(|i| i.elapsed()),
+        )
     };
-    match tray_click(visible, since_shown, since_blur) {
+    match tray_click(visible, since_shown, since_blur_hid) {
         TrayClick::Show => {
             timing().clicked = to_rect(rect, app);
             show(app);
@@ -318,18 +409,13 @@ pub fn on_tray_click(app: &AppHandle, rect: &tauri::Rect, show: fn(&AppHandle)) 
 /// The panel lost focus: once focus has settled, hide it unless it came
 /// back or went to another window of ours (a file dialog it opened).
 pub fn on_blur(app: &AppHandle) {
-    let since_shown = {
-        let mut t = timing();
-        t.blurred = Some(Instant::now());
-        t.shown.map(|i| i.elapsed())
-    };
-    let set_up = crate::settings::get_settings(app).onboarding_completed;
-    if !hides_on_blur(set_up, since_shown) {
+    let since_shown = timing().shown.map(|i| i.elapsed());
+    let Blur::CheckAfter(wait) = blur(mode(app), since_shown) else {
         return;
-    }
+    };
     let app = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(BLUR_SETTLE);
+        std::thread::sleep(wait);
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
             let Some(window) = main_window(&handle) else {
@@ -338,6 +424,7 @@ pub fn on_blur(app: &AppHandle) {
             let visible = window.is_visible().unwrap_or(false);
             let focused = window.is_focused().unwrap_or(false);
             if visible && !focused && !foreground_is_ours() {
+                timing().blur_hid = Some(Instant::now());
                 hide(&handle);
             }
         });
@@ -365,11 +452,33 @@ fn foreground_is_ours() -> bool {
     false
 }
 
-/// Esc in the panel.
+/// Esc in the panel. It hides the panel, unless Esc is cancelling a
+/// dictation or a read, or the window isn't a panel.
 #[tauri::command]
 #[specta::specta]
 pub fn hide_panel(app: AppHandle) {
-    hide(&app);
+    let recording = app
+        .try_state::<std::sync::Arc<crate::managers::audio::AudioRecordingManager>>()
+        .is_some_and(|audio| audio.is_recording());
+    let busy = recording || crate::tts::read_aloud::is_reading(&app);
+    if esc_hides(mode(&app), busy) {
+        hide(&app);
+    }
+}
+
+/// The window's own close button (it has no frame): hides it to the tray,
+/// or minimizes it when there is no tray icon.
+#[tauri::command]
+#[specta::specta]
+pub fn dismiss_window(app: AppHandle) {
+    match dismiss(tray_available(&app)) {
+        Dismiss::Hide => hide(&app),
+        Dismiss::Minimize => {
+            if let Some(window) = main_window(&app) {
+                let _ = window.minimize();
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -476,15 +585,18 @@ mod tests {
         // Pressing on the icon blurred the panel, which hid; the click that
         // follows must not open it again.
         assert_eq!(tray_click(false, ms(5_000), ms(80)), TrayClick::Nothing);
-        // A click well after a blur opens it.
+        assert_eq!(tray_click(false, ms(5_000), ms(390)), TrayClick::Nothing);
+        // A click well after a blur hid it opens it.
         assert_eq!(tray_click(false, ms(5_000), ms(2_000)), TrayClick::Show);
+        // Hidden some other way (Esc, the icon): the next click opens it.
+        assert_eq!(tray_click(false, ms(5_000), None), TrayClick::Show);
     }
 
     #[test]
     fn a_double_click_leaves_the_panel_open() {
         // The second click of a double click lands right after the first
         // opened it: keep it open, and take focus back from the taskbar.
-        assert_eq!(tray_click(true, ms(200), ms(150)), TrayClick::Refocus);
+        assert_eq!(tray_click(true, ms(200), None), TrayClick::Refocus);
     }
 
     #[test]
@@ -494,11 +606,66 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_hides_on_blur_once_set_up() {
-        assert!(hides_on_blur(true, ms(5_000)));
-        // The second press of a double click blurs it right after it opened.
-        assert!(!hides_on_blur(true, ms(200)));
-        // During first run it stays put: the user doesn't know the tray yet.
-        assert!(!hides_on_blur(false, ms(5_000)));
+    fn the_window_is_a_panel_only_once_set_up_with_a_tray_icon() {
+        assert_eq!(window_mode(true, true), WindowMode::Panel);
+        // First run: a normal window the user can find in the taskbar.
+        assert_eq!(window_mode(false, true), WindowMode::Window);
+        // No tray icon to open it from: never a panel.
+        assert_eq!(window_mode(true, false), WindowMode::Window);
+        assert_eq!(window_mode(false, false), WindowMode::Window);
+    }
+
+    #[test]
+    fn a_panel_hides_once_focus_has_settled() {
+        assert_eq!(
+            blur(WindowMode::Panel, ms(5_000)),
+            Blur::CheckAfter(BLUR_SETTLE)
+        );
+    }
+
+    #[test]
+    fn a_blur_right_after_opening_is_checked_when_a_double_click_is_over() {
+        // The second press of a double click blurs it 200 ms after it
+        // opened: look again at 500 ms instead of dropping the blur.
+        assert_eq!(
+            blur(WindowMode::Panel, ms(200)),
+            Blur::CheckAfter(Duration::from_millis(300))
+        );
+        // Never sooner than focus takes to settle.
+        assert_eq!(
+            blur(WindowMode::Panel, ms(480)),
+            Blur::CheckAfter(BLUR_SETTLE)
+        );
+    }
+
+    #[test]
+    fn a_normal_window_stays_when_it_loses_focus() {
+        assert_eq!(blur(WindowMode::Window, ms(5_000)), Blur::Stay);
+        assert_eq!(blur(WindowMode::Window, ms(100)), Blur::Stay);
+    }
+
+    #[test]
+    fn esc_hides_only_an_idle_panel() {
+        assert!(esc_hides(WindowMode::Panel, false));
+        // Esc cancels a dictation or a read; the panel stays.
+        assert!(!esc_hides(WindowMode::Panel, true));
+        // A normal window isn't hidden by Esc: with no tray, nothing would
+        // bring it back.
+        assert!(!esc_hides(WindowMode::Window, false));
+    }
+
+    #[test]
+    fn closing_hides_to_the_tray_or_minimizes_without_one() {
+        assert_eq!(dismiss(true), Dismiss::Hide);
+        assert_eq!(dismiss(false), Dismiss::Minimize);
+    }
+
+    #[test]
+    fn windows_always_shows_the_tray_icon() {
+        // The panel opens from it, so a stored "off" is ignored on Windows.
+        assert!(shows_tray_icon(true, false));
+        assert!(shows_tray_icon(true, true));
+        assert!(!shows_tray_icon(false, false));
+        assert!(shows_tray_icon(false, true));
     }
 }

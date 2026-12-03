@@ -1234,6 +1234,8 @@ pub fn get_settings(app: &AppHandle) -> AppSettings {
     let defaults_changed = ensure_post_process_defaults(&mut settings);
     // Local Voice: transcripts never go to a cloud provider an old store names.
     let made_local = crate::cleanup::local_only::keep_post_processing_local(&mut settings);
+    // Local Voice: the panel opens from the tray icon, so Windows keeps it.
+    settings.show_tray_icon = crate::panel::shows_tray_icon(cfg!(windows), settings.show_tray_icon);
     if defaults_changed || made_local {
         store.set("settings", serde_json::to_value(&settings).unwrap());
     }

@@ -112,6 +112,8 @@
     "shell": {
       "back": "वापस",
       "continue": "जारी रखें",
+      "close": "Close",
+      "closeHint": "Local Voice keeps running in the tray, by the clock.",
       "progress": "चरण {{step}} / {{count}}"
     },
     "welcome": {

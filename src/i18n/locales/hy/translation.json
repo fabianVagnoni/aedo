@@ -112,6 +112,8 @@
     "shell": {
       "back": "Հետ",
       "continue": "Շարունակել",
+      "close": "Close",
+      "closeHint": "Local Voice keeps running in the tray, by the clock.",
       "progress": "Քայլ {{step}}՝ {{count}}-ից"
     },
     "welcome": {
