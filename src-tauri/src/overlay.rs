@@ -64,6 +64,13 @@ const HINT_STATE: &str = "hint";
 /// How long a read-aloud hint holds before the overlay fades it.
 const HINT_HOLD: Duration = Duration::from_secs(2);
 
+/// Whether a read-aloud state shown at `shown_at` may hide the overlay: only
+/// while nothing newer has shown and no dictation has claimed the overlay
+/// (its flag is set before its show bumps the generation).
+fn read_aloud_may_hide(shown_at: u64, shown_now: u64, dictation_showing: bool) -> bool {
+    shown_at == shown_now && !dictation_showing
+}
+
 /// Whether `state` is a dictation session's (recording to transcribed).
 fn is_dictation_state(state: &str) -> bool {
     state != READING_STATE && state != HINT_STATE
@@ -741,9 +748,10 @@ pub fn hide_reading_overlay(app_handle: &AppHandle) {
     let handle = app_handle.clone();
     // On the main thread, so it runs after a show still queued there.
     let _ = app_handle.run_on_main_thread(move || {
-        let shown = OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst);
-        if OVERLAY_READING_GENERATION.load(Ordering::SeqCst) == shown {
-            hide_recording_overlay(&handle);
+        let shown_at = OVERLAY_READING_GENERATION.load(Ordering::SeqCst);
+        let shown_now = OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst);
+        if read_aloud_may_hide(shown_at, shown_now, is_session_showing()) {
+            hide_overlay_window(&handle);
         }
     });
 }
@@ -763,8 +771,9 @@ pub fn show_overlay_hint(app_handle: &AppHandle, hint: &'static str) {
         let generation = OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst);
         std::thread::spawn(move || {
             std::thread::sleep(HINT_HOLD);
-            if OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst) == generation {
-                hide_recording_overlay(&handle);
+            let shown_now = OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst);
+            if read_aloud_may_hide(generation, shown_now, is_session_showing()) {
+                hide_overlay_window(&handle);
             }
         });
     });
@@ -844,6 +853,12 @@ static OVERLAY_SESSION_LIVE: AtomicBool = AtomicBool::new(false);
 pub fn hide_recording_overlay(app_handle: &AppHandle) {
     OVERLAY_SESSION_SHOWING.store(false, Ordering::SeqCst);
     OVERLAY_SESSION_LIVE.store(false, Ordering::SeqCst);
+    hide_overlay_window(app_handle);
+}
+
+/// Fades out and hides the overlay window, leaving the session flags alone
+/// (Local Voice: read aloud's hides, which never own them).
+fn hide_overlay_window(app_handle: &AppHandle) {
     // Always hide the overlay regardless of settings - if setting was changed while recording,
     // we still want to hide it properly
     if let Some(overlay_window) = app_handle.get_webview_window("recording_overlay") {
@@ -926,6 +941,15 @@ pub fn emit_levels(app_handle: &AppHandle, levels: &[f32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_read_aloud_hide_never_takes_a_dictations_overlay() {
+        assert!(read_aloud_may_hide(5, 5, false));
+        // Something newer has shown.
+        assert!(!read_aloud_may_hide(5, 6, false));
+        // A dictation set its flag, its show not yet run: same generation.
+        assert!(!read_aloud_may_hide(5, 5, true));
+    }
 
     #[test]
     fn read_aloud_states_are_compact_and_not_dictation_sessions() {

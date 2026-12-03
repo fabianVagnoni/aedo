@@ -277,6 +277,24 @@ impl TtsState {
         Ok(engine)
     }
 
+    /// How long the engine has been idle.
+    fn idle(&self) -> Duration {
+        lock(&self.last_used).map_or(Duration::ZERO, |at| at.elapsed())
+    }
+
+    /// Read `id` ended: restarts the engine's idle time, then takes the
+    /// session if it is still the current one. Both under the session lock,
+    /// so the idle check sees either the read or its fresh end, never a
+    /// long read's stale start.
+    fn read_ended(&self, id: u64) -> Option<Session> {
+        let mut session = lock(&self.session);
+        *lock(&self.last_used) = Some(Instant::now());
+        match session.as_ref() {
+            Some(current) if current.id == id => session.take(),
+            _ => None,
+        }
+    }
+
     /// Stops the engine if it has idled long enough (see [`should_unload`]).
     /// A tap in progress keeps it, as does a read.
     fn unload_if_idle(&self, timeout_secs: Option<u64>) {
@@ -285,7 +303,7 @@ impl TtsState {
         };
         let _loading = lock(&self.loading);
         let in_use = lock(&self.session).is_some();
-        let idle = lock(&self.last_used).map_or(Duration::ZERO, |at| at.elapsed());
+        let idle = self.idle();
         if !should_unload(idle, in_use, timeout_secs) {
             return;
         }
@@ -558,16 +576,10 @@ fn watch(app: &AppHandle, id: u64, read: &ReadAloud, engine: &TtsEngine, release
         None => debug!("[read-aloud] ended before any audio"),
     }
     let Some(state) = state(app) else { return };
-    let mine = {
-        let mut session = lock(&state.session);
-        match session.as_ref() {
-            Some(session_now) if session_now.id == id => {
-                crate::shortcut::set_cancel_for_reading(app, false);
-                session.take()
-            }
-            _ => None,
-        }
-    };
+    let mine = state.read_ended(id);
+    if mine.is_some() {
+        crate::shortcut::set_cancel_for_reading(app, false);
+    }
     // Taken by a dictation or a newer read otherwise, which then own the
     // overlay and the cancel shortcut.
     if let Some(session) = mine {
@@ -575,8 +587,6 @@ fn watch(app: &AppHandle, id: u64, read: &ReadAloud, engine: &TtsEngine, release
         drop(session);
         hide(app);
     }
-    // The idle time before the engine stops counts from here.
-    *lock(&state.last_used) = Some(Instant::now());
     match &result {
         Ok(()) => info!("[read-aloud] read ended"),
         Err(e) => {
@@ -861,6 +871,15 @@ mod tests {
         assert!(!has_discrete_gpu(&[intel_igpu, basic.clone()]));
         assert!(!has_discrete_gpu(&[basic]));
         assert!(!has_discrete_gpu(&[]));
+    }
+
+    #[test]
+    fn a_read_that_just_ended_is_not_idle() {
+        let state = TtsState::default();
+        // The engine was loaded an hour ago and read for all of it.
+        *lock(&state.last_used) = Some(Instant::now() - Duration::from_secs(3600));
+        assert!(state.read_ended(7).is_none());
+        assert!(!should_unload(state.idle(), false, Some(60)));
     }
 
     #[test]
