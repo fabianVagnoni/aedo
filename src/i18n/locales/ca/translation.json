@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "Baixant en segon pla. La lectura en veu alta funcionarà quan acabi.",
     "voiceDownloadFailedTitle": "No s'ha pogut baixar la veu",
     "voiceDownloadFailed": "No s'ha pogut baixar la veu de lectura. Es tornarà a provar la propera vegada que facis servir la lectura en veu alta.",
+    "modelDownloadingTitle": "Encara s'està baixant",
+    "modelDownloading": "El dictat funcionarà tan bon punt acabi la baixada.",
     "fileTranscriptionFailedTitle": "La transcripció del fitxer ha fallat",
     "transcriptionFailedTitle": "La transcripció ha fallat"
   },

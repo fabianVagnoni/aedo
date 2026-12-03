@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "Wird im Hintergrund geladen. Vorlesen funktioniert, sobald der Download fertig ist.",
     "voiceDownloadFailedTitle": "Download der Stimme fehlgeschlagen",
     "voiceDownloadFailed": "Die Vorlese-Stimme konnte nicht heruntergeladen werden. Beim nächsten Vorlesen wird es erneut versucht.",
+    "modelDownloadingTitle": "Wird noch geladen",
+    "modelDownloading": "Diktieren funktioniert, sobald der Download fertig ist.",
     "fileTranscriptionFailedTitle": "Dateitranskription fehlgeschlagen",
     "transcriptionFailedTitle": "Transkription fehlgeschlagen"
   },

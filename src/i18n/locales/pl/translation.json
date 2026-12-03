@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "Pobieranie w tle. Czytanie na głos zadziała po zakończeniu.",
     "voiceDownloadFailedTitle": "Nie udało się pobrać głosu",
     "voiceDownloadFailed": "Nie udało się pobrać głosu do czytania. Kolejna próba nastąpi, gdy następnym razem użyjesz czytania na głos.",
+    "modelDownloadingTitle": "Nadal się pobiera",
+    "modelDownloading": "Dyktowanie zadziała, gdy tylko pobieranie się zakończy.",
     "fileTranscriptionFailedTitle": "Transkrypcja pliku nie powiodła się",
     "transcriptionFailedTitle": "Transkrypcja nie powiodła się"
   },

@@ -93,10 +93,10 @@
       "progress": "Paso {{step}} de {{count}}"
     },
     "welcome": {
-      "title": "Habla en lugar de escribir, en cualquier app",
-      "subtitle": "Elige los idiomas en los que vas a dictar",
+      "title": "Habla para escribir. Selecciona texto para oírlo.",
+      "subtitle": "Elige los idiomas que hablas",
       "languagesLabel": "Idiomas",
-      "noMatch": "Ningún idioma coincide con «{{query}}». Los modelos de Handy cubren unos 100 idiomas; hay más en la configuración.",
+      "noMatch": "Ningún idioma coincide con «{{query}}».",
       "appLanguage": "Idioma de la app",
       "menusIn": "Menús en <b>{{language}}</b>",
       "chinese": {
@@ -108,8 +108,8 @@
       },
       "hint": {
         "pickOne": "Elige al menos un idioma",
-        "weak_one": "{{languages}}: ningún modelo lo entiende bien todavía",
-        "weak_other": "{{languages}}: ningún modelo los entiende bien todavía"
+        "weak_one": "{{languages}}: el dictado puede cometer más errores",
+        "weak_other": "{{languages}}: el dictado puede cometer más errores"
       }
     },
     "download": {
@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "Descargando en segundo plano. La lectura en voz alta funcionará cuando termine.",
     "voiceDownloadFailedTitle": "No se pudo descargar la voz",
     "voiceDownloadFailed": "No se pudo descargar la voz de lectura. Se volverá a intentar la próxima vez que uses la lectura en voz alta.",
+    "modelDownloadingTitle": "Aún se está descargando",
+    "modelDownloading": "El dictado funcionará en cuanto termine la descarga.",
     "fileTranscriptionFailedTitle": "Error al transcribir el archivo",
     "transcriptionFailedTitle": "Error de transcripción"
   },

@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "बैकग्राउंड में डाउनलोड हो रहा है। पूरा होने पर ज़ोर से पढ़ना काम करेगा।",
     "voiceDownloadFailedTitle": "आवाज़ डाउनलोड विफल",
     "voiceDownloadFailed": "पढ़ने वाली आवाज़ डाउनलोड नहीं हो सकी। अगली बार ज़ोर से पढ़ना इस्तेमाल करने पर फिर कोशिश होगी।",
+    "modelDownloadingTitle": "अभी डाउनलोड हो रहा है",
+    "modelDownloading": "डाउनलोड पूरा होते ही डिक्टेशन काम करेगा।",
     "fileTranscriptionFailedTitle": "फ़ाइल का ट्रांसक्रिप्शन नहीं हो सका",
     "transcriptionFailedTitle": "ट्रांसक्रिप्शन नहीं हो सका"
   },

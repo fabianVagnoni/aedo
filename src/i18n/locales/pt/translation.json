@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "Baixando em segundo plano. A leitura em voz alta funcionará quando terminar.",
     "voiceDownloadFailedTitle": "Falha ao baixar a voz",
     "voiceDownloadFailed": "Não foi possível baixar a voz de leitura. Será tentado novamente na próxima vez que você usar a leitura em voz alta.",
+    "modelDownloadingTitle": "Ainda a transferir",
+    "modelDownloading": "O ditado funciona assim que a transferência terminar.",
     "fileTranscriptionFailedTitle": "Falha na transcrição do arquivo",
     "transcriptionFailedTitle": "Falha na transcrição"
   },

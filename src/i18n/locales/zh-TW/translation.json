@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "正在背景下載。完成後即可使用朗讀。",
     "voiceDownloadFailedTitle": "語音下載失敗",
     "voiceDownloadFailed": "無法下載朗讀語音。下次使用朗讀時會重試。",
+    "modelDownloadingTitle": "仍在下載",
+    "modelDownloading": "下載完成後即可使用聽寫。",
     "fileTranscriptionFailedTitle": "檔案轉錄失敗",
     "transcriptionFailedTitle": "轉錄失敗"
   },

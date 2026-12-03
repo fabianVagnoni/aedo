@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "جارٍ التنزيل في الخلفية. ستعمل القراءة بصوت عالٍ عند الانتهاء.",
     "voiceDownloadFailedTitle": "فشل تنزيل الصوت",
     "voiceDownloadFailed": "تعذر تنزيل صوت القراءة. ستتم المحاولة مرة أخرى في المرة القادمة التي تستخدم فيها القراءة بصوت عالٍ.",
+    "modelDownloadingTitle": "لا يزال التنزيل جارياً",
+    "modelDownloading": "ستعمل الإملاء فور انتهاء التنزيل.",
     "fileTranscriptionFailedTitle": "فشل التفريغ النصي للملف",
     "transcriptionFailedTitle": "فشل التفريغ النصي"
   },

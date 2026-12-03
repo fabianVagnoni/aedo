@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "正在后台下载。完成后即可使用朗读。",
     "voiceDownloadFailedTitle": "语音下载失败",
     "voiceDownloadFailed": "无法下载朗读语音。下次使用朗读时会重试。",
+    "modelDownloadingTitle": "仍在下载",
+    "modelDownloading": "下载完成后即可使用听写。",
     "fileTranscriptionFailedTitle": "文件转录失败",
     "transcriptionFailedTitle": "转录失败"
   },

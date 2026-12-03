@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "पृष्ठभूमिमा डाउनलोड हुँदैछ। सकिएपछि ठूलो स्वरमा पढ्ने काम गर्छ।",
     "voiceDownloadFailedTitle": "आवाज डाउनलोड असफल भयो",
     "voiceDownloadFailed": "पढ्ने आवाज डाउनलोड हुन सकेन। अर्को पटक ठूलो स्वरमा पढ्दा फेरि प्रयास गरिनेछ।",
+    "modelDownloadingTitle": "अझै डाउनलोड हुँदैछ",
+    "modelDownloading": "डाउनलोड सकिनेबित्तिकै डिक्टेसनले काम गर्छ।",
     "fileTranscriptionFailedTitle": "फाइल ट्रान्सक्रिप्सन गर्न सकिएन",
     "transcriptionFailedTitle": "ट्रान्सक्रिप्सन गर्न सकिएन"
   },

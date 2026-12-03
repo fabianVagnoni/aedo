@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "バックグラウンドでダウンロードしています。完了すると読み上げを使えます。",
     "voiceDownloadFailedTitle": "音声のダウンロードに失敗しました",
     "voiceDownloadFailed": "読み上げ音声をダウンロードできませんでした。次に読み上げを使うときに再試行します。",
+    "modelDownloadingTitle": "ダウンロード中",
+    "modelDownloading": "ダウンロードが終わるとすぐに音声入力を使えます。",
     "fileTranscriptionFailedTitle": "ファイルの文字起こしに失敗しました",
     "transcriptionFailedTitle": "文字起こしに失敗しました"
   },

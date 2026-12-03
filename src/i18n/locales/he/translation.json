@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "מוריד ברקע. ההקראה תעבוד בסיום ההורדה.",
     "voiceDownloadFailedTitle": "הורדת הקול נכשלה",
     "voiceDownloadFailed": "לא ניתן היה להוריד את קול ההקראה. ייעשה ניסיון נוסף בפעם הבאה שתשתמשו בהקראה.",
+    "modelDownloadingTitle": "עדיין בהורדה",
+    "modelDownloading": "ההכתבה תעבוד ברגע שההורדה תסתיים.",
     "fileTranscriptionFailedTitle": "תמלול הקובץ נכשל",
     "transcriptionFailedTitle": "התמלול נכשל"
   },

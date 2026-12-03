@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "Download in background. La lettura ad alta voce funzionerà al termine.",
     "voiceDownloadFailedTitle": "Download della voce non riuscito",
     "voiceDownloadFailed": "Non è stato possibile scaricare la voce di lettura. Verrà ritentato la prossima volta che usi la lettura ad alta voce.",
+    "modelDownloadingTitle": "Download in corso",
+    "modelDownloading": "La dettatura funziona appena finisce il download.",
     "fileTranscriptionFailedTitle": "Trascrizione del file non riuscita",
     "transcriptionFailedTitle": "Trascrizione non riuscita"
   },

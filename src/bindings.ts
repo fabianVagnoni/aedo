@@ -1069,6 +1069,14 @@ async dismissOverlayNotice() : Promise<void> {
  */
 async stopReadAloud() : Promise<void> {
     await TAURI_INVOKE("stop_read_aloud");
+},
+/**
+ * Onboarding's read-aloud screen: starts the voice download, or joins the
+ * one running (the app start's, say), and returns where it stands;
+ * `voice-assets-progress` follows it from there.
+ */
+async startVoiceAssetsDownload() : Promise<VoiceAssetsProgress> {
+    return await TAURI_INVOKE("start_voice_assets_download");
 }
 }
 
@@ -1082,7 +1090,8 @@ recordingStateEvent: RecordingStateEvent,
 streamPhaseEvent: StreamPhaseEvent,
 streamTextEvent: StreamTextEvent,
 transcriptionCompleteEvent: TranscriptionCompleteEvent,
-transcriptionJob: TranscriptionJob
+transcriptionJob: TranscriptionJob,
+voiceAssetsProgress: VoiceAssetsProgress
 }>({
 historyUpdatePayload: "history-update-payload",
 noticesChanged: "notices-changed",
@@ -1090,7 +1099,8 @@ recordingStateEvent: "recording-state-event",
 streamPhaseEvent: "stream-phase-event",
 streamTextEvent: "stream-text-event",
 transcriptionCompleteEvent: "transcription-complete-event",
-transcriptionJob: "transcription-job"
+transcriptionJob: "transcription-job",
+voiceAssetsProgress: "voice-assets-progress"
 })
 
 /** user-defined constants **/
@@ -1364,7 +1374,7 @@ detail: string | null }
 /**
  * The frontend maps each code to its text in `src/lib/notices.ts`.
  */
-export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedElevated" | "NoMicrophone" | "MicrophoneSilent" | "MicPermissionDenied" | "RecordingFailed" | "ModelLoadFailed" | "NoModelSelected" | "PostProcessFailed" | "FileTranscriptionFailed" | "FilePostProcessFailed" | "CleanupDownloadFailed" | "CleanupStartFailed" | "CleanupSkipped" | "CleanupDownloading" | "ReadAloudStopped" | "ReadAloudOnCpu" | "ReadAloudFailed" | "ReadAloudNoOutput" | "VoiceDownloading" | "VoiceDownloadFailed"
+export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedElevated" | "NoMicrophone" | "MicrophoneSilent" | "MicPermissionDenied" | "RecordingFailed" | "ModelLoadFailed" | "NoModelSelected" | "PostProcessFailed" | "FileTranscriptionFailed" | "FilePostProcessFailed" | "CleanupDownloadFailed" | "CleanupStartFailed" | "CleanupSkipped" | "CleanupDownloading" | "ReadAloudStopped" | "ReadAloudOnCpu" | "ReadAloudFailed" | "ReadAloudNoOutput" | "VoiceDownloading" | "VoiceDownloadFailed" | "ModelDownloading"
 export type NoticeLevel = 
 /**
  * Nothing came out, or Handy can't do its job.
@@ -1578,6 +1588,13 @@ export type TranscriptionOutcome =
 "failed"
 export type TypingTool = "auto" | "wtype" | "kwtype" | "dotool" | "ydotool" | "xdotool"
 export type VadBackend = "silero" | "earshot"
+/**
+ * Where the voice download stands, for onboarding's inline progress. Sent
+ * as the `voice-assets-progress` event while it runs and when it ends, and
+ * returned by [`start_voice_assets_download`]. Sizes are in bytes.
+ */
+export type VoiceAssetsProgress = { state: VoiceAssetsState; downloaded: number; total: number }
+export type VoiceAssetsState = "downloading" | "ready" | "failed"
 export type WindowsMicrophonePermissionStatus = { supported: boolean; overall_access: PermissionAccess; device_access: PermissionAccess; app_access: PermissionAccess; desktop_app_access: PermissionAccess }
 
 /** tauri-specta globals **/

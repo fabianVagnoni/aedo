@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "Ներբեռնվում է հետին պլանում։ Բարձրաձայն ընթերցումը կաշխատի ավարտից հետո։",
     "voiceDownloadFailedTitle": "Ձայնի ներբեռնումը ձախողվեց",
     "voiceDownloadFailed": "Ընթերցման ձայնը չհաջողվեց ներբեռնել։ Կրկին կփորձվի, երբ հաջորդ անգամ օգտագործեք բարձրաձայն ընթերցումը։",
+    "modelDownloadingTitle": "Դեռ ներբեռնվում է",
+    "modelDownloading": "Թելադրումը կաշխատի ներբեռնումն ավարտվելուն պես։",
     "fileTranscriptionFailedTitle": "Ֆայլի տառադարձումը ձախողվեց",
     "transcriptionFailedTitle": "Տառադարձումը ձախողվեց"
   },

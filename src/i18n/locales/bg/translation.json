@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "Изтегля се във фонов режим. Четенето на глас ще работи, когато приключи.",
     "voiceDownloadFailedTitle": "Изтеглянето на гласа не успя",
     "voiceDownloadFailed": "Гласът за четене не можа да бъде изтеглен. Ще се опита отново следващия път, когато използвате четене на глас.",
+    "modelDownloadingTitle": "Все още се изтегля",
+    "modelDownloading": "Диктуването ще работи веднага щом изтеглянето приключи.",
     "fileTranscriptionFailedTitle": "Неуспешна транскрипция на файла",
     "transcriptionFailedTitle": "Неуспешна транскрипция"
   },

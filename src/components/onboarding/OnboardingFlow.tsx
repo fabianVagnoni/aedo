@@ -22,6 +22,8 @@ import { useOnboardingModels } from "./useOnboardingModels";
 import { useModelStore } from "@/stores/modelStore";
 import { moveScreens } from "./screenTransitions";
 import { downloadPick } from "./downloadPick";
+import { autoPick } from "./autoPick";
+import { modelMatchesLanguage } from "@handy-computer/models";
 import "./screenTransitions.css";
 
 interface OnboardingFlowProps {
@@ -55,29 +57,45 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const currentModel = useModelStore((s) => s.currentModel);
   const selectModel = useModelStore((s) => s.selectModel);
 
-  // Once models load: start from an on-disk model if there is one, or flag a
-  // download interrupted by a quit. Reads the store since reset() runs first.
+  // Once models load, from the first screen: keep a selected model that's on
+  // disk, else download the auto-picked one; or flag a download a quit cut
+  // off. Reads the store since reset() runs first.
   useEffect(() => {
     if (preview || !models.offered.length) return;
-    const { downloadId } = useOnboardingStore.getState();
+    const { downloadId, languages } = useOnboardingStore.getState();
     if (downloadId) {
       const model = models.offered.find((m) => m.id === downloadId);
       if (model && models.downloadState(model).state === "none")
         store.set({ downloadFailed: true });
       return;
     }
-    const onDisk = models.offered.filter(
-      (m) => models.infoFor(m)?.is_downloaded,
-    );
-    if (!onDisk.length) return;
     const selected = models.catalogFor(settings?.selected_model ?? "");
-    const chosen =
-      onDisk.find((m) => m.id === selected?.id) ??
-      onDisk.find((m) => models.picks.some((p) => p.model.id === m.id)) ??
-      onDisk[0];
-    store.set({ downloadId: chosen.id });
+    if (selected && models.infoFor(selected)?.is_downloaded) {
+      store.set({ downloadId: selected.id });
+      return;
+    }
+    const id = autoPick(models, languages);
+    if (id) startModel(id);
     // Decided once the model list is in.
   }, [models.offered.length]);
+
+  // The read-aloud voice downloads from the first screen too (it may already
+  // be, since app start); its screen shows the progress.
+  useEffect(() => {
+    if (preview || osType !== "windows") return;
+    commands.startVoiceAssetsDownload().catch(console.error);
+  }, [preview, osType]);
+
+  /** Welcome's languages may need another model than the one downloading. */
+  const repick = () => {
+    if (preview) return;
+    const { downloadId, languages } = useOnboardingStore.getState();
+    const current = models.offered.find((m) => m.id === downloadId);
+    if (current && languages.every((l) => modelMatchesLanguage(current, l)))
+      return;
+    const id = autoPick(models, languages);
+    if (id) startModel(id);
+  };
 
   // Select the picked model as soon as it's on disk, so Try it can use it.
   const downloaded = models.offered.find((m) => m.id === store.downloadId);
@@ -192,6 +210,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           progress={progress}
           onContinue={() => {
             saveLanguages();
+            repick();
             onward();
           }}
         />

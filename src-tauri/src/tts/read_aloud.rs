@@ -22,11 +22,14 @@ use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 use crate::selection::Selection;
 use log::{debug, info, warn};
 use rodio::MixerDeviceSink;
+use serde::{Deserialize, Serialize};
+use specta::Type;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
+use tauri_specta::Event;
 use tts_rs::engines::kokoro::gpu::{pick_adapter, Adapter};
 
 /// The shortcut binding's id.
@@ -204,9 +207,61 @@ fn should_unload(idle: Duration, in_use: bool, timeout_secs: Option<u64>) -> boo
     crate::cleanup::should_stop(idle, usize::from(in_use), timeout_secs)
 }
 
-/// Whether to start downloading the voice now.
-fn should_download(ready: bool, downloading: bool, since_failure: Option<Duration>) -> bool {
-    !ready && !downloading && since_failure.is_none_or(|since| since >= DOWNLOAD_RETRY_AFTER)
+/// Whether to start downloading the voice now. One onboarding `asked` for
+/// starts even right after a failure: the user is waiting for it.
+fn should_download(
+    ready: bool,
+    downloading: bool,
+    since_failure: Option<Duration>,
+    asked: bool,
+) -> bool {
+    !ready
+        && !downloading
+        && (asked || since_failure.is_none_or(|since| since >= DOWNLOAD_RETRY_AFTER))
+}
+
+/// Whether the voice download raises its notice: not during onboarding,
+/// whose read-aloud screen shows the download inline.
+fn announces_download(onboarding_completed: bool) -> bool {
+    onboarding_completed
+}
+
+/// Where the voice download stands, for onboarding's inline progress. Sent
+/// as the `voice-assets-progress` event while it runs and when it ends, and
+/// returned by [`start_voice_assets_download`]. Sizes are in bytes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, tauri_specta::Event)]
+pub struct VoiceAssetsProgress {
+    pub state: VoiceAssetsState,
+    pub downloaded: u64,
+    pub total: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum VoiceAssetsState {
+    Downloading,
+    Ready,
+    Failed,
+}
+
+/// The progress to report now: ready, the running download's `(done,
+/// total)`, or a download that starts now with `missing` bytes to fetch.
+fn progress_now(ready: bool, running: Option<(u64, u64)>, missing: u64) -> VoiceAssetsProgress {
+    let (state, downloaded, total) = match (ready, running) {
+        (true, _) => (VoiceAssetsState::Ready, 0, 0),
+        (false, Some((done, total))) => (VoiceAssetsState::Downloading, done, total),
+        (false, None) => (VoiceAssetsState::Downloading, 0, missing),
+    };
+    VoiceAssetsProgress {
+        state,
+        downloaded,
+        total,
+    }
+}
+
+/// Whole percent done; progress is sent when it changes.
+fn percent(done: u64, total: u64) -> u64 {
+    (done.min(total) * 100).checked_div(total).unwrap_or(0)
 }
 
 /// One read: the player and the output stream it plays through, which must
@@ -242,6 +297,8 @@ pub struct TtsState {
     epoch: AtomicU64,
     next_id: AtomicU64,
     downloading: AtomicBool,
+    /// The running download's `(done, total)` bytes, over all the assets.
+    progress: Mutex<(u64, u64)>,
     download_failed_at: Mutex<Option<Instant>>,
 }
 
@@ -701,7 +758,7 @@ pub fn on_app_start(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let started = Instant::now();
-        if !assets_ready(&app) && !download(&app).await {
+        if !assets_ready(&app) && !download(&app, false).await {
             return;
         }
         while !preload_may_start(stt_loaded(&app), started.elapsed()) {
@@ -740,21 +797,23 @@ fn watch_idle(app: &AppHandle) {
 fn download_if_wanted(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if download(&app).await {
+        if download(&app, false).await {
             preload(&app).await;
         }
     });
 }
 
-/// Downloads the voice with one notice that carries its size. Returns
-/// whether it is there.
-async fn download(app: &AppHandle) -> bool {
+/// Downloads the voice, single flight, reporting it as `voice-assets-progress`
+/// and (after onboarding) as one notice that carries its size. `asked` (by
+/// onboarding) skips the wait after a failure. Returns whether it is there;
+/// false also for a caller that found one already running.
+async fn download(app: &AppHandle, asked: bool) -> bool {
     let Some(state) = state(app) else {
         return false;
     };
     let since_failure = lock(&state.download_failed_at).map(|at| at.elapsed());
     let downloading = state.downloading.load(Ordering::SeqCst);
-    if !should_download(assets_ready(app), downloading, since_failure) {
+    if !should_download(assets_ready(app), downloading, since_failure, asked) {
         return assets_ready(app);
     }
     // Claimed atomically: a tap during the start's download starts none.
@@ -762,13 +821,38 @@ async fn download(app: &AppHandle) -> bool {
         return false;
     }
     let states: Vec<_> = ASSETS.iter().map(|a| (a, assets::state(app, a))).collect();
-    let bytes = assets::missing_bytes(&states);
-    info!("[read-aloud] downloading the voice ({bytes} bytes) in the background");
-    raise(app, NoticeCode::VoiceDownloading, bytes.to_string());
+    let total = assets::missing_bytes(&states);
+    *lock(&state.progress) = (0, total);
+    info!("[read-aloud] downloading the voice ({total} bytes) in the background");
+    if announces_download(crate::settings::get_settings(app).onboarding_completed) {
+        raise(app, NoticeCode::VoiceDownloading, total.to_string());
+    }
+    let send = |kind, downloaded| {
+        let progress = VoiceAssetsProgress {
+            state: kind,
+            downloaded,
+            total,
+        };
+        if let Err(e) = progress.emit(app) {
+            debug!("[read-aloud] could not send the download's progress: {e}");
+        }
+    };
+    send(VoiceAssetsState::Downloading, 0);
+    let sent_percent = AtomicU64::new(0);
+    // Bytes of the assets this download already fetched.
+    let mut fetched_before = 0;
     let mut result = Ok(());
-    for asset in &ASSETS {
+    for (asset, was) in &states {
+        let on_progress = |done: u64, _: u64| {
+            let downloaded = (fetched_before + done).min(total);
+            *lock(&state.progress) = (downloaded, total);
+            let now = percent(downloaded, total);
+            if sent_percent.swap(now, Ordering::SeqCst) != now {
+                send(VoiceAssetsState::Downloading, downloaded);
+            }
+        };
         let fetched = assets::ensure_with_retry(
-            || assets::ensure(app, asset, |_, _| {}),
+            || assets::ensure(app, asset, on_progress),
             DOWNLOAD_RETRIES,
             DOWNLOAD_BACKOFF,
         )
@@ -777,12 +861,17 @@ async fn download(app: &AppHandle) -> bool {
             result = Err(format!("{}: {e}", asset.id));
             break;
         }
+        if !matches!(was, AssetState::Ready(_)) {
+            fetched_before += asset.size;
+        }
     }
+    let downloaded = lock(&state.progress).0;
     state.downloading.store(false, Ordering::SeqCst);
     match result {
         Ok(()) => {
             info!("[read-aloud] voice downloaded and verified");
             *lock(&state.download_failed_at) = None;
+            send(VoiceAssetsState::Ready, total);
             // Only our own notice: a newer one stays.
             notices::clear_matching(
                 app,
@@ -794,10 +883,43 @@ async fn download(app: &AppHandle) -> bool {
         Err(e) => {
             warn!("[read-aloud] voice download failed: {e}");
             *lock(&state.download_failed_at) = Some(Instant::now());
+            send(VoiceAssetsState::Failed, downloaded);
             raise(app, NoticeCode::VoiceDownloadFailed, e);
             false
         }
     }
+}
+
+/// Onboarding's read-aloud screen: starts the voice download, or joins the
+/// one running (the app start's, say), and returns where it stands;
+/// `voice-assets-progress` follows it from there.
+#[tauri::command]
+#[specta::specta]
+pub fn start_voice_assets_download(app: AppHandle) -> VoiceAssetsProgress {
+    // Read aloud is Windows only (see [`wants_voice`]).
+    let Some(state) = state(&app).filter(|_| cfg!(windows)) else {
+        return VoiceAssetsProgress {
+            state: VoiceAssetsState::Failed,
+            downloaded: 0,
+            total: 0,
+        };
+    };
+    let ready = assets_ready(&app);
+    let running = state
+        .downloading
+        .load(Ordering::SeqCst)
+        .then(|| *lock(&state.progress));
+    let states: Vec<_> = ASSETS.iter().map(|a| (a, assets::state(&app, a))).collect();
+    let now = progress_now(ready, running, assets::missing_bytes(&states));
+    if !ready && running.is_none() {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if download(&app, true).await {
+                preload(&app).await;
+            }
+        });
+    }
+    now
 }
 
 /// Loads the engine in the background, so the first tap doesn't wait for
@@ -1050,11 +1172,62 @@ mod tests {
     #[test]
     fn the_voice_downloads_once_and_waits_after_a_failure() {
         let minute = Duration::from_secs(60);
-        assert!(should_download(false, false, None));
-        assert!(!should_download(true, false, None), "already there");
-        assert!(!should_download(false, true, None), "already running");
-        assert!(!should_download(false, false, Some(minute)));
-        assert!(should_download(false, false, Some(minute * 10)));
+        assert!(should_download(false, false, None, false));
+        assert!(!should_download(true, false, None, false), "already there");
+        assert!(
+            !should_download(false, true, None, false),
+            "already running"
+        );
+        assert!(!should_download(false, false, Some(minute), false));
+        assert!(should_download(false, false, Some(minute * 10), false));
+    }
+
+    #[test]
+    fn a_download_onboarding_asks_for_does_not_wait_after_a_failure() {
+        let minute = Duration::from_secs(60);
+        assert!(should_download(false, false, Some(minute), true));
+        assert!(!should_download(true, false, None, true), "already there");
+        // It joins the one running instead.
+        assert!(!should_download(false, true, None, true), "already running");
+    }
+
+    #[test]
+    fn onboarding_shows_the_voice_download_inline_not_as_a_notice() {
+        assert!(!announces_download(false));
+        assert!(announces_download(true));
+    }
+
+    #[test]
+    fn the_progress_says_where_the_download_stands() {
+        let progress = |state, downloaded, total| VoiceAssetsProgress {
+            state,
+            downloaded,
+            total,
+        };
+        assert_eq!(
+            progress_now(true, None, 0),
+            progress(VoiceAssetsState::Ready, 0, 0)
+        );
+        // Joined: the running download's bytes.
+        assert_eq!(
+            progress_now(false, Some((10, 100)), 100),
+            progress(VoiceAssetsState::Downloading, 10, 100)
+        );
+        // Started now, from nothing.
+        assert_eq!(
+            progress_now(false, None, 394),
+            progress(VoiceAssetsState::Downloading, 0, 394)
+        );
+    }
+
+    #[test]
+    fn progress_is_sent_once_per_percent() {
+        assert_eq!(percent(0, 0), 0);
+        assert_eq!(percent(50, 100), 50);
+        assert_eq!(percent(393, 394), 99);
+        assert_eq!(percent(394, 394), 100);
+        // A resumed asset can briefly report more than the pinned total.
+        assert_eq!(percent(500, 394), 100);
     }
 
     /// The headless read-aloud path, as a tap takes it after the capture:

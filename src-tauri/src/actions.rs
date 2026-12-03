@@ -545,7 +545,13 @@ impl ShortcutAction for TranscribeAction {
         if !tm.is_model_loaded() {
             if selected_model.is_empty() {
                 warn!("Not starting recording: no model is selected");
-                tm.raise_no_model_selected();
+                // Onboarding downloads the first model while the shortcut works.
+                let downloading = app
+                    .state::<Arc<ModelManager>>()
+                    .get_available_models()
+                    .iter()
+                    .any(|m| m.is_downloading);
+                tm.raise_no_model_selected(downloading);
                 return;
             }
             if let Err(e) = app

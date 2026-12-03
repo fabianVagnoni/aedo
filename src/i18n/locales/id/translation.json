@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "Mengunduh di latar belakang. Bacakan berfungsi setelah selesai.",
     "voiceDownloadFailedTitle": "Gagal mengunduh suara",
     "voiceDownloadFailed": "Suara pembaca tidak dapat diunduh. Akan dicoba lagi saat Anda menggunakan bacakan berikutnya.",
+    "modelDownloadingTitle": "Masih mengunduh",
+    "modelDownloading": "Dikte berfungsi begitu unduhan selesai.",
     "fileTranscriptionFailedTitle": "Transkripsi File Gagal",
     "transcriptionFailedTitle": "Transkripsi Gagal"
   },

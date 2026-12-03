@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "Wordt op de achtergrond gedownload. Voorlezen werkt zodra dit klaar is.",
     "voiceDownloadFailedTitle": "Downloaden van stem mislukt",
     "voiceDownloadFailed": "De voorleesstem kon niet worden gedownload. Het wordt opnieuw geprobeerd wanneer je voorlezen weer gebruikt.",
+    "modelDownloadingTitle": "Nog aan het downloaden",
+    "modelDownloading": "Dicteren werkt zodra de download klaar is.",
     "fileTranscriptionFailedTitle": "Transcriptie van bestand mislukt",
     "transcriptionFailedTitle": "Transcriptie mislukt"
   },

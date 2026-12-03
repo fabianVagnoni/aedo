@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "Henter i baggrunden. Oplæsning virker, når det er færdigt.",
     "voiceDownloadFailedTitle": "Kunne ikke hente stemmen",
     "voiceDownloadFailed": "Oplæsningsstemmen kunne ikke hentes. Der prøves igen, næste gang du bruger oplæsning.",
+    "modelDownloadingTitle": "Henter stadig",
+    "modelDownloading": "Diktering virker, så snart overførslen er færdig.",
     "fileTranscriptionFailedTitle": "Transskription af fil mislykkedes",
     "transcriptionFailedTitle": "Transskription mislykkedes"
   },

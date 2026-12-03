@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "Letöltés a háttérben. A felolvasás a letöltés után működik.",
     "voiceDownloadFailedTitle": "A hang letöltése nem sikerült",
     "voiceDownloadFailed": "A felolvasó hangot nem sikerült letölteni. A következő felolvasáskor újra megpróbálja.",
+    "modelDownloadingTitle": "Még letöltés alatt",
+    "modelDownloading": "A diktálás a letöltés végeztével működik.",
     "fileTranscriptionFailedTitle": "A fájl átírása sikertelen",
     "transcriptionFailedTitle": "Az átírás sikertelen"
   },

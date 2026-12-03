@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "Đang tải trong nền. Đọc to sẽ hoạt động khi tải xong.",
     "voiceDownloadFailedTitle": "Tải giọng đọc thất bại",
     "voiceDownloadFailed": "Không tải được giọng đọc. Sẽ thử lại vào lần tới bạn dùng đọc to.",
+    "modelDownloadingTitle": "Vẫn đang tải xuống",
+    "modelDownloading": "Đọc chính tả sẽ hoạt động ngay khi tải xuống xong.",
     "fileTranscriptionFailedTitle": "Phiên âm tệp thất bại",
     "transcriptionFailedTitle": "Phiên âm thất bại"
   },

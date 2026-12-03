@@ -93,10 +93,10 @@
       "progress": "Step {{step}} of {{count}}"
     },
     "welcome": {
-      "title": "Speak instead of typing, in any app",
-      "subtitle": "Pick the languages you will dictate in",
+      "title": "Talk to type. Select text to hear it.",
+      "subtitle": "Pick the languages you speak",
       "languagesLabel": "Languages",
-      "noMatch": "No language matches “{{query}}”. Handy's models cover about 100 languages; more are in settings.",
+      "noMatch": "No language matches “{{query}}”.",
       "appLanguage": "App language",
       "menusIn": "Menus in <b>{{language}}</b>",
       "chinese": {
@@ -108,8 +108,8 @@
       },
       "hint": {
         "pickOne": "Pick at least one language",
-        "weak_one": "{{languages}}: no model hears it well yet",
-        "weak_other": "{{languages}}: no model hears these well yet"
+        "weak_one": "{{languages}}: dictation may make more mistakes",
+        "weak_other": "{{languages}}: dictation may make more mistakes"
       }
     },
     "download": {
@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "Downloading in the background. Read aloud works once it finishes.",
     "voiceDownloadFailedTitle": "Voice Download Failed",
     "voiceDownloadFailed": "The read-aloud voice couldn't be downloaded. It will try again the next time you use read aloud.",
+    "modelDownloadingTitle": "Still Downloading",
+    "modelDownloading": "Dictation works as soon as the download finishes.",
     "fileTranscriptionFailedTitle": "File Transcription Failed",
     "transcriptionFailedTitle": "Transcription Failed"
   },

@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "Завантаження у фоні. Читання вголос запрацює після завантаження.",
     "voiceDownloadFailedTitle": "Не вдалося завантажити голос",
     "voiceDownloadFailed": "Не вдалося завантажити голос для читання. Спроба повториться, коли ви знову скористаєтеся читанням уголос.",
+    "modelDownloadingTitle": "Ще завантажується",
+    "modelDownloading": "Диктування запрацює, щойно завантаження завершиться.",
     "fileTranscriptionFailedTitle": "Помилка транскрипції файлу",
     "transcriptionFailedTitle": "Помилка транскрипції"
   },

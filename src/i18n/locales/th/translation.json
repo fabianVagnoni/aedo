@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "กำลังดาวน์โหลดในเบื้องหลัง การอ่านออกเสียงจะใช้ได้เมื่อเสร็จ",
     "voiceDownloadFailedTitle": "ดาวน์โหลดเสียงไม่สำเร็จ",
     "voiceDownloadFailed": "ดาวน์โหลดเสียงสำหรับอ่านไม่ได้ จะลองใหม่ในครั้งถัดไปที่คุณใช้การอ่านออกเสียง",
+    "modelDownloadingTitle": "ยังดาวน์โหลดอยู่",
+    "modelDownloading": "การพิมพ์ด้วยเสียงจะใช้ได้ทันทีที่ดาวน์โหลดเสร็จ",
     "fileTranscriptionFailedTitle": "ถอดเสียงไฟล์ไม่สำเร็จ",
     "transcriptionFailedTitle": "ถอดเสียงไม่สำเร็จ"
   },

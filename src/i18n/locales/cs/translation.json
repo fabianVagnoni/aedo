@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "Stahuje se na pozadí. Předčítání bude fungovat po dokončení.",
     "voiceDownloadFailedTitle": "Stažení hlasu se nezdařilo",
     "voiceDownloadFailed": "Hlas pro předčítání se nepodařilo stáhnout. Při příštím použití předčítání se to zkusí znovu.",
+    "modelDownloadingTitle": "Stále se stahuje",
+    "modelDownloading": "Diktování bude fungovat, jakmile stahování skončí.",
     "fileTranscriptionFailedTitle": "Přepis souboru selhal",
     "transcriptionFailedTitle": "Přepis selhal"
   },

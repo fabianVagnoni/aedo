@@ -156,7 +156,7 @@ interface TryItProps {
   model: CatalogModel | undefined;
   /** The model is on disk. */
   ready: boolean;
-  /** Download status, shown in All set's panel while in progress. */
+  /** Download status, in the footer (and All set's panel) until ready. */
   download: React.ReactNode;
   /** A take was too slow: go pick a faster model. */
   onChangeModel: () => void;
@@ -497,6 +497,9 @@ export const TryIt: React.FC<TryItProps> = ({
     ) : (
       t("onboarding.done.hint")
     )
+  ) : !ready ? (
+    // The shortcut says so too, until the model is on disk.
+    download
   ) : !anyDone && os === "linux" ? (
     <LinuxGuide i18nKey="onboarding.linux.tryIt" />
   ) : (

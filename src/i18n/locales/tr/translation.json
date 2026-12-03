@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "Arka planda indiriliyor. Sesli okuma bittiğinde çalışır.",
     "voiceDownloadFailedTitle": "Ses indirilemedi",
     "voiceDownloadFailed": "Sesli okuma sesi indirilemedi. Sesli okumayı bir dahaki kullanışınızda yeniden denenecek.",
+    "modelDownloadingTitle": "Hâlâ indiriliyor",
+    "modelDownloading": "Dikte, indirme biter bitmez çalışır.",
     "fileTranscriptionFailedTitle": "Dosya transkripsiyonu başarısız oldu",
     "transcriptionFailedTitle": "Transkripsiyon başarısız oldu"
   },

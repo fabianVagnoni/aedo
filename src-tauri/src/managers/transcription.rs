@@ -687,7 +687,11 @@ impl TranscriptionManager {
         );
         // Only this code: the source's other notices aren't about the model.
         for source in [NoticeSource::Dictation, NoticeSource::Model] {
-            for code in [NoticeCode::ModelLoadFailed, NoticeCode::NoModelSelected] {
+            for code in [
+                NoticeCode::ModelLoadFailed,
+                NoticeCode::NoModelSelected,
+                NoticeCode::ModelDownloading,
+            ] {
                 notices::clear_matching(&self.app_handle, source, Some(code));
             }
         }
@@ -756,11 +760,12 @@ impl TranscriptionManager {
         self.raise_dictation_notice(notice);
     }
 
-    /// The selection is empty (its files were gone at startup), so there is
-    /// nothing to load. Ends when a model next loads.
-    pub fn raise_no_model_selected(&self) {
+    /// The selection is empty (its files were gone at startup, or the first
+    /// model is still downloading), so there is nothing to load. Ends when a
+    /// model next loads.
+    pub fn raise_no_model_selected(&self, downloading: bool) {
         self.raise_dictation_notice(Notice::new(
-            NoticeCode::NoModelSelected,
+            notices::no_model_code(downloading),
             NoticeSource::Dictation,
         ));
     }

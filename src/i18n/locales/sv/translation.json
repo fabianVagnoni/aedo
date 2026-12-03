@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "Laddar ned i bakgrunden. Uppläsning fungerar när det är klart.",
     "voiceDownloadFailedTitle": "Nedladdningen av rösten misslyckades",
     "voiceDownloadFailed": "Uppläsningsrösten kunde inte laddas ned. Ett nytt försök görs nästa gång du använder uppläsning.",
+    "modelDownloadingTitle": "Laddar fortfarande ned",
+    "modelDownloading": "Diktering fungerar så snart nedladdningen är klar.",
     "fileTranscriptionFailedTitle": "Transkriptionen av filen misslyckades",
     "transcriptionFailedTitle": "Transkriptionen misslyckades"
   },

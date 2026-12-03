@@ -66,6 +66,7 @@ pub enum NoticeCode {
     ReadAloudNoOutput,
     VoiceDownloading,
     VoiceDownloadFailed,
+    ModelDownloading,
 }
 
 impl NoticeCode {
@@ -80,6 +81,7 @@ impl NoticeCode {
             | Self::RecordingFailed
             | Self::ModelLoadFailed
             | Self::NoModelSelected
+            | Self::ModelDownloading
             | Self::FileTranscriptionFailed => NoticeLevel::Error,
             // Dictation still pastes, just without cleanup.
             Self::PostProcessFailed
@@ -125,7 +127,19 @@ impl NoticeCode {
             Self::ReadAloudNoOutput => &strings.read_aloud_no_output_title,
             Self::VoiceDownloading => &strings.voice_downloading_title,
             Self::VoiceDownloadFailed => &strings.voice_download_failed_title,
+            Self::ModelDownloading => &strings.model_downloading_title,
         }
+    }
+}
+
+/// Why a dictation found no model to load: the first one is still downloading
+/// (onboarding starts it before the user can press the shortcut), or none is
+/// selected.
+pub fn no_model_code(downloading: bool) -> NoticeCode {
+    if downloading {
+        NoticeCode::ModelDownloading
+    } else {
+        NoticeCode::NoModelSelected
     }
 }
 
@@ -304,6 +318,15 @@ mod tests {
     #[test]
     fn no_model_selected_is_an_error() {
         assert_eq!(NoticeCode::NoModelSelected.level(), NoticeLevel::Error);
+    }
+
+    /// Review focus 4: the shortcut pressed before the first model is on
+    /// disk says it is still downloading, not that none is selected.
+    #[test]
+    fn a_dictation_before_the_model_downloads_says_so() {
+        assert_eq!(no_model_code(true), NoticeCode::ModelDownloading);
+        assert_eq!(no_model_code(false), NoticeCode::NoModelSelected);
+        assert_eq!(NoticeCode::ModelDownloading.level(), NoticeLevel::Error);
     }
 
     #[test]

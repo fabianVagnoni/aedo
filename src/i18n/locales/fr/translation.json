@@ -987,6 +987,8 @@
     "voiceDownloadingUnknownSize": "Téléchargement en arrière-plan. La lecture vocale fonctionnera une fois terminé.",
     "voiceDownloadFailedTitle": "Échec du téléchargement de la voix",
     "voiceDownloadFailed": "La voix de lecture n'a pas pu être téléchargée. Une nouvelle tentative aura lieu la prochaine fois que vous utiliserez la lecture vocale.",
+    "modelDownloadingTitle": "Téléchargement en cours",
+    "modelDownloading": "La dictée fonctionnera dès la fin du téléchargement.",
     "fileTranscriptionFailedTitle": "Échec de la transcription du fichier",
     "transcriptionFailedTitle": "Échec de la transcription"
   },
