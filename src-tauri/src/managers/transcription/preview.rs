@@ -7,7 +7,7 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use log::debug;
-use transcribe_cpp::RunOptions;
+use transcribe_cpp::{RunOptions, Transcript, Word};
 
 use super::chunked::ChunkSetup;
 use super::{StreamCmd, TranscriptionManager};
@@ -20,6 +20,18 @@ pub(super) const PREVIEW_INTERVAL: Duration = Duration::from_millis(400);
 
 /// A shorter tail isn't worth a decode.
 const MIN_TAIL_SAMPLES: usize = 16_000 / 2;
+
+/// A longer tail is cut at a pause: decode time grows with the tail (about
+/// 10 ms per second of audio) and must stay well inside the interval
+/// (docs/benchmarks/stt.md, "Task 5 tail-decode budget").
+const MAX_TAIL_SAMPLES: usize = 8 * 16_000;
+
+/// With no pause to cut at, a tail this long keeps only its last
+/// [`MAX_TAIL_SAMPLES`].
+const HARD_TAIL_SAMPLES: usize = 12 * 16_000;
+
+/// A gap between two words at least this long is a pause.
+const PAUSE_MS: i64 = 200;
 
 /// When the next tail decode may start: `interval` after the last one
 /// finished, and never while one is running, so a decode slower than the
@@ -92,9 +104,23 @@ pub(super) fn coalesce_feeds(rx: &Receiver<StreamCmd>) -> impl Iterator<Item = S
 pub(super) type PreviewSink = Box<dyn FnMut(&str, &str) + Send>;
 
 /// The text a chunked decode shows while recording.
+///
+/// Below 45 s nothing is cut into chunks, so the tail would be the whole
+/// utterance and its decode would grow with it. Instead the preview settles
+/// what two decodes in a row agree on (LocalAgreement-2): once the tail
+/// passes [`MAX_TAIL_SAMPLES`], it is cut at a pause inside the agreed
+/// words, their text is shown as settled, and later decodes start at the
+/// cut. The final text never uses any of this.
 pub(super) struct ChunkPreview {
     /// Each decoded chunk's text, in order.
     committed: Vec<String>,
+    /// Text the preview settled since the last chunk, in order.
+    settled: Vec<String>,
+    /// Where the tail starts in the audio after the last chunk, in samples:
+    /// the audio before it is settled.
+    offset: usize,
+    /// The words of the last decode of the tail from `offset`.
+    previous: Vec<Word>,
     sink: PreviewSink,
     clock: PreviewClock,
     /// What tail decodes run with before the first chunk resolves the
@@ -106,73 +132,160 @@ impl ChunkPreview {
     pub(super) fn new(sink: PreviewSink) -> Self {
         Self {
             committed: Vec::new(),
+            settled: Vec::new(),
+            offset: 0,
+            previous: Vec::new(),
             sink,
             clock: PreviewClock::new(PREVIEW_INTERVAL),
             run_options: None,
         }
     }
 
-    /// A chunk was decoded: its text is settled. Shows it with nothing
-    /// tentative, since the audio after its cut is not decoded yet.
+    /// A chunk was decoded: its text is settled, in place of what the
+    /// preview settled before its cut. Shows it with nothing tentative,
+    /// since the audio after its cut is not decoded yet.
     pub(super) fn commit(&mut self, text: &str) {
         self.committed.push(text.to_string());
-        let (committed, _) = assemble(&self.committed, "");
-        (self.sink)(&committed, "");
+        self.settled.clear();
+        self.offset = 0;
+        self.previous.clear();
+        self.show("");
     }
 
-    /// Decodes `tail`, the audio after the last cut, as tentative text when
-    /// it is due, with the decode's `setup` once resolved. It runs on the
-    /// recording's thread, so a key release waits for it to finish: it is
-    /// never cancelled (that kills the worker), and the final text doesn't
-    /// use it.
+    /// Decodes the tail as tentative text when it is due, with the decode's
+    /// `setup` once resolved. It runs on the recording's thread, so a key
+    /// release waits for it to finish: it is never cancelled (that kills the
+    /// worker), and the final text doesn't use it.
     pub(super) fn tick(
         &mut self,
         tm: &TranscriptionManager,
         mark: CancelMark,
         setup: &ChunkSetup,
         model_id: &str,
-        tail: &[f32],
+        pending: &[f32],
     ) {
-        if !self.tail_due(Instant::now(), tail.len()) {
+        self.step(Instant::now(), pending, |tail, cached| {
+            let run_options = match setup {
+                ChunkSetup::Ready(setup) => setup.run_options.clone(),
+                // The first chunk picks the final text's language; until
+                // then the preview picks its own, once.
+                ChunkSetup::Pending(pending) => cached
+                    .get_or_insert_with(|| {
+                        let (info, settings, plan) =
+                            (&pending.info, &pending.settings, &pending.plan);
+                        tm.setup_for(info, settings, plan, &tail).run_options
+                    })
+                    .clone(),
+            };
+            tm.run_batch(mark, tail, &run_options, model_id)
+                .inspect_err(|e| debug!("Preview tail decode stopped: {}", e))
+                .ok()
+        });
+    }
+
+    /// One preview tick over `pending`, the audio after the last chunk: when
+    /// due, decodes the tail with `decode` and shows it. `decode` gets the
+    /// tail and the run options it cached, and returns `None` if it failed.
+    pub(super) fn step(
+        &mut self,
+        now: Instant,
+        pending: &[f32],
+        decode: impl FnOnce(Vec<f32>, &mut Option<RunOptions>) -> Option<Transcript>,
+    ) {
+        let tail = &pending[self.offset.min(pending.len())..];
+        if tail.len() < MIN_TAIL_SAMPLES || !self.clock.due(now) {
             return;
         }
-        let run_options = match setup {
-            ChunkSetup::Ready(setup) => setup.run_options.clone(),
-            // The first chunk picks the final text's language; until then
-            // the preview picks its own.
-            ChunkSetup::Pending(pending) => self.run_options(|| {
-                tm.setup_for(&pending.info, &pending.settings, &pending.plan, tail)
-                    .run_options
-            }),
-        };
-        let decoded = tm.run_batch(mark, tail.to_vec(), &run_options, model_id);
-        if let Err(e) = &decoded {
-            debug!("Preview tail decode stopped: {}", e);
-        }
-        self.show_tail(decoded.ok().map(|t| t.text).as_deref());
-    }
-
-    /// Whether to decode the `tail_samples` after the last cut now. `true`
-    /// must be followed by [`show_tail`](Self::show_tail).
-    pub(super) fn tail_due(&mut self, now: Instant, tail_samples: usize) -> bool {
-        tail_samples >= MIN_TAIL_SAMPLES && self.clock.due(now)
-    }
-
-    /// Shows the tail's decoded text as tentative; `None` if its decode
-    /// failed.
-    pub(super) fn show_tail(&mut self, text: Option<&str>) {
+        let decoded = decode(tail.to_vec(), &mut self.run_options);
         self.clock.done();
-        if let Some(text) = text {
-            let (committed, tentative) = assemble(&self.committed, text);
-            (self.sink)(&committed, &tentative);
+        if let Some(transcript) = decoded {
+            let tentative = self.settle(transcript, tail.len());
+            self.show(&tentative);
         }
     }
 
-    /// The run options tail decodes use until the decode's own setup is
-    /// resolved: `resolve`d once, so the language is picked once.
-    pub(super) fn run_options(&mut self, resolve: impl FnOnce() -> RunOptions) -> RunOptions {
-        self.run_options.get_or_insert_with(resolve).clone()
+    /// Settles what can be settled of a decode of the `tail_samples` from
+    /// `offset`, and returns the rest: the tentative text.
+    fn settle(&mut self, transcript: Transcript, tail_samples: usize) -> String {
+        let words = transcript.words;
+        let agreed = words
+            .iter()
+            .zip(&self.previous)
+            .take_while(|(word, before)| same_word(word, before))
+            .count();
+        let tail_ms = (tail_samples / 16) as i64;
+        let cut = if tail_samples <= MAX_TAIL_SAMPLES {
+            None
+        } else if let Some(cut) = pause_cut(&words, agreed) {
+            Some(cut)
+        } else if tail_samples > HARD_TAIL_SAMPLES {
+            let keep_from_ms = tail_ms - (MAX_TAIL_SAMPLES / 16) as i64;
+            // Without word times, all of it: the next tail starts after it.
+            Some(window_cut(&words, keep_from_ms).unwrap_or((words.len(), tail_ms)))
+        } else {
+            None
+        };
+        let Some((settled, at_ms)) = cut else {
+            self.previous = words;
+            return transcript.text;
+        };
+        let text = if words.is_empty() {
+            transcript.text
+        } else {
+            join_words(&words[..settled])
+        };
+        self.settled.push(text);
+        self.offset += (at_ms.clamp(0, tail_ms) * 16) as usize;
+        // The rest is what the next decode, from the cut, starts with.
+        self.previous = words[settled..].to_vec();
+        join_words(&self.previous)
     }
+
+    fn show(&mut self, tentative: &str) {
+        let shown = [self.committed.as_slice(), self.settled.as_slice()].concat();
+        let (committed, tentative) = assemble(&shown, tentative);
+        (self.sink)(&committed, &tentative);
+    }
+}
+
+/// Two decodes' words are the same word: case and punctuation aside, since
+/// a decode ends its last word with a full stop.
+fn same_word(a: &Word, b: &Word) -> bool {
+    let bare = |w: &Word| -> String {
+        w.text
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    bare(a) == bare(b)
+}
+
+/// The latest pause after one of the first `agreed` words with a word after
+/// it: how many words come before it, and its middle in ms.
+fn pause_cut(words: &[Word], agreed: usize) -> Option<(usize, i64)> {
+    (1..=agreed.min(words.len().saturating_sub(1)))
+        .rev()
+        .find(|&i| words[i].t0_ms - words[i - 1].t1_ms >= PAUSE_MS)
+        .map(|i| (i, (words[i - 1].t1_ms + words[i].t0_ms) / 2))
+}
+
+/// The last gap between words at or before `from_ms`: how many words come
+/// before it, and its middle in ms. With every word after `from_ms`, the
+/// wordless audio before it.
+fn window_cut(words: &[Word], from_ms: i64) -> Option<(usize, i64)> {
+    match (1..words.len()).rev().find(|&i| words[i].t0_ms <= from_ms) {
+        Some(i) => Some((i, (words[i - 1].t1_ms + words[i].t0_ms) / 2)),
+        None => words
+            .first()
+            .filter(|first| first.t0_ms > from_ms)
+            .map(|_| (0, from_ms)),
+    }
+}
+
+fn join_words(words: &[Word]) -> String {
+    let texts: Vec<&str> = words.iter().map(|w| w.text.trim()).collect();
+    texts.join(" ")
 }
 
 /// The preview's `(committed, tentative)` text: the committed chunks joined
@@ -279,20 +392,65 @@ mod tests {
         assert_eq!(got, vec![Some(vec![1.0, 2.0, 3.0]), None, Some(vec![4.0])]);
     }
 
+    const SECOND: usize = 16_000;
+
+    fn word(text: &str, t0_ms: i64, t1_ms: i64) -> Word {
+        Word {
+            text: text.to_string(),
+            t0_ms,
+            t1_ms,
+            ..Word::default()
+        }
+    }
+
+    fn transcript(words: &[Word]) -> Transcript {
+        let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+        Transcript {
+            text: texts.join(" "),
+            words: words.to_vec(),
+            ..Transcript::default()
+        }
+    }
+
+    /// Steps the preview over `samples` of audio with a decode that
+    /// returns `decoded`, each step a second after the last so it is due.
+    /// Returns the length of the tail it was given, if it decoded.
+    fn step(
+        preview: &mut ChunkPreview,
+        samples: usize,
+        decoded: Option<Transcript>,
+    ) -> Option<usize> {
+        let mut given = None;
+        preview.step(
+            Instant::now() + Duration::from_secs(1),
+            &vec![0.0; samples],
+            |tail, _| {
+                given = Some(tail.len());
+                decoded
+            },
+        );
+        given
+    }
+
     #[test]
     fn a_tail_under_half_a_second_is_not_decoded() {
         let (mut preview, _) = recording();
-        let t0 = Instant::now();
-        assert!(!preview.tail_due(t0, MIN_TAIL_SAMPLES - 1));
-        assert!(preview.tail_due(t0, MIN_TAIL_SAMPLES));
+        assert_eq!(step(&mut preview, MIN_TAIL_SAMPLES - 1, None), None);
+        assert_eq!(
+            step(&mut preview, MIN_TAIL_SAMPLES, None),
+            Some(MIN_TAIL_SAMPLES)
+        );
     }
 
     #[test]
     fn a_tail_is_shown_as_tentative_after_the_committed_text() {
         let (mut preview, shown) = recording();
         preview.commit("Hello there.");
-        assert!(preview.tail_due(Instant::now(), MIN_TAIL_SAMPLES));
-        preview.show_tail(Some(" How are "));
+        let decoded = Transcript {
+            text: " How are ".to_string(),
+            ..Transcript::default()
+        };
+        step(&mut preview, SECOND, Some(decoded));
         assert_eq!(
             shown.lock().unwrap().last(),
             Some(&pair("Hello there.", "How are"))
@@ -302,25 +460,160 @@ mod tests {
     #[test]
     fn a_failed_tail_shows_nothing_and_frees_the_clock() {
         let (mut preview, shown) = recording();
-        let t0 = Instant::now();
-        assert!(preview.tail_due(t0, MIN_TAIL_SAMPLES));
-        preview.show_tail(None);
+        assert!(step(&mut preview, SECOND, None).is_some());
         assert!(shown.lock().unwrap().is_empty());
-        let after = Instant::now();
-        assert!(preview.tail_due(after + PREVIEW_INTERVAL, MIN_TAIL_SAMPLES));
+        assert!(step(&mut preview, SECOND, None).is_some());
     }
 
     #[test]
     fn tail_run_options_are_resolved_once() {
         let (mut preview, _) = recording();
         let mut resolved = 0;
-        for _ in 0..3 {
-            preview.run_options(|| {
-                resolved += 1;
-                RunOptions::default()
+        for k in 1..=3 {
+            let now = Instant::now() + Duration::from_secs(k);
+            preview.step(now, &vec![0.0; SECOND], |_, cached| {
+                cached.get_or_insert_with(|| {
+                    resolved += 1;
+                    RunOptions::default()
+                });
+                None
             });
         }
         assert_eq!(resolved, 1);
+    }
+
+    /// "Hello there." then a 400 ms pause, then "How are you".
+    fn hello() -> Vec<Word> {
+        vec![
+            word("Hello", 0, 400),
+            word("there.", 450, 900),
+            word("How", 1300, 1500),
+            word("are", 1550, 1700),
+            word("you", 1750, 1900),
+        ]
+    }
+
+    #[test]
+    fn a_tail_over_8_s_is_cut_at_a_pause_two_decodes_agree_on() {
+        let (mut preview, shown) = recording();
+        let mut first = hello();
+        first[4] = word("you?", 1750, 1900);
+        step(&mut preview, 9 * SECOND, Some(transcript(&first)));
+        assert_eq!(
+            shown.lock().unwrap().last(),
+            Some(&pair("", "Hello there. How are you?"))
+        );
+        step(&mut preview, 9 * SECOND + 8_000, Some(transcript(&hello())));
+        assert_eq!(
+            shown.lock().unwrap().last(),
+            Some(&pair("Hello there.", "How are you"))
+        );
+        // The cut is mid-pause, at 1100 ms: later decodes start there.
+        assert_eq!(
+            step(&mut preview, 10 * SECOND, None),
+            Some(10 * SECOND - 17_600)
+        );
+    }
+
+    #[test]
+    fn a_tail_under_8_s_is_not_cut() {
+        let (mut preview, shown) = recording();
+        step(&mut preview, 7 * SECOND, Some(transcript(&hello())));
+        step(&mut preview, 8 * SECOND, Some(transcript(&hello())));
+        assert_eq!(
+            shown.lock().unwrap().last(),
+            Some(&pair("", "Hello there. How are you"))
+        );
+        assert_eq!(step(&mut preview, 8 * SECOND, None), Some(8 * SECOND));
+    }
+
+    #[test]
+    fn decodes_that_disagree_settle_nothing() {
+        let (mut preview, shown) = recording();
+        let mut first = hello();
+        first[0] = word("Yellow", 0, 400);
+        step(&mut preview, 9 * SECOND, Some(transcript(&first)));
+        step(&mut preview, 9 * SECOND, Some(transcript(&hello())));
+        assert_eq!(
+            shown.lock().unwrap().last(),
+            Some(&pair("", "Hello there. How are you"))
+        );
+    }
+
+    /// Words every 500 ms with no pause between them, over `secs` seconds.
+    fn unpaused(secs: i64) -> Vec<Word> {
+        (0..secs * 2)
+            .map(|i| word(&format!("w{i}"), i * 500, i * 500 + 480))
+            .collect()
+    }
+
+    #[test]
+    fn with_no_pause_a_tail_over_12_s_keeps_its_last_8_s() {
+        let (mut preview, shown) = recording();
+        step(&mut preview, 13 * SECOND, Some(transcript(&unpaused(13))));
+        // Words starting before 5 s (13 s - 8 s) are settled.
+        let (settled, tentative) = shown.lock().unwrap().last().cloned().unwrap();
+        assert!(
+            settled.starts_with("w0 w1 ") && settled.ends_with(" w9"),
+            "{settled}"
+        );
+        assert!(tentative.starts_with("w10 "), "{tentative}");
+        // The cut is mid-gap between w9 (ends 4980 ms) and w10 (5000 ms).
+        assert_eq!(
+            step(&mut preview, 13 * SECOND, None),
+            Some(13 * SECOND - 79_840)
+        );
+    }
+
+    #[test]
+    fn with_no_pause_a_tail_of_8_to_12_s_waits() {
+        let (mut preview, shown) = recording();
+        step(&mut preview, 11 * SECOND, Some(transcript(&unpaused(11))));
+        step(&mut preview, 11 * SECOND, Some(transcript(&unpaused(11))));
+        assert_eq!(shown.lock().unwrap().last().unwrap().0, "");
+    }
+
+    #[test]
+    fn with_no_pause_a_long_silence_before_the_words_is_dropped() {
+        let (mut preview, shown) = recording();
+        let late: Vec<Word> = unpaused(3)
+            .into_iter()
+            .map(|w| word(&w.text, w.t0_ms + 10_000, w.t1_ms + 10_000))
+            .collect();
+        step(&mut preview, 13 * SECOND, Some(transcript(&late)));
+        assert_eq!(shown.lock().unwrap().last().unwrap().0, "");
+        // Cut at 5 s (13 s - 8 s): nothing is said before it.
+        assert_eq!(step(&mut preview, 13 * SECOND, None), Some(8 * SECOND));
+    }
+
+    #[test]
+    fn without_word_times_a_tail_over_12_s_is_settled_whole() {
+        let (mut preview, shown) = recording();
+        let decoded = Transcript {
+            text: "No word times.".to_string(),
+            ..Transcript::default()
+        };
+        step(&mut preview, 13 * SECOND, Some(decoded));
+        assert_eq!(
+            shown.lock().unwrap().last(),
+            Some(&pair("No word times.", ""))
+        );
+        assert_eq!(step(&mut preview, 13 * SECOND + SECOND, None), Some(SECOND));
+    }
+
+    #[test]
+    fn a_chunk_replaces_what_the_preview_settled() {
+        let (mut preview, shown) = recording();
+        step(&mut preview, 9 * SECOND, Some(transcript(&hello())));
+        step(&mut preview, 9 * SECOND, Some(transcript(&hello())));
+        assert_eq!(shown.lock().unwrap().last().unwrap().0, "Hello there.");
+        preview.commit("Hello there. How are you?");
+        assert_eq!(
+            shown.lock().unwrap().last(),
+            Some(&pair("Hello there. How are you?", ""))
+        );
+        // The tail starts at the chunk's cut again.
+        assert_eq!(step(&mut preview, 2 * SECOND, None), Some(2 * SECOND));
     }
 
     #[test]
@@ -352,18 +645,19 @@ mod tests {
         );
     }
 
-    /// On-device (spec §5.8): a WAV fed at real-time pace in 30 ms frames,
-    /// over a channel to a worker thread as the recorder feeds the live
-    /// worker, through the chunker and this preview on the real engine, on
-    /// the discrete GPU as Auto picks it. Prints every emit, the refresh
-    /// intervals, and release (the last frame) to final text. Mirrors
-    /// `ChunkedDecode::push`/`finish` and [`ChunkPreview::tick`], which need
-    /// the app; tail decodes use default run options. Run `n` starts with
-    /// `(n - 1) * 50` ms of silence, so the release lands at a different point
-    /// of the preview cycle each run.
+    /// On-device (spec §5.8): WAVs fed at real-time pace in 30 ms frames,
+    /// over a channel to a worker loop as the recorder feeds the live worker
+    /// (merged by [`coalesce_feeds`]), through the chunker and
+    /// [`ChunkPreview::step`] on the real engine, on the discrete GPU as Auto
+    /// picks it. Prints every emit, the refresh intervals, and release (the
+    /// last frame) to final text. The chunk glue mirrors `ChunkedDecode`,
+    /// which needs the app; decodes use default run options. Run `n` starts
+    /// with `(n - 1) * 50` ms of silence, so the release lands at a different
+    /// point of the preview cycle each run.
     ///
     /// `HANDY_TRANSCRIBE_WORKER_EXE=target/debug/handy HANDY_TEST_MODEL=<gguf>
-    ///  [HANDY_TEST_WAV=<wav>, default en_long] [HANDY_PREVIEW_RUNS=10]
+    ///  [HANDY_TEST_WAV=<wav>[;<wav>...], joined with 0.3 s of silence; default
+    ///  en_long] [HANDY_PREVIEW_RUNS=10]
     ///  cargo test --lib live_preview_on_device -- --ignored --nocapture`
     #[test]
     #[ignore]
@@ -376,10 +670,6 @@ mod tests {
         use std::thread;
         use transcribe_cpp::Backend;
 
-        enum Cmd {
-            Feed(Vec<f32>),
-            Release(Instant),
-        }
         const FRAME: usize = 480;
         fn pct(values: &[f64], p: f64) -> f64 {
             if values.is_empty() {
@@ -393,40 +683,47 @@ mod tests {
             d.as_secs_f64() * 1000.0
         }
 
-        let path = |name: &str| std::env::var_os(name).map(PathBuf::from);
-        let wav = path("HANDY_TEST_WAV").unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/speech/en_long.wav")
+        let wavs = std::env::var("HANDY_TEST_WAV").unwrap_or_else(|_| {
+            format!(
+                "{}/tests/fixtures/speech/en_long.wav",
+                env!("CARGO_MANIFEST_DIR")
+            )
         });
+        let mut pcm = Vec::new();
+        for wav in wavs.split(';') {
+            if !pcm.is_empty() {
+                pcm.extend(std::iter::repeat_n(0.0, 3 * SECOND / 10));
+            }
+            pcm.extend(crate::audio_toolkit::read_wav_samples(wav).expect("read wav"));
+        }
         let runs: usize = std::env::var("HANDY_PREVIEW_RUNS")
             .ok()
             .and_then(|runs| runs.parse().ok())
             .unwrap_or(10);
-        let pcm = crate::audio_toolkit::read_wav_samples(&wav).expect("read wav");
 
         let engine = EngineSupervisor::new(true);
         let key = preferred_gpu_key(&engine.devices().expect("devices")).expect("a discrete GPU");
+        let model = std::env::var_os("HANDY_TEST_MODEL").expect("set HANDY_TEST_MODEL");
         let info = engine
             .load(LoadSpec {
-                path: path("HANDY_TEST_MODEL").expect("set HANDY_TEST_MODEL"),
+                path: PathBuf::from(model),
                 backend: Backend::Auto,
                 device: DeviceSelector::Key(key),
             })
             .expect("load");
         // The app warms the model up once after it loads.
         engine
-            .transcribe(pcm[..16_000].to_vec(), RunOptions::default())
+            .transcribe(pcm[..SECOND].to_vec(), RunOptions::default())
             .expect("warm-up");
         println!(
-            "{} ({:.2} s) on {} [{}], {} runs",
-            wav.display(),
-            pcm.len() as f64 / 16_000.0,
+            "{wavs} ({:.2} s) on {} [{}], {runs} runs",
+            pcm.len() as f64 / SECOND as f64,
             info.device,
             info.backend,
-            runs
         );
 
         let (mut refresh, mut releases, mut waits, mut finals) = (vec![], vec![], vec![], vec![]);
-        let mut tail_ms = vec![];
+        let (mut tail_ms, mut longest_tails) = (vec![], vec![]);
         for run in 1..=runs {
             let shown: Arc<Mutex<Vec<(Instant, String, String)>>> = Arc::default();
             let sink = Arc::clone(&shown);
@@ -436,73 +733,67 @@ mod tests {
             }));
             let mut chunker = Chunker::new(Box::new(|| anyhow::bail!("no VAD in this test")));
             let mark = engine.cancel_mark();
+            let decode = |pcm: Vec<f32>| engine.transcribe_since(mark, pcm, RunOptions::default());
             let mut texts: Vec<String> = Vec::new();
-            let decode = |pcm: Vec<f32>| {
-                engine
-                    .transcribe_since(mark, pcm, RunOptions::default())
-                    .map(|t| t.text)
-            };
 
             let (tx, rx) = mpsc::channel();
             let mut frames = vec![0.0; (run - 1) * 800];
             frames.extend_from_slice(&pcm);
+            let released: Arc<Mutex<Option<Instant>>> = Arc::default();
+            let release = Arc::clone(&released);
             let start = Instant::now();
             let feeder = thread::spawn(move || {
                 for (i, frame) in frames.chunks(FRAME).enumerate() {
                     // A frame arrives once it has been recorded.
                     let at = start + Duration::from_secs_f64(((i + 1) * FRAME) as f64 / 16_000.0);
                     thread::sleep(at.saturating_duration_since(Instant::now()));
-                    tx.send(Cmd::Feed(frame.to_vec())).unwrap();
+                    tx.send(StreamCmd::Feed(frame.to_vec())).unwrap();
                 }
-                tx.send(Cmd::Release(Instant::now())).unwrap();
+                *release.lock().unwrap() = Some(Instant::now());
+                let (reply, _) = mpsc::channel();
+                tx.send(StreamCmd::Finalize { reply, samples: 0 }).unwrap();
             });
 
-            let mut tails = vec![];
-            let (released, picked_up, done, text) = loop {
-                match rx.recv().expect("feeder ended") {
-                    Cmd::Feed(frame) => {
+            let mut tails: Vec<(f64, Duration, usize)> = vec![];
+            let mut ended = None;
+            for cmd in coalesce_feeds(&rx) {
+                match cmd {
+                    StreamCmd::Feed(frame) => {
                         for chunk in chunker.push(frame) {
-                            let text = decode(chunk).expect("chunk");
+                            let text = decode(chunk).expect("chunk").text;
                             preview.commit(&text);
                             texts.push(text);
                         }
-                        let tail = chunker.pending();
-                        if preview.tail_due(Instant::now(), tail.len()) {
-                            let began = Instant::now();
-                            let decoded = decode(tail.to_vec());
-                            tails.push((tail.len() as f64 / 16_000.0, began.elapsed()));
-                            preview.show_tail(decoded.ok().as_deref());
-                        }
+                        preview.step(Instant::now(), chunker.pending(), |tail, _| {
+                            let (secs, began) = (tail.len() as f64 / 16_000.0, Instant::now());
+                            let decoded = decode(tail).ok();
+                            let words = decoded.as_ref().map_or(0, |t| t.words.len());
+                            tails.push((secs, began.elapsed(), words));
+                            decoded
+                        });
                     }
-                    Cmd::Release(released) => {
+                    StreamCmd::Finalize { .. } => {
                         let picked_up = Instant::now();
                         for chunk in chunker.finish() {
-                            let text = decode(chunk).expect("final chunk");
+                            let text = decode(chunk).expect("final chunk").text;
                             preview.commit(&text);
                             texts.push(text);
                         }
-                        break (
-                            released,
-                            picked_up,
-                            Instant::now(),
-                            join_transcripts(&texts),
-                        );
+                        ended = Some((picked_up, Instant::now(), join_transcripts(&texts)));
+                        break;
                     }
+                    StreamCmd::Cancel => unreachable!(),
                 }
-            };
+            }
             feeder.join().unwrap();
+            let (picked_up, done, text) = ended.expect("finalized");
+            let released = released.lock().unwrap().expect("released");
 
             let shown = shown.lock().unwrap();
             let live: Vec<_> = shown.iter().filter(|(at, ..)| *at <= released).collect();
             for (at, committed, tentative) in shown.iter() {
-                let tail: String = tentative
-                    .chars()
-                    .rev()
-                    .take(48)
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .rev()
-                    .collect();
+                let tail: Vec<char> = tentative.chars().rev().take(48).collect();
+                let tail: String = tail.into_iter().rev().collect();
                 println!(
                     "run {run} emit +{:.3}s committed={}ch tentative={}ch ..{:?}",
                     (*at - start).as_secs_f64(),
@@ -512,7 +803,9 @@ mod tests {
                 );
             }
             let intervals: Vec<f64> = live.windows(2).map(|w| millis(w[1].0 - w[0].0)).collect();
-            let run_tail_ms: Vec<f64> = tails.iter().map(|(_, d)| millis(*d)).collect();
+            let run_tail_ms: Vec<f64> = tails.iter().map(|(_, d, _)| millis(*d)).collect();
+            let longest = tails.iter().map(|(secs, ..)| *secs).fold(0.0, f64::max);
+            let wordless = tails.iter().filter(|(.., words)| *words == 0).count();
             let (wait, last, total) = (
                 millis(picked_up - released),
                 millis(done - picked_up),
@@ -520,15 +813,19 @@ mod tests {
             );
             println!(
                 "run {run}: {} emits while recording, first at +{:.0} ms; refresh p50 {:.0} max {:.0} ms; \
-                 tail decode p50 {:.0} max {:.0} ms (longest tail {:.1} s); release: waited {:.0} ms for a tail, \
-                 final decode {:.0} ms, release->final {:.0} ms",
+                 {} tail decodes ({} without word times), p50 {:.0} max {:.0} ms, longest tail {:.1} s; \
+                 settled {}ch by release; release: waited {:.0} ms for a tail, final decode {:.0} ms, \
+                 release->final {:.0} ms",
                 live.len(),
                 live.first().map_or(f64::NAN, |(at, ..)| millis(*at - start)),
                 pct(&intervals, 0.5),
                 pct(&intervals, 1.0),
+                tails.len(),
+                wordless,
                 pct(&run_tail_ms, 0.5),
                 pct(&run_tail_ms, 1.0),
-                tails.iter().map(|(secs, _)| *secs).fold(0.0, f64::max),
+                longest,
+                live.last().map_or(0, |(_, committed, _)| committed.len()),
                 wait,
                 last,
                 total
@@ -539,20 +836,23 @@ mod tests {
             assert!(!text.trim().is_empty(), "no final text");
             refresh.extend(intervals);
             tail_ms.extend(run_tail_ms);
+            longest_tails.push(longest);
             waits.push(wait);
             finals.push(last);
             releases.push(total);
         }
         println!(
             "summary over {runs} runs: refresh p50 {:.0} p90 {:.0} max {:.0} ms ({} intervals); \
-             tail decode p50 {:.0} max {:.0} ms; release wait p50 {:.0} max {:.0} ms; \
-             final decode p50 {:.0} max {:.0} ms; release->final p50 {:.0} max {:.0} ms",
+             tail decode p50 {:.0} max {:.0} ms; longest tail max {:.1} s; \
+             release wait p50 {:.0} max {:.0} ms; final decode p50 {:.0} max {:.0} ms; \
+             release->final p50 {:.0} max {:.0} ms",
             pct(&refresh, 0.5),
             pct(&refresh, 0.9),
             pct(&refresh, 1.0),
             refresh.len(),
             pct(&tail_ms, 0.5),
             pct(&tail_ms, 1.0),
+            pct(&longest_tails, 1.0),
             pct(&waits, 0.5),
             pct(&waits, 1.0),
             pct(&finals, 0.5),
