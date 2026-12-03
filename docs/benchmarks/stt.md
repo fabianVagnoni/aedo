@@ -252,74 +252,98 @@ Task 5's preview for Parakeet v3 (`src-tauri/src/managers/transcription/preview.
 on the RTX 5070 (`Vulkan1`, picked as the app's Auto picks it). Spec targets: preview refresh at most
 about 600 ms, release to text at most 250 ms p50 for 5 to 10 s utterances.
 
-**Result: the refresh target holds at p50 (518 to 520 ms) and, for an 8 s utterance, at max (587 ms).
-Release to final text is 178 ms p50 for `en_med` (7.51 s), max 314 ms, before paste. A release that lands
-while a tail decode is running waits for it (3 of 10 `en_med` runs, adding 42 to 166 ms). A 24.6 s
-utterance is slower on both counts: release to final text 597 ms p50, and 5 of 430 refreshes took 2.7 to
-5.1 s.**
+**Result: refresh p50 509 to 544 ms (max 617 to 700 ms) at 8, 25 and 40 s. Release to final text, before
+paste: 116 ms p50 for an 8 s utterance (max 172 ms), 339 ms at 25 s, 545 ms at 40 s. Tail decodes stay
+at 87 to 126 ms p50 (max 288 ms) whatever the length, because the preview tail is capped. At release the
+remaining cost is the decode of the whole recording, which the final text needs.**
+
+### How the preview works
+
+Below 45 s nothing is cut into chunks. Without a cap, every tick would decode the whole utterance so far,
+and the decode would grow past the ~8 s budget in the Decision section. The preview therefore keeps its
+own cut, used for display only (LocalAgreement-2). Once the tail after the cut passes 8 s, it is cut at
+a pause of at least 200 ms between two words that two decodes in a row agree on. The text before the cut
+is shown as settled (solid). Later decodes start at the cut, and their text is shown as tentative
+(dimmed). With no pause by 12 s, the tail keeps only its last 8 s. The next decode starts 400 ms after
+the last one finished, and audio frames queued behind a decode are fed as one. The final text is always
+the decode of the whole recording at release (upstream's `ChunkedDecode::finish`).
 
 ### Method
 
-The ignored test `live_preview_on_device` in `preview.rs` loads the model in the real engine worker,
-warms it up with one 1 s decode as the app does, then for each run feeds a WAV at real-time pace in
-30 ms frames, from a feeder thread over a channel, as the recorder feeds the live worker. The worker
-side runs the real `Chunker` and `ChunkPreview` with the same steps as `ChunkedDecode::push` and
-`ChunkPreview::tick`. Every 500 ms, unless a tail decode is still running, it decodes the audio after
-the last cut. "Release" is the moment the last frame is sent; the final text is the chunker's last
-chunk decoded, as `ChunkedDecode::finish` does at release. Paste, post-processing and the app's own
-run options are not included: the decodes use default run options. Every emit is printed with its
-time (raw logs not kept in the repo). Run `n` starts with `(n - 1) * 50` ms of silence, so the release
-lands at a different point of the 500 ms preview cycle each run. The `en_long` pass ran before that
-lead-in was added; its release phase varied by itself, because decode times drift.
+The ignored test `live_preview_on_device` in `preview.rs`:
+
+- loads the model in the real engine worker and warms it up with one 1 s decode, as the app does;
+- for each run, feeds the audio at real-time pace in 30 ms frames, from a feeder thread over the stream
+  worker's command channel, through the worker's own frame merging (`coalesce_feeds`);
+- runs the real `Chunker` and the same `ChunkPreview::step` that the app's tick runs;
+- releases with the same `Finalize` command, then decodes the last chunk as `ChunkedDecode::finish` does.
+
+"Release" is the moment the last frame is sent. Paste and post-processing are not included, and the
+decodes use default run options. Every emit is printed with its time (raw logs are not kept in the
+repo). Run `n` starts with `(n - 1) * 50` ms of silence, so the release lands at a different point of
+the preview cycle each run. The 40 s input is `en_long` + `en_med` + `en_med` (40.26 s), joined with
+0.3 s of silence.
 
 ```text
 HANDY_TRANSCRIBE_WORKER_EXE=target/debug/handy HANDY_TEST_MODEL=.bench/models/parakeet-tdt-0.6b-v3-Q8_0.gguf
-HANDY_TEST_WAV=tests/fixtures/speech/en_med.wav HANDY_PREVIEW_RUNS=10
-cargo test --lib live_preview_on_device -- --ignored --nocapture
+HANDY_TEST_WAV="tests/fixtures/speech/en_long.wav;tests/fixtures/speech/en_med.wav;tests/fixtures/speech/en_med.wav"
+HANDY_PREVIEW_RUNS=10 cargo test --lib live_preview_on_device -- --ignored --nocapture
 ```
 
 Debug test build and debug worker exe (the GGML libraries are the same prebuilt DLLs either way), AC
-power, BelowNormal priority, the owner's laptop in use meanwhile (load not measured).
+power, BelowNormal priority. The laptop was idle, and no power events were logged during the passes.
 
 ### Results
 
-Times in ms, 10 runs per fixture. "Release wait" is how long the release waited for a running tail
-decode; "final decode" is the decode at release.
+Times in ms, 10 runs per input. "Release wait" is how long the release waited for a running tail decode;
+"final decode" is the decode of the recording at release.
 
-| Fixture | Audio (s) | Refresh p50 / p90 / max | Tail decode p50 / max | Release wait p50 / max | Final decode p50 / max | Release to final text p50 / max |
-|---|---:|---:|---:|---:|---:|---:|
-| en_med | 7.51 | 518 / 560 / 587 | 109 / 222 | 0 / 166 | 157 / 179 | **178** / 314 |
-| en_long | 24.63 | 520 / 600 / 4873 | 276 / 4963 | 250 / 1924 | 376 / 423 | **597** / 2304 |
+| Input | Audio (s) | Refresh p50 / p90 / max | Tail decode p50 / max | Longest tail (s) | Release wait p50 / max | Final decode p50 / max | Release to final text p50 / max |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| en_med | 7.51 | 509 / 558 / 617 | 87 / 211 | 7.7 | 0 / 24 | 116 / 152 | **116** / 172 |
+| en_long | 24.63 | 541 / 606 / 686 | 121 / 277 | 12.6 | 11 / 176 | 238 / 438 | **339** / 533 |
+| 40 s | 40.26 | 544 / 607 / 700 | 126 / 288 | 12.6 | 0 / 64 | 545 / 652 | **545** / 652 |
 
-Release to final text per run: `en_med` 178 121 179 314 249 205 157 158 148 144; `en_long` 2304 643 424
-454 741 578 579 635 597 540. Release wait per run: `en_med` 0 0 0 166 132 42 0 0 0 0; `en_long` 1924 303 0
-121 362 242 203 250 262 206.
+Release to final text per run:
 
-A second `en_med` pass without the lead-in (every run released at the same point of the cycle, with no
-tail running) gave refresh p50 518 ms, max 587 ms, release to final text p50 169 ms, max 191 ms. A third
-`en_med` pass was discarded: the laptop entered Modern Standby twice during it (Kernel-Power events 506
-and 507), which froze two runs for about 190 s.
+- `en_med`: 152 97 96 94 172 101 116 149 153 111
+- `en_long`: 249 229 298 533 339 225 438 235 417 359
+- 40 s: 631 551 540 601 545 390 455 391 389 652
 
 ### What it shows
 
-- **Refresh.** About 520 ms at p50 on both fixtures. A refresh is 500 ms plus the change in tail decode
-  time, so it grows as the tail grows. In 2 of the 10 `en_long` runs, single tail decodes took 2 to 5 s
-  (5 of 430 intervals over 1 s). These are the same unexplained slow decodes as in the 5-run passes above.
-  The clock skips ticks while a decode runs, so nothing queues and the next tick catches up.
-- **Tail length.** The chunker cuts only once more than 45 s is uncut, so below 45 s the tail is the whole
-  utterance. The ~8 s tail guidance in the Decision section holds only for utterances up to 8 s. Tail
-  decodes cost about 110 ms at 7 s and 400 to 500 ms near 24 s. Near 45 s they would cost roughly 0.5 to
-  0.9 s, so a tick would take longer than the 500 ms interval.
-- **Release to text.** The final pass decodes the whole utterance at release (upstream's
-  `ChunkedDecode::finish`, unchanged), about 150 to 180 ms at 7.5 s. A release during a tail decode waits
-  for it. The chance of that is about tail decode time / interval: about 20% at 7.5 s (3 of 10 runs
-  here), and nearly always at 24 s, where a decode takes 300 to 500 ms of each ~520 ms cycle. At 7.5 s the
-  p50 is inside 250 ms, which leaves about 70 ms for paste. The in-flight case reaches about 315 ms.
+- **Refresh.** Each refresh is the 400 ms interval plus a tail decode, about 510 ms at 8 s and about
+  540 ms at 25 and 40 s. The max stays at 700 ms or below, and there were no multi-second stalls on the
+  idle machine. The cap holds the tail between 8 and 12.6 s, and every decode still starts from all the
+  audio received so far.
+- **Release wait.** A release that lands during a tail decode waits for it. That decode is now at most
+  one capped tail, 24 to 176 ms here.
+- **Release to text.** Within the 250 ms target for an 8 s utterance (116 ms p50). For longer
+  dictations it is the final decode of the whole recording: about 240 ms at 25 s and 545 ms at 40 s
+  (roughly 13 ms per second of audio). The preview does not shorten that decode, because the final text
+  never uses it.
 - **Stream path.** Not used: Parakeet v3 doesn't stream, so every preview decode is a batch run
-  (`Request::Run`, `session.run`), the path the warm-up covers. The first preview text appeared 540 to
-  650 ms after the start (the first 0.5 s tail plus its decode). In one single-run smoke test before
-  these passes, the first tail decode in a fresh process took 1.8 s despite the warm-up. That did not
-  happen in the 30 measured runs, including the first run of each pass.
+  (`Request::Run`, `session.run`), the path the warm-up covers. The first preview text appeared
+  540 to 590 ms after the start in every run.
+
+### Before the fixes
+
+The first measurement, before the fixes:
+
+- timed the interval from the start of each decode;
+- ran a tick after every frame;
+- had no cap on the tail.
+
+Results:
+
+- `en_med`: refresh p50 518 ms, release to text p50 178 ms.
+- `en_long` (24.6 s): refresh p50 520 ms; tail decodes grew to 400 to 500 ms; release to text p50 597 ms,
+  max 2304 ms.
+
+In two `en_long` runs a slow decode left a backlog. Once a decode took longer than the interval, the next
+queued frame started another at once, so the worker took in about one frame of audio per decode. The
+release then waited behind the queue (1924 ms in one run). That machine was in use, and one pass was
+lost to Modern Standby.
 
 ## On-device results (session 1)
 
