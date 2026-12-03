@@ -170,7 +170,7 @@ pub fn is_terminal_window(class_name: &str, exe_name: &str) -> bool {
 }
 
 /// True for editors that copy the current line on Ctrl+C with nothing
-/// selected, so an empty UIA selection there must not be probed.
+/// selected; they are never probed.
 fn copies_line_without_selection(exe_name: &str) -> bool {
     LINE_COPYING_EDITORS
         .iter()
@@ -279,12 +279,12 @@ pub(crate) fn capture_with<C: probe::Clipboard>(
                 Some(window) if is_terminal_window(&window.class_name, &window.exe_name) => {
                     (Selection::Unsupported, Method::None)
                 }
-                Some(window)
-                    if uia == UiaResult::NoSelection
-                        && copies_line_without_selection(&window.exe_name) =>
-                {
-                    (Selection::Empty, Method::Uia)
-                }
+                // These editors are never probed: with nothing selected,
+                // Ctrl+C copies the current line, which would be read aloud.
+                Some(window) if copies_line_without_selection(&window.exe_name) => match uia {
+                    UiaResult::NoSelection => (Selection::Empty, Method::Uia),
+                    _ => (Selection::Unsupported, Method::None),
+                },
                 Some(_) if clipboard.roaming_enabled() => {
                     debug!("[selection] cloud clipboard is on; no probe");
                     (Selection::Unsupported, Method::None)
@@ -450,8 +450,8 @@ mod tests {
     fn ordinary_windows_are_not_terminals() {
         assert!(!is_terminal_window("Notepad", "notepad.exe"));
         assert!(!is_terminal_window("Chrome_WidgetWin_1", "chrome.exe"));
-        // VS Code hosts a terminal panel but is an editor: UIA first, then
-        // the probe (an accepted risk, see docs/architecture.md).
+        // VS Code hosts a terminal panel but is an editor (never probed, see
+        // `copies_line_without_selection`).
         assert!(!is_terminal_window("Chrome_WidgetWin_1", "Code.exe"));
         assert!(!is_terminal_window("", ""));
         // The Ubuntu prefix needs the .exe and nothing before it.
@@ -585,12 +585,11 @@ mod tests {
 
     #[test]
     fn an_app_without_ui_automation_text_is_probed() {
-        // VS Code is probed too, after an empty UIA result: Ctrl+C there
-        // copies, or does nothing unless its terminal panel has focus (an
-        // accepted risk, see docs/architecture.md).
+        // Line-copying editors such as VS Code are never probed; see
+        // `line_copying_editors_without_a_ui_automation_answer_are_unsupported`.
         for (class, exe) in [
             ("Notepad", "notepad.exe"),
-            ("Chrome_WidgetWin_1", "Code.exe"),
+            ("Chrome_WidgetWin_1", "chrome.exe"),
             ("Chrome_WidgetWin_1", ""),
         ] {
             let desktop = FakeDesktop::new(class, exe, nothing());
@@ -723,17 +722,32 @@ mod tests {
         }
     }
 
+    /// Ruling: speaking a line the user never selected is worse than a hint,
+    /// so these editors are never probed; without UIA's answer they are
+    /// unsupported (VS Code without screen-reader mode, for one).
     #[test]
-    fn other_apps_and_editors_without_a_text_pattern_are_still_probed() {
-        for (exe, uia) in [
-            ("notepad.exe", UiaResult::NoSelection),
-            ("Code.exe", nothing()),
-        ] {
-            let desktop = FakeDesktop::new("Window", exe, uia);
-            let (capture, _, copies) = capture_fake(&desktop, Some("words"));
-            assert_eq!(capture.method, Method::Probe, "{exe}");
-            assert_eq!(copies, 1, "{exe}");
+    fn line_copying_editors_without_a_ui_automation_answer_are_unsupported() {
+        for exe in ["Code.exe", "devenv.exe", "idea64.exe", "notepad++.exe"] {
+            for uia in [
+                nothing(),
+                UiaResult::Nothing("no answer within 100 ms".into()),
+            ] {
+                let desktop = FakeDesktop::new("Window", exe, uia);
+                let (capture, clipboard, copies) = capture_fake(&desktop, Some("the current line"));
+                assert_eq!(capture.selection, Selection::Unsupported, "{exe}");
+                assert_eq!(capture.method, Method::None, "{exe}");
+                assert_eq!(copies, 0, "{exe}");
+                assert_eq!(clipboard.0.borrow().snapshots, 0, "{exe}");
+            }
         }
+    }
+
+    #[test]
+    fn other_apps_with_an_empty_ui_automation_selection_are_still_probed() {
+        let desktop = FakeDesktop::new("Notepad", "notepad.exe", UiaResult::NoSelection);
+        let (capture, _, copies) = capture_fake(&desktop, Some("words"));
+        assert_eq!(capture.method, Method::Probe);
+        assert_eq!(copies, 1);
     }
 
     #[test]
