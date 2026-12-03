@@ -52,24 +52,47 @@ pub fn server_args(model: &Path, port: u16, vulkan_device: Option<u32>) -> Vec<S
     args
 }
 
-/// The `VulkanN` index whose name is `gpu_name`, from the output of
-/// `llama-server --list-devices`. llama.cpp numbers Vulkan devices itself, so
-/// the GPU is matched by name, not by transcribe-cpp's index. Lines look like
+/// `(N, name)` for each `VulkanN` in the output of `llama-server
+/// --list-devices`, whose lines look like
 /// `  Vulkan1: NVIDIA GeForce RTX 5070 Laptop GPU (7891 MiB, 7123 MiB free)`.
-pub fn vulkan_device_index(list_devices_output: &str, gpu_name: &str) -> Option<u32> {
-    let wanted = gpu_name.trim();
-    if wanted.is_empty() {
-        return None;
-    }
-    list_devices_output.lines().find_map(|line| {
+fn vulkan_devices(list_devices_output: &str) -> impl Iterator<Item = (u32, &str)> {
+    list_devices_output.lines().filter_map(|line| {
         let (id, rest) = line.trim().split_once(':')?;
         let index = id.strip_prefix("Vulkan")?.parse().ok()?;
         let name = match rest.rfind(" (") {
             Some(memory) => &rest[..memory],
             None => rest,
         };
-        name.trim().eq_ignore_ascii_case(wanted).then_some(index)
+        Some((index, name.trim()))
     })
+}
+
+/// The `VulkanN` index whose name is `gpu_name`. llama.cpp numbers Vulkan
+/// devices itself, so the GPU is matched by name, not by transcribe-cpp's
+/// index.
+pub fn vulkan_device_index(list_devices_output: &str, gpu_name: &str) -> Option<u32> {
+    let wanted = gpu_name.trim();
+    if wanted.is_empty() {
+        return None;
+    }
+    vulkan_devices(list_devices_output)
+        .find_map(|(index, name)| name.eq_ignore_ascii_case(wanted).then_some(index))
+}
+
+/// The device for `--device`: the GPU transcription uses when llama.cpp lists
+/// it by that name, else the first NVIDIA GPU (also when transcription runs
+/// on the CPU, since cleanup only runs on a GPU), else none. Without
+/// `--device`, llama.cpp may put the model on the integrated GPU.
+pub fn choose_vulkan_device(list_devices_output: &str, gpu_name: Option<&str>) -> Option<u32> {
+    gpu_name
+        .and_then(|name| vulkan_device_index(list_devices_output, name))
+        .or_else(|| {
+            vulkan_devices(list_devices_output).find_map(|(index, name)| {
+                name.to_ascii_lowercase()
+                    .contains("nvidia")
+                    .then_some(index)
+            })
+        })
 }
 
 /// Which downloaded asset a failed start points at, so the engine can drop
@@ -172,27 +195,20 @@ pub async fn start(
     // Listed even without a GPU to match: it is cheap, and it takes the
     // first-run delay of a freshly unpacked server (see LIST_DEVICES_TIMEOUT).
     let listed = list_devices(&exe).await;
-    let device = match gpu_name {
-        Some(name) => {
-            let index = vulkan_device_index(&listed, name);
-            match index {
-                Some(n) => log::info!("cleanup server will use Vulkan{n} ({name})"),
-                None => log::warn!(
-                    "no llama.cpp Vulkan device is named '{name}'; starting without --device. \
-                     Devices: {}",
-                    listed.trim()
-                ),
-            }
-            index
-        }
-        None => {
-            log::warn!(
-                "transcription has no GPU to match; starting without --device. Devices: {}",
-                listed.trim()
-            );
-            None
-        }
-    };
+    let device = choose_vulkan_device(&listed, gpu_name);
+    match device {
+        Some(n) => log::info!(
+            "cleanup server will use Vulkan{n} ({}); transcription GPU: {gpu_name:?}",
+            vulkan_devices(&listed)
+                .find(|d| d.0 == n)
+                .map_or("?", |d| d.1)
+        ),
+        None => log::warn!(
+            "no Vulkan device named {gpu_name:?} and no NVIDIA GPU; starting without \
+             --device. Devices: {}",
+            listed.trim()
+        ),
+    }
 
     let port = free_port().map_err(|e| StartFailure::new(format!("no free port: {e}"), None))?;
     let args = server_args(model, port, device);
@@ -533,6 +549,35 @@ mod tests {
             vulkan_device_index("Available devices:\n", "AMD Radeon (TM) 860M Graphics"),
             None
         );
+    }
+
+    #[test]
+    fn without_a_name_match_the_nvidia_gpu_is_chosen() {
+        let rtx = Some(1);
+        assert_eq!(
+            choose_vulkan_device(LAPTOP_DEVICES, None),
+            rtx,
+            "CPU transcription"
+        );
+        assert_eq!(
+            choose_vulkan_device(LAPTOP_DEVICES, Some("Some Other GPU")),
+            rtx
+        );
+        assert_eq!(choose_vulkan_device(LAPTOP_DEVICES, Some("")), rtx);
+        // An exact match still wins, even over NVIDIA.
+        assert_eq!(
+            choose_vulkan_device(LAPTOP_DEVICES, Some("AMD Radeon (TM) 860M Graphics")),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn without_nvidia_or_a_listing_no_device_is_chosen() {
+        let amd_only = "Available devices:\n  \
+                        Vulkan0: AMD Radeon (TM) 860M Graphics (16394 MiB, 15574 MiB free)\n";
+        assert_eq!(choose_vulkan_device(amd_only, None), None);
+        assert_eq!(choose_vulkan_device(amd_only, Some("RTX 5070")), None);
+        assert_eq!(choose_vulkan_device("", None), None);
     }
 
     #[test]
