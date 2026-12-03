@@ -34,11 +34,18 @@ pub use supervisor::{
     Unloading,
 };
 
+// Shared with the read-aloud worker (`tts`), which speaks the same framing.
+pub(crate) use protocol::{read_message, write_message};
+pub(crate) use supervisor::wait_exit;
+#[cfg(not(test))]
+pub(crate) use supervisor::worker_exe;
+pub(crate) use worker::{exit_now, init_logger, take_stdout_for_protocol, LOG_LINE_PREFIX};
+
 /// Hidden first argument that turns the executable into a worker.
 pub const WORKER_FLAG: &str = "--transcribe-worker";
 /// Worker argument: register only the CPU backends.
 const CPU_ONLY_FLAG: &str = "--cpu-only";
-const LOG_LEVEL_ENV: &str = "HANDY_TRANSCRIBE_WORKER_LOG";
+pub(crate) const LOG_LEVEL_ENV: &str = "HANDY_TRANSCRIBE_WORKER_LOG";
 
 /// Whether this process was launched as a transcription worker. Checked in
 /// `main` before CLI parsing, Tauri, or single-instance handling.

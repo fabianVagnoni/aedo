@@ -1228,8 +1228,11 @@ pub fn run(cli_args: CliArgs) {
             }
             show_main_window(app);
         }
-        // Local Voice: the cleanup llama-server is ours to stop.
-        tauri::RunEvent::Exit => cleanup::stop_on_exit(app),
+        // Local Voice: the cleanup llama-server and read-aloud worker are ours to stop.
+        tauri::RunEvent::Exit => {
+            cleanup::stop_on_exit(app);
+            tts::stop_on_exit();
+        }
         // No transcription teardown on exit: transcribe.cpp runs only in the
         // worker process, which exits by itself as soon as this process's end
         // of its stdin closes, even if it is hung. Waiting on an unload here

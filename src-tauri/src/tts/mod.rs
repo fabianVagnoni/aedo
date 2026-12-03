@@ -1,22 +1,58 @@
 //! Read aloud: local text-to-speech with Kokoro-82M.
 //!
-//! [`TtsEngine`] wraps the vendored `tts-rs` crate: Kokoro on the GPU
+//! [`TtsEngine`] drives the vendored `tts-rs` crate: Kokoro on the GPU
 //! through ONNX Runtime's WebGPU execution provider (the CPU when no GPU is
 //! usable), with espeak-ng run as a separate program for phonemes. All of it
 //! is downloaded on demand as the assets below, so the installer carries
 //! none of it. The choice of engine, device and model is measured in
 //! `docs/benchmarks/tts.md`; the design is in `docs/architecture.md`
 //! ("Read aloud").
+//!
+//! ONNX Runtime and Dawn run only in a worker process: this executable
+//! started with [`WORKER_FLAG`], supervised like the transcription worker,
+//! so a GPU driver fault ends the worker, not the app.
+//!
+//! - `protocol`: the frames between the two.
+//! - `supervisor`: the parent side (start, crash handling, GPU fallback).
+//! - `worker`: the child process.
 
 #![allow(dead_code)] // Consumers land with the read-aloud action (tasks 10-13).
 
 mod engine;
 mod espeak;
+mod protocol;
+mod supervisor;
+mod worker;
 
-pub use engine::{TtsEngine, TtsError};
+pub use engine::{kokoro_files, TtsEngine, TtsError};
 pub use tts_rs::engines::kokoro::{Device, LoadOptions};
 
 use crate::assets::Asset;
+
+/// Hidden first argument that turns the executable into the read-aloud
+/// worker.
+pub const WORKER_FLAG: &str = "--tts-worker";
+
+/// The voices warmed up at load: American English and Spanish.
+pub const WARM_VOICES: [&str; 2] = ["af_heart", "ef_dora"];
+
+/// Whether this process was launched as the read-aloud worker. Checked in
+/// `main` before CLI parsing, Tauri, or single-instance handling.
+pub fn is_worker_invocation() -> bool {
+    std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == WORKER_FLAG)
+}
+
+/// Runs the worker until the parent closes its stdin. Returns the exit code.
+pub fn run_worker() -> i32 {
+    worker::run()
+}
+
+/// Stops every read-aloud worker; called on `RunEvent::Exit`.
+pub fn stop_on_exit() {
+    supervisor::stop_all();
+}
 
 /// Kokoro's output: mono, 24 kHz.
 pub const SAMPLE_RATE: u32 = 24_000;

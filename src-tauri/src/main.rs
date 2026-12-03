@@ -34,6 +34,10 @@ fn main() {
     if handy_app_lib::engine_supervisor::is_worker_invocation() {
         std::process::exit(handy_app_lib::engine_supervisor::run_worker());
     }
+    // Local Voice: the read-aloud worker (ONNX Runtime, Dawn), likewise.
+    if handy_app_lib::tts::is_worker_invocation() {
+        std::process::exit(handy_app_lib::tts::run_worker());
+    }
 
     let cli_args = CliArgs::parse();
     handy_app_lib::run(cli_args)

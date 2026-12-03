@@ -339,3 +339,45 @@ Nothing is added to the installer. Downloaded on first use: 393.7 MB (model 325.
 Runtime wheel 27.2, espeak-ng MSI 12.8); on disk after unpacking about 459 MB (ONNX Runtime 69 MB
 unpacked, espeak-ng 23 MB unpacked, the MSI kept for its verification marker). The Rust code adds
 `ort`'s bindings and the crate, about 0.4 MB to an executable that uses them.
+
+## Worker process (Task 9b)
+
+**Result: running Kokoro in the read-aloud worker process adds 0.6 to 4.2 ms (p50) per synthesis;
+5 words take 250 ms (EN) and 251 ms (ES) from the app's call to the samples back, 12 words 536 and
+514 ms. The app process spends 0 to 2 ms of CPU time per sentence and never loads ONNX Runtime.**
+
+Since Task 9b, `TtsEngine` is a handle to a worker process (`docs/architecture.md`, "Read aloud"):
+each `synthesize` sends the text over the worker's stdin and gets the samples back on its stdout as
+raw f32 (about 96 KB per second of audio).
+
+### Method
+
+`cargo run --release --example bench_tts -- --mode compare --runs 20` loads both the worker (as the
+app does) and an in-process engine, both on the RTX 5070, then for each sentence runs one untimed
+synthesis on each and 20 timed pairs, in-process then worker, so drift hits both alike. "Added" is
+the median of the 20 paired differences. `--mode worker --runs 10` is the app's path alone; its CPU
+column is the calling process's CPU time per sentence (the worker's is not counted: it is the 70 to
+110 ms above). Below-normal priority, laptop in use.
+
+### Results
+
+| Sentence | Audio | In process p50 | Through the worker p50 | Added p50 | Worker min-max |
+|---|---:|---:|---:|---:|---:|
+| EN 5 words | 2.15 s | 250 ms | 252 ms | +1.2 ms | 248-255 ms |
+| ES 5 words | 1.98 s | 249 ms | 251 ms | +1.6 ms | 248-255 ms |
+| EN 12 words | 4.47 s | 532 ms | 536 ms | +4.1 ms | 533-544 ms |
+| ES 12 words | 3.80 s | 512 ms | 514 ms | +0.9 ms | 510-518 ms |
+| 10 varied EN, 12 words | 3.98-5.53 s | 473-662 ms | 476-665 ms | +1.2 to +4.2 ms | |
+| 10 varied ES, 12 words | 3.65-5.03 s | 480-642 ms | 480-644 ms | +0.6 to +3.4 ms | |
+
+Worker only (`--mode worker`, p50 of 10): EN / ES 5 words 250 / 251 ms, 12 words 536 / 514 ms, the
+20 varied sentences 476 to 667 ms; the app process's CPU time is 0 to 2 ms per sentence (the
+clock's resolution). Worker start to warm (spawn, load, shader compile, two warm-up syntheses):
+2.7 s, as in-process.
+
+- The added time grows with the audio returned (the 12-word sentences with more than 4.4 s of audio
+  add about 3 to 4 ms), which is copying and decoding the samples through the pipe. Both targets
+  hold: at most 10 ms added, at most 300 ms to the first audio of a 5-word chunk on the GPU.
+- In compare mode the in-process engine loaded in 7.2 s while the worker's loaded in 2.7 s; the
+  second WebGPU session compiling its shaders beside the first is the likely cause. The app has only
+  the worker.

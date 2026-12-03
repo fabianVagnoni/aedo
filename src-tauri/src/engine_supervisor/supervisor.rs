@@ -1376,7 +1376,7 @@ impl Drop for Worker {
 
 /// Wait up to `timeout` for `child` to exit. `None` if it is still running
 /// (or its status can't be read).
-fn wait_exit(child: &mut Child, timeout: Duration) -> Option<ExitStatus> {
+pub(crate) fn wait_exit(child: &mut Child, timeout: Duration) -> Option<ExitStatus> {
     let deadline = Instant::now() + timeout;
     loop {
         match child.try_wait() {
@@ -1429,7 +1429,7 @@ fn record_launched_exe() {
 /// running executable against replacement. On Linux the worker runs from
 /// `/proc/self/exe`, which is this binary even once its file is replaced.
 #[cfg(not(test))]
-fn worker_exe() -> io::Result<PathBuf> {
+pub(crate) fn worker_exe() -> io::Result<PathBuf> {
     #[cfg(unix)]
     if let Some((path, launched)) = LAUNCHED_EXE.get().and_then(Option::as_ref) {
         if file_id(path).ok().as_ref() != Some(launched) {

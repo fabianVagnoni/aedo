@@ -1,28 +1,43 @@
-//! Text-to-speech benchmark: loads [`TtsEngine`] the way the app does and
-//! times `synthesize` (phonemization plus synthesis: the time to the first
-//! audio of a chunk) for the sentences of `docs/benchmarks/tts.md`.
+//! Text-to-speech benchmark: loads [`TtsEngine`] the way the app does (in
+//! its worker process) and times `synthesize` (phonemization plus synthesis:
+//! the time to the first audio of a chunk) for the sentences of
+//! `docs/benchmarks/tts.md`.
 //!
 //! ```text
 //! cargo run --release --example bench_tts -- --assets .bench/tts-assets [--cpu] [--threads 4] \
-//!     [--runs 10] [--wav-dir .bench/tts-out/rust]
+//!     [--runs 10] [--mode worker|in-process|compare] [--wav-dir .bench/tts-out/rust] [--hold-secs N]
 //! ```
 //!
 //! `--assets` is a directory laid out like the app data directory (the
 //! `dest` of each asset in `src/tts/mod.rs`). `--cpu` skips the GPU;
 //! `--threads` sets the CPU execution provider's intra-op threads.
 //!
-//! One line per sentence: `id, words, audio_s, ttfa_p50_ms, min-max, cpu_ms`,
-//! where `cpu_ms` is the process CPU time per synthesis (all threads). The
-//! first synthesis of each sentence is reported apart (`first_ms`); the
-//! engine has already synthesized one short sentence per voice at load.
+//! `--mode worker` (the default) goes through the worker process, as the
+//! app does; this executable is the worker (it dispatches on
+//! `tts::WORKER_FLAG` like the app's `main`). `--mode in-process` runs
+//! Kokoro in this process, as Task 9 did. `--mode compare` loads both and
+//! alternates the two run by run, reporting what the worker adds.
+//!
+//! One line per sentence: `id, words, audio_s, first_ms, ttfa_p50_ms,
+//! min-max, cpu_ms`, where `cpu_ms` is this process's CPU time per
+//! synthesis (all threads; in worker mode that is the app's share only).
+//! The first synthesis of each sentence is reported apart (`first_ms`); the
+//! engine has already synthesized one short sentence per voice at load. In
+//! compare mode: `id, words, audio_s, in_process_p50_ms, worker_p50_ms,
+//! added_p50_ms, worker min-max`, where `added` is the median of the paired
+//! differences.
 //!
 //! `--wav-dir` also writes each sentence as a 16 kHz WAV with its text in a
-//! sibling `.txt`, ready for `bench_stt` (round-trip WER).
+//! sibling `.txt`, ready for `bench_stt` (round-trip WER). `--hold-secs`
+//! waits that long after loading (to kill this process from outside and
+//! watch the worker go with it).
 
 use anyhow::{anyhow, Result};
-use handy_app_lib::tts::{LoadOptions, TtsEngine, SAMPLE_RATE};
+use handy_app_lib::tts::{self, kokoro_files, LoadOptions, TtsEngine, SAMPLE_RATE};
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use tts_rs::engines::kokoro::KokoroEngine;
 
 const SENTENCES: &[(&str, &str, &str)] = &[
     ("en5", "af_heart", "Here is the first sentence."),
@@ -139,11 +154,20 @@ const SENTENCES: &[(&str, &str, &str)] = &[
     ),
 ];
 
+#[derive(PartialEq)]
+enum Mode {
+    Worker,
+    InProcess,
+    Compare,
+}
+
 struct Args {
     assets: PathBuf,
     options: LoadOptions,
     runs: usize,
+    mode: Mode,
     wav_dir: Option<PathBuf>,
+    hold: Duration,
 }
 
 fn parse_args() -> Result<Args> {
@@ -151,7 +175,9 @@ fn parse_args() -> Result<Args> {
         assets: PathBuf::from("../.bench/tts-assets"),
         options: LoadOptions::default(),
         runs: 10,
+        mode: Mode::Worker,
         wav_dir: None,
+        hold: Duration::ZERO,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -161,7 +187,16 @@ fn parse_args() -> Result<Args> {
             "--cpu" => args.options.prefer_gpu = false,
             "--threads" => args.options.cpu_threads = value("--threads")?.parse()?,
             "--runs" => args.runs = value("--runs")?.parse()?,
+            "--mode" => {
+                args.mode = match value("--mode")?.as_str() {
+                    "worker" => Mode::Worker,
+                    "in-process" => Mode::InProcess,
+                    "compare" => Mode::Compare,
+                    other => return Err(anyhow!("unknown mode {other}")),
+                }
+            }
             "--wav-dir" => args.wav_dir = Some(value("--wav-dir")?.into()),
+            "--hold-secs" => args.hold = Duration::from_secs(value("--hold-secs")?.parse()?),
             other => return Err(anyhow!("unknown argument {other}")),
         }
     }
@@ -233,37 +268,117 @@ fn write_wav(path: &PathBuf, samples: &[f32]) -> Result<()> {
     Ok(())
 }
 
+/// Kokoro in this process, as the worker runs it.
+fn load_in_process(args: &Args) -> Result<Mutex<KokoroEngine>> {
+    let files = kokoro_files(&args.assets).map_err(|e| anyhow!("{e}"))?;
+    let mut engine = KokoroEngine::load(&files, &args.options)?;
+    engine.warm_up(&tts::WARM_VOICES)?;
+    Ok(Mutex::new(engine))
+}
+
+type Synth<'a> = Box<dyn Fn(&str, &str) -> Result<Vec<f32>> + 'a>;
+
+fn ms(d: Duration) -> f64 {
+    d.as_secs_f64() * 1000.0
+}
+
 fn main() -> Result<()> {
+    // This executable is also the worker that `TtsEngine` starts.
+    if tts::is_worker_invocation() {
+        std::process::exit(tts::run_worker());
+    }
     let args = parse_args()?;
+
     let t = Instant::now();
-    let engine = TtsEngine::load_with(&args.assets, &args.options).map_err(|e| anyhow!("{e}"))?;
-    println!(
-        "loaded on {:?} in {} ms (session, warm-up of af_heart and ef_dora, espeak-ng)",
-        engine.device(),
-        t.elapsed().as_millis()
-    );
+    let worker = match args.mode {
+        Mode::InProcess => None,
+        _ => Some(TtsEngine::load_with(&args.assets, &args.options).map_err(|e| anyhow!("{e}"))?),
+    };
+    if let Some(worker) = &worker {
+        println!(
+            "worker loaded on {:?} in {} ms (spawn, session, warm-up of af_heart and ef_dora, espeak-ng)",
+            worker.device(),
+            t.elapsed().as_millis()
+        );
+    }
+    let t = Instant::now();
+    let local = match args.mode {
+        Mode::Worker => None,
+        _ => Some(load_in_process(&args)?),
+    };
+    if let Some(local) = &local {
+        println!(
+            "in-process engine loaded on {:?} in {} ms",
+            local.lock().unwrap().device(),
+            t.elapsed().as_millis()
+        );
+    }
+    if !args.hold.is_zero() {
+        println!("holding for {:?} (pid {})", args.hold, std::process::id());
+        std::thread::sleep(args.hold);
+    }
+
+    let through_worker: Option<Synth> = worker.as_ref().map(|w| -> Synth {
+        Box::new(move |text, voice| w.synthesize(text, voice, 1.0).map_err(|e| anyhow!("{e}")))
+    });
+    let in_process: Option<Synth> = local.as_ref().map(|l| -> Synth {
+        Box::new(move |text, voice| Ok(l.lock().unwrap().synthesize(text, voice, 1.0)?))
+    });
+
+    if args.mode == Mode::Compare {
+        let (local, worker) = (in_process.unwrap(), through_worker.unwrap());
+        println!(
+            "id, words, audio_s, in_process_p50_ms, worker_p50_ms, added_p50_ms, worker_min-max"
+        );
+        for (id, voice, text) in SENTENCES {
+            local(text, voice)?;
+            let audio = worker(text, voice)?;
+            let (mut a, mut b, mut diff) = (Vec::new(), Vec::new(), Vec::new());
+            for _ in 0..args.runs {
+                let t = Instant::now();
+                local(text, voice)?;
+                let x = ms(t.elapsed());
+                let t = Instant::now();
+                worker(text, voice)?;
+                let y = ms(t.elapsed());
+                a.push(x);
+                b.push(y);
+                diff.push(y - x);
+            }
+            let p50 = |v: &mut Vec<f64>| {
+                v.sort_by(f64::total_cmp);
+                v[v.len() / 2]
+            };
+            let (pa, pb, pd) = (p50(&mut a), p50(&mut b), p50(&mut diff));
+            println!(
+                "{id}, {}, {:.2}, {pa:.0}, {pb:.0}, {pd:+.1}, {:.0}-{:.0}",
+                text.split_whitespace().count(),
+                audio.len() as f64 / SAMPLE_RATE as f64,
+                b[0],
+                b[b.len() - 1]
+            );
+        }
+        return Ok(());
+    }
+
+    let synth = through_worker.or(in_process).expect("one engine");
     if let Some(dir) = &args.wav_dir {
         std::fs::create_dir_all(dir)?;
     }
     println!("id, words, audio_s, first_ms, ttfa_p50_ms, min-max, cpu_ms");
     for (id, voice, text) in SENTENCES {
         let t = Instant::now();
-        let mut audio = engine
-            .synthesize(text, voice, 1.0)
-            .map_err(|e| anyhow!("{e}"))?;
+        let mut audio = synth(text, voice)?;
         let first = t.elapsed();
         let mut times = Vec::with_capacity(args.runs);
         let cpu0 = cpu_time();
         for _ in 0..args.runs {
             let t = Instant::now();
-            audio = engine
-                .synthesize(text, voice, 1.0)
-                .map_err(|e| anyhow!("{e}"))?;
+            audio = synth(text, voice)?;
             times.push(t.elapsed());
         }
         let cpu = (cpu_time() - cpu0) / args.runs.max(1) as u32;
         times.sort();
-        let ms = |d: Duration| d.as_secs_f64() * 1000.0;
         println!(
             "{id}, {}, {:.2}, {:.0}, {:.0}, {:.0}-{:.0}, {:.0}",
             text.split_whitespace().count(),
