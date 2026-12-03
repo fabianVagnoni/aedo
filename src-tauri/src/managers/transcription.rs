@@ -40,6 +40,7 @@ mod chunked;
 mod job;
 mod live;
 pub mod policy;
+mod preview;
 
 pub use job::ChunkControl;
 

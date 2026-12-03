@@ -6,6 +6,7 @@ use std::time::Instant;
 use log::info;
 use transcribe_cpp::Transcript;
 
+use super::preview::{ChunkPreview, PreviewSink};
 use super::{RunSetup, TranscriptionManager};
 use crate::audio_toolkit::chunking::Chunker;
 use crate::engine_supervisor::{CancelMark, EngineError, LoadedInfo};
@@ -54,6 +55,8 @@ pub(super) struct ChunkedDecode<'a> {
     /// The first run that failed or was cancelled; nothing more is decoded
     /// after it.
     failure: Option<EngineError>,
+    /// Local Voice: the live preview, for a recording shown in the overlay.
+    preview: Option<ChunkPreview>,
 }
 
 impl<'a> ChunkedDecode<'a> {
@@ -74,7 +77,14 @@ impl<'a> ChunkedDecode<'a> {
             chunker: Chunker::new(Box::new(move || create_detector(backend, &app_handle))),
             transcripts: Vec::new(),
             failure: None,
+            preview: None,
         }
+    }
+
+    /// Shows each chunk's text in `sink` as it is decoded.
+    pub(super) fn with_preview(mut self, sink: PreviewSink) -> Self {
+        self.preview = Some(ChunkPreview::new(sink));
+        self
     }
 
     /// A whole clip's chunks, decoded in order, and the setup they ran with.
@@ -155,6 +165,9 @@ impl<'a> ChunkedDecode<'a> {
                 .run_batch(self.mark, chunk, &run_options, &self.model_id)
             {
                 Ok(transcript) => {
+                    if let Some(preview) = &mut self.preview {
+                        preview.commit(&transcript.text);
+                    }
                     self.transcripts.push(transcript);
                     // Real-time factor: audio seconds decoded per second of
                     // wall clock. Floored so a near-instant decode reports a

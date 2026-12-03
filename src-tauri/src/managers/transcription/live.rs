@@ -15,7 +15,7 @@ use super::{
 };
 use crate::audio_toolkit::OutputLanguageEvidence;
 use crate::engine_supervisor::{EngineError, LoadedInfo, StreamHandle, StreamProgress};
-use crate::settings::{get_settings, AppSettings};
+use crate::settings::{get_settings, AppSettings, OverlayStyle};
 
 /// One recording's live decode.
 pub(super) struct LiveSession<'a> {
@@ -61,7 +61,8 @@ impl<'a> LiveSession<'a> {
             LiveDecode::Chunked => {
                 info!("Live long-form chunking started (model '{}')", model_id);
                 let backend = settings.vad_backend;
-                LiveDecoder::Chunked(Box::new(ChunkedDecode::new(
+                let live_overlay = settings.overlay_style == OverlayStyle::Live;
+                let mut decode = ChunkedDecode::new(
                     tm,
                     tm.engine.cancel_mark(),
                     ChunkSetup::Pending(Box::new(PendingSetup {
@@ -71,7 +72,15 @@ impl<'a> LiveSession<'a> {
                     })),
                     model_id,
                     backend,
-                )))
+                );
+                // Local Voice: preview in the Live overlay (spec §5.3).
+                if live_overlay {
+                    let app = tm.app_handle.clone();
+                    decode = decode.with_preview(Box::new(move |committed, tentative| {
+                        emit_stream_text(&app, committed, tentative)
+                    }));
+                }
+                LiveDecoder::Chunked(Box::new(decode))
             }
         };
         Some(Self { decoder })
