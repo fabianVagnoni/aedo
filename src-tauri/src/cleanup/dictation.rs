@@ -5,7 +5,8 @@
 //! reply is pasted if [`accept_cleanup`] passes it. Anything else (no server
 //! in time, a failed request, a rejected reply) pastes the transcript as it
 //! was and raises one `CleanupSkipped` warning: a dictation is never lost or
-//! held up for long.
+//! held up for long. A server that failed to start isn't tried again for a
+//! while (`START_RETRY_AFTER`); meanwhile dictations paste without cleanup.
 
 use super::guard::accept_cleanup;
 use super::prompt::cleanup_system_prompt;
@@ -65,7 +66,8 @@ pub(crate) enum Prepared {
 /// What the cleanup pass did with a transcript.
 #[derive(Debug, PartialEq, Eq)]
 pub enum DictationCleanup {
-    /// Not expected for this dictation; the transcript goes out as it is.
+    /// No cleanup and nothing for the dictation to report (not expected, or
+    /// reported by the Cleanup source); the transcript goes out as it is.
     Off,
     Cleaned(String),
     /// Expected but not done, and why; the transcript goes out as it is.
@@ -149,7 +151,8 @@ impl CleanupTicket {
             .unwrap_or_default();
         let prepared = async move {
             task.await.unwrap_or_else(|e| {
-                Prepared::Expected(Err(CleanupError::Start(format!("start task failed: {e}"))))
+                log::error!("The cleanup start task failed: {e}");
+                Prepared::Off
             })
         };
         let timeout = cleanup_timeout(raw.chars().count());
@@ -174,32 +177,42 @@ impl CleanupEngine {
             );
             return Prepared::Off;
         }
+        if !self.start_allowed() {
+            log::debug!("No cleanup for this dictation: the server failed to start recently");
+            return Prepared::Off;
+        }
         Prepared::Expected(self.ensure_running(app).await)
     }
 }
 
 /// Waits for `prepared` and, with a session, cleans `raw`, all within
-/// `timeout`. A blank or over-long transcript is not sent.
+/// `timeout`. A blank or over-long transcript is not sent, and doesn't wait
+/// for the server. A server that couldn't start adds no notice here: the
+/// Cleanup source already reports a failed start or download, and no GPU is
+/// by design.
 async fn clean_with(
     prepared: impl Future<Output = Prepared>,
     raw: &str,
     model: &str,
     timeout: Duration,
 ) -> DictationCleanup {
+    if raw.trim().is_empty() {
+        return DictationCleanup::Off;
+    }
+    let chars = raw.chars().count();
+    if chars > MAX_CLEANUP_CHARS {
+        log::info!("No cleanup for a {chars}-character transcript (limit {MAX_CLEANUP_CHARS})");
+        return DictationCleanup::Off;
+    }
     let work = async {
         let session = match prepared.await {
             Prepared::Off => return DictationCleanup::Off,
-            Prepared::Expected(Err(e)) => return DictationCleanup::Skipped(e.to_string()),
+            Prepared::Expected(Err(e)) => {
+                log::info!("No cleanup for this dictation: {e}");
+                return DictationCleanup::Off;
+            }
             Prepared::Expected(Ok(session)) => session,
         };
-        if raw.trim().is_empty() {
-            return DictationCleanup::Off;
-        }
-        let chars = raw.chars().count();
-        if chars > MAX_CLEANUP_CHARS {
-            log::info!("No cleanup for a {chars}-character transcript (limit {MAX_CLEANUP_CHARS})");
-            return DictationCleanup::Off;
-        }
         match request(&session, raw, model).await {
             Ok(cleaned) if accept_cleanup(raw, &cleaned) => DictationCleanup::Cleaned(cleaned),
             Ok(_) => DictationCleanup::Skipped(
@@ -464,13 +477,38 @@ mod tests {
         assert!(matches!(result, DictationCleanup::Skipped(_)), "{result:?}");
     }
 
+    /// A failed start or download is the Cleanup source's notice, and no GPU
+    /// is by design: the dictation adds none of its own.
     #[test]
-    fn a_failed_start_is_skipped_with_its_reason() {
-        let failed = std::future::ready(Prepared::Expected(Err(CleanupError::NoGpu)));
-        assert_eq!(
-            run(failed, "um so I think we should go", Duration::from_secs(1)),
-            DictationCleanup::Skipped(CleanupError::NoGpu.to_string())
-        );
+    fn a_failed_start_pastes_the_transcript_without_a_second_notice() {
+        for error in [
+            CleanupError::Start("out of memory".into()),
+            CleanupError::Download("offline".into()),
+            CleanupError::NoGpu,
+        ] {
+            let failed = std::future::ready(Prepared::Expected(Err(error)));
+            assert_eq!(
+                run(failed, "um so I think we should go", Duration::from_secs(1)),
+                DictationCleanup::Off
+            );
+        }
+    }
+
+    /// Nothing to send, so nothing to wait for: a server still starting
+    /// doesn't hold these up.
+    #[test]
+    fn blank_and_over_long_transcripts_do_not_wait_for_the_server() {
+        let long = "word ".repeat(MAX_CLEANUP_CHARS / 5 + 1);
+        for raw in ["  ", long.as_str()] {
+            let started = Instant::now();
+            let result = run(
+                std::future::pending::<Prepared>(),
+                raw,
+                Duration::from_millis(500),
+            );
+            assert_eq!(result, DictationCleanup::Off);
+            assert!(started.elapsed() < Duration::from_millis(100));
+        }
     }
 
     #[test]

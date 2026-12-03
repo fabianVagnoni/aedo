@@ -55,6 +55,21 @@ const IDLE_CHECK: Duration = Duration::from_secs(5);
 /// `model_unload_timeout` says ("Immediately" included): reloading 2.5 GB
 /// for every dictation would throw away the warm-up.
 const MIN_IDLE: Duration = Duration::from_secs(60);
+/// After the server fails to start, dictations don't try again for this
+/// long. A failure that persists (out of GPU memory, a hung driver) would
+/// otherwise reload the 2.5 GB model on every key press and hold each paste
+/// for the full deadline. The `CleanupStartFailed` notice stays up meanwhile;
+/// turning cleanup off and on, or a fresh download, ends the wait. Ten
+/// minutes, like the download's retry: long enough that a broken setup costs
+/// a few tries an hour, short enough that a passing one (a game holding the
+/// GPU memory) heals on its own.
+const START_RETRY_AFTER: Duration = Duration::from_secs(10 * 60);
+
+/// Whether a dictation may start the server, `since_failure` after its last
+/// failed start (`None`: none since the last success).
+fn may_start(since_failure: Option<Duration>) -> bool {
+    since_failure.is_none_or(|since| since >= START_RETRY_AFTER)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CleanupError {
@@ -132,6 +147,8 @@ struct Shared {
     downloading: AtomicBool,
     /// When the last background download failed.
     download_failed_at: Mutex<Option<Instant>>,
+    /// When the server last failed to start, if it hasn't started since.
+    start_failed_at: Mutex<Option<Instant>>,
 }
 
 impl Shared {
@@ -176,6 +193,7 @@ impl CleanupEngine {
             .await
         {
             Ok(session) => {
+                *lock(&self.shared.start_failed_at) = None;
                 self.start_idle_watcher(app);
                 notices::clear(app, NoticeSource::Cleanup);
                 Ok(session)
@@ -197,6 +215,7 @@ impl CleanupEngine {
                         log::warn!("{e}");
                     }
                 }
+                *lock(&self.shared.start_failed_at) = Some(Instant::now());
                 raise(app, NoticeCode::CleanupStartFailed, &failure.message);
                 Err(CleanupError::Start(failure.message))
             }
@@ -280,6 +299,16 @@ impl CleanupEngine {
             (None, transcription_has_gpu(app).await)
         };
         self.would_use_gpu(gpu.as_deref(), any_gpu)
+    }
+
+    /// Whether a dictation may try to start the server ([`START_RETRY_AFTER`]).
+    pub(crate) fn start_allowed(&self) -> bool {
+        may_start(lock(&self.shared.start_failed_at).map(|at| at.elapsed()))
+    }
+
+    /// Lets the next dictation try to start the server again.
+    pub(crate) fn forget_start_failure(&self) {
+        *lock(&self.shared.start_failed_at) = None;
     }
 
     /// Kills the server unless a request is using it.
@@ -387,8 +416,11 @@ pub fn change_cleanup_enabled_setting(app: AppHandle, enabled: bool) -> Result<(
     let mut settings = crate::settings::get_settings(&app);
     settings.cleanup_enabled = enabled;
     crate::settings::write_settings(&app, settings);
-    if !enabled {
-        if let Some(engine) = app.try_state::<CleanupEngine>() {
+    if let Some(engine) = app.try_state::<CleanupEngine>() {
+        if enabled {
+            // Turning it back on is the user's way to retry a failed start.
+            engine.forget_start_failure();
+        } else {
             engine.stop_if_idle();
         }
     }
@@ -528,6 +560,22 @@ mod tests {
         *lock(&engine.shared.devices) = Some(amd_only.to_string());
         assert!(!engine.would_use_gpu(None, true), "no NVIDIA, no match");
         assert!(engine.would_use_gpu(Some("AMD Radeon (TM) 860M Graphics"), false));
+    }
+
+    #[test]
+    fn a_failed_start_waits_ten_minutes_before_the_next_try() {
+        let minute = Duration::from_secs(60);
+        assert!(may_start(None), "no failure since the last start");
+        assert!(!may_start(Some(Duration::ZERO)));
+        assert!(!may_start(Some(minute * 9)));
+        assert!(may_start(Some(minute * 10)));
+
+        let engine = CleanupEngine::new();
+        assert!(engine.start_allowed());
+        *lock(&engine.shared.start_failed_at) = Some(Instant::now());
+        assert!(!engine.start_allowed());
+        engine.forget_start_failure();
+        assert!(engine.start_allowed());
     }
 
     #[test]

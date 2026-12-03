@@ -90,6 +90,8 @@ impl CleanupEngine {
             Ok(_) => {
                 log::info!("Cleanup assets downloaded and verified");
                 *lock(&self.shared.download_failed_at) = None;
+                // Fresh assets may fix what made the server fail to start.
+                self.forget_start_failure();
                 // Only our own notice: the user may have dismissed it, and a
                 // newer one about the engine stays.
                 notices::clear_matching(
