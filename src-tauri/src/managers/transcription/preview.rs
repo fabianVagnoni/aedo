@@ -111,7 +111,8 @@ pub(super) type PreviewSink = Box<dyn FnMut(&str, &str) + Send>;
 /// passes [`MAX_TAIL_SAMPLES`], it is cut at a pause inside the agreed
 /// words, their text is shown as settled, and later decodes start at the
 /// cut. Before any cut, the agreed words are shown solid too, only not
-/// kept: so an utterance under 8 s doesn't stay dimmed. The final text
+/// kept: so an utterance under 8 s doesn't stay dimmed. Once solid, words
+/// stay solid while later decodes still begin with them. The final text
 /// never uses any of this.
 pub(super) struct ChunkPreview {
     /// Each decoded chunk's text, in order.
@@ -123,6 +124,9 @@ pub(super) struct ChunkPreview {
     offset: usize,
     /// The words of the last decode of the tail from `offset`.
     previous: Vec<Word>,
+    /// The words of the tail last shown solid: they stay solid while later
+    /// decodes still begin with them.
+    solid: Vec<Word>,
     sink: PreviewSink,
     /// Whether the recording is still going; see [`while_open`](Self::while_open).
     open: Box<dyn Fn() -> bool + Send>,
@@ -139,6 +143,7 @@ impl ChunkPreview {
             settled: Vec::new(),
             offset: 0,
             previous: Vec::new(),
+            solid: Vec::new(),
             sink,
             open: Box::new(|| true),
             clock: PreviewClock::new(PREVIEW_INTERVAL),
@@ -164,6 +169,7 @@ impl ChunkPreview {
         self.settled.clear();
         self.offset = 0;
         self.previous.clear();
+        self.solid.clear();
         self.show("", "");
     }
 
@@ -244,10 +250,31 @@ impl ChunkPreview {
             None
         };
         let Some((settled, at_ms)) = cut else {
-            let split = if words.is_empty() {
+            if words.is_empty() {
+                // No words to compare: the agreement so far stands, and the
+                // text keeps its solid start if it still begins with it.
+                let solid = join_words(&self.solid);
+                return match transcript.text.trim_start().strip_prefix(&solid) {
+                    Some(rest) if !solid.is_empty() => (solid, rest.to_string()),
+                    _ => {
+                        self.solid.clear();
+                        (String::new(), transcript.text)
+                    }
+                };
+            }
+            let kept = if begins_with(&words, &self.solid) {
+                self.solid.len()
+            } else {
+                0
+            };
+            let solid = agreed.max(kept);
+            self.solid = words[..solid].to_vec();
+            // Nothing solid: the decode's own text, since joining its words
+            // would put spaces into Chinese or Japanese.
+            let split = if solid == 0 {
                 (String::new(), transcript.text)
             } else {
-                (join_words(&words[..agreed]), join_words(&words[agreed..]))
+                (join_words(&words[..solid]), join_words(&words[solid..]))
             };
             self.previous = words;
             return split;
@@ -262,6 +289,7 @@ impl ChunkPreview {
         // The rest is what the next decode, from the cut, starts with.
         self.previous = words[settled..].to_vec();
         let agreed = agreed.saturating_sub(settled).min(self.previous.len());
+        self.solid = self.previous[..agreed].to_vec();
         (
             join_words(&self.previous[..agreed]),
             join_words(&self.previous[agreed..]),
@@ -283,6 +311,11 @@ impl ChunkPreview {
             (self.sink)(&committed, &tentative);
         }
     }
+}
+
+/// `words` begins with `start`, word for word.
+fn begins_with(words: &[Word], start: &[Word]) -> bool {
+    words.len() >= start.len() && words.iter().zip(start).all(|(a, b)| same_word(a, b))
 }
 
 /// Two decodes' words are the same word: case and punctuation aside, since
@@ -587,6 +620,59 @@ mod tests {
         );
         // Shown, not settled: the next decode still starts at the beginning.
         assert_eq!(step(&mut preview, 3 * SECOND, None), Some(3 * SECOND));
+    }
+
+    /// With nothing agreed yet the decode's own text is shown, not its
+    /// words joined with spaces: Chinese and Japanese have none.
+    #[test]
+    fn a_first_decode_shows_its_own_text() {
+        let (mut preview, shown) = recording();
+        let words = [word("你好", 0, 400), word("世界", 400, 800)];
+        let first = Transcript {
+            text: "你好世界".to_string(),
+            words: words.to_vec(),
+            ..Transcript::default()
+        };
+        step(&mut preview, 3 * SECOND, Some(first));
+        assert_eq!(shown.lock().unwrap().last(), Some(&pair("", "你好世界")));
+    }
+
+    /// Solid words don't go back to dim while the decodes still begin with
+    /// them, even after a decode that has no word times to compare.
+    #[test]
+    fn solid_words_stay_solid_while_decodes_still_begin_with_them() {
+        let (mut preview, shown) = recording();
+        step(&mut preview, 3 * SECOND, Some(transcript(&hello())));
+        step(&mut preview, 3 * SECOND, Some(transcript(&hello())));
+        assert_eq!(
+            shown.lock().unwrap().last(),
+            Some(&pair("Hello there. How are you", ""))
+        );
+        // No words: the text still begins with them.
+        let text_only = Transcript {
+            text: "Hello there. How are you doing".to_string(),
+            ..Transcript::default()
+        };
+        step(&mut preview, 3 * SECOND, Some(text_only));
+        assert_eq!(
+            shown.lock().unwrap().last(),
+            Some(&pair("Hello there. How are you", "doing"))
+        );
+        let mut longer = hello();
+        longer.push(word("doing", 1950, 2200));
+        step(&mut preview, 3 * SECOND, Some(transcript(&longer)));
+        assert_eq!(
+            shown.lock().unwrap().last(),
+            Some(&pair("Hello there. How are you", "doing"))
+        );
+        // A decode that changes one of them: they go back to dim from there.
+        let mut changed = longer.clone();
+        changed[3] = word("were", 1550, 1700);
+        step(&mut preview, 3 * SECOND, Some(transcript(&changed)));
+        assert_eq!(
+            shown.lock().unwrap().last(),
+            Some(&pair("Hello there. How", "were you doing"))
+        );
     }
 
     #[test]
