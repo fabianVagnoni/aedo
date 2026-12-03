@@ -4,8 +4,8 @@ import type { useOnboardingModels } from "./useOnboardingModels";
 type Models = ReturnType<typeof useOnboardingModels>;
 
 /**
- * Cancel the previous pick's download and start this one unless it's on disk.
- * False when the app doesn't offer the model.
+ * Cancel the previous pick's download and start this one unless it's on disk
+ * or downloading. False when the app doesn't offer the model.
  */
 export const downloadPick = (
   models: Models,
@@ -23,11 +23,11 @@ export const downloadPick = (
     models.downloadState(previous).state === "downloading"
   )
     useModelStore.getState().cancelDownload(previousInfo.id);
-  // A new pick, or a retry after a failed download.
-  if (
-    !info.is_downloaded &&
-    (downloadId !== id || models.downloadState(model).state === "failed")
-  )
-    models.startDownload(model);
+  // A new pick, a retry after a failed download, or one a quit cut off.
+  // Read live: this render's state may predate a start just made.
+  const live = useModelStore.getState();
+  const running =
+    live.downloadingModels[info.id] || live.verifyingModels[info.id];
+  if (!info.is_downloaded && !running) models.startDownload(model);
   return true;
 };

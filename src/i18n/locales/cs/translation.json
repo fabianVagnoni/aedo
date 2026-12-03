@@ -94,6 +94,7 @@
     },
     "welcome": {
       "title": "Mluvte místo psaní, v jakékoli aplikaci",
+      "titleDictation": "Talk to type, in any app.",
       "subtitle": "Vyberte jazyky, ve kterých budete diktovat",
       "languagesLabel": "Jazyky",
       "noMatch": "Žádný jazyk neodpovídá „{{query}}“. Modely Handy pokrývají zhruba 100 jazyků, další najdete v nastavení.",

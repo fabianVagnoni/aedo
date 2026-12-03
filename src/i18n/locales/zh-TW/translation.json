@@ -94,6 +94,7 @@
     },
     "welcome": {
       "title": "在任何應用程式中，用說的取代打字",
+      "titleDictation": "Talk to type, in any app.",
       "subtitle": "選擇您要用來聽寫的語言",
       "languagesLabel": "語言",
       "noMatch": "找不到符合「{{query}}」的語言。Handy 的模型涵蓋約 100 種語言，更多語言可在設定中找到。",

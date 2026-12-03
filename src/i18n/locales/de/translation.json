@@ -94,6 +94,7 @@
     },
     "welcome": {
       "title": "Sprechen statt tippen, in jeder App",
+      "titleDictation": "Talk to type, in any app.",
       "subtitle": "Wähle die Sprachen, in denen du diktierst",
       "languagesLabel": "Sprachen",
       "noMatch": "Keine Sprache passt zu „{{query}}“. Die Modelle von Handy decken etwa 100 Sprachen ab; weitere findest du in den Einstellungen.",

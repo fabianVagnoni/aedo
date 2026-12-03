@@ -94,6 +94,7 @@
     },
     "welcome": {
       "title": "Nói thay vì gõ, trong mọi ứng dụng",
+      "titleDictation": "Talk to type, in any app.",
       "subtitle": "Chọn các ngôn ngữ bạn sẽ dùng để đọc chính tả",
       "languagesLabel": "Ngôn ngữ",
       "noMatch": "Không có ngôn ngữ nào khớp với “{{query}}”. Các mô hình của Handy hỗ trợ khoảng 100 ngôn ngữ; còn nhiều ngôn ngữ khác trong cài đặt.",

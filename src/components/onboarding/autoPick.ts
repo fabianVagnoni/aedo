@@ -1,6 +1,6 @@
 import { modelMatchesLanguage } from "@handy-computer/models";
 import type { CatalogModel } from "@/lib/models/catalog";
-import type { useOnboardingModels } from "./useOnboardingModels";
+import type { DownloadState, useOnboardingModels } from "./useOnboardingModels";
 
 type Models = ReturnType<typeof useOnboardingModels>;
 
@@ -23,4 +23,22 @@ export const autoPick = (
   if (parakeet && languages.every((l) => modelMatchesLanguage(parakeet, l)))
     return parakeet.id;
   return models.picks[0]?.model.id ?? parakeet?.id;
+};
+
+/**
+ * What first run does with its model once the list and settings are in:
+ * resume the download a quit cut off, keep a selected model already on disk,
+ * or download the auto-pick. A download running, done or failed (it has its
+ * Retry) is left alone. `state` is the download's, if the app offers it.
+ */
+export const firstRunModel = (
+  downloadId: string | null,
+  state: DownloadState["state"] | undefined,
+  selectedOnDisk: string | undefined,
+  pick: () => string | undefined,
+): { start: string } | { keep: string } | null => {
+  if (downloadId) return state === "none" ? { start: downloadId } : null;
+  if (selectedOnDisk) return { keep: selectedOnDisk };
+  const id = pick();
+  return id ? { start: id } : null;
 };

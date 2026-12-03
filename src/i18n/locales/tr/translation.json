@@ -94,6 +94,7 @@
     },
     "welcome": {
       "title": "Yazmak yerine konuşun, her uygulamada",
+      "titleDictation": "Talk to type, in any app.",
       "subtitle": "Konuşacağınız dilleri seçin",
       "languagesLabel": "Diller",
       "noMatch": "“{{query}}” ile eşleşen dil yok. Handy'nin modelleri yaklaşık 100 dili kapsıyor; daha fazlası ayarlarda.",

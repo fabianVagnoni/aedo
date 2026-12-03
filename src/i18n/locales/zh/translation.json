@@ -94,6 +94,7 @@
     },
     "welcome": {
       "title": "在任何应用中，动口不动手",
+      "titleDictation": "Talk to type, in any app.",
       "subtitle": "选择您要用来听写的语言",
       "languagesLabel": "语言",
       "noMatch": "没有与“{{query}}”匹配的语言。Handy 的模型涵盖约 100 种语言，更多语言可在设置中找到。",

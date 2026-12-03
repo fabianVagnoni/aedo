@@ -94,6 +94,7 @@
     },
     "welcome": {
       "title": "どのアプリでも、入力のかわりに話すだけ",
+      "titleDictation": "Talk to type, in any app.",
       "subtitle": "音声入力で使う言語を選んでください",
       "languagesLabel": "言語",
       "noMatch": "「{{query}}」に一致する言語はありません。Handy のモデルは約100言語に対応しており、ほかの言語は設定から選べます。",

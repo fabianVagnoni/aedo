@@ -94,6 +94,7 @@
     },
     "welcome": {
       "title": "Bicara, bukan mengetik, di aplikasi apa pun",
+      "titleDictation": "Talk to type, in any app.",
       "subtitle": "Pilih bahasa yang akan Anda gunakan untuk mendikte",
       "languagesLabel": "Bahasa",
       "noMatch": "Tidak ada bahasa yang cocok dengan “{{query}}”. Model Handy mencakup sekitar 100 bahasa; sisanya ada di pengaturan.",

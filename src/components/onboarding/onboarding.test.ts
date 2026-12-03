@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { CURATED_ASR, picksFor } from "@/lib/models/catalog";
-import { PARAKEET_V3, autoPick } from "./autoPick";
+import { PARAKEET_V3, autoPick, firstRunModel } from "./autoPick";
+import en from "@/i18n/locales/en/translation.json";
+import es from "@/i18n/locales/es/translation.json";
 
 /* ---------- the model first run downloads ---------- */
 
@@ -30,6 +32,53 @@ assert.equal(
   picksFor(["en"], () => true)[0]?.model.id,
 );
 
+/* ---------- the model once the list and settings are in ---------- */
+
+const neverPicks = () => assert.fail("picks only without a download");
+// A download a quit cut off resumes; it no longer waits for Retry.
+assert.deepEqual(firstRunModel("m", "none", undefined, neverPicks), {
+  start: "m",
+});
+// Running, checking or on disk: left alone. A failed one waits for Retry.
+for (const state of ["downloading", "checking", "ready", "failed"] as const)
+  assert.equal(firstRunModel("m", state, undefined, neverPicks), null);
+// A download the app no longer offers: nothing to resume.
+assert.equal(firstRunModel("m", undefined, undefined, neverPicks), null);
+// No download yet: keep a selected model on disk, else the auto-pick.
+assert.deepEqual(firstRunModel(null, undefined, "on-disk", neverPicks), {
+  keep: "on-disk",
+});
+assert.deepEqual(
+  firstRunModel(null, undefined, undefined, () => "p"),
+  {
+    start: "p",
+  },
+);
+assert.equal(
+  firstRunModel(null, undefined, undefined, () => undefined),
+  null,
+);
+
+/* ---------- Welcome's promise ---------- */
+
+const { welcomeTitleKey } = await import("./welcomeTitle");
+const lookup = (strings: object, key: string) =>
+  key
+    .split(".")
+    .reduce<unknown>(
+      (node, part) => (node as Record<string, unknown>)?.[part],
+      strings,
+    );
+for (const strings of [en, es]) {
+  const withRead = lookup(strings, welcomeTitleKey(true));
+  const without = lookup(strings, welcomeTitleKey(false));
+  assert.equal(typeof withRead, "string");
+  assert.equal(typeof without, "string");
+  // Without read aloud, no promise to hear the selection.
+  assert.notEqual(without, withRead);
+  assert.doesNotMatch(without as string, /hear|o[i�]r/i);
+}
+
 /* ---------- the steps ---------- */
 
 // The store reads the saved progress (and the system's languages) on import.
@@ -54,7 +103,8 @@ const { STEP_ORDER, restoredStep, useOnboardingStore } = await import(
 assert.deepEqual(STEP_ORDER, ["welcome", "permissions", "try", "read", "done"]);
 // The model and demo screens are gone: Try it comes back instead.
 assert.equal(useOnboardingStore.getState().step, "try");
-assert.equal(useOnboardingStore.getState().returnTo, "try");
+// A detour back to a screen that's gone just ends.
+assert.equal(useOnboardingStore.getState().returnTo, null);
 assert.equal(restoredStep("model"), "try");
 assert.equal(restoredStep("demo"), "try");
 for (const step of STEP_ORDER) assert.equal(restoredStep(step), step);

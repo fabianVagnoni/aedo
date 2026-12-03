@@ -94,6 +94,7 @@
     },
     "welcome": {
       "title": "Talk to type. Select text to hear it.",
+      "titleDictation": "Talk to type, in any app.",
       "subtitle": "Pick the languages you speak",
       "languagesLabel": "Languages",
       "noMatch": "No language matches “{{query}}”.",

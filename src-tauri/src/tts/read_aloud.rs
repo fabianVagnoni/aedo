@@ -259,6 +259,27 @@ fn progress_now(ready: bool, running: Option<(u64, u64)>, missing: u64) -> Voice
     }
 }
 
+/// Onboarding's ask for the voice: where it stands, and whether to start the
+/// download now. Not where read aloud can't be used (`wanted` false: not
+/// Windows, or no shortcut).
+fn onboarding_download(
+    wanted: bool,
+    ready: bool,
+    running: Option<(u64, u64)>,
+    missing: u64,
+) -> (VoiceAssetsProgress, bool) {
+    if !wanted {
+        let none = VoiceAssetsProgress {
+            state: VoiceAssetsState::Failed,
+            downloaded: 0,
+            total: 0,
+        };
+        return (none, false);
+    }
+    let start = !ready && running.is_none();
+    (progress_now(ready, running, missing), start)
+}
+
 /// Whole percent done; progress is sent when it changes.
 fn percent(done: u64, total: u64) -> u64 {
     (done.min(total) * 100).checked_div(total).unwrap_or(0)
@@ -315,6 +336,24 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl TtsState {
+    /// Claims the voice download (single flight) and resets its progress
+    /// under the progress lock, so a reader never sees the last download's
+    /// bytes as this one's. False if one is running.
+    fn claim_download(&self, total: u64) -> bool {
+        let mut progress = lock(&self.progress);
+        if self.downloading.swap(true, Ordering::SeqCst) {
+            return false;
+        }
+        *progress = (0, total);
+        true
+    }
+
+    /// The running download's `(done, total)` bytes, if one runs.
+    fn running_progress(&self) -> Option<(u64, u64)> {
+        let progress = lock(&self.progress);
+        self.downloading.load(Ordering::SeqCst).then(|| *progress)
+    }
+
     fn is_playing(&self) -> bool {
         lock(&self.session)
             .as_ref()
@@ -773,13 +812,20 @@ pub fn on_app_start(app: &AppHandle) {
         if !assets_ready(&app) && !download(&app, false).await {
             return;
         }
-        while !preload_may_start(stt_loaded(&app), started.elapsed()) {
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
-        if voice_wanted(&app) {
-            preload(&app).await;
-        }
+        preload_in_turn(&app, started).await;
     });
+}
+
+/// Preloads the engine once speech-to-text has loaded (or [`PRELOAD_AFTER`]
+/// from `started`), so the two loads don't compete; not if the shortcut was
+/// unbound meanwhile.
+async fn preload_in_turn(app: &AppHandle, started: Instant) {
+    while !preload_may_start(stt_loaded(app), started.elapsed()) {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    if voice_wanted(app) {
+        preload(app).await;
+    }
 }
 
 /// Whether speech-to-text has a model loaded.
@@ -828,13 +874,12 @@ async fn download(app: &AppHandle, asked: bool) -> bool {
     if !should_download(assets_ready(app), downloading, since_failure, asked) {
         return assets_ready(app);
     }
-    // Claimed atomically: a tap during the start's download starts none.
-    if state.downloading.swap(true, Ordering::SeqCst) {
-        return false;
-    }
     let states: Vec<_> = ASSETS.iter().map(|a| (a, assets::state(app, a))).collect();
     let total = assets::missing_bytes(&states);
-    *lock(&state.progress) = (0, total);
+    // Claimed atomically: a tap during the start's download starts none.
+    if !state.claim_download(total) {
+        return false;
+    }
     info!("[read-aloud] downloading the voice ({total} bytes) in the background");
     if announces_download(crate::settings::get_settings(app).onboarding_completed) {
         raise(app, NoticeCode::VoiceDownloading, total.to_string());
@@ -904,30 +949,24 @@ async fn download(app: &AppHandle, asked: bool) -> bool {
 
 /// Onboarding's read-aloud screen: starts the voice download, or joins the
 /// one running (the app start's, say), and returns where it stands;
-/// `voice-assets-progress` follows it from there.
+/// `voice-assets-progress` follows it from there. Only where read aloud can
+/// be used (Windows, a bound shortcut), as at app start.
 #[tauri::command]
 #[specta::specta]
 pub fn start_voice_assets_download(app: AppHandle) -> VoiceAssetsProgress {
-    // Read aloud is Windows only (see [`wants_voice`]).
-    let Some(state) = state(&app).filter(|_| cfg!(windows)) else {
-        return VoiceAssetsProgress {
-            state: VoiceAssetsState::Failed,
-            downloaded: 0,
-            total: 0,
-        };
-    };
+    let started = Instant::now();
+    let wanted = voice_wanted(&app);
+    let state = state(&app).filter(|_| wanted);
     let ready = assets_ready(&app);
-    let running = state
-        .downloading
-        .load(Ordering::SeqCst)
-        .then(|| *lock(&state.progress));
+    let running = state.as_ref().and_then(|state| state.running_progress());
     let states: Vec<_> = ASSETS.iter().map(|a| (a, assets::state(&app, a))).collect();
-    let now = progress_now(ready, running, assets::missing_bytes(&states));
-    if !ready && running.is_none() {
+    let missing = assets::missing_bytes(&states);
+    let (now, start) = onboarding_download(state.is_some(), ready, running, missing);
+    if start {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             if download(&app, true).await {
-                preload(&app).await;
+                preload_in_turn(&app, started).await;
             }
         });
     }
@@ -1240,6 +1279,47 @@ mod tests {
         assert_eq!(percent(394, 394), 100);
         // A resumed asset can briefly report more than the pinned total.
         assert_eq!(percent(500, 394), 100);
+    }
+
+    #[test]
+    fn onboarding_downloads_the_voice_only_where_read_aloud_works() {
+        let progress = |state, downloaded, total| VoiceAssetsProgress {
+            state,
+            downloaded,
+            total,
+        };
+        // Not Windows, or no shortcut: nothing starts.
+        assert_eq!(
+            onboarding_download(false, false, None, 394),
+            (progress(VoiceAssetsState::Failed, 0, 0), false)
+        );
+        // Missing, none running: starts now.
+        assert_eq!(
+            onboarding_download(true, false, None, 394),
+            (progress(VoiceAssetsState::Downloading, 0, 394), true)
+        );
+        // Running: joined, not started again.
+        assert_eq!(
+            onboarding_download(true, false, Some((10, 100)), 100),
+            (progress(VoiceAssetsState::Downloading, 10, 100), false)
+        );
+        assert_eq!(
+            onboarding_download(true, true, None, 0),
+            (progress(VoiceAssetsState::Ready, 0, 0), false)
+        );
+    }
+
+    #[test]
+    fn a_new_download_never_shows_the_last_ones_bytes() {
+        let state = TtsState::default();
+        // Where the last download stopped.
+        *lock(&state.progress) = (900, 1000);
+        assert_eq!(state.running_progress(), None);
+        assert!(state.claim_download(394));
+        assert_eq!(state.running_progress(), Some((0, 394)));
+        // Single flight.
+        assert!(!state.claim_download(394));
+        assert_eq!(state.running_progress(), Some((0, 394)));
     }
 
     /// The headless read-aloud path, as a tap takes it after the capture:

@@ -210,14 +210,19 @@ pub fn set_own_selection(text: Option<String>) {
     *OWN_SELECTION.lock().unwrap_or_else(|e| e.into_inner()) = text;
 }
 
-/// With our own window in front, the selection the frontend reported, so
-/// the capture never sends Ctrl+C to ourselves; `None` means capture as in
-/// any app.
-fn own_selection(foreground_is_ours: bool, reported: Option<&str>) -> Option<Selection> {
+/// With the main window (onboarding's) in front, the selection the frontend
+/// reported, so the capture never sends Ctrl+C to ourselves; `None` means
+/// capture as in any app. Windows are compared by handle: another window of
+/// ours in front (the tray panel) is not the one that reported. `main` is
+/// `None` while the main window is hidden.
+fn own_selection(
+    foreground: Option<isize>,
+    main: Option<isize>,
+    reported: Option<&str>,
+) -> Option<Selection> {
+    let ours = foreground.is_some() && foreground == main;
     match reported {
-        Some(text) if foreground_is_ours && !text.trim().is_empty() => {
-            Some(Selection::Text(text.to_string()))
-        }
+        Some(text) if ours && !text.trim().is_empty() => Some(Selection::Text(text.to_string())),
         _ => None,
     }
 }
@@ -225,11 +230,17 @@ fn own_selection(foreground_is_ours: bool, reported: Option<&str>) -> Option<Sel
 /// Reads the current selection in the foreground app. Logs the method used
 /// and the time it took, never the text.
 pub fn capture_selection(app: &AppHandle) -> Selection {
-    let reported = OWN_SELECTION
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
-    if let Some(own) = own_selection(foreground_is_ours(), reported.as_deref()) {
+    let main = main_window(app);
+    let reported = {
+        let mut own = OWN_SELECTION.lock().unwrap_or_else(|e| e.into_inner());
+        // A hidden window's text is no longer selected; it reports it again
+        // when it's back and focused.
+        if main.is_none() {
+            *own = None;
+        }
+        own.clone()
+    };
+    if let Some(own) = own_selection(foreground_window(), main, reported.as_deref()) {
         info!("[selection] reported by our own window");
         return own;
     }
@@ -293,15 +304,32 @@ fn capture(app: &AppHandle) -> Capture {
     )
 }
 
-/// Whether the foreground window is one of ours.
+/// The foreground window's handle.
 #[cfg(windows)]
-fn foreground_is_ours() -> bool {
-    windows_desktop::foreground_pid() == Some(std::process::id())
+fn foreground_window() -> Option<isize> {
+    windows_desktop::foreground_hwnd()
+}
+
+/// The main window's handle, while it's shown.
+#[cfg(windows)]
+fn main_window(app: &AppHandle) -> Option<isize> {
+    use tauri::Manager;
+
+    let window = app.get_webview_window("main")?;
+    if !window.is_visible().unwrap_or(false) {
+        return None;
+    }
+    window.hwnd().ok().map(|hwnd| hwnd.0 as isize)
 }
 
 #[cfg(not(windows))]
-fn foreground_is_ours() -> bool {
-    false
+fn foreground_window() -> Option<isize> {
+    None
+}
+
+#[cfg(not(windows))]
+fn main_window(_app: &AppHandle) -> Option<isize> {
+    None
 }
 
 #[cfg(not(windows))]
@@ -442,18 +470,11 @@ mod windows_desktop {
         }
     }
 
-    /// The process that owns the foreground window.
-    pub(super) fn foreground_pid() -> Option<u32> {
-        // SAFETY: plain Win32 queries on a window handle.
-        unsafe {
-            let hwnd = GetForegroundWindow();
-            if hwnd.is_invalid() {
-                return None;
-            }
-            let mut pid = 0u32;
-            GetWindowThreadProcessId(hwnd, Some(&mut pid));
-            (pid != 0).then_some(pid)
-        }
+    /// The foreground window's handle.
+    pub(super) fn foreground_hwnd() -> Option<isize> {
+        // SAFETY: a plain Win32 query.
+        let hwnd = unsafe { GetForegroundWindow() };
+        (!hwnd.is_invalid()).then_some(hwnd.0 as isize)
     }
 
     unsafe fn exe_name(hwnd: HWND) -> Option<String> {
@@ -488,15 +509,20 @@ mod tests {
     /// as the frontend reported it, with no Ctrl+C sent to ourselves.
     #[test]
     fn our_own_window_reads_the_selection_the_frontend_reported() {
+        let main = Some(7);
         assert_eq!(
-            own_selection(true, Some("Hello there.")),
+            own_selection(main, main, Some("Hello there.")),
             Some(Selection::Text("Hello there.".into()))
         );
         // Nothing (or only blanks) reported: captured as in any app.
-        assert_eq!(own_selection(true, Some("  \n")), None);
-        assert_eq!(own_selection(true, None), None);
-        // Another app in front: never our text.
-        assert_eq!(own_selection(false, Some("Hello there.")), None);
+        assert_eq!(own_selection(main, main, Some("  \n")), None);
+        assert_eq!(own_selection(main, main, None), None);
+        // Another app in front, or another window of ours (the tray
+        // panel): never the onboarding window's text.
+        assert_eq!(own_selection(Some(9), main, Some("Hello there.")), None);
+        // The main window hidden.
+        assert_eq!(own_selection(main, None, Some("Hello there.")), None);
+        assert_eq!(own_selection(None, None, Some("Hello there.")), None);
     }
 
     #[test]

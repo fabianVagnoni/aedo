@@ -94,6 +94,7 @@
     },
     "welcome": {
       "title": "Parleu en lloc d'escriure, a qualsevol aplicació",
+      "titleDictation": "Talk to type, in any app.",
       "subtitle": "Trieu les llengües en què dictareu",
       "languagesLabel": "Llengües",
       "noMatch": "Cap llengua coincideix amb «{{query}}». Els models del Handy cobreixen unes 100 llengües; en trobareu més a la configuració.",

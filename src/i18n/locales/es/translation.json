@@ -94,6 +94,7 @@
     },
     "welcome": {
       "title": "Habla para escribir. Selecciona texto para oírlo.",
+      "titleDictation": "Habla para escribir, en cualquier app.",
       "subtitle": "Elige los idiomas que hablas",
       "languagesLabel": "Idiomas",
       "noMatch": "Ningún idioma coincide con «{{query}}».",

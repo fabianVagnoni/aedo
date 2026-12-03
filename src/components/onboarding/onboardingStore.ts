@@ -111,7 +111,10 @@ const load = (): Persisted => {
       extraModelId: pick("extraModelId", isId),
       downloadId: pick("downloadId", isId),
       welcomeBack: pick("welcomeBack", isBool),
-      returnTo: restoredStep(fields.returnTo),
+      // A detour back to a screen that's gone just ends.
+      returnTo: STEP_ORDER.includes(fields.returnTo as OnboardingStep)
+        ? (fields.returnTo as OnboardingStep)
+        : null,
       atLogin: pick("atLogin", isBool),
       note: pick("note", (v) => typeof v === "string"),
       lessons: pick(

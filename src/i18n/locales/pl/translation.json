@@ -94,6 +94,7 @@
     },
     "welcome": {
       "title": "Mów zamiast pisać, w każdej aplikacji",
+      "titleDictation": "Talk to type, in any app.",
       "subtitle": "Wybierz języki, w których będziesz dyktować",
       "languagesLabel": "Języki",
       "noMatch": "Żaden język nie pasuje do „{{query}}”. Modele Handy obejmują około 100 języków; więcej znajdziesz w ustawieniach.",

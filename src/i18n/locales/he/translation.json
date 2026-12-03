@@ -94,6 +94,7 @@
     },
     "welcome": {
       "title": "דבר במקום להקליד, בכל אפליקציה",
+      "titleDictation": "Talk to type, in any app.",
       "subtitle": "בחר את השפות שבהן תכתיב",
       "languagesLabel": "שפות",
       "noMatch": "אין שפה שתואמת ל„{{query}}”. המודלים של Handy מכסים כ-100 שפות; עוד שפות זמינות בהגדרות.",

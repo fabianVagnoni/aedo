@@ -94,6 +94,7 @@
     },
     "welcome": {
       "title": "Praat in plaats van typen, in elke app",
+      "titleDictation": "Talk to type, in any app.",
       "subtitle": "Kies de talen waarin je gaat dicteren",
       "languagesLabel": "Talen",
       "noMatch": "Geen taal gevonden voor „{{query}}”. De modellen van Handy dekken ongeveer 100 talen; meer vind je in de instellingen.",

@@ -94,6 +94,7 @@
     },
     "welcome": {
       "title": "Parla invece di scrivere, in qualsiasi app",
+      "titleDictation": "Talk to type, in any app.",
       "subtitle": "Scegli le lingue in cui detterai",
       "languagesLabel": "Lingue",
       "noMatch": "Nessuna lingua corrisponde a «{{query}}». I modelli di Handy coprono circa 100 lingue; altre sono nelle impostazioni.",

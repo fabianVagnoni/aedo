@@ -18,17 +18,24 @@ import { modelMatchesLanguage } from "@handy-computer/models";
 import { getSupportedLanguage } from "@/i18n";
 import { languageList } from "@/lib/constants/languages";
 import { useSettings } from "@/hooks/useSettings";
+import { welcomeTitleKey } from "../welcomeTitle";
 
 // The mascot waves on the first visit only.
 let waved = false;
 
 interface WelcomeProps {
   progress: { index: number; count: number };
+  /** Read aloud can be used here, so the title promises it. */
+  readAloud: boolean;
   onContinue: () => void;
 }
 
 /** Screen 1: greeting, spoken languages, and Chinese script. */
-export const Welcome: React.FC<WelcomeProps> = ({ progress, onContinue }) => {
+export const Welcome: React.FC<WelcomeProps> = ({
+  progress,
+  readAloud,
+  onContinue,
+}) => {
   const { t, i18n } = useTranslation();
   const { updateSetting } = useSettings();
   const { languages, script, modelId, preview, set } = useOnboardingStore();
@@ -98,7 +105,7 @@ export const Welcome: React.FC<WelcomeProps> = ({ progress, onContinue }) => {
           <HandyTextLogo width={112} className="mb-[4px] block" />
         </div>
         <ScreenHeader
-          title={t("onboarding.welcome.title")}
+          title={t(welcomeTitleKey(readAloud))}
           sub={t("onboarding.welcome.subtitle")}
         />
 

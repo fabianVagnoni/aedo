@@ -94,6 +94,7 @@
     },
     "welcome": {
       "title": "Fale em vez de digitar, em qualquer app",
+      "titleDictation": "Talk to type, in any app.",
       "subtitle": "Escolha os idiomas em que você vai ditar",
       "languagesLabel": "Idiomas",
       "noMatch": "Nenhum idioma corresponde a “{{query}}”. Os modelos do Handy cobrem cerca de 100 idiomas; há mais nos ajustes.",

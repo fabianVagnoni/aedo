@@ -94,6 +94,7 @@
     },
     "welcome": {
       "title": "تحدّث بدل أن تكتب، في أي تطبيق",
+      "titleDictation": "Talk to type, in any app.",
       "subtitle": "اختر اللغات التي ستُملي بها",
       "languagesLabel": "اللغات",
       "noMatch": "لا توجد لغة تطابق «{{query}}». تغطي نماذج Handy نحو 100 لغة، والمزيد في الإعدادات.",

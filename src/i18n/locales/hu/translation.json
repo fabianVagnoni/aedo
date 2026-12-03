@@ -94,6 +94,7 @@
     },
     "welcome": {
       "title": "Beszélj gépelés helyett, bármelyik alkalmazásban",
+      "titleDictation": "Talk to type, in any app.",
       "subtitle": "Válaszd ki a nyelveket, amelyeken diktálni fogsz",
       "languagesLabel": "Nyelvek",
       "noMatch": "Nincs találat erre: „{{query}}”. A Handy modelljei körülbelül 100 nyelvet ismernek; a többit a beállításokban találod.",

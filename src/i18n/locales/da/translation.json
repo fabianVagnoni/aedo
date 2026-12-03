@@ -94,6 +94,7 @@
     },
     "welcome": {
       "title": "Tal i stedet for at skrive, i enhver app",
+      "titleDictation": "Talk to type, in any app.",
       "subtitle": "Vælg de sprog, du vil diktere på",
       "languagesLabel": "Sprog",
       "noMatch": "Intet sprog matcher »{{query}}«. Handys modeller dækker omkring 100 sprog; flere findes i indstillingerne.",

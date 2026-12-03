@@ -1073,7 +1073,8 @@ async stopReadAloud() : Promise<void> {
 /**
  * Onboarding's read-aloud screen: starts the voice download, or joins the
  * one running (the app start's, say), and returns where it stands;
- * `voice-assets-progress` follows it from there.
+ * `voice-assets-progress` follows it from there. Only where read aloud can
+ * be used (Windows, a bound shortcut), as at app start.
  */
 async startVoiceAssetsDownload() : Promise<VoiceAssetsProgress> {
     return await TAURI_INVOKE("start_voice_assets_download");
