@@ -2746,7 +2746,7 @@ mod tests {
         // Local Voice's privacy rule: STT models come only from Hugging Face.
         // The legacy Whisper entries are seeded inline in `ModelManager::new`
         // (which needs an AppHandle), so scan this file's source for the host;
-        // the needle is built at runtime so this test doesn't match itself.
+        // the needle is split with `concat!` so this test doesn't match itself.
         let host = concat!("blob.handy", ".computer");
         assert!(
             !include_str!("model.rs").contains(host),

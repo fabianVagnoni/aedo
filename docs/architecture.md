@@ -2,7 +2,7 @@
 
 Local Voice is a Windows-first fork of [Handy](https://github.com/cjpais/Handy) (Tauri 2, Rust backend, React/TypeScript frontend). Handy provides recording, voice activity detection, local speech-to-text, the model catalog and the settings UI. The fork adds local text-to-speech and transcript cleanup on top. For the inherited structure (managers, commands, settings, notices), read [AGENTS.md](../AGENTS.md).
 
-Everything runs on the machine. The only network traffic is fixed-URL downloads whose SHA-256 is verified before use.
+Everything runs on the machine. The only automatic network traffic is fixed-URL, SHA-256-verified model and binary downloads. Transcript text leaves the machine only if the user configures a cloud post-processing provider (upstream's `llm_client.rs`); that UI is to be reduced to the local provider (spec §8.3, planned in the cleanup tasks).
 
 Each module of ours gets its own section below as it lands.
 

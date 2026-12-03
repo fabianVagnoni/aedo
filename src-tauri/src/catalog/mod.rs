@@ -573,9 +573,8 @@ mod tests {
 
     #[test]
     fn no_handy_cdn_mirror_is_configured() {
-        // Nothing leaves the machine except fixed-URL, SHA-256-verified
-        // downloads from Hugging Face. Handy's CDN mirror is off until we
-        // run our own.
+        // Model downloads are fixed-URL and SHA-256-verified, from Hugging Face
+        // only. Handy's CDN mirror is off until we run our own.
         assert!(mirror_fallbacks(
             "handy-computer/parakeet-tdt-0.6b-v3-gguf/parakeet-tdt-0.6b-v3-Q8_0.gguf"
         )
