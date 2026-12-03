@@ -23,7 +23,16 @@ const WARM_UP_TIMEOUT: Duration = Duration::from_secs(30);
 /// chat template with thinking off, no web UI, loopback only. `--device` pins
 /// the GPU transcription uses; without it llama.cpp may spread the model over
 /// every GPU, the integrated one included.
-pub fn server_args(model: &Path, port: u16, vulkan_device: Option<u32>) -> Vec<String> {
+///
+/// Loopback is reachable by any local process and by web pages (llama-server
+/// allows every CORS origin), so each start gets a random `--api-key` and the
+/// `/slots` endpoint, which would show the last transcript, is off.
+pub fn server_args(
+    model: &Path,
+    port: u16,
+    vulkan_device: Option<u32>,
+    api_key: &str,
+) -> Vec<String> {
     let mut args: Vec<String> = [
         "-m",
         &model.to_string_lossy(),
@@ -41,6 +50,9 @@ pub fn server_args(model: &Path, port: u16, vulkan_device: Option<u32>) -> Vec<S
         "--jinja",
         "--reasoning",
         "off",
+        "--no-slots",
+        "--api-key",
+        api_key,
     ]
     .iter()
     .map(|s| s.to_string())
@@ -50,6 +62,24 @@ pub fn server_args(model: &Path, port: u16, vulkan_device: Option<u32>) -> Vec<S
         args.push(format!("Vulkan{n}"));
     }
     args
+}
+
+/// A fresh key for `--api-key`: 16 random bytes as 32 lowercase hex chars.
+pub fn new_api_key() -> Result<String, String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|e| format!("no randomness for the API key: {e}"))?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// `args` for the log, with the API key replaced.
+fn redact_key(args: &[String]) -> String {
+    let mut shown = args.to_vec();
+    if let Some(i) = shown.iter().position(|a| a == "--api-key") {
+        if let Some(key) = shown.get_mut(i + 1) {
+            *key = "<redacted>".to_string();
+        }
+    }
+    shown.join(" ")
 }
 
 /// `(N, name)` for each `VulkanN` in the output of `llama-server
@@ -133,9 +163,15 @@ pub fn blame(exit_code: Option<i32>, log: &str) -> Option<BadAsset> {
     }
     let log = log.to_ascii_lowercase();
     let load_failed = log.contains("error loading model") || log.contains("failed to load model");
-    let out_of_memory = ["alloc", "out of memory", "outofdevicememory"]
-        .iter()
-        .any(|m| log.contains(m));
+    let out_of_memory = [
+        "failed to allocate",
+        "allocation of size",
+        "unable to allocate",
+        "out of memory",
+        "outofdevicememory",
+    ]
+    .iter()
+    .any(|m| log.contains(m));
     (load_failed && !out_of_memory).then_some(BadAsset::Model)
 }
 
@@ -143,6 +179,7 @@ pub fn blame(exit_code: Option<i32>, log: &str) -> Option<BadAsset> {
 pub struct Running {
     child: Child,
     port: u16,
+    api_key: String,
     /// Closing the job kills the process even if this one dies first.
     #[cfg(windows)]
     _job: Option<job::Job>,
@@ -153,6 +190,11 @@ impl Running {
     /// The OpenAI-compatible base URL (`.../v1`) for `llm_client`.
     pub fn base_url(&self) -> String {
         format!("http://127.0.0.1:{}/v1", self.port)
+    }
+
+    /// The bearer token every request needs (`/health` is open).
+    pub fn api_key(&self) -> &str {
+        &self.api_key
     }
 
     pub fn pid(&self) -> u32 {
@@ -211,12 +253,13 @@ pub async fn start(
     }
 
     let port = free_port().map_err(|e| StartFailure::new(format!("no free port: {e}"), None))?;
-    let args = server_args(model, port, device);
-    let mut running = spawn(&exe, &args, port, log_path)?;
+    let api_key = new_api_key().map_err(|e| StartFailure::new(e, None))?;
+    let args = server_args(model, port, device, &api_key);
+    let mut running = spawn(&exe, &args, port, api_key, log_path)?;
     log::info!(
         "started llama-server (pid {}) on port {port}: {}",
         running.pid(),
-        args.join(" ")
+        redact_key(&args)
     );
 
     let client = http_client(HEALTH_POLL * 5)
@@ -309,7 +352,13 @@ async fn list_devices(exe: &Path) -> String {
     }
 }
 
-fn spawn(exe: &Path, args: &[String], port: u16, log_path: &Path) -> Result<Running, StartFailure> {
+fn spawn(
+    exe: &Path,
+    args: &[String],
+    port: u16,
+    api_key: String,
+    log_path: &Path,
+) -> Result<Running, StartFailure> {
     let log = File::create(log_path)
         .map_err(|e| StartFailure::new(format!("create {}: {e}", log_path.display()), None))?;
     let log_err = log
@@ -343,6 +392,7 @@ fn spawn(exe: &Path, args: &[String], port: u16, log_path: &Path) -> Result<Runn
     Ok(Running {
         child,
         port,
+        api_key,
         #[cfg(windows)]
         _job: job,
         log_path: log_path.to_path_buf(),
@@ -408,6 +458,7 @@ async fn warm_up(running: &Running) {
     let sent = match http_client(WARM_UP_TIMEOUT) {
         Ok(client) => client
             .post(format!("{}/chat/completions", running.base_url()))
+            .bearer_auth(running.api_key())
             .json(&body)
             .send()
             .await
@@ -488,10 +539,11 @@ mod tests {
     const LAPTOP_DEVICES: &str = "Available devices:\r\n  Vulkan0: AMD Radeon (TM) 860M Graphics (16394 MiB, 15574 MiB free)\r\n  Vulkan1: NVIDIA GeForce RTX 5070 Laptop GPU (7891 MiB, 7123 MiB free)\r\n";
 
     #[test]
-    fn server_args_pin_the_benchmarked_flags_and_the_device() {
+    fn server_args_pin_the_benchmarked_flags_the_key_and_the_device() {
         let model = Path::new(r"C:\data\cleanup\model.gguf");
+        let key = "0123456789abcdef0123456789abcdef";
         assert_eq!(
-            server_args(model, 51234, Some(1)),
+            server_args(model, 51234, Some(1), key),
             [
                 "-m",
                 r"C:\data\cleanup\model.gguf",
@@ -509,6 +561,9 @@ mod tests {
                 "--jinja",
                 "--reasoning",
                 "off",
+                "--no-slots",
+                "--api-key",
+                "0123456789abcdef0123456789abcdef",
                 "--device",
                 "Vulkan1",
             ]
@@ -517,9 +572,25 @@ mod tests {
 
     #[test]
     fn server_args_without_a_device_leave_device_out() {
-        let args = server_args(Path::new("m.gguf"), 8080, None);
+        let args = server_args(Path::new("m.gguf"), 8080, None, "k");
         assert!(!args.iter().any(|a| a == "--device"), "{args:?}");
-        assert_eq!(args.len(), 16);
+        assert_eq!(args.len(), 19);
+    }
+
+    #[test]
+    fn each_start_gets_a_fresh_32_hex_key() {
+        let (a, b) = (new_api_key().unwrap(), new_api_key().unwrap());
+        assert_eq!(a.len(), 32, "{a}");
+        assert!(a.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')), "{a}");
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn the_logged_command_line_hides_the_key() {
+        let args = server_args(Path::new("m.gguf"), 8080, None, "secret0123");
+        let shown = redact_key(&args);
+        assert!(!shown.contains("secret0123"), "{shown}");
+        assert!(shown.contains("--api-key <redacted>"), "{shown}");
     }
 
     #[test]
@@ -602,6 +673,13 @@ mod tests {
                    llama_model_load: error loading model: unable to allocate Vulkan1 buffer\n\
                    srv    load_model: failed to load model, 'm.gguf'";
         assert_eq!(blame(Some(1), oom), None);
+        let vulkan_oom = "llama_model_load: error loading model: \
+                          vk::Device::allocateMemory: ErrorOutOfDeviceMemory";
+        assert_eq!(blame(Some(1), vulkan_oom), None);
+        // A log that merely reports what it allocated is not out of memory.
+        let allocated = "load_tensors: allocated 2375.91 MiB on Vulkan1\n\
+                         llama_model_load: error loading model: tensor data is not within the file bounds";
+        assert_eq!(blame(Some(1), allocated), Some(BadAsset::Model));
         assert_eq!(
             blame(Some(1), "main: exiting due to HTTP server error"),
             None
@@ -674,6 +752,48 @@ mod tests {
             .unwrap();
         println!("GET /health -> {}", health.status());
         assert!(health.status().is_success());
+
+        let client = http_client(Duration::from_secs(30)).unwrap();
+        let chat = format!("{}/chat/completions", running.base_url());
+        let body = serde_json::json!({
+            "messages": [
+                { "role": "system", "content": crate::cleanup::SYSTEM_PROMPT.trim() },
+                { "role": "user", "content": "um so we should we should ship it on monday" }
+            ],
+            "temperature": 0,
+            "max_tokens": 64,
+            "chat_template_kwargs": { "enable_thinking": false }
+        });
+        let without = client.post(&chat).json(&body).send().await.unwrap();
+        println!(
+            "POST /v1/chat/completions without key -> {}",
+            without.status()
+        );
+        assert_eq!(without.status(), reqwest::StatusCode::UNAUTHORIZED);
+        let slots = client
+            .get(format!("http://127.0.0.1:{}/slots", running.port))
+            .bearer_auth(running.api_key())
+            .send()
+            .await
+            .unwrap();
+        println!("GET /slots with key -> {}", slots.status());
+        assert!(!slots.status().is_success());
+        let timed = Instant::now();
+        let with = client
+            .post(&chat)
+            .bearer_auth(running.api_key())
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        let status = with.status();
+        let reply: serde_json::Value = with.json().await.unwrap();
+        println!(
+            "POST /v1/chat/completions with key -> {status} in {} ms: {}",
+            timed.elapsed().as_millis(),
+            reply["choices"][0]["message"]["content"]
+        );
+        assert!(status.is_success());
 
         let log = std::fs::read_to_string(&log_path).unwrap();
         for line in log.lines().filter(|l| {

@@ -79,6 +79,8 @@ isolang = "2"
 chrono = "0.4"
 rusqlite = { version = "0.37", features = ["bundled"] }
 sha2 = "0.10"
+# The cleanup server's per-start API key. Already in the lock (0.3.4).
+getrandom = "0.3"
 # Unpacks the zip-form sidecar binaries in assets.rs. Deflate only; the lock already carries zip 4.6.1.
 zip = { version = "4.6.1", default-features = false, features = ["deflate-flate2"] }
 libc = "0.2"

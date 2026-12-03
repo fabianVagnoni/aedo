@@ -83,6 +83,8 @@ impl std::error::Error for CleanupError {}
 pub struct CleanupSession {
     /// OpenAI-compatible base URL (`http://127.0.0.1:<port>/v1`).
     pub base_url: String,
+    /// Send as the bearer token; the server refuses requests without it.
+    pub api_key: String,
     _lease: Lease,
 }
 
@@ -158,7 +160,7 @@ impl CleanupEngine {
         let log_path = log_path(app);
         match server::start(&server_dir, &model, gpu.as_deref(), &log_path).await {
             Ok(running) => {
-                let base_url = running.base_url();
+                let (base_url, api_key) = (running.base_url(), running.api_key().to_string());
                 let lease = {
                     let mut slot = lock(&self.shared.running);
                     *slot = Some(running);
@@ -168,6 +170,7 @@ impl CleanupEngine {
                 notices::clear(app, NoticeSource::Cleanup);
                 Ok(CleanupSession {
                     base_url,
+                    api_key,
                     _lease: lease,
                 })
             }
@@ -201,8 +204,9 @@ impl CleanupEngine {
 
     /// Kills the server if it is running.
     pub fn stop(&self) {
-        // Dropping `Running` kills and reaps the process.
-        drop(lock(&self.shared.running).take());
+        // Taken under the lock, dropped (killed and reaped) after it.
+        let running = lock(&self.shared.running).take();
+        drop(running);
     }
 
     /// A session on the live server, if there is one; forgets one that died.
@@ -212,9 +216,10 @@ impl CleanupEngine {
             log::warn!("llama-server exited on its own ({status}); it will be started again");
             *running = None;
         }
-        let base_url = running.as_ref().map(Running::base_url)?;
+        let live = running.as_ref()?;
         Some(CleanupSession {
-            base_url,
+            base_url: live.base_url(),
+            api_key: live.api_key().to_string(),
             _lease: self.lease(),
         })
     }
