@@ -236,7 +236,7 @@ impl ChunkPreview {
         } else if tail_samples > HARD_TAIL_SAMPLES {
             let keep_from_ms = tail_ms - (MAX_TAIL_SAMPLES / 16) as i64;
             // Without word times, all of it: the next tail starts after it.
-            Some(window_cut(&words, keep_from_ms).unwrap_or((words.len(), tail_ms)))
+            Some(window_cut(&words, keep_from_ms).unwrap_or((0, tail_ms)))
         } else {
             None
         };
@@ -287,15 +287,21 @@ fn pause_cut(words: &[Word], agreed: usize) -> Option<(usize, i64)> {
 
 /// The last gap between words at or before `from_ms`: how many words come
 /// before it, and its middle in ms. With every word after `from_ms`, the
-/// wordless audio before it.
+/// wordless audio before it; with only the first word before it, the gap
+/// after that word. `None` only without words.
 fn window_cut(words: &[Word], from_ms: i64) -> Option<(usize, i64)> {
-    match (1..words.len()).rev().find(|&i| words[i].t0_ms <= from_ms) {
-        Some(i) => Some((i, (words[i - 1].t1_ms + words[i].t0_ms) / 2)),
-        None => words
-            .first()
-            .filter(|first| first.t0_ms > from_ms)
-            .map(|_| (0, from_ms)),
+    let first = words.first()?;
+    if first.t0_ms > from_ms {
+        return Some((0, from_ms));
     }
+    let i = (1..words.len())
+        .rev()
+        .find(|&i| words[i].t0_ms <= from_ms)
+        .unwrap_or(1);
+    Some(match words.get(i) {
+        Some(next) => (i, (words[i - 1].t1_ms + next.t0_ms) / 2),
+        None => (1, first.t1_ms),
+    })
 }
 
 fn join_words(words: &[Word]) -> String {
@@ -599,6 +605,24 @@ mod tests {
         assert_eq!(shown.lock().unwrap().last().unwrap().0, "");
         // Cut at 5 s (13 s - 8 s): nothing is said before it.
         assert_eq!(step(&mut preview, 13 * SECOND, None), Some(8 * SECOND));
+    }
+
+    #[test]
+    fn with_no_pause_only_a_first_word_before_the_window_is_settled() {
+        let (mut preview, shown) = recording();
+        // 13 s tail, window from 5 s: "w0" starts before it, the rest after.
+        let words = [
+            word("w0", 4000, 4500),
+            word("w1", 9000, 9500),
+            word("w2", 10_000, 10_500),
+        ];
+        step(&mut preview, 13 * SECOND, Some(transcript(&words)));
+        assert_eq!(shown.lock().unwrap().last(), Some(&pair("w0", "w1 w2")));
+        // Cut mid-gap between w0 and w1, at 6750 ms.
+        assert_eq!(
+            step(&mut preview, 13 * SECOND, None),
+            Some(13 * SECOND - 108_000)
+        );
     }
 
     #[test]
