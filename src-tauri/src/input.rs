@@ -202,34 +202,55 @@ pub fn send_paste_ctrl_v(enigo: &mut Enigo, hold_ms: u64) -> Result<(), String> 
     Ok(())
 }
 
-/// Sends Ctrl+C to copy the selection, for the read-aloud selection probe
-/// (Windows only). Shift, Alt and Win keys still held from the shortcut are
-/// released after Ctrl goes down, so the target sees a plain Ctrl+C and the
-/// Alt or Win release can't open a menu or Start. Ctrl is always released.
+/// Waits up to `timeout` for the user to let go of Shift, Alt and Win.
+/// Returns false if one is still held then.
 #[cfg(target_os = "windows")]
-pub fn send_copy_ctrl_c(enigo: &mut Enigo, hold_ms: u64) -> Result<(), String> {
+pub fn wait_for_modifier_release(timeout: std::time::Duration) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    while held_non_ctrl_modifiers().next().is_some() {
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    true
+}
+
+/// The Shift, Alt and Win keys held down right now.
+#[cfg(target_os = "windows")]
+fn held_non_ctrl_modifiers() -> impl Iterator<Item = Key> {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_RMENU, VK_RSHIFT, VK_RWIN,
     };
+    [
+        (VK_LSHIFT, Key::LShift),
+        (VK_RSHIFT, Key::RShift),
+        (VK_LMENU, Key::LMenu),
+        (VK_RMENU, Key::RMenu),
+        (VK_LWIN, Key::LWin),
+        (VK_RWIN, Key::RWin),
+    ]
+    .into_iter()
+    // SAFETY: reads the key's state; no pointers involved.
+    .filter(|(vk, _)| unsafe { GetAsyncKeyState(i32::from(vk.0)) } < 0)
+    .map(|(_, key)| key)
+}
 
+/// Sends Ctrl+C to copy the selection, for the read-aloud selection probe
+/// (Windows only). Shift, Alt and Win keys still held from the shortcut
+/// (callers first give the user `wait_for_modifier_release`) are released
+/// after Ctrl goes down, so the target sees a plain Ctrl+C and the
+/// Alt or Win release can't open a menu or Start. Ctrl is always released.
+#[cfg(target_os = "windows")]
+pub fn send_copy_ctrl_c(enigo: &mut Enigo, hold_ms: u64) -> Result<(), String> {
     enigo
         .key(Key::Control, enigo::Direction::Press)
         .map_err(|e| format!("Failed to press modifier key: {}", e))?;
     let mut chord = || -> Result<(), String> {
-        for (vk, key) in [
-            (VK_LSHIFT, Key::LShift),
-            (VK_RSHIFT, Key::RShift),
-            (VK_LMENU, Key::LMenu),
-            (VK_RMENU, Key::RMenu),
-            (VK_LWIN, Key::LWin),
-            (VK_RWIN, Key::RWin),
-        ] {
-            // SAFETY: reads the key's state; no pointers involved.
-            if unsafe { GetAsyncKeyState(i32::from(vk.0)) } < 0 {
-                enigo
-                    .key(key, enigo::Direction::Release)
-                    .map_err(|e| format!("Failed to release {key:?}: {}", e))?;
-            }
+        for key in held_non_ctrl_modifiers() {
+            enigo
+                .key(key, enigo::Direction::Release)
+                .map_err(|e| format!("Failed to release {key:?}: {}", e))?;
         }
         enigo
             .key(Key::Other(0x43), enigo::Direction::Click) // VK_C

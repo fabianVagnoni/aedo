@@ -6,7 +6,8 @@
 //! The design and the per-app results are in `docs/architecture.md`
 //! ("Selection").
 //!
-//! It blocks for up to about 300 ms, so call it off the main thread.
+//! It blocks for up to about 300 ms (600 ms if the shortcut's keys are still
+//! held), so call it off the main thread.
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
@@ -59,9 +60,11 @@ pub struct Capture {
     pub exe_name: String,
 }
 
-/// The foreground window: its class and the file name of its executable.
+/// The foreground window: its handle, its class and the file name of its
+/// executable.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ForegroundWindow {
+    pub hwnd: isize,
     pub class_name: String,
     /// Empty when the process can't be opened (it runs elevated, say).
     pub exe_name: String,
@@ -81,6 +84,12 @@ pub(crate) enum UiaResult {
 pub(crate) trait Desktop {
     fn foreground(&self) -> Option<ForegroundWindow>;
     fn uia_selection(&self) -> UiaResult;
+    /// Whether `window` is still the foreground window. Checked right before
+    /// Ctrl+C, so it can't reach a window that wasn't checked.
+    fn still_foreground(&self, window: &ForegroundWindow) -> bool;
+    /// Waits (briefly) for the user to let go of the shortcut's Shift, Alt
+    /// and Win keys, so Ctrl+C rarely needs to release them itself.
+    fn wait_for_modifier_release(&self);
 }
 
 const TERMINAL_CLASSES: [&str; 3] = [
@@ -172,32 +181,44 @@ fn capture(_app: &AppHandle) -> Capture {
 
 /// The capture rules: UI Automation's text if it has some; otherwise the
 /// probe, except in a terminal or without a foreground window, where the
-/// selection is unsupported. `send_copy` sends Ctrl+C and is never called in
-/// a terminal.
+/// selection is unsupported. `send_copy` sends Ctrl+C. It is never called in
+/// a terminal, and only if the window read after UI Automation is still the
+/// foreground window right before it.
 pub(crate) fn capture_with<C: probe::Clipboard>(
     desktop: &impl Desktop,
     clipboard: &mut C,
     send_copy: impl FnOnce() -> Result<(), String>,
 ) -> Capture {
     let started = Instant::now();
+    let uia = desktop.uia_selection();
+    // Read after UIA, which can take up to its timeout: focus may have moved.
     let foreground = desktop.foreground();
     let exe_name = foreground
         .as_ref()
         .map(|window| window.exe_name.clone())
         .unwrap_or_default();
-    let (selection, method) = match desktop.uia_selection() {
+    let (selection, method) = match uia {
         UiaResult::Text(text) => (Selection::Text(text), Method::Uia),
         UiaResult::Nothing(why) => {
             debug!("[selection] UI Automation: {why}");
-            match &foreground {
+            match foreground {
                 None => (Selection::Unsupported, Method::None),
                 Some(window) if is_terminal_window(&window.class_name, &window.exe_name) => {
                     (Selection::Unsupported, Method::None)
                 }
-                Some(_) => (
-                    probe::probe(clipboard, send_copy, probe::WAIT),
-                    Method::Probe,
-                ),
+                Some(window) => {
+                    desktop.wait_for_modifier_release();
+                    let checked_copy = || {
+                        if !desktop.still_foreground(&window) {
+                            return Err("the foreground window changed".to_string());
+                        }
+                        send_copy()
+                    };
+                    (
+                        probe::probe(clipboard, checked_copy, probe::WAIT),
+                        Method::Probe,
+                    )
+                }
             }
         }
     };
@@ -221,6 +242,10 @@ mod windows_desktop {
         GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId,
     };
 
+    use std::time::Duration;
+
+    use log::debug;
+
     use super::{uia, Desktop, ForegroundWindow, UiaResult};
 
     pub(super) struct WindowsDesktop;
@@ -233,7 +258,21 @@ mod windows_desktop {
         fn uia_selection(&self) -> UiaResult {
             uia::focused_selection(uia::TIMEOUT)
         }
+
+        fn still_foreground(&self, window: &ForegroundWindow) -> bool {
+            // SAFETY: no arguments.
+            unsafe { GetForegroundWindow() }.0 as isize == window.hwnd
+        }
+
+        fn wait_for_modifier_release(&self) {
+            if !crate::input::wait_for_modifier_release(MODIFIER_RELEASE_WAIT) {
+                debug!("[selection] modifiers still held; Ctrl+C will release them");
+            }
+        }
     }
+
+    /// How long the probe waits for the shortcut's keys to be let go.
+    const MODIFIER_RELEASE_WAIT: Duration = Duration::from_millis(300);
 
     pub(super) fn foreground_window() -> Option<ForegroundWindow> {
         // SAFETY: plain Win32 queries on a window handle; the buffers outlive
@@ -247,6 +286,7 @@ mod windows_desktop {
             let len = GetClassNameW(hwnd, &mut class);
             let class_name = String::from_utf16_lossy(&class[..len.max(0) as usize]);
             Some(ForegroundWindow {
+                hwnd: hwnd.0 as isize,
                 class_name,
                 exe_name: exe_name(hwnd).unwrap_or_default(),
             })
@@ -319,29 +359,51 @@ mod tests {
         pub foreground: Option<ForegroundWindow>,
         pub uia: UiaResult,
         pub uia_calls: Cell<u32>,
+        /// Whether `foreground` was read after UI Automation answered.
+        pub foreground_read_after_uia: Cell<bool>,
+        /// What `still_foreground` answers: false when focus moved away.
+        pub stays_foreground: bool,
+        /// The windows `still_foreground` was asked about.
+        pub still_checks: std::cell::RefCell<Vec<isize>>,
+        pub modifier_waits: Cell<u32>,
     }
 
     impl FakeDesktop {
         pub fn new(class_name: &str, exe_name: &str, uia: UiaResult) -> Self {
             Self {
                 foreground: Some(ForegroundWindow {
+                    hwnd: 42,
                     class_name: class_name.to_string(),
                     exe_name: exe_name.to_string(),
                 }),
                 uia,
                 uia_calls: Cell::new(0),
+                foreground_read_after_uia: Cell::new(false),
+                stays_foreground: true,
+                still_checks: Default::default(),
+                modifier_waits: Cell::new(0),
             }
         }
     }
 
     impl Desktop for FakeDesktop {
         fn foreground(&self) -> Option<ForegroundWindow> {
+            self.foreground_read_after_uia.set(self.uia_calls.get() > 0);
             self.foreground.clone()
         }
 
         fn uia_selection(&self) -> UiaResult {
             self.uia_calls.set(self.uia_calls.get() + 1);
             self.uia.clone()
+        }
+
+        fn still_foreground(&self, window: &ForegroundWindow) -> bool {
+            self.still_checks.borrow_mut().push(window.hwnd);
+            self.stays_foreground
+        }
+
+        fn wait_for_modifier_release(&self) {
+            self.modifier_waits.set(self.modifier_waits.get() + 1);
         }
     }
 
@@ -437,6 +499,45 @@ mod tests {
             assert_eq!(capture.method, Method::Probe, "{exe}");
             assert_eq!(copies, 1, "{exe}");
             assert_eq!(clipboard.0.borrow().contents, user_content(), "{exe}");
+        }
+    }
+
+    /// Review fix: focus can move during UIA and the snapshot (100 ms or
+    /// more), so the window is read after UIA and checked again right before
+    /// Ctrl+C; a window nobody checked never gets one.
+    #[test]
+    fn focus_moving_before_ctrl_c_cancels_the_probe() {
+        let mut desktop = FakeDesktop::new("Notepad", "notepad.exe", nothing());
+        desktop.stays_foreground = false;
+        let (capture, clipboard, copies) = capture_fake(&desktop, Some("interrupted"));
+        assert_eq!(capture.selection, Selection::Unsupported);
+        assert_eq!(copies, 0);
+        assert_eq!(*desktop.still_checks.borrow(), vec![42]);
+        let state = clipboard.0.borrow();
+        assert_eq!(state.contents, user_content());
+        assert_eq!(state.restores, 1);
+    }
+
+    #[test]
+    fn the_foreground_is_read_after_ui_automation() {
+        let desktop = FakeDesktop::new("Notepad", "notepad.exe", nothing());
+        let (_, _, copies) = capture_fake(&desktop, Some("words"));
+        assert!(desktop.foreground_read_after_uia.get());
+        assert_eq!(copies, 1);
+        assert_eq!(*desktop.still_checks.borrow(), vec![42]);
+    }
+
+    #[test]
+    fn only_the_probe_waits_for_the_shortcut_keys_to_be_let_go() {
+        let probed = FakeDesktop::new("Notepad", "notepad.exe", nothing());
+        capture_fake(&probed, None);
+        assert_eq!(probed.modifier_waits.get(), 1);
+        for desktop in [
+            FakeDesktop::new("Notepad", "notepad.exe", UiaResult::Text("x".into())),
+            FakeDesktop::new("ConsoleWindowClass", "cmd.exe", nothing()),
+        ] {
+            capture_fake(&desktop, None);
+            assert_eq!(desktop.modifier_waits.get(), 0);
         }
     }
 
