@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="currentColor">
+  <!-- Idle: the glyph's five bars. -->
+  <rect x="4" y="21" width="8" height="22" rx="4"/>
+  <rect x="16" y="13" width="8" height="38" rx="4"/>
+  <rect x="28" y="4" width="8" height="56" rx="4"/>
+  <rect x="40" y="13" width="8" height="38" rx="4"/>
+  <rect x="52" y="21" width="8" height="22" rx="4"/>
+</svg>

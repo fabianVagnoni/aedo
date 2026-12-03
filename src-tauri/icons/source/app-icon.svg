@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Local Voice's app icon: the in-app glyph (LocalVoiceMark.tsx), white on
+       the theme pink. Rendered to logo.png by render.ts. -->
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="#c03f7a"/>
+  <g fill="#fff" transform="translate(192 192) scale(10)">
+    <rect x="4" y="23" width="8" height="18" rx="4"/>
+    <rect x="16" y="16" width="8" height="32" rx="4"/>
+    <rect x="28" y="9" width="8" height="46" rx="4"/>
+    <rect x="40" y="16" width="8" height="32" rx="4"/>
+    <rect x="52" y="23" width="8" height="18" rx="4"/>
+  </g>
+</svg>
