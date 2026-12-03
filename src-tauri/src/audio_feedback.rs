@@ -3,7 +3,7 @@ use crate::settings::SoundTheme;
 use crate::settings::{self, AppSettings};
 use log::{debug, error, warn};
 use rodio::cpal::traits::HostTrait;
-use rodio::DeviceSinkBuilder;
+use rodio::{DeviceSinkBuilder, MixerDeviceSink, Player};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
@@ -95,11 +95,37 @@ fn play_sound_at_path(app: &AppHandle, path: &Path) -> Result<(), Box<dyn std::e
     play_audio_file(path, selected_device, volume)
 }
 
+/// A player on the output device chosen in the settings, and the stream it
+/// plays through (keep both alive while it plays).
+#[allow(dead_code)] // Read aloud (src/tts/) plays through this.
+pub(crate) fn open_output_sink(app: &AppHandle) -> Result<(MixerDeviceSink, Player), String> {
+    let selected_device = settings::get_settings(app).selected_output_device;
+    let device_sink = open_output_stream(selected_device).map_err(|e| e.to_string())?;
+    let player = Player::connect_new(device_sink.mixer());
+    Ok((device_sink, player))
+}
+
 fn play_audio_file(
     path: &std::path::Path,
     selected_device: Option<String>,
     volume: f32,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let device_sink = open_output_stream(selected_device)?;
+    let mixer = device_sink.mixer();
+
+    let file = File::open(path)?;
+    let buf_reader = BufReader::new(file);
+
+    let player = rodio::play(mixer, buf_reader)?;
+    player.set_volume(volume);
+    player.sleep_until_end();
+
+    Ok(())
+}
+
+fn open_output_stream(
+    selected_device: Option<String>,
+) -> Result<MixerDeviceSink, Box<dyn std::error::Error>> {
     let sink_builder = if let Some(device_name) = selected_device {
         if device_name == "Default" {
             debug!("Using default device");
@@ -125,17 +151,7 @@ fn play_audio_file(
 
     // rodio defaults to a fixed 2048-frame buffer, which some Bluetooth
     // outputs reject (#2524).
-    let device_sink = sink_builder
+    Ok(sink_builder
         .with_buffer_size(rodio::cpal::BufferSize::Default)
-        .open_stream()?;
-    let mixer = device_sink.mixer();
-
-    let file = File::open(path)?;
-    let buf_reader = BufReader::new(file);
-
-    let player = rodio::play(mixer, buf_reader)?;
-    player.set_volume(volume);
-    player.sleep_until_end();
-
-    Ok(())
+        .open_stream()?)
 }
