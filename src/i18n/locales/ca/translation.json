@@ -335,6 +335,7 @@
         "loading": "S'estan carregant les dreceres...",
         "none": "No hi ha cap drecera configurada",
         "notFound": "No s'ha trobat la drecera",
+        "notSet": "Sense definir",
         "pressKeys": "Premeu les tecles...",
         "bindings": {
           "transcribe": {

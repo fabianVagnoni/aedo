@@ -335,6 +335,7 @@
         "loading": "Billentyűparancsok betöltése...",
         "none": "Nincs beállított billentyűparancs",
         "notFound": "A billentyűparancs nem található",
+        "notSet": "Nincs beállítva",
         "pressKeys": "Nyomd meg a billentyűket...",
         "bindings": {
           "transcribe": {

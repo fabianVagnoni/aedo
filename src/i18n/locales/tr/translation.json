@@ -335,6 +335,7 @@
         "loading": "Kısayollar yükleniyor...",
         "none": "Kısayol yapılandırılmadı",
         "notFound": "Kısayol bulunamadı",
+        "notSet": "Ayarlanmadı",
         "pressKeys": "Tuşlara basın...",
         "bindings": {
           "transcribe": {

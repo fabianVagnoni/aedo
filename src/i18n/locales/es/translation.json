@@ -335,6 +335,7 @@
         "loading": "Cargando atajos...",
         "none": "No hay atajos configurados",
         "notFound": "Atajo no encontrado",
+        "notSet": "Sin asignar",
         "pressKeys": "Presiona teclas...",
         "bindings": {
           "transcribe": {

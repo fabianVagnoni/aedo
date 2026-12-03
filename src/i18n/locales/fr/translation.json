@@ -335,6 +335,7 @@
         "loading": "Chargement des raccourcis...",
         "none": "Aucun raccourci configuré",
         "notFound": "Raccourci non trouvé",
+        "notSet": "Non défini",
         "pressKeys": "Appuyez sur les touches...",
         "bindings": {
           "transcribe": {

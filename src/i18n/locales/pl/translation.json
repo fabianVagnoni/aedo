@@ -335,6 +335,7 @@
         "loading": "Wczytywanie skrótów...",
         "none": "Brak skonfigurowanych skrótów",
         "notFound": "Nie znaleziono skrótu",
+        "notSet": "Nie ustawiono",
         "pressKeys": "Naciśnij klawisze...",
         "bindings": {
           "transcribe": {

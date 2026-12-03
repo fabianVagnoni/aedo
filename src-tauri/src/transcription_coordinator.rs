@@ -78,6 +78,8 @@ struct PendingPress {
     /// within the threshold (a tap). An unlocked pending press is a key we
     /// believe is still held.
     locked: bool,
+    /// As [`Hold::modifier_only`].
+    modifier_only: bool,
 }
 
 impl PendingPress {
@@ -106,6 +108,10 @@ struct Hold {
     /// ignored. Always set for toggle; set for hold-or-toggle once a release
     /// has been classified as a tap.
     locked: bool,
+    /// The hotkey has no key of its own (Ctrl+Win), so another key going down
+    /// while it is held means a different chord. See
+    /// [`CoordinatorState::on_other_key`].
+    modifier_only: bool,
 }
 
 /// What to do with an input that arrives while the pipeline is busy
@@ -207,8 +213,12 @@ enum Effect {
 /// Commands processed sequentially by the coordinator thread.
 enum Command {
     Input(InputEvent),
-    Cancel { recording_was_active: bool },
+    Cancel {
+        recording_was_active: bool,
+    },
     ProcessingFinished,
+    /// A key (not a modifier) went down somewhere in the system.
+    OtherKey,
 }
 
 /// Decide whether a key-up should be deferred (so auto-repeat can cancel it)
@@ -367,6 +377,7 @@ impl CoordinatorState {
                     self.pending_press = Some(PendingPress {
                         // Toggle never ends on a release: locked from the start.
                         locked: input.mode == ShortcutActivation::Toggle,
+                        modifier_only: is_modifier_only(&input.hotkey_string),
                         binding_id: input.binding_id,
                         hotkey_string: input.hotkey_string,
                         pressed_at: now,
@@ -421,6 +432,31 @@ impl CoordinatorState {
             return self.finish_hold(input.binding_id, input.hotkey_string, now, threshold);
         }
         None
+    }
+
+    /// Another key went down while a modifier-only hotkey (Ctrl+Win) is held.
+    /// Returns whether the caller must cancel the recording it started.
+    fn on_other_key(&mut self) -> bool {
+        if self
+            .pending_press
+            .as_ref()
+            .is_some_and(|p| p.modifier_only && !p.locked)
+        {
+            debug!("Forgetting remembered modifier-only press: another key went down");
+            self.pending_press = None;
+        }
+        let holding = matches!(self.stage, Stage::Recording(_))
+            && self
+                .hold
+                .as_ref()
+                .is_some_and(|h| h.modifier_only && !h.locked);
+        if holding {
+            debug!("Another key went down during a modifier-only hold: aborting the recording");
+            self.pending_release = None;
+            self.stage = Stage::Idle;
+            self.hold = None;
+        }
+        holding
     }
 
     /// The `RELEASE_GRACE` window elapsed with no cancelling press arriving:
@@ -550,7 +586,11 @@ impl CoordinatorState {
         locked: bool,
     ) -> Effect {
         self.stage = Stage::Recording(binding_id.clone());
-        self.hold = Some(Hold { pressed_at, locked });
+        self.hold = Some(Hold {
+            pressed_at,
+            locked,
+            modifier_only: is_modifier_only(&hotkey_string),
+        });
         Effect::Start {
             binding_id,
             hotkey_string,
@@ -574,6 +614,13 @@ impl CoordinatorState {
 /// returned [`Effect`]s.
 pub struct TranscriptionCoordinator {
     tx: Sender<Command>,
+}
+
+/// A hotkey made only of modifiers (Ctrl+Win), as opposed to one with a key.
+fn is_modifier_only(hotkey: &str) -> bool {
+    hotkey
+        .parse::<handy_keys::Hotkey>()
+        .is_ok_and(|h| h.key.is_none())
 }
 
 pub fn is_transcribe_binding(id: &str) -> bool {
@@ -637,6 +684,12 @@ impl TranscriptionCoordinator {
                         Command::ProcessingFinished => {
                             if let Some(effect) = state.on_processing_finished() {
                                 run_effect(&app, &mut state, effect);
+                            }
+                        }
+                        Command::OtherKey => {
+                            if state.on_other_key() {
+                                // Queues a `Cancel`, which finds the state idle.
+                                crate::utils::cancel_current_operation(&app);
                             }
                         }
                     }
@@ -721,6 +774,14 @@ impl TranscriptionCoordinator {
             })
             .is_err()
         {
+            warn!("Transcription coordinator channel closed");
+        }
+    }
+
+    /// Report a non-modifier key going down. Aborts a recording that a
+    /// modifier-only hotkey (Ctrl+Win) started, since the user was chording.
+    pub fn notify_other_key(&self) {
+        if self.tx.send(Command::OtherKey).is_err() {
             warn!("Transcription coordinator channel closed");
         }
     }
@@ -1733,5 +1794,97 @@ mod tests {
             "held 400ms since the real key-down: must stop, not lock"
         );
         assert_eq!(state.stage, Stage::Processing);
+    }
+
+    // ---------------------------------------------------------------------
+    // Abort on another key: Ctrl+Win is a modifier-only hotkey, so it also
+    // fires inside Windows chords like Ctrl+Win+Right (switch desktop). A key
+    // pressed during that hold means it was a chord, not dictation.
+    // ---------------------------------------------------------------------
+
+    const CTRL_WIN: &str = "ctrl+super";
+
+    fn chord_input(hotkey: &str, is_pressed: bool) -> InputEvent {
+        InputEvent {
+            hotkey_string: hotkey.to_string(),
+            ..input(ShortcutActivation::HoldOrToggle, is_pressed)
+        }
+    }
+
+    #[test]
+    fn modifier_only_hotkeys_are_recognised() {
+        assert!(is_modifier_only("ctrl+super"));
+        assert!(is_modifier_only("option+shift"));
+        assert!(!is_modifier_only("ctrl+space"));
+        assert!(!is_modifier_only("f13"));
+        assert!(!is_modifier_only("SIGUSR2"));
+        assert!(!is_modifier_only(""));
+    }
+
+    #[test]
+    fn other_key_during_modifier_only_hold_aborts_the_recording() {
+        let mut state = CoordinatorState::new();
+        let t0 = Instant::now();
+
+        assert!(matches!(
+            state.on_input(chord_input(CTRL_WIN, true), t0),
+            Some(Effect::Start { .. })
+        ));
+        assert!(state.on_other_key(), "Ctrl+Win+Right must abort");
+        assert_eq!(state.stage, Stage::Idle);
+        assert!(!state.is_locked());
+
+        // Letting go afterwards neither stops nor locks anything.
+        assert!(state
+            .on_input(chord_input(CTRL_WIN, false), t0 + ms(120))
+            .is_none());
+        assert!(state.grace_deadline().is_none());
+        assert!(state.on_grace_expired().is_none());
+        assert_eq!(state.stage, Stage::Idle);
+        assert!(!state.on_other_key(), "nothing left to abort");
+    }
+
+    #[test]
+    fn other_key_leaves_a_hotkey_with_its_own_key_alone() {
+        let mut state = CoordinatorState::new();
+        let t0 = Instant::now();
+
+        assert!(matches!(
+            state.on_input(chord_input("ctrl+space", true), t0),
+            Some(Effect::Start { .. })
+        ));
+        assert!(!state.on_other_key());
+        assert_eq!(state.stage, Stage::Recording(BINDING.to_string()));
+    }
+
+    #[test]
+    fn other_key_leaves_a_locked_recording_alone() {
+        let mut state = CoordinatorState::new();
+        let t0 = Instant::now();
+
+        state.on_input(chord_input(CTRL_WIN, true), t0);
+        state.on_input(chord_input(CTRL_WIN, false), t0 + ms(100));
+        assert!(state.on_grace_expired().is_none());
+        assert!(state.is_locked(), "a tap locks the recording on");
+
+        assert!(!state.on_other_key(), "typing during a locked take is fine");
+        assert_eq!(state.stage, Stage::Recording(BINDING.to_string()));
+    }
+
+    #[test]
+    fn other_key_forgets_a_held_press_remembered_while_busy() {
+        let mut state = CoordinatorState::new();
+        let t0 = Instant::now();
+        state.stage = Stage::Processing;
+
+        assert!(state.on_input(chord_input(CTRL_WIN, true), t0).is_none());
+        assert!(state.pending_press.is_some());
+
+        assert!(!state.on_other_key(), "nothing is recording to cancel");
+        assert!(state.pending_press.is_none());
+        assert!(
+            state.on_processing_finished().is_none(),
+            "no recording starts"
+        );
     }
 }

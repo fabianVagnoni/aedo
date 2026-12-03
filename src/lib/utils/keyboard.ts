@@ -221,10 +221,18 @@ const formatKeyPart = (part: string): string => {
  */
 export const formatKeyCombination = (
   combination: string,
-  _osType: OSType,
+  osType: OSType,
 ): string => {
   if (!combination) return "";
-  return combination.split("+").map(formatKeyPart).join(" + ");
+  return combination
+    .split("+")
+    .map((part) =>
+      // The Windows key is stored as "super"; Windows keyboards print "Win".
+      osType === "windows" && part.trim() === "super"
+        ? "Win"
+        : formatKeyPart(part),
+    )
+    .join(" + ");
 };
 
 /**

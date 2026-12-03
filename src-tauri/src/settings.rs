@@ -957,8 +957,9 @@ fn ensure_post_process_defaults(settings: &mut AppSettings) -> bool {
 pub const SETTINGS_STORE_PATH: &str = "settings_store.json";
 
 pub fn get_default_settings() -> AppSettings {
+    // Local Voice: hold Ctrl+Win to dictate (`super` is the Windows key).
     #[cfg(target_os = "windows")]
-    let default_shortcut = "ctrl+space";
+    let default_shortcut = "ctrl+super";
     #[cfg(target_os = "macos")]
     let default_shortcut = "option+space";
     #[cfg(target_os = "linux")]
@@ -977,14 +978,8 @@ pub fn get_default_settings() -> AppSettings {
             current_binding: default_shortcut.to_string(),
         },
     );
-    #[cfg(target_os = "windows")]
-    let default_post_process_shortcut = "ctrl+shift+space";
-    #[cfg(target_os = "macos")]
-    let default_post_process_shortcut = "option+shift+space";
-    #[cfg(target_os = "linux")]
-    let default_post_process_shortcut = "ctrl+alt+shift+space";
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    let default_post_process_shortcut = "alt+shift+space";
+    // Local Voice: post-processing has no default shortcut; the user binds one.
+    let default_post_process_shortcut = "";
 
     bindings.insert(
         "transcribe_with_post_process".to_string(),
@@ -1532,6 +1527,26 @@ mod tests {
     fn update_checks_are_forced_disabled_on_every_build() {
         assert!(update_checks_forced_disabled());
         assert!(!update_checks_effectively_enabled(&get_default_settings()));
+    }
+
+    /// Local Voice dictates by holding Ctrl+Win. `super` is the name handy-keys
+    /// writes and parses for the Windows key (`Hotkey::to_handy_string`).
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_dictation_defaults_to_hold_ctrl_win_with_post_process_unbound() {
+        let settings = get_default_settings();
+
+        let transcribe = &settings.bindings["transcribe"];
+        assert_eq!(transcribe.default_binding, "ctrl+super");
+        assert_eq!(transcribe.current_binding, "ctrl+super");
+        assert!(
+            "ctrl+super".parse::<handy_keys::Hotkey>().is_ok(),
+            "handy-keys must accept the default"
+        );
+
+        let post_process = &settings.bindings["transcribe_with_post_process"];
+        assert_eq!(post_process.default_binding, "");
+        assert_eq!(post_process.current_binding, "");
     }
 
     #[test]

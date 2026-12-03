@@ -335,6 +335,7 @@
         "loading": "Laddar kortkommandon...",
         "none": "Inga kortkommandon konfigurerade",
         "notFound": "Kortkommando hittades inte",
+        "notSet": "Inte angiven",
         "pressKeys": "Tryck på tangenter...",
         "bindings": {
           "transcribe": {

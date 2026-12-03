@@ -164,6 +164,14 @@ pub struct BindingResponse {
     error: Option<String>,
 }
 
+/// Whether a binding's default is "no shortcut" (see `get_default_settings`).
+fn ships_unbound(id: &str) -> bool {
+    settings::get_default_settings()
+        .bindings
+        .get(id)
+        .is_some_and(|b| b.default_binding.is_empty())
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn change_binding(
@@ -171,8 +179,10 @@ pub fn change_binding(
     id: String,
     binding: String,
 ) -> Result<BindingResponse, String> {
-    // Reject empty bindings — every shortcut should have a value
-    if binding.trim().is_empty() {
+    // Reject empty bindings — every shortcut should have a value, except
+    // those that ship unbound (resetting one to its default clears it).
+    let unbinding = binding.trim().is_empty();
+    if unbinding && !ships_unbound(&id) {
         return Err("Binding cannot be empty".to_string());
     }
 
@@ -229,6 +239,7 @@ pub fn change_binding(
 
     // Validate the new shortcut for the current keyboard implementation
     if let Err(e) = validate_shortcut_for_implementation(&binding, settings.keyboard_implementation)
+        .or_else(|e| if unbinding { Ok(()) } else { Err(e) })
     {
         warn!("change_binding validation error: {}", e);
         restore_registration(&app, &binding_to_modify);
@@ -516,6 +527,11 @@ fn register_all_shortcuts_for_implementation(
             .get(id)
             .cloned()
             .unwrap_or_else(|| default_binding.clone());
+
+        // An unbound shortcut is valid and has nothing to register.
+        if binding.current_binding.trim().is_empty() {
+            continue;
+        }
 
         // Validate the shortcut for the target implementation
         if let Err(e) =
@@ -1555,6 +1571,14 @@ pub async fn get_available_accelerators(
 mod tests {
     use handy_keys::Hotkey;
     use tauri_plugin_global_shortcut::Shortcut;
+
+    #[test]
+    fn only_the_post_process_shortcut_ships_unbound() {
+        assert!(super::ships_unbound("transcribe_with_post_process"));
+        assert!(!super::ships_unbound("transcribe"));
+        assert!(!super::ships_unbound("cancel"));
+        assert!(!super::ships_unbound("nope"));
+    }
 
     #[test]
     fn compound_shortcut_keys_parse_on_both_backends() {

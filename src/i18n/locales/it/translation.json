@@ -335,6 +335,7 @@
         "loading": "Caricamento delle scorciatoie...",
         "none": "Nessuna scorciatoia configurata",
         "notFound": "Scorciatoia non trovata",
+        "notSet": "Non impostato",
         "pressKeys": "Premi i tasti...",
         "bindings": {
           "transcribe": {

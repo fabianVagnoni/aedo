@@ -335,6 +335,7 @@
         "loading": "Memuat pintasan...",
         "none": "Belum ada pintasan yang diatur",
         "notFound": "Pintasan tidak ditemukan",
+        "notSet": "Belum diatur",
         "pressKeys": "Tekan tombol...",
         "bindings": {
           "transcribe": {

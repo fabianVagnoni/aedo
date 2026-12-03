@@ -24,4 +24,9 @@ assert.equal(
   "audiovolumeup",
 );
 
+// The Windows key is stored as "super" and shown as "Win" on Windows.
+assert.equal(formatKeyCombination("ctrl+super", "windows"), "Ctrl + Win");
+assert.equal(formatKeyCombination("ctrl+super", "linux"), "Ctrl + Super");
+assert.equal(formatKeyCombination("", "windows"), "");
+
 console.log("keyboard: all assertions passed");

@@ -335,6 +335,7 @@
         "loading": "Đang tải phím tắt...",
         "none": "Chưa cấu hình phím tắt",
         "notFound": "Không tìm thấy phím tắt",
+        "notSet": "Chưa đặt",
         "pressKeys": "Nhấn phím...",
         "bindings": {
           "transcribe": {

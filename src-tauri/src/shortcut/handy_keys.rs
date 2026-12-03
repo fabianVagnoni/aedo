@@ -28,7 +28,7 @@
 //! via Tauri's event system.
 
 use handy_keys::{Hotkey, HotkeyId, HotkeyManager, HotkeyState, KeyboardListener};
-use log::{debug, error, info};
+use log::{debug, error, info, warn};
 use serde::Serialize;
 use specta::Type;
 use std::collections::HashMap;
@@ -119,6 +119,17 @@ impl HandyKeysState {
         let mut binding_to_hotkey: HashMap<String, HotkeyId> = HashMap::new();
         let mut hotkey_to_binding: HashMap<HotkeyId, (String, String)> = HashMap::new(); // (binding_id, hotkey_string)
 
+        // Modifier-only hotkeys (Ctrl+Win) also fire inside chords such as
+        // Ctrl+Win+Right, which the hotkey manager can't see. This listener
+        // only observes keys, to tell the coordinator a chord is under way.
+        let key_watch = match KeyboardListener::new() {
+            Ok(listener) => Some(listener),
+            Err(e) => {
+                warn!("Cannot watch for chords on modifier-only hotkeys: {e}");
+                None
+            }
+        };
+
         loop {
             // Check for hotkey events (non-blocking)
             while let Some(event) = manager.try_recv() {
@@ -129,6 +140,19 @@ impl HandyKeysState {
                     );
                     let is_pressed = event.state == HotkeyState::Pressed;
                     handle_shortcut_event(&app, binding_id, hotkey_string, is_pressed);
+                }
+            }
+
+            // After the hotkey events, so a chord's own press is seen first.
+            if let Some(watch) = &key_watch {
+                while let Some(key_event) = watch.try_recv() {
+                    if key_event.is_key_down && key_event.key.is_some() {
+                        if let Some(coordinator) =
+                            app.try_state::<crate::TranscriptionCoordinator>()
+                        {
+                            coordinator.notify_other_key();
+                        }
+                    }
                 }
             }
 
@@ -224,6 +248,10 @@ impl HandyKeysState {
 
     /// Register a shortcut binding
     pub fn register(&self, binding: &ShortcutBinding) -> Result<(), String> {
+        // An unbound shortcut (empty binding) has nothing to register.
+        if binding.current_binding.trim().is_empty() {
+            return Ok(());
+        }
         let (tx, rx) = mpsc::channel();
         self.command_sender
             .lock()

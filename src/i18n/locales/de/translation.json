@@ -335,6 +335,7 @@
         "loading": "Tastenkürzel werden geladen...",
         "none": "Keine Tastenkürzel konfiguriert",
         "notFound": "Tastenkürzel nicht gefunden",
+        "notSet": "Nicht festgelegt",
         "pressKeys": "Tasten drücken...",
         "bindings": {
           "transcribe": {

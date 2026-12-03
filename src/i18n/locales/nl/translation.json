@@ -335,6 +335,7 @@
         "loading": "Sneltoetsen laden...",
         "none": "Geen sneltoetsen geconfigureerd",
         "notFound": "Sneltoets niet gevonden",
+        "notSet": "Niet ingesteld",
         "pressKeys": "Druk op toetsen...",
         "bindings": {
           "transcribe": {

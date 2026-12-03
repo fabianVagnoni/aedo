@@ -335,6 +335,7 @@
         "loading": "Indlæser genveje...",
         "none": "Ingen genveje konfigureret",
         "notFound": "Genvej ikke fundet",
+        "notSet": "Ikke indstillet",
         "pressKeys": "Tryk på ønskede taster...",
         "bindings": {
           "transcribe": {
