@@ -1887,4 +1887,42 @@ mod tests {
             "no recording starts"
         );
     }
+
+    #[test]
+    fn other_key_leaves_a_toggle_recording_alone() {
+        // Toggle is locked from the start: only the next press ends it.
+        let mut state = CoordinatorState::new();
+        let t0 = Instant::now();
+
+        let press = InputEvent {
+            mode: ShortcutActivation::Toggle,
+            ..chord_input(CTRL_WIN, true)
+        };
+        assert!(matches!(
+            state.on_input(press, t0),
+            Some(Effect::Start { .. })
+        ));
+        assert!(state.is_locked());
+
+        assert!(!state.on_other_key());
+        assert_eq!(state.stage, Stage::Recording(BINDING.to_string()));
+    }
+
+    #[test]
+    fn other_key_aborts_a_push_to_talk_modifier_only_hold() {
+        let mut state = CoordinatorState::new();
+        let t0 = Instant::now();
+
+        let press = InputEvent {
+            mode: ShortcutActivation::PushToTalk,
+            hold_threshold: Duration::ZERO,
+            ..chord_input(CTRL_WIN, true)
+        };
+        assert!(matches!(
+            state.on_input(press, t0),
+            Some(Effect::Start { .. })
+        ));
+        assert!(state.on_other_key());
+        assert_eq!(state.stage, Stage::Idle);
+    }
 }
