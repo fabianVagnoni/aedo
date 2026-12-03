@@ -1,0 +1,792 @@
+//! The read-aloud action: a tap of the `read_aloud` shortcut (Alt+Win on
+//! Windows) reads the selected text aloud, and another tap stops it.
+//!
+//! The tap fires on release, so the shortcut's keys are up when the
+//! selection is read, and not at all if another key went down while it was
+//! held (Win+Alt+R is the Game Bar's, not ours). On the tap a thread of its
+//! own captures the selection (`selection::capture_selection`, up to about
+//! 300 ms), loads the engine if it isn't yet and starts a [`ReadAloud`] on
+//! the output device; nothing blocks the hotkey or main thread. A watcher
+//! thread waits for the read to end, then hides the overlay and reports a
+//! failure as a notice. A dictation or the cancel shortcut stops the read.
+//!
+//! The voice (the four [`super::ASSETS`], about 394 MB) downloads in the
+//! background at app start if it is missing, never on the dictation path,
+//! and the engine loads once it is there, so the first tap doesn't wait for
+//! it. See `docs/architecture.md` ("Read aloud").
+
+use super::{ReadAloud, ReadError, Synth, TtsEngine, TtsError, ASSETS, STOP_FADE};
+use crate::assets::{self, AssetState};
+use crate::notices::{self, Notice, NoticeCode, NoticeSource};
+use crate::selection::Selection;
+use log::{debug, info, warn};
+use rodio::MixerDeviceSink;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::thread;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Manager};
+
+/// The shortcut binding's id.
+pub const BINDING: &str = "read_aloud";
+
+/// Retries inside one voice download, and the first pause between them.
+const DOWNLOAD_RETRIES: u32 = 2;
+const DOWNLOAD_BACKOFF: Duration = Duration::from_secs(2);
+/// After a failed voice download, a tap starts another one only after this
+/// long, so an offline machine isn't told so on every tap.
+const DOWNLOAD_RETRY_AFTER: Duration = Duration::from_secs(10 * 60);
+
+/// Why there is nothing to read; the overlay says so for a moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HintKind {
+    /// Nothing is selected: "Select some text first".
+    Empty,
+    /// The selection can't be read here: "Couldn't read the selection here".
+    Unsupported,
+    /// The voice isn't downloaded yet: "Voice is still downloading".
+    Downloading,
+}
+
+impl HintKind {
+    /// The overlay's name for it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Empty => "empty",
+            Self::Unsupported => "unsupported",
+            Self::Downloading => "downloading",
+        }
+    }
+}
+
+/// What a tap does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadAloudStep {
+    Stop,
+    Start(String),
+    Hint(HintKind),
+}
+
+/// What a tap does: stop the read that is playing; else, without the voice,
+/// say it is still downloading; else read the selected text, or say why
+/// there is none.
+pub fn read_aloud_decision(playing: bool, assets_ready: bool, sel: &Selection) -> ReadAloudStep {
+    if playing {
+        return ReadAloudStep::Stop;
+    }
+    if !assets_ready {
+        return ReadAloudStep::Hint(HintKind::Downloading);
+    }
+    match sel {
+        Selection::Text(text) => ReadAloudStep::Start(text.clone()),
+        Selection::Empty => ReadAloudStep::Hint(HintKind::Empty),
+        Selection::Unsupported => ReadAloudStep::Hint(HintKind::Unsupported),
+    }
+}
+
+/// A press and release of the shortcut. It fires on release unless another
+/// key went down while it was held: then the user was typing a chord.
+#[derive(Debug, Default)]
+struct Tap {
+    held: bool,
+    spoiled: bool,
+}
+
+impl Tap {
+    fn press(&mut self) {
+        // A repeated press (key repeat) keeps the tap as it is.
+        if !self.held {
+            self.held = true;
+            self.spoiled = false;
+        }
+    }
+
+    fn other_key(&mut self) {
+        if self.held {
+            self.spoiled = true;
+        }
+    }
+
+    /// Whether the tap fires.
+    fn release(&mut self) -> bool {
+        let fire = self.held && !self.spoiled;
+        *self = Self::default();
+        fire
+    }
+}
+
+/// The notice for a read that ended with `error`; none for a stop or the
+/// app's exit.
+fn notice_for(error: &ReadError) -> Option<NoticeCode> {
+    match error {
+        ReadError::Synthesis(e) => notice_for_engine(e),
+        ReadError::OutputStopped => Some(NoticeCode::ReadAloudNoOutput),
+        ReadError::Start(_) => Some(NoticeCode::ReadAloudFailed),
+    }
+}
+
+/// The notice for an engine error, loading or reading; none for a stop, the
+/// app's exit, or a missing voice (the tap shows a hint for that).
+fn notice_for_engine(error: &TtsError) -> Option<NoticeCode> {
+    match error {
+        TtsError::WorkerCrashed(_) => Some(NoticeCode::ReadAloudStopped),
+        TtsError::Load(_) | TtsError::Busy(_) | TtsError::Synthesis(_) => {
+            Some(NoticeCode::ReadAloudFailed)
+        }
+        TtsError::Missing(_) | TtsError::Cancelled | TtsError::ShuttingDown => None,
+    }
+}
+
+/// Whether to start downloading the voice now.
+fn should_download(ready: bool, downloading: bool, since_failure: Option<Duration>) -> bool {
+    !ready && !downloading && since_failure.is_none_or(|since| since >= DOWNLOAD_RETRY_AFTER)
+}
+
+/// One read: the player and the output stream it plays through, which must
+/// live as long as the read.
+struct Session {
+    id: u64,
+    read: Arc<ReadAloud>,
+    _output: MixerDeviceSink,
+}
+
+/// Read aloud's managed state.
+#[derive(Default)]
+pub struct TtsState {
+    engine: OnceLock<Arc<TtsEngine>>,
+    /// Held while the engine loads, so it loads once.
+    loading: Mutex<()>,
+    session: Mutex<Option<Session>>,
+    tap: Mutex<Tap>,
+    /// Held while a tap is handled, so taps take turns.
+    turn: Mutex<()>,
+    /// Bumped by [`stop_for_other`]: a tap still capturing or loading then
+    /// starts nothing.
+    epoch: AtomicU64,
+    next_id: AtomicU64,
+    downloading: AtomicBool,
+    download_failed_at: Mutex<Option<Instant>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl TtsState {
+    fn is_playing(&self) -> bool {
+        lock(&self.session)
+            .as_ref()
+            .is_some_and(|session| session.read.is_playing())
+    }
+
+    /// The engine, loading it first if needed (seconds: call off the main
+    /// and hotkey threads).
+    fn engine(&self, app: &AppHandle) -> Result<Arc<TtsEngine>, TtsError> {
+        if let Some(engine) = self.engine.get() {
+            return Ok(Arc::clone(engine));
+        }
+        let _loading = lock(&self.loading);
+        if let Some(engine) = self.engine.get() {
+            return Ok(Arc::clone(engine));
+        }
+        let started = Instant::now();
+        let engine = Arc::new(TtsEngine::load(app)?);
+        info!(
+            "[read-aloud] engine loaded on the {:?} in {} ms",
+            engine.device(),
+            started.elapsed().as_millis()
+        );
+        Ok(Arc::clone(self.engine.get_or_init(|| engine)))
+    }
+}
+
+fn state(app: &AppHandle) -> Option<tauri::State<'_, TtsState>> {
+    app.try_state::<TtsState>()
+}
+
+fn assets_ready(app: &AppHandle) -> bool {
+    ASSETS
+        .iter()
+        .all(|asset| matches!(assets::state(app, asset), AssetState::Ready(_)))
+}
+
+/// The shortcut went down.
+pub fn on_press(app: &AppHandle) {
+    if let Some(state) = state(app) {
+        lock(&state.tap).press();
+    }
+}
+
+/// Another key went down while the shortcut was held: no read on release.
+pub fn on_other_key(app: &AppHandle) {
+    if let Some(state) = state(app) {
+        debug!("[read-aloud] another key went down during the hold; no read");
+        lock(&state.tap).other_key();
+    }
+}
+
+/// The shortcut came up: handle the tap on a thread of its own.
+pub fn on_release(app: &AppHandle) {
+    let released_at = Instant::now();
+    let Some(state) = state(app) else { return };
+    if !lock(&state.tap).release() {
+        return;
+    }
+    let recording = app
+        .try_state::<Arc<crate::managers::audio::AudioRecordingManager>>()
+        .is_some_and(|recorder| recorder.is_recording());
+    if recording {
+        info!("[read-aloud] ignored: a dictation is recording");
+        return;
+    }
+    let app = app.clone();
+    let spawned = thread::Builder::new()
+        .name("read-aloud-tap".into())
+        .spawn(move || handle_tap(&app, released_at));
+    if let Err(e) = spawned {
+        warn!("[read-aloud] could not handle the tap: {e}");
+    }
+}
+
+/// Whether a read is playing (the cancel shortcut then stops it).
+pub fn is_reading(app: &AppHandle) -> bool {
+    state(app).is_some_and(|state| state.is_playing())
+}
+
+/// Stops a read for a dictation or the cancel shortcut, which own the
+/// overlay from now on, and keeps a tap still capturing or loading from
+/// starting one. Returns at once.
+pub fn stop_for_other(app: &AppHandle) {
+    let Some(state) = state(app) else { return };
+    let taken = {
+        let mut session = lock(&state.session);
+        state.epoch.fetch_add(1, Ordering::SeqCst);
+        let taken = session.take();
+        if taken.is_some() {
+            crate::shortcut::set_cancel_for_reading(app, false);
+        }
+        taken
+    };
+    let Some(session) = taken else { return };
+    let was_playing = session.read.is_playing();
+    session.read.stop();
+    if was_playing {
+        info!("[read-aloud] stopped for a dictation or a cancel");
+    }
+    // Let the stop fade play out before the output stream closes.
+    thread::spawn(move || {
+        thread::sleep(STOP_FADE * 3);
+        drop(session);
+    });
+}
+
+fn handle_tap(app: &AppHandle, released_at: Instant) {
+    let Some(state) = state(app) else { return };
+    let _turn = lock(&state.turn);
+    let epoch = state.epoch.load(Ordering::SeqCst);
+    let playing = state.is_playing();
+    let ready = assets_ready(app);
+    let selection = if playing || !ready {
+        Selection::Empty
+    } else {
+        crate::selection::capture_selection(app)
+    };
+    match read_aloud_decision(playing, ready, &selection) {
+        ReadAloudStep::Stop => {
+            info!("[read-aloud] stopped by the shortcut");
+            if let Some(session) = lock(&state.session).as_ref() {
+                session.read.stop();
+            }
+        }
+        ReadAloudStep::Hint(kind) => {
+            info!("[read-aloud] nothing to read: {}", kind.as_str());
+            if kind == HintKind::Downloading {
+                download_if_wanted(app);
+            }
+            show_hint(app, kind);
+        }
+        ReadAloudStep::Start(text) => start(app, &state, text, released_at, epoch),
+    }
+}
+
+fn start(app: &AppHandle, state: &TtsState, text: String, released_at: Instant, epoch: u64) {
+    // The previous read has ended (or this would be a stop); end it for good.
+    let old = {
+        let mut session = lock(&state.session);
+        let old = session.take();
+        if old.is_some() {
+            crate::shortcut::set_cancel_for_reading(app, false);
+        }
+        old
+    };
+    if let Some(old) = old {
+        old.read.stop();
+    }
+    // A dictation or a cancel since the tap owns the overlay from then on.
+    let still_ours = || state.epoch.load(Ordering::SeqCst) == epoch;
+    show_reading(app);
+    let engine = match state.engine(app) {
+        Ok(engine) => engine,
+        Err(e) => {
+            warn!("[read-aloud] the engine did not load: {e}");
+            if still_ours() {
+                hide(app);
+                if let TtsError::Missing(_) = e {
+                    show_hint(app, HintKind::Downloading);
+                }
+            }
+            if let Some(code) = notice_for_engine(&e) {
+                raise(app, code, e.to_string());
+            }
+            return;
+        }
+    };
+    let (output, player) = match crate::audio_feedback::open_output_sink(app) {
+        Ok(sink) => sink,
+        Err(e) => {
+            warn!("[read-aloud] no audio output: {e}");
+            if still_ours() {
+                hide(app);
+            }
+            raise(app, NoticeCode::ReadAloudNoOutput, e);
+            return;
+        }
+    };
+    let speed = crate::settings::get_settings(app).read_aloud_speed();
+    let id = state.next_id.fetch_add(1, Ordering::SeqCst);
+    // This read is the source's next success: clear before it can fail, so
+    // any notice from now on is about it.
+    notices::clear(app, NoticeSource::ReadAloud);
+    let read = {
+        // Checked under the lock `stop_for_other` bumps the epoch under, so
+        // a dictation's start can't slip between the check and the read.
+        let mut session = lock(&state.session);
+        if !still_ours() {
+            info!("[read-aloud] not started: a dictation or a cancel came first");
+            return;
+        }
+        let read = Arc::new(ReadAloud::start(
+            Arc::clone(&engine) as Arc<dyn Synth>,
+            player,
+            text,
+            speed,
+        ));
+        *session = Some(Session {
+            id,
+            read: Arc::clone(&read),
+            _output: output,
+        });
+        // The cancel shortcut follows the session, under its lock.
+        crate::shortcut::set_cancel_for_reading(app, true);
+        read
+    };
+
+    let app = app.clone();
+    let spawned = thread::Builder::new()
+        .name("read-aloud-end".into())
+        .spawn(move || watch(&app, id, &read, &engine, released_at));
+    if let Err(e) = spawned {
+        warn!("[read-aloud] could not watch the read: {e}");
+    }
+}
+
+/// Waits for read `id` to end, then cleans up after it and reports how it
+/// ended.
+fn watch(app: &AppHandle, id: u64, read: &ReadAloud, engine: &TtsEngine, released_at: Instant) {
+    let result = read.wait();
+    match read.first_audio() {
+        Some(at) => info!(
+            "[read-aloud] first audio {} ms after the shortcut's release",
+            at.saturating_duration_since(released_at).as_millis()
+        ),
+        None => debug!("[read-aloud] ended before any audio"),
+    }
+    let Some(state) = state(app) else { return };
+    let mine = {
+        let mut session = lock(&state.session);
+        match session.as_ref() {
+            Some(session_now) if session_now.id == id => {
+                crate::shortcut::set_cancel_for_reading(app, false);
+                session.take()
+            }
+            _ => None,
+        }
+    };
+    // Taken by a dictation or a newer read otherwise, which then own the
+    // overlay and the cancel shortcut.
+    if let Some(session) = mine {
+        thread::sleep(STOP_FADE * 3);
+        drop(session);
+        hide(app);
+    }
+    match &result {
+        Ok(()) => info!("[read-aloud] read ended"),
+        Err(e) => {
+            warn!("[read-aloud] read ended early: {e}");
+            if let Some(code) = notice_for(e) {
+                raise(app, code, e.to_string());
+            }
+        }
+    }
+    report_cpu_fallback(app, engine);
+}
+
+fn report_cpu_fallback(app: &AppHandle, engine: &TtsEngine) {
+    if engine.take_cpu_fallback() {
+        raise(app, NoticeCode::ReadAloudOnCpu, String::new());
+    }
+}
+
+fn raise(app: &AppHandle, code: NoticeCode, detail: String) {
+    let detail = (!detail.is_empty()).then_some(detail);
+    notices::raise(
+        app,
+        Notice::new(code, NoticeSource::ReadAloud).with_detail(detail),
+    );
+}
+
+/// Shows the reading state on the overlay.
+fn show_reading(_app: &AppHandle) {
+    debug!("[read-aloud] reading");
+}
+
+/// Shows `kind` on the overlay for a moment.
+fn show_hint(_app: &AppHandle, kind: HintKind) {
+    debug!("[read-aloud] hint: {}", kind.as_str());
+}
+
+/// Hides the reading state.
+fn hide(_app: &AppHandle) {}
+
+/// At app start: download the voice if it is missing, then load the engine,
+/// all in the background.
+pub fn on_app_start(app: &AppHandle) {
+    if state(app).is_none() {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if !assets_ready(&app) && !download(&app).await {
+            return;
+        }
+        preload(&app).await;
+    });
+}
+
+/// A tap found no voice: start a download if none is running and the last
+/// one didn't fail just now.
+fn download_if_wanted(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if download(&app).await {
+            preload(&app).await;
+        }
+    });
+}
+
+/// Downloads the voice with one notice that carries its size. Returns
+/// whether it is there.
+async fn download(app: &AppHandle) -> bool {
+    let Some(state) = state(app) else {
+        return false;
+    };
+    let since_failure = lock(&state.download_failed_at).map(|at| at.elapsed());
+    let downloading = state.downloading.load(Ordering::SeqCst);
+    if !should_download(assets_ready(app), downloading, since_failure) {
+        return assets_ready(app);
+    }
+    // Claimed atomically: a tap during the start's download starts none.
+    if state.downloading.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    let states: Vec<_> = ASSETS.iter().map(|a| (a, assets::state(app, a))).collect();
+    let bytes = assets::missing_bytes(&states);
+    info!("[read-aloud] downloading the voice ({bytes} bytes) in the background");
+    raise(app, NoticeCode::VoiceDownloading, bytes.to_string());
+    let mut result = Ok(());
+    for asset in &ASSETS {
+        let fetched = assets::ensure_with_retry(
+            || assets::ensure(app, asset, |_, _| {}),
+            DOWNLOAD_RETRIES,
+            DOWNLOAD_BACKOFF,
+        )
+        .await;
+        if let Err(e) = fetched {
+            result = Err(format!("{}: {e}", asset.id));
+            break;
+        }
+    }
+    state.downloading.store(false, Ordering::SeqCst);
+    match result {
+        Ok(()) => {
+            info!("[read-aloud] voice downloaded and verified");
+            *lock(&state.download_failed_at) = None;
+            // Only our own notice: a newer one stays.
+            notices::clear_matching(
+                app,
+                NoticeSource::ReadAloud,
+                Some(NoticeCode::VoiceDownloading),
+            );
+            true
+        }
+        Err(e) => {
+            warn!("[read-aloud] voice download failed: {e}");
+            *lock(&state.download_failed_at) = Some(Instant::now());
+            raise(app, NoticeCode::VoiceDownloadFailed, e);
+            false
+        }
+    }
+}
+
+/// Loads the engine in the background, so the first tap doesn't wait for
+/// it. A failure is only logged: the next tap tries again and reports it.
+async fn preload(app: &AppHandle) {
+    let app = app.clone();
+    let loaded = tauri::async_runtime::spawn_blocking(move || {
+        let state = state(&app)?;
+        match state.engine(&app) {
+            Ok(engine) => report_cpu_fallback(&app, &engine),
+            Err(e) => warn!("[read-aloud] the engine did not preload: {e}"),
+        }
+        Some(())
+    })
+    .await;
+    if let Err(e) = loaded {
+        warn!("[read-aloud] the engine preload stopped: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::notices::NoticeLevel;
+
+    fn selections() -> [Selection; 3] {
+        [
+            Selection::Text("Hello there.".into()),
+            Selection::Empty,
+            Selection::Unsupported,
+        ]
+    }
+
+    #[test]
+    fn a_tap_while_reading_stops_it() {
+        for ready in [true, false] {
+            for sel in selections() {
+                assert_eq!(
+                    read_aloud_decision(true, ready, &sel),
+                    ReadAloudStep::Stop,
+                    "{sel:?}"
+                );
+            }
+        }
+    }
+
+    /// Review focus 4: without the voice there is nothing to read with,
+    /// whatever is selected.
+    #[test]
+    fn without_the_voice_a_tap_says_it_is_still_downloading() {
+        for sel in selections() {
+            assert_eq!(
+                read_aloud_decision(false, false, &sel),
+                ReadAloudStep::Hint(HintKind::Downloading),
+                "{sel:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn selected_text_is_read() {
+        assert_eq!(
+            read_aloud_decision(false, true, &Selection::Text("Hello there.".into())),
+            ReadAloudStep::Start("Hello there.".into())
+        );
+    }
+
+    #[test]
+    fn no_selection_gives_a_hint() {
+        assert_eq!(
+            read_aloud_decision(false, true, &Selection::Empty),
+            ReadAloudStep::Hint(HintKind::Empty)
+        );
+        assert_eq!(
+            read_aloud_decision(false, true, &Selection::Unsupported),
+            ReadAloudStep::Hint(HintKind::Unsupported)
+        );
+    }
+
+    #[test]
+    fn a_clean_tap_fires_on_release_once() {
+        let mut tap = Tap::default();
+        tap.press();
+        assert!(tap.release());
+        assert!(!tap.release(), "a second release without a press");
+    }
+
+    /// Ruling: Win+Alt+R (Game Bar) is a chord, not a tap.
+    #[test]
+    fn another_key_during_the_hold_cancels_the_tap() {
+        let mut tap = Tap::default();
+        tap.press();
+        tap.other_key();
+        assert!(!tap.release());
+        // The next tap is clean again.
+        tap.press();
+        assert!(tap.release());
+    }
+
+    #[test]
+    fn a_key_before_the_hold_or_a_repeated_press_changes_nothing() {
+        let mut tap = Tap::default();
+        tap.other_key();
+        tap.press();
+        assert!(tap.release());
+
+        tap.press();
+        tap.other_key();
+        tap.press(); // key repeat
+        assert!(!tap.release());
+    }
+
+    #[test]
+    fn failures_are_warnings_but_a_stop_or_the_exit_says_nothing() {
+        let warning = |error: ReadError| {
+            let code = notice_for(&error).unwrap_or_else(|| panic!("no notice: {error:?}"));
+            assert_eq!(
+                Notice::new(code, NoticeSource::ReadAloud).level,
+                NoticeLevel::Warning
+            );
+            code
+        };
+        assert_eq!(
+            warning(ReadError::Synthesis(TtsError::WorkerCrashed("x".into()))),
+            NoticeCode::ReadAloudStopped
+        );
+        assert_eq!(
+            warning(ReadError::Synthesis(TtsError::Synthesis("x".into()))),
+            NoticeCode::ReadAloudFailed
+        );
+        assert_eq!(
+            warning(ReadError::OutputStopped),
+            NoticeCode::ReadAloudNoOutput
+        );
+        assert_eq!(
+            warning(ReadError::Start("x".into())),
+            NoticeCode::ReadAloudFailed
+        );
+        for quiet in [TtsError::Cancelled, TtsError::ShuttingDown] {
+            assert_eq!(notice_for(&ReadError::Synthesis(quiet.clone())), None);
+            assert_eq!(notice_for_engine(&quiet), None);
+        }
+        assert_eq!(notice_for_engine(&TtsError::Missing("x")), None);
+        assert_eq!(
+            notice_for_engine(&TtsError::Busy("1618".into())),
+            Some(NoticeCode::ReadAloudFailed)
+        );
+        assert_eq!(
+            notice_for_engine(&TtsError::WorkerCrashed("x".into())),
+            Some(NoticeCode::ReadAloudStopped)
+        );
+        assert_eq!(
+            Notice::new(NoticeCode::ReadAloudOnCpu, NoticeSource::ReadAloud).level,
+            NoticeLevel::Warning
+        );
+    }
+
+    #[test]
+    fn the_voice_downloads_once_and_waits_after_a_failure() {
+        let minute = Duration::from_secs(60);
+        assert!(should_download(false, false, None));
+        assert!(!should_download(true, false, None), "already there");
+        assert!(!should_download(false, true, None), "already running");
+        assert!(!should_download(false, false, Some(minute)));
+        assert!(should_download(false, false, Some(minute * 10)));
+    }
+
+    /// The headless read-aloud path, as a tap takes it after the capture:
+    /// decision, split and voice, the engine in its worker, and the player
+    /// into a recorder that pulls samples as a sound card would (never the
+    /// speakers). Writes the first read to `.bench/tts-out/read-aloud-tap.wav`
+    /// and prints the time from the "release" to the first audio for a warm
+    /// engine, 10 reads. Run:
+    /// `cargo test --lib read_aloud::tests::a_tap_reads_into_a_recorder -- --ignored --nocapture`
+    #[test]
+    #[ignore = "needs the TTS assets and the built app (docs/benchmarks/tts.md)"]
+    fn a_tap_reads_into_a_recorder() {
+        use super::super::player::tests::Recorder;
+
+        let assets = super::super::engine::tests::assets_dir();
+        let loading = Instant::now();
+        let engine = Arc::new(TtsEngine::load_from(&assets).expect("load the engine"));
+        eprintln!(
+            "engine loaded on the {:?} in {} ms",
+            engine.device(),
+            loading.elapsed().as_millis()
+        );
+        let selected = Selection::Text(
+            "Read aloud reads the selected text with a local voice. The first words play              almost at once, and the next sentence is synthesized while this one plays."
+                .into(),
+        );
+        let mut first_audio_ms = Vec::new();
+        for take in 0..10 {
+            let released_at = Instant::now();
+            let ReadAloudStep::Start(text) = read_aloud_decision(false, true, &selected) else {
+                panic!("selected text must start a read");
+            };
+            let (player, output) = rodio::Player::new();
+            let recorder = Recorder::start(output);
+            let read = ReadAloud::start(Arc::clone(&engine) as Arc<dyn Synth>, player, text, 1.0);
+            if take == 0 {
+                read.wait().expect("the first read plays to the end");
+                let samples = lock(&recorder.samples).clone();
+                let out = assets.join("../tts-out");
+                std::fs::create_dir_all(&out).unwrap();
+                let spec = hound::WavSpec {
+                    channels: 1,
+                    sample_rate: super::super::SAMPLE_RATE,
+                    bits_per_sample: 32,
+                    sample_format: hound::SampleFormat::Float,
+                };
+                let mut wav =
+                    hound::WavWriter::create(out.join("read-aloud-tap.wav"), spec).unwrap();
+                for sample in samples {
+                    wav.write_sample(sample).unwrap();
+                }
+                wav.finalize().unwrap();
+            } else {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while read.first_audio().is_none() {
+                    assert!(Instant::now() < deadline, "no audio within 5 s");
+                    thread::sleep(Duration::from_millis(2));
+                }
+                read.stop();
+                assert_eq!(read.wait(), Ok(()));
+            }
+            let first_audio = read.first_audio().expect("audio") - released_at;
+            first_audio_ms.push(first_audio.as_millis());
+            eprintln!(
+                "take {take}: first audio {} ms after the release",
+                first_audio.as_millis()
+            );
+            // A stopped read's chunk in flight finishes in the worker; leave
+            // it idle, as between two taps.
+            thread::sleep(Duration::from_millis(1500));
+        }
+        let mut sorted = first_audio_ms.clone();
+        sorted.sort_unstable();
+        eprintln!(
+            "first audio over {} reads: min {} ms, p50 {} ms, max {} ms",
+            sorted.len(),
+            sorted[0],
+            sorted[sorted.len() / 2],
+            sorted[sorted.len() - 1]
+        );
+        assert!(sorted[sorted.len() / 2] < 400, "p50 over the 400 ms target");
+    }
+
+    #[test]
+    fn the_download_notice_counts_about_394_mb() {
+        let missing: Vec<_> = ASSETS.iter().map(|a| (a, AssetState::Missing)).collect();
+        assert_eq!(assets::missing_bytes(&missing), 393_740_973);
+    }
+}

@@ -144,12 +144,18 @@ impl HandyKeysState {
 
             if let Some(watch) = &key_watch {
                 while let Some(key_event) = watch.try_recv() {
-                    if held.is_chord_key(&key_event) {
+                    if !held.is_chord_key(&key_event) {
+                        continue;
+                    }
+                    if held.holds_dictation() {
                         if let Some(coordinator) =
                             app.try_state::<crate::TranscriptionCoordinator>()
                         {
                             coordinator.notify_other_key();
                         }
+                    }
+                    if held.holds_read_aloud() {
+                        crate::tts::read_aloud::on_other_key(&app);
                     }
                 }
             }
@@ -434,17 +440,18 @@ impl Drop for HandyKeysState {
     }
 }
 
-/// Whether a binding is a modifier-only transcribe hotkey. Unlike a hotkey
-/// with its own key, Ctrl+Win also fires inside chords such as Ctrl+Win+Right.
+/// Whether a binding is a modifier-only transcribe or read-aloud hotkey.
+/// Unlike a hotkey with its own key, Ctrl+Win also fires inside chords such
+/// as Ctrl+Win+Right, and Alt+Win inside Win+Alt+R.
 fn is_chord_hotkey(binding_id: &str, hotkey: &str) -> bool {
-    is_transcribe_binding(binding_id)
+    (is_transcribe_binding(binding_id) || binding_id == crate::tts::read_aloud::BINDING)
         && hotkey
             .parse::<Hotkey>()
             .is_ok_and(|hotkey| hotkey.key.is_none())
 }
 
-/// The modifier-only transcribe hotkeys among `(binding id, hotkey string)`
-/// pairs.
+/// The modifier-only transcribe and read-aloud hotkeys among
+/// `(binding id, hotkey string)` pairs.
 fn chord_hotkeys<'a>(bindings: impl IntoIterator<Item = (&'a str, &'a str)>) -> HashSet<Hotkey> {
     bindings
         .into_iter()
@@ -496,6 +503,16 @@ impl HeldChords {
             Some(Key::MouseLeft | Key::MouseRight | Key::MouseMiddle | Key::MouseX1 | Key::MouseX2)
         );
         !self.0.is_empty() && event.is_key_down && event.key.is_some() && !is_mouse_button
+    }
+
+    /// A dictation hotkey is held: a chord key aborts its recording.
+    fn holds_dictation(&self) -> bool {
+        self.0.iter().any(|id| is_transcribe_binding(id))
+    }
+
+    /// The read-aloud hotkey is held: a chord key cancels the tap.
+    fn holds_read_aloud(&self) -> bool {
+        self.0.contains(crate::tts::read_aloud::BINDING)
     }
 }
 
@@ -748,6 +765,31 @@ mod tests {
         held.on_hotkey("transcribe", "ctrl+space", true);
         held.on_hotkey("cancel", "ctrl+super", true);
         assert!(!held.is_chord_key(&key_event(Some(Key::A), true)));
+    }
+
+    /// Local Voice: Alt+Win (read aloud) is modifier-only too, so Win+Alt+R
+    /// (Game Bar) must not read aloud on release.
+    #[test]
+    fn read_aloud_on_alt_win_is_a_chord_hotkey() {
+        assert!(is_chord_hotkey("read_aloud", "alt+super"));
+        assert!(!is_chord_hotkey("read_aloud", "alt+r"));
+        assert_eq!(chord_hotkeys([("read_aloud", "alt+super")]).len(), 1);
+    }
+
+    #[test]
+    fn a_chord_key_goes_to_the_held_hotkeys_only() {
+        let mut held = HeldChords::default();
+        held.on_hotkey("read_aloud", "alt+super", true);
+        assert!(held.is_chord_key(&key_event(Some(Key::R), true)));
+        assert!(held.holds_read_aloud());
+        assert!(!held.holds_dictation());
+
+        held.on_hotkey("transcribe", "ctrl+super", true);
+        assert!(held.holds_dictation() && held.holds_read_aloud());
+
+        held.on_hotkey("read_aloud", "alt+super", false);
+        assert!(held.holds_dictation());
+        assert!(!held.holds_read_aloud());
     }
 
     #[test]

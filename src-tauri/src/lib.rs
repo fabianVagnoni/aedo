@@ -233,6 +233,9 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     app_handle.manage(tray::TrayState::new());
     app_handle.manage(TranscriptionJobManager::new(app_handle));
     app_handle.manage(cleanup::CleanupEngine::new());
+    // Local Voice: read aloud's state, and its voice download at start.
+    app_handle.manage(tts::read_aloud::TtsState::default());
+    tts::read_aloud::on_app_start(app_handle);
 
     // Note: Shortcuts are NOT initialized here.
     // The frontend is responsible for calling the `initialize_shortcuts` command

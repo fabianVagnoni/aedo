@@ -68,6 +68,17 @@ pub fn init_shortcuts(app: &AppHandle) {
 /// Written synchronously by start/stop, so it always holds the latest request.
 static CANCEL_REQUESTED: AtomicBool = AtomicBool::new(false);
 
+/// Local Voice: whether a read aloud wants the cancel shortcut (Esc stops
+/// it). The shortcut is registered while either this or a recording wants it.
+static CANCEL_FOR_READING: AtomicBool = AtomicBool::new(false);
+
+/// Local Voice: register the cancel shortcut while a read aloud plays, and
+/// unregister it after (unless a recording still wants it).
+pub fn set_cancel_for_reading(app: &AppHandle, wanted: bool) {
+    CANCEL_FOR_READING.store(wanted, Ordering::SeqCst);
+    schedule_cancel_reconcile(app);
+}
+
 /// Whether the cancel shortcut is actually registered with the backend.
 /// The lock also serializes reconciliation passes.
 #[cfg(not(target_os = "linux"))]
@@ -114,7 +125,8 @@ fn reconcile_cancel_shortcut(app: &AppHandle) {
     #[cfg(not(target_os = "linux"))]
     {
         let mut registered = CANCEL_REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
-        let requested = CANCEL_REQUESTED.load(Ordering::SeqCst);
+        let requested =
+            CANCEL_REQUESTED.load(Ordering::SeqCst) || CANCEL_FOR_READING.load(Ordering::SeqCst);
         if requested == *registered {
             return;
         }

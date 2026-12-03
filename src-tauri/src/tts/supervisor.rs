@@ -145,6 +145,13 @@ impl Supervisor {
         self.worker.as_ref().map(|w| w.loaded)
     }
 
+    /// Whether new workers run on the CPU after [`GPU_CRASH_LIMIT`] GPU
+    /// crashes.
+    pub fn gpu_disabled(&self) -> bool {
+        self.gpu_disabled
+    }
+
+    #[cfg(test)]
     pub fn worker_pid(&self) -> Option<u32> {
         self.worker.as_ref().map(|w| w.pid)
     }
@@ -692,7 +699,7 @@ mod tests {
             let error = supervisor.lose_worker(Failure::Died("1".into()), true, "synthesizing");
             assert!(matches!(error, TtsError::WorkerCrashed(_)), "{error:?}");
         }
-        assert!(supervisor.gpu_disabled, "two real crashes keep the GPU");
+        assert!(supervisor.gpu_disabled(), "two real crashes keep the GPU");
     }
 
     #[test]

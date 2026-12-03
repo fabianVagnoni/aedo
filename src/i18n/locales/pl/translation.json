@@ -353,6 +353,10 @@
           "transcribe_with_post_process": {
             "name": "Skrót postprocessingu",
             "description": "Opcjonalnie: Dedykowany skrót klawiszowy, który zawsze stosuje postprocessing AI do transkrypcji."
+          },
+          "read_aloud": {
+            "name": "Skrót czytania na głos",
+            "description": "Naciśnij krótko, aby przeczytać zaznaczony tekst; naciśnij ponownie, aby zatrzymać."
           }
         },
         "errors": {
@@ -970,6 +974,19 @@
     "cleanupDownloadingTitle": "Pobieranie modelu porządkowania",
     "cleanupDownloading": "Pobieranie {{size}} w tle. Do czasu zakończenia dyktowany tekst jest wklejany bez porządkowania.",
     "cleanupDownloadingUnknownSize": "Pobieranie w tle. Do czasu zakończenia dyktowany tekst jest wklejany bez porządkowania.",
+    "readAloudStoppedTitle": "Czytanie na głos nieoczekiwanie przerwane",
+    "readAloudStopped": "Silnik mowy zatrzymał się podczas czytania. Użyj skrótu ponownie, aby przeczytać tekst od początku.",
+    "readAloudOnCpuTitle": "Czytanie na głos działa teraz na CPU",
+    "readAloudOnCpu": "Silnik mowy wielokrotnie zawiódł na karcie graficznej, więc działa teraz na procesorze. Czytanie może zaczynać się wolniej.",
+    "readAloudFailedTitle": "Czytanie na głos nie powiodło się",
+    "readAloudFailed": "Silnik mowy nie mógł przeczytać tekstu. Spróbuj ponownie.",
+    "readAloudNoOutputTitle": "Brak dźwięku czytania",
+    "readAloudNoOutput": "Nie udało się odtworzyć czytania przez głośniki ani słuchawki. Sprawdź urządzenie wyjściowe i spróbuj ponownie.",
+    "voiceDownloadingTitle": "Pobieranie głosu",
+    "voiceDownloading": "Pobieranie {{size}} w tle. Czytanie na głos zadziała po zakończeniu.",
+    "voiceDownloadingUnknownSize": "Pobieranie w tle. Czytanie na głos zadziała po zakończeniu.",
+    "voiceDownloadFailedTitle": "Nie udało się pobrać głosu",
+    "voiceDownloadFailed": "Nie udało się pobrać głosu do czytania. Kolejna próba nastąpi, gdy następnym razem użyjesz czytania na głos.",
     "fileTranscriptionFailedTitle": "Transkrypcja pliku nie powiodła się",
     "transcriptionFailedTitle": "Transkrypcja nie powiodła się"
   },

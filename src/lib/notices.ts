@@ -87,6 +87,39 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
     },
     detailInExplanation: true,
   },
+  ReadAloudStopped: {
+    title: "errors.readAloudStoppedTitle",
+    explanation: (t) => t("errors.readAloudStopped"),
+  },
+  ReadAloudOnCpu: {
+    title: "errors.readAloudOnCpuTitle",
+    explanation: (t) => t("errors.readAloudOnCpu"),
+  },
+  ReadAloudFailed: {
+    title: "errors.readAloudFailedTitle",
+    explanation: (t) => t("errors.readAloudFailed"),
+  },
+  ReadAloudNoOutput: {
+    title: "errors.readAloudNoOutputTitle",
+    explanation: (t) => t("errors.readAloudNoOutput"),
+  },
+  // The detail is the download's size in bytes, as for the cleanup model.
+  VoiceDownloading: {
+    title: "errors.voiceDownloadingTitle",
+    explanation: (t, detail) => {
+      const bytes = Number(detail);
+      return detail && bytes > 0
+        ? t("errors.voiceDownloading", {
+            size: formatModelSize(bytes / BYTES_PER_MB),
+          })
+        : t("errors.voiceDownloadingUnknownSize");
+    },
+    detailInExplanation: true,
+  },
+  VoiceDownloadFailed: {
+    title: "errors.voiceDownloadFailedTitle",
+    explanation: (t) => t("errors.voiceDownloadFailed"),
+  },
 };
 
 export const noticeDisplay = (code: NoticeCode) => NOTICE_DISPLAY[code];

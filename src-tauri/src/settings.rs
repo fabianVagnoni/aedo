@@ -536,6 +536,10 @@ pub struct AppSettings {
     /// Local Voice: clean up dictation with the local llama-server.
     #[serde(default = "default_cleanup_enabled")]
     pub cleanup_enabled: bool,
+    /// Local Voice: read-aloud speed, 1.0 is normal. Read through
+    /// [`AppSettings::read_aloud_speed`], which clamps it.
+    #[serde(default = "default_read_aloud_speed")]
+    pub read_aloud_speed: f32,
     #[serde(default)]
     pub custom_filler_words: Option<Vec<String>>,
     /// Fresh installs default from the OS locale; existing stores are migrated
@@ -730,6 +734,13 @@ fn default_show_tray_icon() -> bool {
 fn default_cleanup_enabled() -> bool {
     true
 }
+
+fn default_read_aloud_speed() -> f32 {
+    1.0
+}
+
+/// The read-aloud speeds Kokoro sounds natural at.
+pub const READ_ALOUD_SPEEDS: std::ops::RangeInclusive<f32> = 0.8..=1.5;
 
 /// Local Voice: the bundled llama-server (see `cleanup`).
 pub const LOCAL_BUILTIN_PROVIDER_ID: &str = "local_builtin";
@@ -1029,6 +1040,23 @@ pub fn get_default_settings() -> AppSettings {
             current_binding: "escape".to_string(),
         },
     );
+    // Local Voice: tap Alt+Win to read the selection aloud (Windows only,
+    // where the selection can be read; unbound elsewhere).
+    let default_read_aloud_shortcut = if cfg!(target_os = "windows") {
+        "alt+super"
+    } else {
+        ""
+    };
+    bindings.insert(
+        "read_aloud".to_string(),
+        ShortcutBinding {
+            id: "read_aloud".to_string(),
+            name: "Read Aloud".to_string(),
+            description: "Reads the selected text aloud; tap again to stop.".to_string(),
+            default_binding: default_read_aloud_shortcut.to_string(),
+            current_binding: default_read_aloud_shortcut.to_string(),
+        },
+    );
 
     AppSettings {
         settings_schema_version: default_settings_schema_version(),
@@ -1088,6 +1116,7 @@ pub fn get_default_settings() -> AppSettings {
         external_script_path: None,
         filler_word_removal_enabled: default_filler_word_removal_enabled(),
         cleanup_enabled: default_cleanup_enabled(),
+        read_aloud_speed: default_read_aloud_speed(),
         custom_filler_words: None,
         chinese_script: default_chinese_script(),
         transcribe_accelerator: TranscribeAcceleratorSetting::default(),
@@ -1117,6 +1146,17 @@ impl AppSettings {
     pub fn language_detection_window_samples(&self) -> usize {
         let (min, max) = LANGUAGE_DETECTION_WINDOW_SECS.into_inner();
         self.language_detection_window_secs.clamp(min, max) as usize * 16_000
+    }
+
+    /// The read-aloud speed, within [`READ_ALOUD_SPEEDS`]; 1.0 if the stored
+    /// value is not a number.
+    pub fn read_aloud_speed(&self) -> f32 {
+        if self.read_aloud_speed.is_finite() {
+            self.read_aloud_speed
+                .clamp(*READ_ALOUD_SPEEDS.start(), *READ_ALOUD_SPEEDS.end())
+        } else {
+            default_read_aloud_speed()
+        }
     }
 
     pub fn active_post_process_provider(&self) -> Option<&PostProcessProvider> {
@@ -1578,6 +1618,38 @@ mod tests {
         let post_process = &settings.bindings["transcribe_with_post_process"];
         assert_eq!(post_process.default_binding, "");
         assert_eq!(post_process.current_binding, "");
+    }
+
+    /// Local Voice reads the selection aloud on a tap of Alt+Win.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_read_aloud_defaults_to_alt_win() {
+        let read_aloud = &get_default_settings().bindings["read_aloud"];
+        assert_eq!(read_aloud.default_binding, "alt+super");
+        assert_eq!(read_aloud.current_binding, "alt+super");
+        let hotkey = "alt+super".parse::<handy_keys::Hotkey>().unwrap();
+        assert!(hotkey.key.is_none(), "modifier-only, like Ctrl+Win");
+    }
+
+    #[test]
+    fn read_aloud_speed_defaults_to_normal_and_is_clamped() {
+        let mut settings = get_default_settings();
+        assert_eq!(settings.read_aloud_speed, 1.0);
+        assert_eq!(settings.read_aloud_speed(), 1.0);
+        for (stored, used) in [
+            (0.5, 0.8),
+            (0.8, 0.8),
+            (1.2, 1.2),
+            (1.5, 1.5),
+            (3.0, 1.5),
+            (f32::NAN, 1.0),
+            (f32::INFINITY, 1.0),
+        ] {
+            settings.read_aloud_speed = stored;
+            assert_eq!(settings.read_aloud_speed(), used, "{stored}");
+        }
+        let old: AppSettings = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(old.read_aloud_speed, 1.0);
     }
 
     #[test]

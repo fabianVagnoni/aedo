@@ -353,6 +353,10 @@
           "transcribe_with_post_process": {
             "name": "Snabbkommando för efterbearbetning",
             "description": "Valfritt: En dedikerad snabbknapp som alltid tillämpar AI-efterbearbetning på din transkription."
+          },
+          "read_aloud": {
+            "name": "Kortkommando för uppläsning",
+            "description": "Tryck kort för att läsa upp markerad text; tryck igen för att stoppa."
           }
         },
         "errors": {
@@ -970,6 +974,19 @@
     "cleanupDownloadingTitle": "Laddar ned rensningsmodellen",
     "cleanupDownloading": "Laddar ned {{size}} i bakgrunden. Tills det är klart klistras dikteringen in utan rensning.",
     "cleanupDownloadingUnknownSize": "Laddar ned i bakgrunden. Tills det är klart klistras dikteringen in utan rensning.",
+    "readAloudStoppedTitle": "Uppläsningen stoppades oväntat",
+    "readAloudStopped": "Röstmotorn stoppades under uppläsningen. Använd kortkommandot igen för att läsa texten från början.",
+    "readAloudOnCpuTitle": "Uppläsningen körs nu på processorn",
+    "readAloudOnCpu": "Röstmotorn misslyckades flera gånger på grafikkortet och körs nu på processorn. Uppläsningen kan ta längre tid att starta.",
+    "readAloudFailedTitle": "Uppläsningen misslyckades",
+    "readAloudFailed": "Röstmotorn kunde inte läsa texten. Försök igen.",
+    "readAloudNoOutputTitle": "Inget ljud för uppläsning",
+    "readAloudNoOutput": "Uppläsningen kunde inte spelas upp i högtalare eller hörlurar. Kontrollera utmatningsenheten och försök igen.",
+    "voiceDownloadingTitle": "Laddar ned röst",
+    "voiceDownloading": "Laddar ned {{size}} i bakgrunden. Uppläsning fungerar när det är klart.",
+    "voiceDownloadingUnknownSize": "Laddar ned i bakgrunden. Uppläsning fungerar när det är klart.",
+    "voiceDownloadFailedTitle": "Nedladdningen av rösten misslyckades",
+    "voiceDownloadFailed": "Uppläsningsrösten kunde inte laddas ned. Ett nytt försök görs nästa gång du använder uppläsning.",
     "fileTranscriptionFailedTitle": "Transkriptionen av filen misslyckades",
     "transcriptionFailedTitle": "Transkriptionen misslyckades"
   },

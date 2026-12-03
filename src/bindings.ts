@@ -1154,7 +1154,12 @@ reliable_paste?: boolean; typing_tool?: TypingTool; external_script_path?: strin
 /**
  * Local Voice: clean up dictation with the local llama-server.
  */
-cleanup_enabled?: boolean; custom_filler_words?: string[] | null; 
+cleanup_enabled?: boolean; 
+/**
+ * Local Voice: read-aloud speed, 1.0 is normal. Read through
+ * [`AppSettings::read_aloud_speed`], which clamps it.
+ */
+read_aloud_speed?: number; custom_filler_words?: string[] | null; 
 /**
  * Fresh installs default from the OS locale; existing stores are migrated
  * in `apply_settings_migrations`.
@@ -1353,7 +1358,7 @@ detail: string | null }
 /**
  * The frontend maps each code to its text in `src/lib/notices.ts`.
  */
-export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedElevated" | "NoMicrophone" | "MicrophoneSilent" | "MicPermissionDenied" | "RecordingFailed" | "ModelLoadFailed" | "NoModelSelected" | "PostProcessFailed" | "FileTranscriptionFailed" | "FilePostProcessFailed" | "CleanupDownloadFailed" | "CleanupStartFailed" | "CleanupSkipped" | "CleanupDownloading"
+export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedElevated" | "NoMicrophone" | "MicrophoneSilent" | "MicPermissionDenied" | "RecordingFailed" | "ModelLoadFailed" | "NoModelSelected" | "PostProcessFailed" | "FileTranscriptionFailed" | "FilePostProcessFailed" | "CleanupDownloadFailed" | "CleanupStartFailed" | "CleanupSkipped" | "CleanupDownloading" | "ReadAloudStopped" | "ReadAloudOnCpu" | "ReadAloudFailed" | "ReadAloudNoOutput" | "VoiceDownloading" | "VoiceDownloadFailed"
 export type NoticeLevel = 
 /**
  * Nothing came out, or Handy can't do its job.
@@ -1368,9 +1373,10 @@ export type NoticeLevel =
  * overlay: a file job finishes while the user is doing something else, and
  * `Model` is a switch the user made in Settings or the tray. `Cleanup` is the
  * local cleanup engine (its download or its server); it clears when the
- * server next starts.
+ * server next starts. `ReadAloud` is read aloud (its voice download, its
+ * engine and its playback); it clears when a read next starts.
  */
-export type NoticeSource = "dictation" | "file" | "model" | "cleanup"
+export type NoticeSource = "dictation" | "file" | "model" | "cleanup" | "readaloud"
 export type NoticesChanged = { 
 /**
  * Every active notice, newest first.

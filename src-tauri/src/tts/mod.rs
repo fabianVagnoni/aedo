@@ -12,26 +12,26 @@
 //! started with [`WORKER_FLAG`], supervised like the transcription worker,
 //! so a GPU driver fault ends the worker, not the app.
 //!
+//! - `read_aloud`: the shortcut's action, from the tap to the overlay.
 //! - `chunk`, `voice`: splitting text for a fast start and picking the voice.
 //! - `player`: streaming the chunks to the speakers, with instant stop.
 //! - `protocol`: the frames between the two.
 //! - `supervisor`: the parent side (start, crash handling, GPU fallback).
 //! - `worker`: the child process.
 
-#![allow(dead_code)] // Consumers land with the read-aloud action (task 13).
-
 mod chunk;
 mod engine;
 mod espeak;
 mod player;
 mod protocol;
+pub mod read_aloud;
 mod supervisor;
 mod voice;
 mod worker;
 
 pub use chunk::split_for_speech;
 pub use engine::{kokoro_files, TtsEngine, TtsError};
-pub use player::{ReadAloud, Synth};
+pub use player::{ReadAloud, ReadError, Synth, STOP_FADE};
 pub use tts_rs::engines::kokoro::{Device, LoadOptions};
 pub use voice::pick_voice;
 

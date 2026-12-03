@@ -520,6 +520,8 @@ impl ShortcutAction for TranscribeAction {
     fn start(&self, app: &AppHandle, binding_id: &str, _shortcut_str: &str) {
         let start_time = Instant::now();
         debug!("TranscribeAction::start called for binding: {}", binding_id);
+        // Local Voice: a dictation stops a read aloud first.
+        crate::tts::read_aloud::stop_for_other(app);
 
         // Load model in the background
         let tm = app.state::<Arc<TranscriptionManager>>();
@@ -1098,6 +1100,20 @@ impl ShortcutAction for CancelAction {
     }
 }
 
+// Local Voice: read the selection aloud. It fires on the release of a tap,
+// so the shortcut's keys are up by the time the selection is read.
+struct ReadAloudAction;
+
+impl ShortcutAction for ReadAloudAction {
+    fn start(&self, app: &AppHandle, _binding_id: &str, _shortcut_str: &str) {
+        crate::tts::read_aloud::on_press(app);
+    }
+
+    fn stop(&self, app: &AppHandle, _binding_id: &str, _shortcut_str: &str) {
+        crate::tts::read_aloud::on_release(app);
+    }
+}
+
 // Test Action
 struct TestAction;
 
@@ -1137,6 +1153,10 @@ pub static ACTION_MAP: Lazy<HashMap<String, Arc<dyn ShortcutAction>>> = Lazy::ne
     map.insert(
         "cancel".to_string(),
         Arc::new(CancelAction) as Arc<dyn ShortcutAction>,
+    );
+    map.insert(
+        crate::tts::read_aloud::BINDING.to_string(),
+        Arc::new(ReadAloudAction) as Arc<dyn ShortcutAction>,
     );
     map.insert(
         "test".to_string(),

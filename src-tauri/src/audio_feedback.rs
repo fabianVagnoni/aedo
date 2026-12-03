@@ -97,7 +97,6 @@ fn play_sound_at_path(app: &AppHandle, path: &Path) -> Result<(), Box<dyn std::e
 
 /// A player on the output device chosen in the settings, and the stream it
 /// plays through (keep both alive while it plays).
-#[allow(dead_code)] // Read aloud (src/tts/) plays through this.
 pub(crate) fn open_output_sink(app: &AppHandle) -> Result<(MixerDeviceSink, Player), String> {
     let selected_device = settings::get_settings(app).selected_output_device;
     let device_sink = open_output_stream(selected_device).map_err(|e| e.to_string())?;

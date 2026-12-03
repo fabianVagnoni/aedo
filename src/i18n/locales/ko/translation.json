@@ -353,6 +353,10 @@
           "transcribe_with_post_process": {
             "name": "후처리 단축키",
             "description": "선택 사항: 항상 AI 후처리를 적용하는 전용 단축키입니다."
+          },
+          "read_aloud": {
+            "name": "소리 내어 읽기 단축키",
+            "description": "짧게 눌러 선택한 텍스트를 읽고, 다시 눌러 중지합니다."
           }
         },
         "errors": {
@@ -970,6 +974,19 @@
     "cleanupDownloadingTitle": "정리 모델 다운로드 중",
     "cleanupDownloading": "백그라운드에서 {{size}}를 다운로드하고 있습니다. 완료될 때까지 받아쓰기는 정리 없이 붙여넣어집니다.",
     "cleanupDownloadingUnknownSize": "백그라운드에서 다운로드하고 있습니다. 완료될 때까지 받아쓰기는 정리 없이 붙여넣어집니다.",
+    "readAloudStoppedTitle": "소리 내어 읽기가 예기치 않게 중지됨",
+    "readAloudStopped": "읽는 도중 음성 엔진이 중지되었습니다. 단축키를 다시 사용하면 처음부터 읽습니다.",
+    "readAloudOnCpuTitle": "소리 내어 읽기가 CPU로 전환됨",
+    "readAloudOnCpu": "음성 엔진이 그래픽 카드에서 계속 실패하여 이제 프로세서에서 실행됩니다. 읽기 시작이 느려질 수 있습니다.",
+    "readAloudFailedTitle": "소리 내어 읽기 실패",
+    "readAloudFailed": "음성 엔진이 텍스트를 읽지 못했습니다. 다시 시도하세요.",
+    "readAloudNoOutputTitle": "읽기 오디오 없음",
+    "readAloudNoOutput": "스피커나 헤드폰으로 읽기를 재생하지 못했습니다. 출력 장치를 확인하고 다시 시도하세요.",
+    "voiceDownloadingTitle": "음성 다운로드 중",
+    "voiceDownloading": "백그라운드에서 {{size}}를 다운로드하고 있습니다. 완료되면 소리 내어 읽기를 사용할 수 있습니다.",
+    "voiceDownloadingUnknownSize": "백그라운드에서 다운로드하고 있습니다. 완료되면 소리 내어 읽기를 사용할 수 있습니다.",
+    "voiceDownloadFailedTitle": "음성 다운로드 실패",
+    "voiceDownloadFailed": "읽기 음성을 다운로드하지 못했습니다. 다음에 소리 내어 읽기를 사용할 때 다시 시도합니다.",
     "fileTranscriptionFailedTitle": "파일 음성 인식 실패",
     "transcriptionFailedTitle": "음성 인식 실패"
   },

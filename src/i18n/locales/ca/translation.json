@@ -353,6 +353,10 @@
           "transcribe_with_post_process": {
             "name": "Drecera de postprocessament",
             "description": "Opcional: una drecera específica que sempre aplica postprocessament amb IA a la transcripció."
+          },
+          "read_aloud": {
+            "name": "Drecera de lectura en veu alta",
+            "description": "Prem-la per llegir en veu alta el text seleccionat; torna-la a prémer per aturar."
           }
         },
         "errors": {
@@ -970,6 +974,19 @@
     "cleanupDownloadingTitle": "S'està baixant el model de neteja",
     "cleanupDownloading": "S'estan baixant {{size}} en segon pla. Fins que acabi, el dictat s'enganxa sense netejar.",
     "cleanupDownloadingUnknownSize": "S'està baixant en segon pla. Fins que acabi, el dictat s'enganxa sense netejar.",
+    "readAloudStoppedTitle": "La lectura en veu alta s'ha aturat",
+    "readAloudStopped": "El motor de veu s'ha aturat mentre llegia. Fes servir la drecera de nou per llegir el text des del principi.",
+    "readAloudOnCpuTitle": "La lectura en veu alta ha passat a la CPU",
+    "readAloudOnCpu": "El motor de veu ha fallat diverses vegades a la targeta gràfica, així que ara funciona al processador. La lectura pot trigar més a començar.",
+    "readAloudFailedTitle": "No s'ha pogut llegir en veu alta",
+    "readAloudFailed": "El motor de veu no ha pogut llegir el text. Torna-ho a provar.",
+    "readAloudNoOutputTitle": "Sense àudio per a la lectura",
+    "readAloudNoOutput": "La lectura en veu alta no s'ha pogut reproduir pels altaveus o auriculars. Revisa el dispositiu de sortida i torna-ho a provar.",
+    "voiceDownloadingTitle": "Baixant la veu",
+    "voiceDownloading": "Baixant {{size}} en segon pla. La lectura en veu alta funcionarà quan acabi.",
+    "voiceDownloadingUnknownSize": "Baixant en segon pla. La lectura en veu alta funcionarà quan acabi.",
+    "voiceDownloadFailedTitle": "No s'ha pogut baixar la veu",
+    "voiceDownloadFailed": "No s'ha pogut baixar la veu de lectura. Es tornarà a provar la propera vegada que facis servir la lectura en veu alta.",
     "fileTranscriptionFailedTitle": "La transcripció del fitxer ha fallat",
     "transcriptionFailedTitle": "La transcripció ha fallat"
   },

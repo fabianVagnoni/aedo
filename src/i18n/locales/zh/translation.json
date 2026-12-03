@@ -353,6 +353,10 @@
           "transcribe_with_post_process": {
             "name": "后处理快捷键",
             "description": "可选：一个专用快捷键，始终对您的转录应用 AI 后处理。"
+          },
+          "read_aloud": {
+            "name": "朗读快捷键",
+            "description": "轻按以朗读所选文本；再按一次停止。"
           }
         },
         "errors": {
@@ -970,6 +974,19 @@
     "cleanupDownloadingTitle": "正在下载清理模型",
     "cleanupDownloading": "正在后台下载 {{size}}。下载完成前，听写内容将不经清理直接粘贴。",
     "cleanupDownloadingUnknownSize": "正在后台下载。下载完成前，听写内容将不经清理直接粘贴。",
+    "readAloudStoppedTitle": "朗读意外停止",
+    "readAloudStopped": "朗读时语音引擎停止了。再次使用快捷键可从头朗读文本。",
+    "readAloudOnCpuTitle": "朗读已改用 CPU",
+    "readAloudOnCpu": "语音引擎在显卡上多次失败，现在改在处理器上运行。朗读开始可能会变慢。",
+    "readAloudFailedTitle": "朗读失败",
+    "readAloudFailed": "语音引擎无法朗读该文本。请重试。",
+    "readAloudNoOutputTitle": "朗读没有声音",
+    "readAloudNoOutput": "无法通过扬声器或耳机播放朗读。请检查输出设备后重试。",
+    "voiceDownloadingTitle": "正在下载语音",
+    "voiceDownloading": "正在后台下载 {{size}}。完成后即可使用朗读。",
+    "voiceDownloadingUnknownSize": "正在后台下载。完成后即可使用朗读。",
+    "voiceDownloadFailedTitle": "语音下载失败",
+    "voiceDownloadFailed": "无法下载朗读语音。下次使用朗读时会重试。",
     "fileTranscriptionFailedTitle": "文件转录失败",
     "transcriptionFailedTitle": "转录失败"
   },

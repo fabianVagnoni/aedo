@@ -29,7 +29,8 @@ pub enum NoticeLevel {
 /// overlay: a file job finishes while the user is doing something else, and
 /// `Model` is a switch the user made in Settings or the tray. `Cleanup` is the
 /// local cleanup engine (its download or its server); it clears when the
-/// server next starts.
+/// server next starts. `ReadAloud` is read aloud (its voice download, its
+/// engine and its playback); it clears when a read next starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "lowercase")]
 pub enum NoticeSource {
@@ -37,6 +38,7 @@ pub enum NoticeSource {
     File,
     Model,
     Cleanup,
+    ReadAloud,
 }
 
 /// The frontend maps each code to its text in `src/lib/notices.ts`.
@@ -58,6 +60,12 @@ pub enum NoticeCode {
     CleanupStartFailed,
     CleanupSkipped,
     CleanupDownloading,
+    ReadAloudStopped,
+    ReadAloudOnCpu,
+    ReadAloudFailed,
+    ReadAloudNoOutput,
+    VoiceDownloading,
+    VoiceDownloadFailed,
 }
 
 impl NoticeCode {
@@ -80,7 +88,15 @@ impl NoticeCode {
             | Self::CleanupStartFailed
             | Self::CleanupSkipped
             // Dictation pastes without cleanup until it's done.
-            | Self::CleanupDownloading => NoticeLevel::Warning,
+            | Self::CleanupDownloading
+            // Read aloud: dictation works on, and a read may have played in
+            // part.
+            | Self::ReadAloudStopped
+            | Self::ReadAloudOnCpu
+            | Self::ReadAloudFailed
+            | Self::ReadAloudNoOutput
+            | Self::VoiceDownloading
+            | Self::VoiceDownloadFailed => NoticeLevel::Warning,
         }
     }
 
@@ -103,6 +119,12 @@ impl NoticeCode {
             Self::CleanupStartFailed => &strings.cleanup_start_failed_title,
             Self::CleanupSkipped => &strings.cleanup_skipped_title,
             Self::CleanupDownloading => &strings.cleanup_downloading_title,
+            Self::ReadAloudStopped => &strings.read_aloud_stopped_title,
+            Self::ReadAloudOnCpu => &strings.read_aloud_on_cpu_title,
+            Self::ReadAloudFailed => &strings.read_aloud_failed_title,
+            Self::ReadAloudNoOutput => &strings.read_aloud_no_output_title,
+            Self::VoiceDownloading => &strings.voice_downloading_title,
+            Self::VoiceDownloadFailed => &strings.voice_download_failed_title,
         }
     }
 }

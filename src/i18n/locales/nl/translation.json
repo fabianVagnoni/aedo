@@ -353,6 +353,10 @@
           "transcribe_with_post_process": {
             "name": "Sneltoets voor naverwerking",
             "description": "Optioneel: Een specifieke sneltoets die altijd AI-naverwerking toepast op je transcriptie."
+          },
+          "read_aloud": {
+            "name": "Sneltoets voor voorlezen",
+            "description": "Tik om de geselecteerde tekst voor te lezen; tik opnieuw om te stoppen."
           }
         },
         "errors": {
@@ -970,6 +974,19 @@
     "cleanupDownloadingTitle": "Opschoonmodel downloaden",
     "cleanupDownloading": "Er wordt {{size}} op de achtergrond gedownload. Tot dat klaar is, wordt het dictaat zonder opschonen geplakt.",
     "cleanupDownloadingUnknownSize": "Wordt op de achtergrond gedownload. Tot dat klaar is, wordt het dictaat zonder opschonen geplakt.",
+    "readAloudStoppedTitle": "Voorlezen onverwacht gestopt",
+    "readAloudStopped": "De spraakengine stopte tijdens het voorlezen. Gebruik de sneltoets opnieuw om de tekst vanaf het begin voor te lezen.",
+    "readAloudOnCpuTitle": "Voorlezen draait nu op de CPU",
+    "readAloudOnCpu": "De spraakengine liep herhaaldelijk vast op de videokaart en draait nu op de processor. Voorlezen kan trager starten.",
+    "readAloudFailedTitle": "Voorlezen mislukt",
+    "readAloudFailed": "De spraakengine kon de tekst niet voorlezen. Probeer het opnieuw.",
+    "readAloudNoOutputTitle": "Geen geluid bij voorlezen",
+    "readAloudNoOutput": "Voorlezen kon niet via je luidsprekers of koptelefoon afspelen. Controleer het uitvoerapparaat en probeer het opnieuw.",
+    "voiceDownloadingTitle": "Stem downloaden",
+    "voiceDownloading": "{{size}} wordt op de achtergrond gedownload. Voorlezen werkt zodra dit klaar is.",
+    "voiceDownloadingUnknownSize": "Wordt op de achtergrond gedownload. Voorlezen werkt zodra dit klaar is.",
+    "voiceDownloadFailedTitle": "Downloaden van stem mislukt",
+    "voiceDownloadFailed": "De voorleesstem kon niet worden gedownload. Het wordt opnieuw geprobeerd wanneer je voorlezen weer gebruikt.",
     "fileTranscriptionFailedTitle": "Transcriptie van bestand mislukt",
     "transcriptionFailedTitle": "Transcriptie mislukt"
   },

@@ -353,6 +353,10 @@
           "transcribe_with_post_process": {
             "name": "Raccourci de post-traitement",
             "description": "Facultatif : Un raccourci dédié qui applique toujours le post-traitement IA à votre transcription."
+          },
+          "read_aloud": {
+            "name": "Raccourci de lecture vocale",
+            "description": "Appuyez brièvement pour lire le texte sélectionné ; appuyez à nouveau pour arrêter."
           }
         },
         "errors": {
@@ -970,6 +974,19 @@
     "cleanupDownloadingTitle": "Téléchargement du modèle de nettoyage",
     "cleanupDownloading": "Téléchargement de {{size}} en arrière-plan. En attendant, la dictée est collée sans nettoyage.",
     "cleanupDownloadingUnknownSize": "Téléchargement en arrière-plan. En attendant, la dictée est collée sans nettoyage.",
+    "readAloudStoppedTitle": "Lecture vocale arrêtée de façon inattendue",
+    "readAloudStopped": "Le moteur vocal s'est arrêté pendant la lecture. Utilisez à nouveau le raccourci pour relire le texte depuis le début.",
+    "readAloudOnCpuTitle": "Lecture vocale passée sur le CPU",
+    "readAloudOnCpu": "Le moteur vocal a échoué plusieurs fois sur la carte graphique ; il fonctionne désormais sur le processeur. La lecture peut démarrer plus lentement.",
+    "readAloudFailedTitle": "Échec de la lecture vocale",
+    "readAloudFailed": "Le moteur vocal n'a pas pu lire le texte. Réessayez.",
+    "readAloudNoOutputTitle": "Pas de son pour la lecture vocale",
+    "readAloudNoOutput": "La lecture vocale n'a pas pu être jouée sur vos haut-parleurs ou votre casque. Vérifiez le périphérique de sortie et réessayez.",
+    "voiceDownloadingTitle": "Téléchargement de la voix",
+    "voiceDownloading": "Téléchargement de {{size}} en arrière-plan. La lecture vocale fonctionnera une fois terminé.",
+    "voiceDownloadingUnknownSize": "Téléchargement en arrière-plan. La lecture vocale fonctionnera une fois terminé.",
+    "voiceDownloadFailedTitle": "Échec du téléchargement de la voix",
+    "voiceDownloadFailed": "La voix de lecture n'a pas pu être téléchargée. Une nouvelle tentative aura lieu la prochaine fois que vous utiliserez la lecture vocale.",
     "fileTranscriptionFailedTitle": "Échec de la transcription du fichier",
     "transcriptionFailedTitle": "Échec de la transcription"
   },

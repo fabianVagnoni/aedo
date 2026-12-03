@@ -15,10 +15,9 @@ pub mod local_only;
 pub mod prompt;
 pub mod server;
 
-use crate::assets::{self, Asset, AssetState};
+use crate::assets::{self, ensure_with_retry, Asset, AssetState};
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 use server::{BadAsset, Running, StartFailure};
-use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -441,30 +440,6 @@ pub fn stop_on_exit(app: &AppHandle) {
 fn should_stop(idle: Duration, in_flight: usize, timeout_secs: Option<u64>) -> bool {
     in_flight == 0
         && timeout_secs.is_some_and(|secs| idle >= Duration::from_secs(secs).max(MIN_IDLE))
-}
-
-/// Runs `attempt` once, then up to `retries` more times after a growing pause.
-async fn ensure_with_retry<F, Fut>(
-    mut attempt: F,
-    retries: u32,
-    backoff: Duration,
-) -> Result<PathBuf, String>
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Result<PathBuf, String>>,
-{
-    let mut tries = 0;
-    loop {
-        match attempt().await {
-            Ok(path) => return Ok(path),
-            Err(e) if tries < retries => {
-                tries += 1;
-                log::warn!("cleanup asset failed ({e}); retry {tries} of {retries}");
-                tokio::time::sleep(backoff * tries).await;
-            }
-            Err(e) => return Err(e),
-        }
-    }
 }
 
 fn raise(app: &AppHandle, code: NoticeCode, detail: &str) {

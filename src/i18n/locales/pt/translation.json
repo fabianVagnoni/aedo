@@ -353,6 +353,10 @@
           "transcribe_with_post_process": {
             "name": "Tecla de Pós-Processamento",
             "description": "Opcional: Uma tecla de atalho dedicada que sempre aplica pós-processamento com IA à sua transcrição."
+          },
+          "read_aloud": {
+            "name": "Atalho de Leitura em Voz Alta",
+            "description": "Toque para ler o texto selecionado em voz alta; toque de novo para parar."
           }
         },
         "errors": {
@@ -970,6 +974,19 @@
     "cleanupDownloadingTitle": "Baixando o modelo de limpeza",
     "cleanupDownloading": "Baixando {{size}} em segundo plano. Até terminar, o ditado é colado sem limpeza.",
     "cleanupDownloadingUnknownSize": "Baixando em segundo plano. Até terminar, o ditado é colado sem limpeza.",
+    "readAloudStoppedTitle": "A leitura em voz alta parou inesperadamente",
+    "readAloudStopped": "O mecanismo de voz parou durante a leitura. Use o atalho novamente para ler o texto desde o início.",
+    "readAloudOnCpuTitle": "A leitura em voz alta passou para a CPU",
+    "readAloudOnCpu": "O mecanismo de voz falhou várias vezes na placa de vídeo, então agora roda no processador. A leitura pode demorar mais para começar.",
+    "readAloudFailedTitle": "Falha na leitura em voz alta",
+    "readAloudFailed": "O mecanismo de voz não conseguiu ler o texto. Tente novamente.",
+    "readAloudNoOutputTitle": "Sem áudio para a leitura",
+    "readAloudNoOutput": "A leitura em voz alta não conseguiu tocar nos alto-falantes ou fones. Verifique o dispositivo de saída e tente novamente.",
+    "voiceDownloadingTitle": "Baixando a voz",
+    "voiceDownloading": "Baixando {{size}} em segundo plano. A leitura em voz alta funcionará quando terminar.",
+    "voiceDownloadingUnknownSize": "Baixando em segundo plano. A leitura em voz alta funcionará quando terminar.",
+    "voiceDownloadFailedTitle": "Falha ao baixar a voz",
+    "voiceDownloadFailed": "Não foi possível baixar a voz de leitura. Será tentado novamente na próxima vez que você usar a leitura em voz alta.",
     "fileTranscriptionFailedTitle": "Falha na transcrição do arquivo",
     "transcriptionFailedTitle": "Falha na transcrição"
   },

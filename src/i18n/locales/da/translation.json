@@ -353,6 +353,10 @@
           "transcribe_with_post_process": {
             "name": "Genvej til efterbehandling",
             "description": "Valgfrit: En dedikeret genvej, der altid anvender AI-efterbehandling på din transskription."
+          },
+          "read_aloud": {
+            "name": "Genvej til oplæsning",
+            "description": "Tryk kort for at læse den markerede tekst op; tryk igen for at stoppe."
           }
         },
         "errors": {
@@ -970,6 +974,19 @@
     "cleanupDownloadingTitle": "Downloader oprydningsmodel",
     "cleanupDownloading": "Downloader {{size}} i baggrunden. Indtil det er færdigt, indsættes dikteringen uden oprydning.",
     "cleanupDownloadingUnknownSize": "Downloader i baggrunden. Indtil det er færdigt, indsættes dikteringen uden oprydning.",
+    "readAloudStoppedTitle": "Oplæsning stoppede uventet",
+    "readAloudStopped": "Stemmemotoren stoppede under oplæsningen. Brug genvejen igen for at læse teksten fra begyndelsen.",
+    "readAloudOnCpuTitle": "Oplæsning kører nu på CPU'en",
+    "readAloudOnCpu": "Stemmemotoren fejlede gentagne gange på grafikkortet og kører nu på processoren. Oplæsningen kan starte langsommere.",
+    "readAloudFailedTitle": "Oplæsning mislykkedes",
+    "readAloudFailed": "Stemmemotoren kunne ikke læse teksten. Prøv igen.",
+    "readAloudNoOutputTitle": "Ingen lyd til oplæsning",
+    "readAloudNoOutput": "Oplæsningen kunne ikke afspilles i dine højttalere eller hovedtelefoner. Tjek outputenheden, og prøv igen.",
+    "voiceDownloadingTitle": "Henter stemme",
+    "voiceDownloading": "Henter {{size}} i baggrunden. Oplæsning virker, når det er færdigt.",
+    "voiceDownloadingUnknownSize": "Henter i baggrunden. Oplæsning virker, når det er færdigt.",
+    "voiceDownloadFailedTitle": "Kunne ikke hente stemmen",
+    "voiceDownloadFailed": "Oplæsningsstemmen kunne ikke hentes. Der prøves igen, næste gang du bruger oplæsning.",
     "fileTranscriptionFailedTitle": "Transskription af fil mislykkedes",
     "transcriptionFailedTitle": "Transskription mislykkedes"
   },

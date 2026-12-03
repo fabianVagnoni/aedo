@@ -353,6 +353,10 @@
           "transcribe_with_post_process": {
             "name": "Utófeldolgozás billentyűparancsa",
             "description": "Opcionális: külön billentyűparancs, amely az átiratra mindig AI-alapú utófeldolgozást alkalmaz."
+          },
+          "read_aloud": {
+            "name": "Felolvasás billentyűparancsa",
+            "description": "Röviden lenyomva felolvassa a kijelölt szöveget; újra lenyomva leállítja."
           }
         },
         "errors": {
@@ -970,6 +974,19 @@
     "cleanupDownloadingTitle": "A tisztító modell letöltése",
     "cleanupDownloading": "{{size}} letöltése a háttérben. Amíg be nem fejeződik, a diktálás tisztítás nélkül kerül beillesztésre.",
     "cleanupDownloadingUnknownSize": "Letöltés a háttérben. Amíg be nem fejeződik, a diktálás tisztítás nélkül kerül beillesztésre.",
+    "readAloudStoppedTitle": "A felolvasás váratlanul leállt",
+    "readAloudStopped": "A hangmotor felolvasás közben leállt. Használd újra a billentyűparancsot, hogy a szöveg elölről szólaljon meg.",
+    "readAloudOnCpuTitle": "A felolvasás a CPU-ra került",
+    "readAloudOnCpu": "A hangmotor többször hibázott a videokártyán, ezért most a processzoron fut. A felolvasás lassabban indulhat.",
+    "readAloudFailedTitle": "A felolvasás nem sikerült",
+    "readAloudFailed": "A hangmotor nem tudta felolvasni a szöveget. Próbáld újra.",
+    "readAloudNoOutputTitle": "Nincs hang a felolvasáshoz",
+    "readAloudNoOutput": "A felolvasást nem sikerült lejátszani a hangszórókon vagy a fejhallgatón. Ellenőrizd a kimeneti eszközt, és próbáld újra.",
+    "voiceDownloadingTitle": "Hang letöltése",
+    "voiceDownloading": "{{size}} letöltése a háttérben. A felolvasás a letöltés után működik.",
+    "voiceDownloadingUnknownSize": "Letöltés a háttérben. A felolvasás a letöltés után működik.",
+    "voiceDownloadFailedTitle": "A hang letöltése nem sikerült",
+    "voiceDownloadFailed": "A felolvasó hangot nem sikerült letölteni. A következő felolvasáskor újra megpróbálja.",
     "fileTranscriptionFailedTitle": "A fájl átírása sikertelen",
     "transcriptionFailedTitle": "Az átírás sikertelen"
   },

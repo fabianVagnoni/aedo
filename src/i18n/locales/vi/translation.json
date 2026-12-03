@@ -353,6 +353,10 @@
           "transcribe_with_post_process": {
             "name": "Phím tắt xử lý sau",
             "description": "Tùy chọn: Phím tắt chuyên dụng luôn áp dụng xử lý sau bằng AI cho bản chuyển đổi của bạn."
+          },
+          "read_aloud": {
+            "name": "Phím tắt đọc to",
+            "description": "Nhấn để đọc to văn bản đã chọn; nhấn lần nữa để dừng."
           }
         },
         "errors": {
@@ -970,6 +974,19 @@
     "cleanupDownloadingTitle": "Đang tải mô hình dọn dẹp",
     "cleanupDownloading": "Đang tải {{size}} ở chế độ nền. Cho đến khi xong, văn bản đọc chính tả được dán mà không dọn dẹp.",
     "cleanupDownloadingUnknownSize": "Đang tải ở chế độ nền. Cho đến khi xong, văn bản đọc chính tả được dán mà không dọn dẹp.",
+    "readAloudStoppedTitle": "Đọc to bị dừng đột ngột",
+    "readAloudStopped": "Bộ máy giọng nói đã dừng khi đang đọc. Dùng lại phím tắt để đọc văn bản từ đầu.",
+    "readAloudOnCpuTitle": "Đọc to đã chuyển sang CPU",
+    "readAloudOnCpu": "Bộ máy giọng nói liên tục lỗi trên card đồ họa nên giờ chạy trên bộ xử lý. Việc đọc có thể bắt đầu chậm hơn.",
+    "readAloudFailedTitle": "Đọc to thất bại",
+    "readAloudFailed": "Bộ máy giọng nói không đọc được văn bản. Hãy thử lại.",
+    "readAloudNoOutputTitle": "Không có âm thanh để đọc",
+    "readAloudNoOutput": "Không phát được phần đọc qua loa hoặc tai nghe. Kiểm tra thiết bị đầu ra rồi thử lại.",
+    "voiceDownloadingTitle": "Đang tải giọng đọc",
+    "voiceDownloading": "Đang tải {{size}} trong nền. Đọc to sẽ hoạt động khi tải xong.",
+    "voiceDownloadingUnknownSize": "Đang tải trong nền. Đọc to sẽ hoạt động khi tải xong.",
+    "voiceDownloadFailedTitle": "Tải giọng đọc thất bại",
+    "voiceDownloadFailed": "Không tải được giọng đọc. Sẽ thử lại vào lần tới bạn dùng đọc to.",
     "fileTranscriptionFailedTitle": "Phiên âm tệp thất bại",
     "transcriptionFailedTitle": "Phiên âm thất bại"
   },

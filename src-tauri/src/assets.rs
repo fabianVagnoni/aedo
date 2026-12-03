@@ -297,6 +297,40 @@ fn extract_zip(zip_path: &Path, out: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Bytes still to fetch: the pinned sizes of the assets that aren't ready.
+pub fn missing_bytes(states: &[(&Asset, AssetState)]) -> u64 {
+    states
+        .iter()
+        .filter(|(_, state)| !matches!(state, AssetState::Ready(_)))
+        .map(|(asset, _)| asset.size)
+        .sum()
+}
+
+/// Runs `attempt` (an [`ensure`]) once, then up to `retries` more times
+/// after a growing pause: `backoff`, twice that, and so on.
+pub async fn ensure_with_retry<F, Fut>(
+    mut attempt: F,
+    retries: u32,
+    backoff: std::time::Duration,
+) -> Result<PathBuf, String>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<PathBuf, String>>,
+{
+    let mut tries = 0;
+    loop {
+        match attempt().await {
+            Ok(path) => return Ok(path),
+            Err(e) if tries < retries => {
+                tries += 1;
+                log::warn!("asset download failed ({e}); retry {tries} of {retries}");
+                tokio::time::sleep(backoff * tries).await;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

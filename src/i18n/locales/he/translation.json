@@ -353,6 +353,10 @@
           "transcribe_with_post_process": {
             "name": "קיצור לעיבוד משלים",
             "description": "אופציונלי: קיצור מקשים ייעודי שתמיד מפעיל עיבוד AI על התמלול."
+          },
+          "read_aloud": {
+            "name": "קיצור להקראה",
+            "description": "הקישו כדי להקריא את הטקסט המסומן; הקישו שוב כדי לעצור."
           }
         },
         "errors": {
@@ -970,6 +974,19 @@
     "cleanupDownloadingTitle": "מוריד את מודל הניקוי",
     "cleanupDownloading": "מוריד {{size}} ברקע. עד שההורדה תסתיים, ההכתבה מודבקת ללא ניקוי.",
     "cleanupDownloadingUnknownSize": "מוריד ברקע. עד שההורדה תסתיים, ההכתבה מודבקת ללא ניקוי.",
+    "readAloudStoppedTitle": "ההקראה נעצרה באופן לא צפוי",
+    "readAloudStopped": "מנוע הקול נעצר במהלך ההקראה. השתמשו בקיצור שוב כדי להקריא את הטקסט מההתחלה.",
+    "readAloudOnCpuTitle": "ההקראה עברה למעבד",
+    "readAloudOnCpu": "מנוע הקול נכשל שוב ושוב בכרטיס המסך, ולכן הוא פועל כעת על המעבד. ייתכן שההקראה תתחיל לאט יותר.",
+    "readAloudFailedTitle": "ההקראה נכשלה",
+    "readAloudFailed": "מנוע הקול לא הצליח להקריא את הטקסט. נסו שוב.",
+    "readAloudNoOutputTitle": "אין שמע להקראה",
+    "readAloudNoOutput": "לא ניתן היה להשמיע את ההקראה ברמקולים או באוזניות. בדקו את התקן הפלט ונסו שוב.",
+    "voiceDownloadingTitle": "מוריד קול",
+    "voiceDownloading": "מוריד {{size}} ברקע. ההקראה תעבוד בסיום ההורדה.",
+    "voiceDownloadingUnknownSize": "מוריד ברקע. ההקראה תעבוד בסיום ההורדה.",
+    "voiceDownloadFailedTitle": "הורדת הקול נכשלה",
+    "voiceDownloadFailed": "לא ניתן היה להוריד את קול ההקראה. ייעשה ניסיון נוסף בפעם הבאה שתשתמשו בהקראה.",
     "fileTranscriptionFailedTitle": "תמלול הקובץ נכשל",
     "transcriptionFailedTitle": "התמלול נכשל"
   },

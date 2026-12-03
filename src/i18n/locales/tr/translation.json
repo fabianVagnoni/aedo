@@ -353,6 +353,10 @@
           "transcribe_with_post_process": {
             "name": "Son İşlem Kısayolu",
             "description": "İsteğe bağlı: Transkripsiyonunuza her zaman yapay zekâ ile son işlem uygulayan özel bir kısayol tuşu."
+          },
+          "read_aloud": {
+            "name": "Sesli Okuma Kısayolu",
+            "description": "Seçili metni sesli okumak için dokunun; durdurmak için yeniden dokunun."
           }
         },
         "errors": {
@@ -970,6 +974,19 @@
     "cleanupDownloadingTitle": "Temizleme Modeli İndiriliyor",
     "cleanupDownloading": "Arka planda {{size}} indiriliyor. Bitene kadar dikte temizlenmeden yapıştırılır.",
     "cleanupDownloadingUnknownSize": "Arka planda indiriliyor. Bitene kadar dikte temizlenmeden yapıştırılır.",
+    "readAloudStoppedTitle": "Sesli okuma beklenmedik şekilde durdu",
+    "readAloudStopped": "Ses motoru okuma sırasında durdu. Metni baştan okumak için kısayolu yeniden kullanın.",
+    "readAloudOnCpuTitle": "Sesli okuma CPU'ya geçti",
+    "readAloudOnCpu": "Ses motoru ekran kartında tekrar tekrar başarısız oldu, bu yüzden artık işlemcide çalışıyor. Okumanın başlaması daha uzun sürebilir.",
+    "readAloudFailedTitle": "Sesli okuma başarısız oldu",
+    "readAloudFailed": "Ses motoru metni okuyamadı. Tekrar deneyin.",
+    "readAloudNoOutputTitle": "Sesli okuma için ses yok",
+    "readAloudNoOutput": "Sesli okuma hoparlörlerinizden veya kulaklığınızdan çalınamadı. Çıkış aygıtını kontrol edip tekrar deneyin.",
+    "voiceDownloadingTitle": "Ses indiriliyor",
+    "voiceDownloading": "{{size}} arka planda indiriliyor. Sesli okuma bittiğinde çalışır.",
+    "voiceDownloadingUnknownSize": "Arka planda indiriliyor. Sesli okuma bittiğinde çalışır.",
+    "voiceDownloadFailedTitle": "Ses indirilemedi",
+    "voiceDownloadFailed": "Sesli okuma sesi indirilemedi. Sesli okumayı bir dahaki kullanışınızda yeniden denenecek.",
     "fileTranscriptionFailedTitle": "Dosya transkripsiyonu başarısız oldu",
     "transcriptionFailedTitle": "Transkripsiyon başarısız oldu"
   },

@@ -6,7 +6,7 @@
 //! carries the download's size.
 
 use super::{lock, raise, CleanupEngine, CLEANUP_MODEL, LLAMA_SERVER};
-use crate::assets::{self, Asset, AssetState};
+use crate::assets::{self, missing_bytes, AssetState};
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 use crate::settings::get_settings;
 use std::sync::atomic::Ordering;
@@ -31,15 +31,6 @@ fn should_download(
         && on_gpu
         && !downloading
         && since_failure.is_none_or(|since| since >= RETRY_AFTER)
-}
-
-/// Bytes still to fetch: the pinned sizes of the assets that aren't ready.
-fn missing_bytes(states: &[(&Asset, AssetState)]) -> u64 {
-    states
-        .iter()
-        .filter(|(_, state)| !matches!(state, AssetState::Ready(_)))
-        .map(|(asset, _)| asset.size)
-        .sum()
 }
 
 /// A dictation was typed: start the cleanup download if it is wanted and

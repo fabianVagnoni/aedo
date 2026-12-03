@@ -353,6 +353,10 @@
           "transcribe_with_post_process": {
             "name": "Nachbearbeitungs-Tastenkürzel",
             "description": "Optional: Ein dediziertes Tastenkürzel, das immer die KI-Nachbearbeitung auf deine Transkription anwendet."
+          },
+          "read_aloud": {
+            "name": "Vorlesen-Tastenkürzel",
+            "description": "Kurz drücken, um den markierten Text vorzulesen; erneut drücken zum Stoppen."
           }
         },
         "errors": {
@@ -970,6 +974,19 @@
     "cleanupDownloadingTitle": "Bereinigungsmodell wird geladen",
     "cleanupDownloading": "{{size}} werden im Hintergrund heruntergeladen. Bis dahin wird das Diktat unbereinigt eingefügt.",
     "cleanupDownloadingUnknownSize": "Wird im Hintergrund heruntergeladen. Bis dahin wird das Diktat unbereinigt eingefügt.",
+    "readAloudStoppedTitle": "Vorlesen unerwartet beendet",
+    "readAloudStopped": "Die Sprachausgabe wurde beim Vorlesen beendet. Nutze das Tastenkürzel erneut, um den Text von vorn vorzulesen.",
+    "readAloudOnCpuTitle": "Vorlesen läuft jetzt auf der CPU",
+    "readAloudOnCpu": "Die Sprachausgabe ist auf der Grafikkarte wiederholt abgestürzt und läuft jetzt auf dem Prozessor. Das Vorlesen kann langsamer starten.",
+    "readAloudFailedTitle": "Vorlesen fehlgeschlagen",
+    "readAloudFailed": "Die Sprachausgabe konnte den Text nicht vorlesen. Versuche es erneut.",
+    "readAloudNoOutputTitle": "Kein Ton beim Vorlesen",
+    "readAloudNoOutput": "Das Vorlesen konnte nicht über Lautsprecher oder Kopfhörer abgespielt werden. Prüfe das Ausgabegerät und versuche es erneut.",
+    "voiceDownloadingTitle": "Stimme wird geladen",
+    "voiceDownloading": "{{size}} werden im Hintergrund geladen. Vorlesen funktioniert, sobald der Download fertig ist.",
+    "voiceDownloadingUnknownSize": "Wird im Hintergrund geladen. Vorlesen funktioniert, sobald der Download fertig ist.",
+    "voiceDownloadFailedTitle": "Download der Stimme fehlgeschlagen",
+    "voiceDownloadFailed": "Die Vorlese-Stimme konnte nicht heruntergeladen werden. Beim nächsten Vorlesen wird es erneut versucht.",
     "fileTranscriptionFailedTitle": "Dateitranskription fehlgeschlagen",
     "transcriptionFailedTitle": "Transkription fehlgeschlagen"
   },

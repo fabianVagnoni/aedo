@@ -9,11 +9,12 @@
 //! within [`STOP_FADE`], drops the queued chunks and cancels this read's
 //! synthesis in flight without waiting for it.
 
-use super::{pick_voice, split_for_speech, TtsEngine, SAMPLE_RATE};
+use super::{pick_voice, split_for_speech, TtsEngine, TtsError, SAMPLE_RATE};
 use rodio::{ChannelCount, Player, SampleRate, Source};
+use std::fmt;
 use std::num::NonZero;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -27,7 +28,7 @@ pub trait Synth: Send + Sync {
         voice: &str,
         speed: f32,
         cancelled: &dyn Fn() -> bool,
-    ) -> Result<Vec<f32>, String>;
+    ) -> Result<Vec<f32>, TtsError>;
 }
 
 impl Synth for TtsEngine {
@@ -37,9 +38,29 @@ impl Synth for TtsEngine {
         voice: &str,
         speed: f32,
         cancelled: &dyn Fn() -> bool,
-    ) -> Result<Vec<f32>, String> {
+    ) -> Result<Vec<f32>, TtsError> {
         self.synthesize_cancellable(text, voice, speed, cancelled)
-            .map_err(|e| e.to_string())
+    }
+}
+
+/// Why a read ended before every chunk played (see [`ReadAloud::wait`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadError {
+    /// A synthesis failed; the chunks before it played.
+    Synthesis(TtsError),
+    /// The output took nothing for the chunk's length plus [`STALL_GRACE`].
+    OutputStopped,
+    /// The read's threads could not be started.
+    Start(String),
+}
+
+impl fmt::Display for ReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Synthesis(e) => e.fmt(f),
+            Self::OutputStopped => write!(f, "audio output stopped"),
+            Self::Start(e) => write!(f, "could not start reading aloud: {e}"),
+        }
     }
 }
 
@@ -88,6 +109,8 @@ struct Progress {
     changed: Condvar,
     /// Samples the output has taken from the chunks, for the watchdog.
     pulled: AtomicU64,
+    /// When the output took the first sample of the first chunk.
+    first_audio: OnceLock<Instant>,
 }
 
 #[derive(Default)]
@@ -97,7 +120,7 @@ struct State {
     /// Samples in each appended chunk.
     lengths: Vec<usize>,
     synth_done: bool,
-    error: Option<String>,
+    error: Option<ReadError>,
 }
 
 impl Progress {
@@ -140,7 +163,7 @@ impl ReadAloud {
                     .spawn(move || watchdog.watch(stall_grace))
             });
         if let Err(e) = spawned {
-            shared.halt(Some(format!("could not start reading aloud: {e}")));
+            shared.halt(Some(ReadError::Start(e.to_string())));
         }
         Self { shared }
     }
@@ -149,6 +172,12 @@ impl ReadAloud {
     /// returns at once, without waiting for a synthesis in flight.
     pub fn stop(&self) {
         self.shared.halt(None);
+    }
+
+    /// When the output took the first sample: the start of the audio, give
+    /// or take the device's buffer. `None` until then.
+    pub fn first_audio(&self) -> Option<Instant> {
+        self.shared.progress.first_audio.get().copied()
     }
 
     /// Whether it is still speaking or about to: false once stopped or once
@@ -160,8 +189,9 @@ impl ReadAloud {
     /// Blocks until the read ends: every chunk played, a stop, a failed
     /// synthesis (after the chunks before it played), or an output that
     /// stopped playing (nothing for a chunk's length plus [`STALL_GRACE`]).
-    /// Returns those failures, for the caller to report.
-    pub fn wait(&self) -> Result<(), String> {
+    /// Returns those failures, for the caller to report. A stopped read
+    /// ended well.
+    pub fn wait(&self) -> Result<(), ReadError> {
         let progress = &self.shared.progress;
         let mut state = lock(&progress.state);
         while !self.shared.stopped.load(Ordering::SeqCst) && !state.ended() {
@@ -206,7 +236,7 @@ impl Shared {
     /// the read was stopped is not the read's: a stop ends it well. Checked
     /// under the lock that `halt` itself holds, so a stop and an error can't
     /// interleave. Wakes the synth thread if it waits for room, and `wait`.
-    fn halt(&self, error: Option<String>) {
+    fn halt(&self, error: Option<ReadError>) {
         self.progress.update(|state| {
             if !self.stopped() {
                 if let Some(error) = error {
@@ -248,7 +278,7 @@ impl Shared {
                     "Read aloud stopped: the audio output played nothing for {:?}",
                     since.elapsed()
                 );
-                self.halt(Some("audio output stopped".into()));
+                self.halt(Some(ReadError::OutputStopped));
                 return;
             }
         }
@@ -284,7 +314,7 @@ impl Shared {
                     // Not if a stop came after the check above.
                     self.progress.update(|state| {
                         if !self.stopped() {
-                            state.error = Some(e);
+                            state.error = Some(ReadError::Synthesis(e));
                         }
                     });
                     return;
@@ -376,6 +406,9 @@ impl Iterator for Chunk {
         let Some(&sample) = self.samples.get(self.position) else {
             return self.end();
         };
+        if self.position == 0 {
+            self.progress.first_audio.get_or_init(Instant::now);
+        }
         self.position += 1;
         self.progress.pulled.fetch_add(1, Ordering::Relaxed);
         Some(sample * gain)
@@ -407,7 +440,7 @@ impl Drop for Chunk {
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::tts) mod tests {
     use super::*;
     use rodio::queue::SourcesQueueOutput;
     use std::sync::atomic::AtomicUsize;
@@ -454,13 +487,13 @@ mod tests {
             _voice: &str,
             _speed: f32,
             cancelled: &dyn Fn() -> bool,
-        ) -> Result<Vec<f32>, String> {
+        ) -> Result<Vec<f32>, TtsError> {
             lock(&self.first_call).get_or_insert_with(Instant::now);
             let call = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
             let heard = self.heard.load(Ordering::SeqCst);
             lock(&self.ahead).push(call.saturating_sub(heard));
             if self.fail_on == Some(call) {
-                return Err("the fake failed".into());
+                return Err(TtsError::Synthesis("the fake failed".into()));
             }
             if self.block_on == Some(call) {
                 let mut released = lock(&self.release.0);
@@ -481,7 +514,7 @@ mod tests {
                 while started.elapsed() < call_time {
                     if cancelled() {
                         self.saw_stop.store(true, Ordering::SeqCst);
-                        return Err("the speech was cancelled".into());
+                        return Err(TtsError::Cancelled);
                     }
                     thread::sleep(Duration::from_millis(2));
                 }
@@ -730,7 +763,12 @@ mod tests {
             ..FakeSynth::default()
         });
         let (read, sink) = start(&synth, text_of_chunks(10), FAST);
-        assert_eq!(read.wait(), Err("the fake failed".to_string()));
+        assert_eq!(
+            read.wait(),
+            Err(ReadError::Synthesis(TtsError::Synthesis(
+                "the fake failed".into()
+            )))
+        );
         assert!(!read.is_playing());
         assert_eq!(sink.heard(), 2);
         thread::sleep(Duration::from_millis(100));
@@ -783,7 +821,7 @@ mod tests {
             ended > grace && ended < Duration::from_secs(1) + grace + Duration::from_millis(400),
             "ended {ended:?} after the output stalled"
         );
-        assert_eq!(read.wait(), Err("audio output stopped".to_string()));
+        assert_eq!(read.wait(), Err(ReadError::OutputStopped));
         let calls = synth.calls();
         thread::sleep(Duration::from_millis(200));
         assert_eq!(synth.calls(), calls, "synthesized after the stall");
@@ -802,9 +840,30 @@ mod tests {
             synth.calls() == 1
         });
         read.stop();
-        read.shared.halt(Some("audio output stopped".into()));
+        read.shared.halt(Some(ReadError::OutputStopped));
         assert_eq!(read.wait(), Ok(()));
         synth.unblock();
+    }
+
+    /// The read-aloud action logs hotkey-to-first-audio from this.
+    #[test]
+    fn first_audio_is_when_the_output_takes_the_first_sample() {
+        let synth = Arc::new(FakeSynth {
+            call_time: Some(Duration::from_millis(50)),
+            ..FakeSynth::default()
+        });
+        let started = Instant::now();
+        let (read, _sink) = start(&synth, text_of_chunks(3), FAST);
+        assert_eq!(read.wait(), Ok(()));
+        let first_audio = read.first_audio().expect("audio was heard");
+        let first_call = lock(&synth.first_call).expect("synthesized");
+        assert!(first_audio >= started + Duration::from_millis(50));
+        assert!(first_audio > first_call);
+        assert!(first_audio - started < Duration::from_millis(500));
+
+        let (silent, _sink) = start(&synth, "...".into(), FAST);
+        assert_eq!(silent.wait(), Ok(()));
+        assert_eq!(silent.first_audio(), None);
     }
 
     #[test]
@@ -864,14 +923,14 @@ mod tests {
 
     /// Records what a player plays, in real time, as a sound card would
     /// pull it (never to the speakers).
-    struct Recorder {
-        samples: Arc<Mutex<Vec<f32>>>,
-        first_sound: Arc<Mutex<Option<Instant>>>,
+    pub(in crate::tts) struct Recorder {
+        pub samples: Arc<Mutex<Vec<f32>>>,
+        pub first_sound: Arc<Mutex<Option<Instant>>>,
         quit: Arc<AtomicBool>,
     }
 
     impl Recorder {
-        fn start(mut output: SourcesQueueOutput) -> Self {
+        pub fn start(mut output: SourcesQueueOutput) -> Self {
             let samples = Arc::new(Mutex::new(Vec::new()));
             let first_sound = Arc::new(Mutex::new(None));
             let quit = Arc::new(AtomicBool::new(false));

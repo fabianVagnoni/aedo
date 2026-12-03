@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use tauri::AppHandle;
 use tts_rs::engines::kokoro::{Device, KokoroFiles, LoadOptions};
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TtsError {
     /// An asset is not downloaded and verified yet (its id).
     Missing(&'static str),
@@ -65,6 +65,29 @@ pub struct TtsEngine {
     supervisor: Mutex<Supervisor>,
     on_gpu: AtomicBool,
     graph_rewritten: AtomicBool,
+    cpu_fallback: CpuFallback,
+}
+
+/// Whether the worker was moved to the CPU after crashing on the GPU, for
+/// the read-aloud action to tell the user once.
+#[derive(Default)]
+struct CpuFallback {
+    happened: AtomicBool,
+    reported: AtomicBool,
+}
+
+impl CpuFallback {
+    /// Notes the supervisor's `gpu_disabled`.
+    fn observe(&self, gpu_disabled: bool) {
+        if gpu_disabled {
+            self.happened.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// True the first time it is asked after the move, false otherwise.
+    fn take(&self) -> bool {
+        self.happened.load(Ordering::Relaxed) && !self.reported.swap(true, Ordering::Relaxed)
+    }
 }
 
 // Shared between threads (managed Tauri state): fails to compile otherwise.
@@ -107,10 +130,13 @@ impl TtsEngine {
                 Err(e) => return Err(e),
             }
         };
+        let cpu_fallback = CpuFallback::default();
+        cpu_fallback.observe(supervisor.gpu_disabled());
         Ok(Self {
             supervisor: Mutex::new(supervisor),
             on_gpu: AtomicBool::new(loaded.on_gpu),
             graph_rewritten: AtomicBool::new(loaded.graph_rewritten),
+            cpu_fallback,
         })
     }
 
@@ -122,6 +148,14 @@ impl TtsEngine {
         } else {
             Device::Cpu
         }
+    }
+
+    /// True once, the first time it is called after the worker was moved
+    /// to the CPU for crashing on the GPU ([`GPU_CRASH_LIMIT`] times within
+    /// ten minutes, while loading or reading); false otherwise, also when no
+    /// GPU was usable from the start.
+    pub fn take_cpu_fallback(&self) -> bool {
+        self.cpu_fallback.take()
     }
 
     /// Whether the graph's `STFT` was rewritten as a `Conv`; `false` means
@@ -157,6 +191,7 @@ impl TtsEngine {
     ) -> Result<Vec<f32>, TtsError> {
         let mut supervisor = self.supervisor.lock().unwrap_or_else(|e| e.into_inner());
         let result = supervisor.synthesize(text, voice, speed, cancelled);
+        self.cpu_fallback.observe(supervisor.gpu_disabled());
         if let Some(loaded) = supervisor.loaded() {
             self.on_gpu.store(loaded.on_gpu, Ordering::Relaxed);
             self.graph_rewritten
@@ -220,6 +255,18 @@ pub(super) mod tests {
     /// ([`super::super::stop_on_exit`]), so run these with `--test-threads=1`.
     fn engine() -> TtsEngine {
         TtsEngine::load_from(&assets_dir()).expect("load the TTS engine")
+    }
+
+    #[test]
+    fn the_move_to_the_cpu_is_reported_once() {
+        let fallback = CpuFallback::default();
+        fallback.observe(false);
+        assert!(!fallback.take(), "still on the GPU");
+        fallback.observe(true);
+        assert!(fallback.take());
+        assert!(!fallback.take(), "reported twice");
+        fallback.observe(true);
+        assert!(!fallback.take(), "reported again on the next call");
     }
 
     #[test]

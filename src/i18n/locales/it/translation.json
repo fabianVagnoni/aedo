@@ -353,6 +353,10 @@
           "transcribe_with_post_process": {
             "name": "Tasto di post-elaborazione",
             "description": "Facoltativo: Un tasto di scelta rapida dedicato che applica sempre la post-elaborazione IA alla trascrizione."
+          },
+          "read_aloud": {
+            "name": "Scorciatoia Leggi ad alta voce",
+            "description": "Premi brevemente per leggere ad alta voce il testo selezionato; premi di nuovo per fermare."
           }
         },
         "errors": {
@@ -970,6 +974,19 @@
     "cleanupDownloadingTitle": "Download del modello di pulizia",
     "cleanupDownloading": "Download di {{size}} in background. Finché non termina, la dettatura viene incollata senza pulizia.",
     "cleanupDownloadingUnknownSize": "Download in background. Finché non termina, la dettatura viene incollata senza pulizia.",
+    "readAloudStoppedTitle": "Lettura ad alta voce interrotta",
+    "readAloudStopped": "Il motore vocale si è fermato durante la lettura. Usa di nuovo la scorciatoia per rileggere il testo dall'inizio.",
+    "readAloudOnCpuTitle": "Lettura ad alta voce passata alla CPU",
+    "readAloudOnCpu": "Il motore vocale ha avuto ripetuti errori sulla scheda grafica, quindi ora funziona sul processore. La lettura potrebbe iniziare più lentamente.",
+    "readAloudFailedTitle": "Lettura ad alta voce non riuscita",
+    "readAloudFailed": "Il motore vocale non è riuscito a leggere il testo. Riprova.",
+    "readAloudNoOutputTitle": "Nessun audio per la lettura",
+    "readAloudNoOutput": "La lettura ad alta voce non è stata riprodotta su altoparlanti o cuffie. Controlla il dispositivo di uscita e riprova.",
+    "voiceDownloadingTitle": "Download della voce",
+    "voiceDownloading": "Download di {{size}} in background. La lettura ad alta voce funzionerà al termine.",
+    "voiceDownloadingUnknownSize": "Download in background. La lettura ad alta voce funzionerà al termine.",
+    "voiceDownloadFailedTitle": "Download della voce non riuscito",
+    "voiceDownloadFailed": "Non è stato possibile scaricare la voce di lettura. Verrà ritentato la prossima volta che usi la lettura ad alta voce.",
     "fileTranscriptionFailedTitle": "Trascrizione del file non riuscita",
     "transcriptionFailedTitle": "Trascrizione non riuscita"
   },

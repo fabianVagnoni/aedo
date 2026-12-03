@@ -234,8 +234,10 @@ pub fn cancel_current_operation(app: &AppHandle) {
     let tm = app.state::<Arc<TranscriptionManager>>();
     tm.cancel_stream();
     tm.cancel_transcription();
-    // Local Voice: drop the cleanup start the recording was holding.
+    // Local Voice: drop the cleanup start the recording was holding, and stop
+    // a read aloud.
     crate::cleanup::dictation::on_cancel(app);
+    crate::tts::read_aloud::stop_for_other(app);
 
     // Update tray icon and hide overlay
     set_tray_state(app, crate::tray::TrayIconState::Idle);

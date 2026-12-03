@@ -353,6 +353,10 @@
           "transcribe_with_post_process": {
             "name": "Pintasan Pascaproses",
             "description": "Opsional: pintasan khusus yang selalu menerapkan pascaproses AI pada transkripsi Anda."
+          },
+          "read_aloud": {
+            "name": "Pintasan Bacakan",
+            "description": "Ketuk untuk membacakan teks yang dipilih; ketuk lagi untuk berhenti."
           }
         },
         "errors": {
@@ -970,6 +974,19 @@
     "cleanupDownloadingTitle": "Mengunduh Model Pembersihan",
     "cleanupDownloading": "Mengunduh {{size}} di latar belakang. Sampai selesai, dikte ditempel tanpa dibersihkan.",
     "cleanupDownloadingUnknownSize": "Mengunduh di latar belakang. Sampai selesai, dikte ditempel tanpa dibersihkan.",
+    "readAloudStoppedTitle": "Bacakan berhenti tiba-tiba",
+    "readAloudStopped": "Mesin suara berhenti saat membaca. Gunakan pintasan lagi untuk membaca teks dari awal.",
+    "readAloudOnCpuTitle": "Bacakan kini berjalan di CPU",
+    "readAloudOnCpu": "Mesin suara berulang kali gagal di kartu grafis, jadi kini berjalan di prosesor. Pembacaan mungkin lebih lambat dimulai.",
+    "readAloudFailedTitle": "Bacakan gagal",
+    "readAloudFailed": "Mesin suara tidak dapat membaca teks. Coba lagi.",
+    "readAloudNoOutputTitle": "Tidak ada audio untuk bacakan",
+    "readAloudNoOutput": "Bacakan tidak dapat diputar melalui speaker atau headphone Anda. Periksa perangkat output dan coba lagi.",
+    "voiceDownloadingTitle": "Mengunduh suara",
+    "voiceDownloading": "Mengunduh {{size}} di latar belakang. Bacakan berfungsi setelah selesai.",
+    "voiceDownloadingUnknownSize": "Mengunduh di latar belakang. Bacakan berfungsi setelah selesai.",
+    "voiceDownloadFailedTitle": "Gagal mengunduh suara",
+    "voiceDownloadFailed": "Suara pembaca tidak dapat diunduh. Akan dicoba lagi saat Anda menggunakan bacakan berikutnya.",
     "fileTranscriptionFailedTitle": "Transkripsi File Gagal",
     "transcriptionFailedTitle": "Transkripsi Gagal"
   },
