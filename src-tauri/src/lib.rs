@@ -831,6 +831,7 @@ pub fn run(cli_args: CliArgs) {
             notices::get_active_notices,
             notices::dismiss_notice,
             notices::dismiss_overlay_notice,
+            tts::read_aloud::stop_read_aloud,
         ])
         .events(collect_events![
             managers::history::HistoryUpdatePayload,

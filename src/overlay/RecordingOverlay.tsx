@@ -463,7 +463,7 @@ const RecordingOverlay: React.FC = () => {
   const reading = state === "reading";
 
   // Local Voice: speaker bars (left) | label | stop (right), on the working
-  // pill's grid. The cancel button stops the read.
+  // pill's grid.
   const readingRow = (
     <div className="sbase">
       <div className="sbase-l">
@@ -474,7 +474,12 @@ const RecordingOverlay: React.FC = () => {
         </span>
       </div>
       <span className="swork-label">{t("overlay.reading")}</span>
-      <div className="sbase-r">{cancelBtn}</div>
+      <div className="sbase-r">
+        {/* Stops the read alone; the full cancel is for recordings. */}
+        {React.cloneElement(cancelBtn, {
+          onClick: () => commands.stopReadAloud(),
+        })}
+      </div>
     </div>
   );
 

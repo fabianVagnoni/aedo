@@ -1063,6 +1063,12 @@ async dismissNotice(source: NoticeSource, code: NoticeCode) : Promise<void> {
  */
 async dismissOverlayNotice() : Promise<void> {
     await TAURI_INVOKE("dismiss_overlay_notice");
+},
+/**
+ * The overlay's stop button while reading.
+ */
+async stopReadAloud() : Promise<void> {
+    await TAURI_INVOKE("stop_read_aloud");
 }
 }
 

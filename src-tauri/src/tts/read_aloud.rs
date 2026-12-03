@@ -137,6 +137,28 @@ fn notice_for_engine(error: &TtsError) -> Option<NoticeCode> {
     }
 }
 
+/// What the cancel shortcut (Esc) stops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CancelTarget {
+    /// The recording: the full cancel (`utils::cancel_current_operation`).
+    Dictation,
+    /// Only the read; a dictation still transcribing goes on.
+    Read,
+    Nothing,
+}
+
+/// What Esc stops: a recording gets the full cancel, as upstream; else a
+/// read is stopped alone.
+pub fn cancel_target(recording: bool, reading: bool) -> CancelTarget {
+    if recording {
+        CancelTarget::Dictation
+    } else if reading {
+        CancelTarget::Read
+    } else {
+        CancelTarget::Nothing
+    }
+}
+
 /// Whether to start downloading the voice now.
 fn should_download(ready: bool, downloading: bool, since_failure: Option<Duration>) -> bool {
     !ready && !downloading && since_failure.is_none_or(|since| since >= DOWNLOAD_RETRY_AFTER)
@@ -278,6 +300,21 @@ pub fn stop_for_other(app: &AppHandle) {
         thread::sleep(STOP_FADE * 3);
         drop(session);
     });
+}
+
+/// The user stopped the read (Esc, or the overlay's stop button): stop it
+/// and hide its overlay state, touching nothing else.
+pub fn stop_by_user(app: &AppHandle) {
+    info!("[read-aloud] stopped by the user");
+    stop_for_other(app);
+    hide(app);
+}
+
+/// The overlay's stop button while reading.
+#[tauri::command]
+#[specta::specta]
+pub fn stop_read_aloud(app: AppHandle) {
+    stop_by_user(&app);
 }
 
 fn handle_tap(app: &AppHandle, released_at: Instant) {
@@ -571,6 +608,16 @@ async fn preload(app: &AppHandle) {
 mod tests {
     use super::*;
     use crate::notices::NoticeLevel;
+
+    #[test]
+    fn esc_while_reading_stops_only_the_read() {
+        // A transcription in flight isn't a recording: Esc stops the read
+        // and leaves the transcription alone.
+        assert_eq!(cancel_target(false, true), CancelTarget::Read);
+        assert_eq!(cancel_target(true, false), CancelTarget::Dictation);
+        assert_eq!(cancel_target(true, true), CancelTarget::Dictation);
+        assert_eq!(cancel_target(false, false), CancelTarget::Nothing);
+    }
 
     fn selections() -> [Selection; 3] {
         [

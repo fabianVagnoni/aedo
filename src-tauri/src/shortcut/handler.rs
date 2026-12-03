@@ -58,13 +58,18 @@ pub fn handle_shortcut_event(
         return;
     };
 
-    // Cancel binding: only fires when recording (or, in Local Voice, reading
-    // aloud) and key is pressed
+    // Cancel binding: only fires when recording and key is pressed. Local
+    // Voice: otherwise it stops a read aloud, and only that.
     if binding_id == "cancel" {
         let audio_manager = app.state::<Arc<AudioRecordingManager>>();
-        let busy = audio_manager.is_recording() || crate::tts::read_aloud::is_reading(app);
-        if busy && is_pressed {
-            action.start(app, binding_id, hotkey_string);
+        let reading = crate::tts::read_aloud::is_reading(app);
+        if is_pressed {
+            use crate::tts::read_aloud::{cancel_target, CancelTarget};
+            match cancel_target(audio_manager.is_recording(), reading) {
+                CancelTarget::Dictation => action.start(app, binding_id, hotkey_string),
+                CancelTarget::Read => crate::tts::read_aloud::stop_by_user(app),
+                CancelTarget::Nothing => {}
+            }
         }
         return;
     }
