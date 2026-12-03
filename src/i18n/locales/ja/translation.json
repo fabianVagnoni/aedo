@@ -21,6 +21,9 @@
     "debug": "デバッグ",
     "about": "概要"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "公式サポート対象外",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "セットアップを進めている間にダウンロードします"
     },
     "demo": {
-      "apps": {
-        "notes": "メモ"
-      },
-      "noteTitle": "週末の予定",
       "change": "変更",
       "pressKeys": "新しいキーを押してください",
       "addKey": "続けてキーを追加してください",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "さっそく試してみよう!",
-      "subtitle": "画面の隅から Local Voice が案内します",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "メモ",
       "placeholder": "新規メモ",
       "hold": "<keys/> を押したまま話してください。",
@@ -182,14 +181,14 @@
       "doneHoldNext": "次は、手を使わない方法です。",
       "doneTap": "イェイ! タップして話す方法もバッチリ。",
       "doneTapNext": "今度は、押したまま話してみましょう。",
-      "giveFive": "できた! ハイタッチ!",
-      "highFive": "ハイタッチ",
       "nothingTyped": "あれ、何も入力されませんでした。",
       "nothingTypedSub": "まずメモをクリックしてから、もう一度試してください。",
       "silent": "何も聞こえませんでした。",
       "silentSub": "このマイクから音が入ってきません。別のマイクを試してください:",
       "noWords": "言葉を聞き取れませんでした。",
       "noWordsSub": "もう一度、文章でしっかり話してみてください。",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "完了",
       "skip": "スキップ"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "準備完了です",
       "subMac": "Local Voice はメニューバーにいます。どのアプリでも <keys/> を押したまま、またはタップして話してください。",
-      "subTray": "Local Voice はシステムトレイにいます。どのアプリでも <keys/> を押したまま、またはタップして話してください。",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "これらは後から設定で変更できます",
-      "highFiveLabel": "ハイタッチ",
       "atLogin": "ログイン時に Local Voice を起動する",
       "finish": "完了",
       "panel": {

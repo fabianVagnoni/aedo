@@ -21,6 +21,9 @@
     "debug": "Վրիպազերծում",
     "about": "Ծրագրի մասին"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "Պաշտոնապես չի աջակցվում",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "Ներբեռնվում է, մինչ ավարտում եք կարգավորումը"
     },
     "demo": {
-      "apps": {
-        "notes": "Նշումներ"
-      },
-      "noteTitle": "Հանգստյան օրերի ծրագրեր",
       "change": "Փոխել",
       "pressKeys": "Սեղմեք նոր ստեղները",
       "addKey": "Այժմ ավելացրեք ստեղն",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "Փորձե՜ք",
-      "subtitle": "Local Voice-ն անկյունում է՝ ձեզ ուղեկցելու համար",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Նշում",
       "placeholder": "Նոր նշում",
       "hold": "Սեղմած պահեք <keys/> և խոսեք։",
@@ -182,14 +181,14 @@
       "doneHoldNext": "Հաջորդը՝ առանց ստեղնը պահելու եղանակը։",
       "doneTap": "Գերազա՜նց է։ Սա սեղմելու եղանակն է։",
       "doneTapNext": "Այժմ փորձեք սեղմած պահել ստեղները խոսելու ընթացքում։",
-      "giveFive": "Ստացվե՜ց։ Տվեք հինգ",
-      "highFive": "Տվեք հինգ",
       "nothingTyped": "Հըմ, ոչինչ չմուտքագրվեց։",
       "nothingTypedSub": "Նախ սեղմեք նշման մեջ, ապա կրկին փորձեք։",
       "silent": "Ոչինչ չլսեցի։",
       "silentSub": "Այս խոսափողից ձայն չեկավ։ Փորձեք մեկ ուրիշը՝",
       "noWords": "Ոչ մի բառ չլսվեց։",
       "noWordsSub": "Կրկին փորձեք և ասեք մի ամբողջ նախադասություն։",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "Ավարտել",
       "skip": "Բաց թողնել"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "Ամեն ինչ պատրաստ է",
       "subMac": "Local Voice-ն այժմ ձեր ընտրացանկի գոտում է։ Խոսելու համար ցանկացած հավելվածում սեղմած պահեք կամ սեղմեք <keys/>։",
-      "subTray": "Local Voice-ն այժմ ձեր համակարգային վահանակում է։ Խոսելու համար ցանկացած հավելվածում սեղմած պահեք կամ սեղմեք <keys/>։",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "Սրանք կարող եք հետագայում փոխել Կարգավորումներում",
-      "highFiveLabel": "Տվեք հինգ",
       "atLogin": "Գործարկել Local Voice-ն մուտք գործելիս",
       "finish": "Պատրաստ է",
       "panel": {

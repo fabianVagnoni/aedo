@@ -21,6 +21,9 @@
     "debug": "Debug",
     "about": "About"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "Not officially supported",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "Downloads while you finish setup"
     },
     "demo": {
-      "apps": {
-        "notes": "Notes"
-      },
-      "noteTitle": "Weekend plans",
       "change": "Change",
       "pressKeys": "Press the new keys",
       "addKey": "Now add a key",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "Give it a try!",
-      "subtitle": "Local Voice is in the corner to help walk you through it",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Note",
       "placeholder": "New note",
       "hold": "Hold <keys/> and talk.",
@@ -182,14 +181,14 @@
       "doneHoldNext": "Next, the hands-free way.",
       "doneTap": "Up top! That's tapping.",
       "doneTapNext": "Now try holding them while you talk.",
-      "giveFive": "You got it! Give me five",
-      "highFive": "High five",
       "nothingTyped": "Hmm, nothing landed.",
       "nothingTypedSub": "Click into the note first, then try again.",
       "silent": "I didn't hear anything.",
       "silentSub": "No sound came from this microphone. Try another:",
       "noWords": "I didn't catch any words.",
       "noWordsSub": "Try again, and say a whole sentence.",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "Finish",
       "skip": "Skip"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "You're all set",
       "subMac": "Local Voice is in your menu bar now. Hold or tap <keys/> in any app to talk.",
-      "subTray": "Local Voice is in your system tray now. Hold or tap <keys/> in any app to talk.",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "You can change these later in Settings",
-      "highFiveLabel": "High five",
       "atLogin": "Start Local Voice when I log in",
       "finish": "Done",
       "panel": {

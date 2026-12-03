@@ -37,9 +37,9 @@ const PermissionRow: React.FC<PermissionRowProps> = ({
   const { t } = useTranslation();
   const waiting = status === "waiting";
   return (
-    <div className="grid grid-cols-[46px_1fr_minmax(112px,auto)] items-center gap-[18px] py-[18px] [&+&]:border-t [&+&]:border-line">
+    <div className="grid grid-cols-[36px_1fr_auto] items-center gap-[12px] py-[14px] [&+&]:border-t [&+&]:border-line">
       {/* A label, not a key: neutral, and "Allowed" alone shows the grant. */}
-      <span className="grid size-[46px] place-items-center rounded-[11px] bg-wash text-ink-2">
+      <span className="grid size-[36px] place-items-center rounded-[9px] bg-wash text-ink-2">
         {icon}
       </span>
       <div>
@@ -167,7 +167,7 @@ export const Permissions: React.FC<PermissionsProps> = ({
           />
         }
       >
-        <div className="flex w-full flex-col rounded-panel border border-line-strong px-[22px] py-[4px] text-start">
+        <div className="flex w-full flex-col rounded-panel border border-line-strong px-[14px] py-[2px] text-start">
           <PermissionRow
             icon={<Mic size={20} aria-hidden="true" />}
             title={t("onboarding.permissions.microphone.name")}

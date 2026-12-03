@@ -21,6 +21,9 @@
     "debug": "Hibakeresés",
     "about": "Névjegy"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "Hivatalosan nem támogatott",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "Letöltődik, amíg befejezed a beállítást"
     },
     "demo": {
-      "apps": {
-        "notes": "Jegyzetek"
-      },
-      "noteTitle": "Hétvégi tervek",
       "change": "Módosítás",
       "pressKeys": "Nyomd meg az új billentyűket",
       "addKey": "Most adj hozzá még egy billentyűt",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "Próbáld ki!",
-      "subtitle": "A Local Voice ott van a sarokban, és végigvezet rajta",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Jegyzet",
       "placeholder": "Új jegyzet",
       "hold": "Tartsd lenyomva: <keys/>, és beszélj.",
@@ -182,14 +181,14 @@
       "doneHoldNext": "Jöhet a kézmentes mód.",
       "doneTap": "Csapj bele! Ez volt a koppintás.",
       "doneTapNext": "Most próbáld nyomva tartani beszéd közben.",
-      "giveFive": "Megy ez! Adj egy pacsit!",
-      "highFive": "Pacsi!",
       "nothingTyped": "Hmm, nem jelent meg semmi.",
       "nothingTypedSub": "Előbb kattints a jegyzetbe, aztán próbáld újra.",
       "silent": "Nem hallottam semmit.",
       "silentSub": "Ebből a mikrofonból nem jött hang. Próbálj egy másikat:",
       "noWords": "Nem értettem egy szót sem.",
       "noWordsSub": "Próbáld újra, és mondj egy egész mondatot.",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "Befejezés",
       "skip": "Kihagyás"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "Minden kész",
       "subMac": "A Local Voice mostantól a menüsorban van. Bármelyik alkalmazásban tartsd lenyomva vagy koppints: <keys/>, és beszélj.",
-      "subTray": "A Local Voice mostantól a tálcán van. Bármelyik alkalmazásban tartsd lenyomva vagy koppints: <keys/>, és beszélj.",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "Ezeket később módosíthatod a Beállításokban",
-      "highFiveLabel": "Pacsi",
       "atLogin": "A Local Voice indítása bejelentkezéskor",
       "finish": "Kész",
       "panel": {

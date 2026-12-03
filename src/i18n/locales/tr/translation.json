@@ -21,6 +21,9 @@
     "debug": "Hata Ayıklama",
     "about": "Hakkında"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "Resmi olarak desteklenmiyor",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "Kurulumu bitirirken iner"
     },
     "demo": {
-      "apps": {
-        "notes": "Notlar"
-      },
-      "noteTitle": "Hafta sonu planları",
       "change": "Değiştir",
       "pressKeys": "Yeni tuşlara basın",
       "addKey": "Şimdi bir tuş ekleyin",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "Bir deneyin!",
-      "subtitle": "Local Voice köşede, size yol göstermek için hazır",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Not",
       "placeholder": "Yeni not",
       "hold": "<keys/> tuşlarını basılı tutun ve konuşun.",
@@ -182,14 +181,14 @@
       "doneHoldNext": "Sıradaki: eller serbest yöntem.",
       "doneTap": "Çak bir beşlik! Bu, dokunmaydı.",
       "doneTapNext": "Şimdi konuşurken basılı tutmayı deneyin.",
-      "giveFive": "Tamamdır! Çak bir beşlik",
-      "highFive": "Çak bir beşlik",
       "nothingTyped": "Hmm, hiçbir şey yazılmadı.",
       "nothingTypedSub": "Önce nota tıklayın, sonra tekrar deneyin.",
       "silent": "Hiçbir şey duymadım.",
       "silentSub": "Bu mikrofondan ses gelmedi. Başka birini deneyin:",
       "noWords": "Hiçbir sözcüğü anlayamadım.",
       "noWordsSub": "Tekrar deneyin ve tam bir cümle söyleyin.",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "Bitir",
       "skip": "Atla"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "Hazırsınız",
       "subMac": "Local Voice artık menü çubuğunuzda. Konuşmak için herhangi bir uygulamada <keys/> tuşlarını basılı tutun veya dokunun.",
-      "subTray": "Local Voice artık sistem tepsinizde. Konuşmak için herhangi bir uygulamada <keys/> tuşlarını basılı tutun veya dokunun.",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "Bunları daha sonra Ayarlar'dan değiştirebilirsiniz",
-      "highFiveLabel": "Çak bir beşlik",
       "atLogin": "Oturum açtığımda Local Voice'u başlat",
       "finish": "Bitti",
       "panel": {

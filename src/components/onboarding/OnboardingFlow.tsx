@@ -118,9 +118,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     selectModel,
   ]);
 
-  // All set opens with a flight into the tray when Try read leads to it.
-  const arriving = useRef(false);
-
   // Try it teaches hold and tap, which only hold_or_toggle supports;
   // settings migrated from push_to_talk may still be Toggle or PushToTalk.
   const activationSet = useRef(false);
@@ -167,7 +164,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const progress = { index: steps.indexOf(step), count: steps.length };
   // Reaching returnTo ends the detour.
   const go = (to: OnboardingStep) => {
-    arriving.current = step === "read" && to === "done";
     store.set(
       to === store.returnTo ? { step: to, returnTo: null } : { step: to },
     );
@@ -250,7 +246,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           progress={progress}
           os={osType}
           finished={step === "done"}
-          arriving={arriving.current}
           ready={modelReady}
           download={
             <div className="flex min-w-0 items-center gap-[12px]">
@@ -265,7 +260,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           onEdit={(to) => store.set({ step: to, returnTo: "done" })}
           onBack={back}
           onNext={next}
-          onUnfinish={back}
           onDone={finish}
         />
       );

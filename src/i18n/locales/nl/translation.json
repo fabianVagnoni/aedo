@@ -21,6 +21,9 @@
     "debug": "Probleemoplossing",
     "about": "Over Local Voice"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "Niet officieel ondersteund",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "Wordt gedownload terwijl je de installatie afrondt"
     },
     "demo": {
-      "apps": {
-        "notes": "Notities"
-      },
-      "noteTitle": "Plannen voor het weekend",
       "change": "Wijzigen",
       "pressKeys": "Druk op de nieuwe toetsen",
       "addKey": "Voeg nu een toets toe",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "Probeer het maar!",
-      "subtitle": "Local Voice staat in de hoek om je er doorheen te helpen",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Notitie",
       "placeholder": "Nieuwe notitie",
       "hold": "Houd <keys/> ingedrukt en praat.",
@@ -182,14 +181,14 @@
       "doneHoldNext": "Nu de handsfree manier.",
       "doneTap": "Top! Dat was tikken.",
       "doneTapNext": "Probeer ze nu ingedrukt te houden terwijl je praat.",
-      "giveFive": "Gelukt! Geef me een high five",
-      "highFive": "High five",
       "nothingTyped": "Hm, er is niets aangekomen.",
       "nothingTypedSub": "Klik eerst in de notitie en probeer het dan opnieuw.",
       "silent": "Ik hoorde niets.",
       "silentSub": "Deze microfoon gaf geen geluid. Probeer een andere:",
       "noWords": "Ik verstond geen woorden.",
       "noWordsSub": "Probeer het opnieuw en zeg een hele zin.",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "Afronden",
       "skip": "Overslaan"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "Alles is klaar",
       "subMac": "Local Voice staat nu in je menubalk. Houd <keys/> ingedrukt of tik erop in elke app om te praten.",
-      "subTray": "Local Voice staat nu in je systeemvak. Houd <keys/> ingedrukt of tik erop in elke app om te praten.",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "Je kunt dit later wijzigen in de instellingen",
-      "highFiveLabel": "High five",
       "atLogin": "Local Voice starten als ik inlog",
       "finish": "Klaar",
       "panel": {

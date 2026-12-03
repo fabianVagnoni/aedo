@@ -21,6 +21,9 @@
     "debug": "Ladění",
     "about": "O aplikaci"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "Oficiálně nepodporováno",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "Stahuje se, zatímco dokončujete nastavení"
     },
     "demo": {
-      "apps": {
-        "notes": "Poznámky"
-      },
-      "noteTitle": "Plány na víkend",
       "change": "Změnit",
       "pressKeys": "Stiskněte nové klávesy",
       "addKey": "Teď přidejte klávesu",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "Zkuste to!",
-      "subtitle": "Local Voice je v rohu a provede vás tím",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Poznámka",
       "placeholder": "Nová poznámka",
       "hold": "Podržte <keys/> a mluvte.",
@@ -182,14 +181,14 @@
       "doneHoldNext": "Teď to bez rukou.",
       "doneTap": "Plácnem si! Tohle bylo klepnutí.",
       "doneTapNext": "Teď to zkuste s podržením, zatímco mluvíte.",
-      "giveFive": "Povedlo se! Plácněte si",
-      "highFive": "Plácnout si",
       "nothingTyped": "Hmm, nic se nenapsalo.",
       "nothingTypedSub": "Nejdřív klikněte do poznámky a zkuste to znovu.",
       "silent": "Nic jsem neslyšel.",
       "silentSub": "Z tohoto mikrofonu nešel žádný zvuk. Zkuste jiný:",
       "noWords": "Nezachytil jsem žádná slova.",
       "noWordsSub": "Zkuste to znovu a řekněte celou větu.",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "Dokončit",
       "skip": "Přeskočit"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "Hotovo",
       "subMac": "Local Voice je teď na řádku nabídek. Podržte nebo klepněte na <keys/> v jakékoli aplikaci a mluvte.",
-      "subTray": "Local Voice je teď v oznamovací oblasti. Podržte nebo klepněte na <keys/> v jakékoli aplikaci a mluvte.",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "Tohle můžete později změnit v Nastavení",
-      "highFiveLabel": "Plácnout si",
       "atLogin": "Spustit Local Voice po přihlášení",
       "finish": "Hotovo",
       "panel": {

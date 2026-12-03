@@ -21,6 +21,9 @@
     "debug": "Отстраняване",
     "about": "За приложението"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "Не се поддържа официално",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "Изтегля се, докато завършвате настройката"
     },
     "demo": {
-      "apps": {
-        "notes": "Бележки"
-      },
-      "noteTitle": "Планове за уикенда",
       "change": "Промени",
       "pressKeys": "Натиснете новите клавиши",
       "addKey": "Сега добавете клавиш",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "Пробвайте!",
-      "subtitle": "Local Voice е в ъгъла, за да ви води стъпка по стъпка",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Бележка",
       "placeholder": "Нова бележка",
       "hold": "Задръжте <keys/> и говорете.",
@@ -182,14 +181,14 @@
       "doneHoldNext": "Следва начинът без ръце.",
       "doneTap": "Дай пет! Това беше натискане.",
       "doneTapNext": "Сега опитайте да ги задържите, докато говорите.",
-      "giveFive": "Успяхте! Дай пет",
-      "highFive": "Дай пет",
       "nothingTyped": "Хм, нищо не се появи.",
       "nothingTypedSub": "Първо кликнете в бележката, после опитайте отново.",
       "silent": "Не чух нищо.",
       "silentSub": "От този микрофон не идва звук. Опитайте друг:",
       "noWords": "Не долових думи.",
       "noWordsSub": "Опитайте отново и кажете цяло изречение.",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "Готово",
       "skip": "Пропусни"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "Всичко е готово",
       "subMac": "Local Voice вече е в лентата с менюта. Задръжте или натиснете <keys/> във всяко приложение, за да говорите.",
-      "subTray": "Local Voice вече е в системната област. Задръжте или натиснете <keys/> във всяко приложение, за да говорите.",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "Можете да промените това по-късно в Настройки",
-      "highFiveLabel": "Дай пет",
       "atLogin": "Стартирай Local Voice при влизане в системата",
       "finish": "Готово",
       "panel": {

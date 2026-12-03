@@ -21,6 +21,9 @@
     "debug": "Gỡ lỗi",
     "about": "Giới thiệu"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "Không được hỗ trợ chính thức",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "Tải xuống trong lúc bạn hoàn tất thiết lập"
     },
     "demo": {
-      "apps": {
-        "notes": "Ghi chú"
-      },
-      "noteTitle": "Kế hoạch cuối tuần",
       "change": "Thay đổi",
       "pressKeys": "Nhấn các phím mới",
       "addKey": "Giờ thêm một phím",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "Thử xem nào!",
-      "subtitle": "Local Voice ở ngay góc màn hình để hướng dẫn bạn",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Ghi chú",
       "placeholder": "Ghi chú mới",
       "hold": "Giữ <keys/> và nói.",
@@ -182,14 +181,14 @@
       "doneHoldNext": "Tiếp theo, cách rảnh tay.",
       "doneTap": "Đập tay nào! Đó là cách nhấn phím.",
       "doneTapNext": "Giờ thử giữ phím trong lúc nói nhé.",
-      "giveFive": "Bạn làm được rồi! Đập tay nào",
-      "highFive": "Đập tay",
       "nothingTyped": "Ơ, chẳng có gì hiện ra cả.",
       "nothingTypedSub": "Hãy nhấp vào ghi chú trước, rồi thử lại.",
       "silent": "Mình không nghe thấy gì cả.",
       "silentSub": "Micrô này không có âm thanh nào. Thử cái khác nhé:",
       "noWords": "Mình không bắt được từ nào.",
       "noWordsSub": "Thử lại nhé, và nói cả một câu.",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "Hoàn tất",
       "skip": "Bỏ qua"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "Mọi thứ đã sẵn sàng",
       "subMac": "Local Voice giờ đã ở trên thanh menu. Giữ hoặc nhấn <keys/> trong bất kỳ ứng dụng nào để nói.",
-      "subTray": "Local Voice giờ đã ở trong khay hệ thống. Giữ hoặc nhấn <keys/> trong bất kỳ ứng dụng nào để nói.",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "Bạn có thể thay đổi những mục này sau trong Cài đặt",
-      "highFiveLabel": "Đập tay",
       "atLogin": "Khởi động Local Voice khi tôi đăng nhập",
       "finish": "Xong",
       "panel": {

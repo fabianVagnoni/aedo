@@ -21,6 +21,9 @@
     "debug": "تصحيح الأخطاء",
     "about": "حول"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "غير مدعوم رسميًا",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "يُنزَّل أثناء إكمالك للإعداد"
     },
     "demo": {
-      "apps": {
-        "notes": "الملاحظات"
-      },
-      "noteTitle": "خطط نهاية الأسبوع",
       "change": "تغيير",
       "pressKeys": "اضغط المفاتيح الجديدة",
       "addKey": "أضف الآن مفتاحًا",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "جرّبه الآن!",
-      "subtitle": "Local Voice في الزاوية ليرشدك خطوة بخطوة",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "ملاحظة",
       "placeholder": "ملاحظة جديدة",
       "hold": "اضغط مطوّلًا على <keys/> وتحدّث.",
@@ -182,14 +181,14 @@
       "doneHoldNext": "التالي، طريقة بلا استخدام اليدين.",
       "doneTap": "هات كفّك! هذا هو النقر.",
       "doneTapNext": "الآن جرّب الضغط المطوّل أثناء حديثك.",
-      "giveFive": "أحسنت! هات كفّك",
-      "highFive": "كفّك",
       "nothingTyped": "همم، لم يُكتب شيء.",
       "nothingTypedSub": "انقر داخل الملاحظة أولًا، ثم أعد المحاولة.",
       "silent": "لم أسمع شيئًا.",
       "silentSub": "لم يصل أي صوت من هذا الميكروفون. جرّب ميكروفونًا آخر:",
       "noWords": "لم ألتقط أي كلمات.",
       "noWordsSub": "أعد المحاولة، وقل جملة كاملة.",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "إنهاء",
       "skip": "تخطي"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "كل شيء جاهز",
       "subMac": "Local Voice الآن في شريط القوائم. اضغط مطوّلًا أو انقر على <keys/> في أي تطبيق لتتحدث.",
-      "subTray": "Local Voice الآن في صينية النظام. اضغط مطوّلًا أو انقر على <keys/> في أي تطبيق لتتحدث.",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "يمكنك تغيير هذه لاحقًا من الإعدادات",
-      "highFiveLabel": "كفّك",
       "atLogin": "تشغيل Local Voice عند تسجيل الدخول",
       "finish": "تم",
       "panel": {

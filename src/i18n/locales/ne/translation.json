@@ -21,6 +21,9 @@
     "debug": "डिबग",
     "about": "बारेमा"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "आधिकारिक रूपमा समर्थित छैन",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "तपाईंले सेटअप सक्दा डाउनलोड हुन्छ"
     },
     "demo": {
-      "apps": {
-        "notes": "नोटहरू"
-      },
-      "noteTitle": "सप्ताहन्तको योजना",
       "change": "परिवर्तन",
       "pressKeys": "नयाँ किहरू थिच्नुहोस्",
       "addKey": "अब एउटा की थप्नुहोस्",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "एकपटक प्रयास गरेर हेरौँ!",
-      "subtitle": "Local Voice कुनामा छ, तपाईंलाई बाटो देखाउन",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "नोट",
       "placeholder": "नयाँ नोट",
       "hold": "<keys/> थिचिराखेर बोल्नुहोस्।",
@@ -182,14 +181,14 @@
       "doneHoldNext": "अब, हात नलगाइकन चल्ने तरिका।",
       "doneTap": "हात मिलाऔँ! यो थिच्ने तरिका थियो।",
       "doneTapNext": "अब बोल्दै गर्दा थिचिराखेर हेर्नुहोस्।",
-      "giveFive": "तपाईंले गर्नुभयो! हात मिलाऔँ",
-      "highFive": "हाई फाइभ",
       "nothingTyped": "हम्म, केही आएन।",
       "nothingTypedSub": "पहिले नोटमा क्लिक गर्नुहोस्, अनि फेरि प्रयास गर्नुहोस्।",
       "silent": "मैले केही सुनिनँ।",
       "silentSub": "यो माइक्रोफोनबाट कुनै आवाज आएन। अर्को प्रयास गर्नुहोस्:",
       "noWords": "मैले कुनै शब्द बुझिनँ।",
       "noWordsSub": "फेरि प्रयास गर्नुहोस्, र पूरा वाक्य भन्नुहोस्।",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "सक्नुहोस्",
       "skip": "छोड्नुहोस्"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "सबै तयार छ",
       "subMac": "Local Voice अब तपाईंको मेनु बारमा छ। जुनसुकै एपमा बोल्न <keys/> थिचिराख्नुहोस् वा थिच्नुहोस्।",
-      "subTray": "Local Voice अब तपाईंको सिस्टम ट्रेमा छ। जुनसुकै एपमा बोल्न <keys/> थिचिराख्नुहोस् वा थिच्नुहोस्।",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "यी कुरा पछि सेटिङमा परिवर्तन गर्न सकिन्छ",
-      "highFiveLabel": "हाई फाइभ",
       "atLogin": "लग इन गर्दा Local Voice सुरु गर्नुहोस्",
       "finish": "सम्पन्न",
       "panel": {

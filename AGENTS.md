@@ -17,6 +17,8 @@ This repository is **Local Voice**, a Windows-first fork of [Handy](https://gith
 - `src-tauri/src/helper_process.rs` - starting our helper processes: no console window, killed with the app
 - `src-tauri/src/tts/` - text-to-speech
 - `src-tauri/src/selection/` - reading the current selection
+- `src-tauri/src/panel.rs` - the main window as a tray panel: placement over the tray icon, show and hide rules
+- `src/components/panel/` - the panel's pages, back navigation and Esc
 - `src-tauri/crates/tts-rs/` - the TTS engine crate (planned)
 
 Edits to upstream files are small hooks that call into these modules. Keep each hook to a few lines.
@@ -98,7 +100,7 @@ Handy is a cross-platform desktop speech-to-text application built with Tauri 2.
 
 ### Frontend Structure (src/)
 
-- `App.tsx` - Main component with onboarding flow
+- `App.tsx` - Main component with onboarding flow; once set up it renders `components/panel/PanelApp.tsx`, the tray panel's pages
 - `components/` - React UI components:
   - `settings/` - Settings UI
   - `model-selector/` - Model management interface

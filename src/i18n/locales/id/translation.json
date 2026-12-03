@@ -21,6 +21,9 @@
     "debug": "Debug",
     "about": "Tentang"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "Tidak didukung secara resmi",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "Diunduh selagi Anda menyelesaikan penyiapan"
     },
     "demo": {
-      "apps": {
-        "notes": "Catatan"
-      },
-      "noteTitle": "Rencana akhir pekan",
       "change": "Ubah",
       "pressKeys": "Tekan tombol baru",
       "addKey": "Sekarang tambahkan satu tombol",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "Coba sekarang!",
-      "subtitle": "Local Voice ada di pojok untuk memandu Anda",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Catatan",
       "placeholder": "Catatan baru",
       "hold": "Tahan <keys/> dan bicara.",
@@ -182,14 +181,14 @@
       "doneHoldNext": "Selanjutnya, cara tanpa tangan.",
       "doneTap": "Tos! Itu cara mengetuk.",
       "doneTapNext": "Sekarang coba tahan tombolnya sambil bicara.",
-      "giveFive": "Berhasil! Tos dong",
-      "highFive": "Tos",
       "nothingTyped": "Hmm, tidak ada yang masuk.",
       "nothingTypedSub": "Klik dulu ke dalam catatan, lalu coba lagi.",
       "silent": "Saya tidak mendengar apa-apa.",
       "silentSub": "Tidak ada suara dari mikrofon ini. Coba yang lain:",
       "noWords": "Saya tidak menangkap kata apa pun.",
       "noWordsSub": "Coba lagi, dan ucapkan satu kalimat utuh.",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "Selesai",
       "skip": "Lewati"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "Semua siap",
       "subMac": "Local Voice kini ada di bilah menu Anda. Tahan atau ketuk <keys/> di aplikasi apa pun untuk bicara.",
-      "subTray": "Local Voice kini ada di baki sistem Anda. Tahan atau ketuk <keys/> di aplikasi apa pun untuk bicara.",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "Anda dapat mengubahnya nanti di Pengaturan",
-      "highFiveLabel": "Tos",
       "atLogin": "Jalankan Local Voice saat saya masuk",
       "finish": "Selesai",
       "panel": {

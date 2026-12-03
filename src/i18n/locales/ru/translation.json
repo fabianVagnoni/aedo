@@ -21,6 +21,9 @@
     "debug": "Отладка",
     "about": "О программе"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "Официально не поддерживается",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "Загружается, пока вы завершаете настройку"
     },
     "demo": {
-      "apps": {
-        "notes": "Заметки"
-      },
-      "noteTitle": "Планы на выходные",
       "change": "Изменить",
       "pressKeys": "Нажмите новые клавиши",
       "addKey": "Теперь добавьте клавишу",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "Попробуйте!",
-      "subtitle": "Local Voice в углу экрана подскажет, что делать",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Заметка",
       "placeholder": "Новая заметка",
       "hold": "Удерживайте <keys/> и говорите.",
@@ -182,14 +181,14 @@
       "doneHoldNext": "Дальше — режим без рук.",
       "doneTap": "Дай пять! Это был режим нажатия.",
       "doneTapNext": "Теперь попробуйте удерживать клавиши, пока говорите.",
-      "giveFive": "Получилось! Дай пять",
-      "highFive": "Дай пять",
       "nothingTyped": "Хм, ничего не напечаталось.",
       "nothingTypedSub": "Сначала щёлкните в заметке, затем попробуйте снова.",
       "silent": "Я ничего не услышал.",
       "silentSub": "С этого микрофона не поступал звук. Попробуйте другой:",
       "noWords": "Я не разобрал ни слова.",
       "noWordsSub": "Попробуйте ещё раз и скажите целое предложение.",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "Завершить",
       "skip": "Пропустить"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "Всё готово",
       "subMac": "Local Voice теперь в строке меню. Удерживайте или нажимайте <keys/> в любом приложении, чтобы говорить.",
-      "subTray": "Local Voice теперь в области уведомлений. Удерживайте или нажимайте <keys/> в любом приложении, чтобы говорить.",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "Это можно изменить позже в настройках",
-      "highFiveLabel": "Дай пять",
       "atLogin": "Запускать Local Voice при входе в систему",
       "finish": "Готово",
       "panel": {

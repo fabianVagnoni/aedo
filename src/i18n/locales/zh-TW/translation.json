@@ -21,6 +21,9 @@
     "debug": "偵錯",
     "about": "關於"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "官方不支援",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "會在您完成設定的同時下載"
     },
     "demo": {
-      "apps": {
-        "notes": "備忘錄"
-      },
-      "noteTitle": "週末計畫",
       "change": "變更",
       "pressKeys": "請按下新的按鍵",
       "addKey": "再加上一個按鍵",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "來試試看吧！",
-      "subtitle": "Local Voice 就在角落，陪您一步步操作",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "備忘錄",
       "placeholder": "新增備忘錄",
       "hold": "按住 <keys/> 並開始說話。",
@@ -182,14 +181,14 @@
       "doneHoldNext": "接下來，試試免持的方式。",
       "doneTap": "擊掌！這就是輕按的用法。",
       "doneTapNext": "現在試試邊說話邊按住。",
-      "giveFive": "你學會了！擊個掌吧",
-      "highFive": "擊掌",
       "nothingTyped": "嗯，什麼都沒有輸入進去。",
       "nothingTypedSub": "請先點一下備忘錄，再試一次。",
       "silent": "我什麼都沒聽到。",
       "silentSub": "這支麥克風沒有收到任何聲音。換一支試試：",
       "noWords": "我沒聽清楚任何字詞。",
       "noWordsSub": "再試一次，這次請說完整的一句話。",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "完成",
       "skip": "略過"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "全部設定完成",
       "subMac": "Local Voice 現在位於選單列中。在任何應用程式中按住或輕按 <keys/> 即可開口說話。",
-      "subTray": "Local Voice 現在位於系統匣中。在任何應用程式中按住或輕按 <keys/> 即可開口說話。",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "之後可以隨時在「設定」中變更",
-      "highFiveLabel": "擊掌",
       "atLogin": "登入時啟動 Local Voice",
       "finish": "完成",
       "panel": {

@@ -16,7 +16,10 @@ interface OnboardingShellProps {
   primary?: React.ReactNode;
 }
 
-/** Frame for every onboarding screen: progress dashes, screen, footer. */
+/**
+ * Frame for every onboarding screen, filling the tray panel: progress dashes,
+ * screen, then the hint on its own line over Back and the next step.
+ */
 export const OnboardingShell: React.FC<OnboardingShellProps> = ({
   progress,
   pill,
@@ -35,8 +38,8 @@ export const OnboardingShell: React.FC<OnboardingShellProps> = ({
     >
       {/* Disabled buttons go neutral so the only pink one is the next step.
           The column is capped so a long row truncates instead of widening. */}
-      <div className="relative m-auto grid h-[600px] w-[720px] shrink-0 grid-cols-[minmax(0,1fr)] grid-rows-[48px_1fr_76px] font-ui text-body leading-[1.6] text-text antialiased [&_button:disabled]:border-line [&_button:disabled]:bg-wash [&_button:disabled]:text-ink-3 [&_button:disabled]:opacity-100">
-        <div className="relative flex items-center justify-between ps-[28px] pe-[20px]">
+      <div className="relative grid h-full w-full grid-cols-[minmax(0,1fr)] grid-rows-[44px_minmax(0,1fr)_auto] font-ui text-body leading-[1.5] text-text antialiased [&_button:disabled]:border-line [&_button:disabled]:bg-wash [&_button:disabled]:text-ink-3 [&_button:disabled]:opacity-100">
+        <div className="relative flex items-center justify-between ps-gutter pe-[12px]">
           {progress ? (
             <div
               className="flex gap-[6px]"
@@ -65,25 +68,29 @@ export const OnboardingShell: React.FC<OnboardingShellProps> = ({
           {pill}
         </div>
         <div className="min-h-0">{children}</div>
-        <div className="flex items-center justify-between gap-[16px] px-[28px] pb-[4px]">
-          {left ??
-            (onBack ? (
-              <button
-                type="button"
-                onClick={onBack}
-                className="-ms-[12px] cursor-pointer rounded-lg border border-transparent px-[12px] py-[7.5px] text-body font-medium text-ink-2 transition-colors hover:bg-wash hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary"
-              >
-                {t("onboarding.shell.back")}
-              </button>
-            ) : (
-              <span />
-            ))}
-          <div
-            className={`ms-auto min-w-0 text-small ${hintTone === "warning" ? "text-warning" : "text-ink-3"}`}
-          >
-            {hint}
+        <div className="px-gutter pt-[8px] pb-[14px]">
+          {hint && (
+            <div
+              className={`mb-[10px] min-w-0 text-small leading-[1.4] ${hintTone === "warning" ? "text-warning" : "text-ink-3"}`}
+            >
+              {hint}
+            </div>
+          )}
+          <div className="flex min-h-[40px] items-center justify-between gap-[12px]">
+            {left ??
+              (onBack ? (
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="-ms-[12px] cursor-pointer rounded-lg border border-transparent px-[12px] py-[7.5px] text-body font-medium text-ink-2 transition-colors hover:bg-wash hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary"
+                >
+                  {t("onboarding.shell.back")}
+                </button>
+              ) : (
+                <span />
+              ))}
+            {primary}
           </div>
-          {primary}
         </div>
       </div>
     </div>

@@ -1085,6 +1085,12 @@ async startVoiceAssetsDownload() : Promise<VoiceAssetsProgress> {
  */
 async setOwnSelection(text: string | null) : Promise<void> {
     await TAURI_INVOKE("set_own_selection", { text });
+},
+/**
+ * Esc in the panel.
+ */
+async hidePanel() : Promise<void> {
+    await TAURI_INVOKE("hide_panel");
 }
 }
 

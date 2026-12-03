@@ -9,7 +9,7 @@ import { usePressAway } from "@/hooks/usePressAway";
 import { languageList } from "@/lib/constants/languages";
 import { CapturedKeys, Keycaps } from "../shared/Keycaps";
 import { Switch } from "../ui/Switch";
-import TrayIcon from "../icons/TrayIcon";
+import { LocalVoiceGlyph } from "../icons/LocalVoiceMark";
 
 interface TrayPanelProps {
   os: OSType;
@@ -31,9 +31,6 @@ interface TrayPanelProps {
   atLogin: boolean;
   onAtLogin: (on: boolean) => void;
   onChangeLanguages: () => void;
-  /** Where the tail meets the icon, from the panel's inline-end edge. */
-  tailAt: number;
-  style?: React.CSSProperties;
 }
 
 const Chevron = () => (
@@ -56,8 +53,8 @@ const Chevron = () => (
 );
 
 /**
- * All set's summary panel under the drawn tray icon. Clicks here never take
- * focus from the note, so the shortcut keeps typing there.
+ * All set's summary of what they set up, as the panel will show it. Clicks
+ * here never take focus, so the shortcut's keys can still be recorded.
  */
 export const TrayPanel: React.FC<TrayPanelProps> = ({
   os,
@@ -71,8 +68,6 @@ export const TrayPanel: React.FC<TrayPanelProps> = ({
   atLogin,
   onAtLogin,
   onChangeLanguages,
-  tailAt,
-  style,
 }) => {
   const { t, i18n } = useTranslation();
   const languagesText = languageList(languages, i18n.language);
@@ -90,13 +85,9 @@ export const TrayPanel: React.FC<TrayPanelProps> = ({
   });
 
   return (
-    <div
-      className="try-panel"
-      style={{ ...style, ["--try-tail" as string]: `${tailAt}px` }}
-      onMouseDown={(ev) => ev.preventDefault()}
-    >
+    <div className="try-panel" onMouseDown={(ev) => ev.preventDefault()}>
       <div className="try-panel-head">
-        <TrayIcon state="idle" size={17} />
+        <LocalVoiceGlyph size={17} />
         <span className="try-panel-name">
           {t("onboarding.done.panel.name")}
         </span>

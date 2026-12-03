@@ -49,7 +49,7 @@
     "Handy CJK Subset", -apple-system, "Segoe UI Variable Text", "Segoe UI",
     system-ui, sans-serif;
 
-  --text-title: 26px; /* screen titles */
+  --text-title: 22px; /* screen titles */
   --text-name: 15px; /* the model name on Model's Full card */
   --text-row: 17px; /* row titles */
   --text-body: 15px; /* body, subtitles */
@@ -62,11 +62,11 @@
   --radius-control: 10px; /* buttons, fields, table rows */
   --radius-chip: 6px; /* grade chips */
 
-  /* Onboarding's side gutter. */
-  --spacing-gutter: 64px;
+  /* Onboarding's side gutter, in the 360 px panel. */
+  --spacing-gutter: 20px;
   /* Gap under a screen's title; grows to the max when there's room. */
-  --spacing-lead: 20px;
-  --spacing-lead-max: 32px;
+  --spacing-lead: 14px;
+  --spacing-lead-max: 22px;
 
   --ease-glide: cubic-bezier(0.22, 1, 0.36, 1);
 

@@ -1,246 +1,47 @@
-/* Try it (TryIt.tsx): Demo's drawn screen at about 1.75×. */
+/* Try it and All set (TryIt.tsx), and All set's card (TrayPanel.tsx), in the
+   360 px tray panel. */
 
-/* The title tight under the progress dashes; the screen fills the rest. */
 .try-main {
   display: flex;
-  flex-direction: column;
-  align-items: center;
   height: 100%;
-  padding: 0 28px 12px;
-  text-align: center;
-}
-.try-main > h1 {
-  margin-top: 2px;
-}
-.try-screen {
-  /* All set's panel: inset, width, and the room the note makes for it. */
-  --try-panel-end: 12px;
-  --try-panel-width: 310px;
-  --try-panel-gap: 14px;
-  position: relative;
-  align-self: stretch;
-  flex: 1;
   min-height: 0;
-  margin-top: 16px;
-  border-radius: 12px;
-  overflow: hidden;
-  isolation: isolate;
+  flex-direction: column;
+  padding: 2px var(--spacing-gutter) 0;
   text-align: start;
-  background: var(--demo-wallpaper);
-  /* Demo's lid, as a hairline: the screen's edge, not a frame. */
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-text) 9%, transparent);
 }
 
-/* ---------- the window: Demo's, bigger ---------- */
-/* Wallpaper on every side, below the menu bar or above the taskbar. */
-.try-notes {
-  position: absolute;
-  inset: 44px 22px 18px;
-  display: flex;
-  flex-direction: column;
+/* ---------- the coach's card ---------- */
+.try-card {
+  --try-card-edge: color-mix(in srgb, var(--color-text) 13%, transparent);
+  --try-card-fill: var(--color-demo-window);
+  position: relative;
+  flex: none;
+  min-height: 74px;
+  margin-top: 14px;
+  border: 1px solid var(--try-card-edge);
   border-radius: 14px;
-  overflow: hidden;
-  background: var(--color-demo-window);
-  box-shadow:
-    0 0 0 0.5px var(--color-line),
-    0 14px 40px rgb(40 20 50 / 0.16);
-  cursor: text;
-}
-.try-screen[data-os="win"] .try-notes {
-  inset: 18px 22px 44px;
-}
-
-.try-note {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 4px 26px 0;
-}
-.try-note-title {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 19px;
-  font-weight: 650;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
-  color: var(--color-text);
-  cursor: default;
-}
-.try-note-page {
-  flex: 1;
-  width: 100%;
-  /* The page ends above the bubble, so typed text scrolls clear of it. */
-  margin: 0 0 132px;
-  padding: 4px 0 10px;
-  /* Older lines scroll out under a soft edge rather than a hard cut. */
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
-  border: 0;
-  outline: none;
-  resize: none;
-  background: transparent;
-  font-family: var(--font-ui);
-  font-size: 17px;
-  line-height: 1.6;
-  color: var(--color-text);
-  caret-color: var(--color-background-ui);
-  user-select: text;
-}
-.try-note-page::placeholder {
-  color: var(--color-ink-3);
-}
-
-/* ---------- Handy on the window's corner ---------- */
-/* The glove on the window's bottom corner, the bubble beside it. Never on the
-   Windows taskbar. */
-.try-guide {
-  position: absolute;
-  inset-inline-end: 18px;
-  bottom: 18px;
-  z-index: 5;
-  display: flex;
-  flex-direction: row-reverse;
-  align-items: flex-end;
-  gap: 14px;
-  pointer-events: none;
-}
-.try-screen[data-os="win"] .try-guide {
-  bottom: 44px;
-}
-
-/* The glove: a high five on click. */
-.try-glove {
-  position: relative;
-  margin: 0;
-  padding: 2px;
-  border: 0;
-  border-radius: 28px;
-  background: transparent;
-  cursor: pointer;
-  pointer-events: auto;
-}
-.try-glove:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--color-logo-primary);
-}
-.try-pose {
-  display: block;
-  transform-origin: 50% 90%;
-  transition: transform 460ms var(--ease-glide);
-}
-/* A slight lean toward the note; listening nods from it, so pressing never
-   swings the glove. */
-.try-glove[data-mood="point"] .try-pose,
-.try-glove[data-mood="listen"] .try-pose {
-  transform: rotate(-6deg);
-}
-.try-glove[data-mood="oops"] .try-pose {
-  transform: rotate(-12deg);
-}
-.try-glove[data-mood="listen"] .try-pose {
-  animation: try-nod 1.3s ease-in-out infinite;
-}
-@keyframes try-nod {
-  0%,
-  100% {
-    transform: rotate(-6deg);
-  }
-  50% {
-    transform: rotate(-10deg) translateY(-3px);
-  }
-}
-/* RTL: the note's on the other side. */
-[dir="rtl"] .try-glove[data-mood="point"] .try-pose,
-[dir="rtl"] .try-glove[data-mood="listen"] .try-pose {
-  transform: rotate(6deg);
-}
-[dir="rtl"] .try-glove[data-mood="oops"] .try-pose {
-  transform: rotate(12deg);
-}
-[dir="rtl"] .try-glove[data-mood="listen"] .try-pose {
-  animation-name: try-nod-rtl;
-}
-@keyframes try-nod-rtl {
-  0%,
-  100% {
-    transform: rotate(6deg);
-  }
-  50% {
-    transform: rotate(10deg) translateY(-3px);
-  }
-}
-
-/* ---------- the bubble ---------- */
-/* Sized by .try-eased, up to 420px, and lifted so the tail meets the glove's
-   face. One edge colour and fill, so the tail can share them. */
-.try-bubble {
-  --try-bubble-edge: color-mix(in srgb, var(--color-text) 15%, transparent);
-  --try-bubble-fill: var(--color-demo-window);
-  --try-bubble-shadow: 0 6px 18px -8px rgb(0 0 0 / 0.22);
-  position: relative;
-  margin-bottom: 16px;
-  border: 1px solid var(--try-bubble-edge);
-  border-radius: 16px;
-  background: var(--try-bubble-fill);
-  box-shadow: var(--try-bubble-shadow);
-  pointer-events: auto;
+  background: var(--try-card-fill);
   /* Fade the problem tint with the line instead of snapping. */
   transition:
     background-color 220ms ease,
-    border-color 220ms ease,
-    translate 550ms var(--ease-glide);
+    border-color 220ms ease;
 }
 /* A problem: warm, so it never reads as a win. */
-.try-bubble[data-shape="problem"] {
-  --try-bubble-edge: color-mix(in srgb, var(--color-warning) 32%, transparent);
-  --try-bubble-fill: var(--color-warning-wash);
+.try-card[data-shape="problem"] {
+  --try-card-edge: color-mix(in srgb, var(--color-warning) 32%, transparent);
+  --try-card-fill: var(--color-warning-wash);
 }
-/* Rotated square, half inside the bubble to cover its edge. It needs 17px of
-   straight side: centred on a one-line bubble, else at the glove's face (31px
-   up). */
-.try-bubble::after {
-  content: "";
-  position: absolute;
-  inset-inline-end: -6.5px;
-  bottom: min(calc(50% - 6px), 25px);
-  width: 12px;
-  height: 12px;
-  border: 0 solid var(--try-bubble-edge);
-  border-top-width: 1px;
-  border-right-width: 1px;
-  border-radius: 0 3px 0 0;
-  background: var(--try-bubble-fill);
-  transform: rotate(45deg);
-  transition:
-    background-color 220ms ease,
-    border-color 220ms ease;
-  pointer-events: none;
-}
-[dir="rtl"] .try-bubble::after {
-  border-right-width: 0;
-  border-left-width: 1px;
-  border-radius: 3px 0 0 0;
-  transform: rotate(-45deg);
-}
-.try-eased {
-  overflow: hidden;
-  border-radius: 15px;
-  transition:
-    width 280ms var(--ease-glide),
-    height 280ms var(--ease-glide);
-}
-/* Natural width, wrapping only past the cap; wide enough for a line with a
-   three-key shortcut. */
-.try-eased-inner {
-  width: max-content;
-  max-width: 418px;
+/* A win: moss, the done colour. */
+.try-card[data-shape="outcome"] {
+  --try-card-edge: color-mix(in srgb, var(--color-moss) 35%, transparent);
+  --try-card-fill: var(--color-moss-wash);
 }
 /* New lines fade in place; each part fades on its own so the keys can stay. */
 .try-say {
-  padding: 14px 18px 15px;
+  padding: 13px 15px 14px;
   transition: opacity 220ms ease;
 }
-/* Dimmed while Handy transcribes. */
+/* Dimmed while the text is on its way. */
 .try-say[data-dim] {
   opacity: 0.45;
 }
@@ -256,14 +57,14 @@
 .try-say-main {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 650;
-  line-height: 1.3;
+  line-height: 1.45;
   color: var(--color-text);
-  text-wrap: balance;
+  text-wrap: pretty;
 }
 .try-say-sub {
-  margin-top: 5px;
+  margin-top: 3px;
   font-size: var(--text-small);
   line-height: 1.45;
   color: var(--color-ink-2);
@@ -289,7 +90,7 @@
   outline: 2px solid var(--color-logo-primary);
   outline-offset: 3px;
 }
-/* Over the keys, from the bubble (whose easing box would clip it): "Change". */
+/* Over the keys, from the card: "Change". */
 .try-tip {
   position: absolute;
   z-index: 1;
@@ -313,214 +114,74 @@
   font-weight: 500;
   white-space: nowrap;
 }
-
-/* The mic picker in a problem's line. Its menu rises out of the bubble, so
-   the easing box lets it overflow. */
+/* The mic picker in a problem's line; its menu opens over the note. */
 .try-mic-pick {
+  position: relative;
+  z-index: 2;
   margin-top: 8px;
   color: var(--color-text);
 }
-.try-eased:has([aria-expanded="true"]) {
-  overflow: visible;
+
+/* ---------- the note ---------- */
+.try-note {
+  display: flex;
+  flex: 1;
+  min-height: 96px;
+  margin: 12px 0 2px;
+  border: 1.5px solid var(--color-line-strong);
+  border-radius: 14px;
+  background: var(--color-background);
+  cursor: text;
+  transition: border-color 160ms ease;
+}
+.try-note:focus-within {
+  border-color: var(--color-plum-pick);
+}
+/* Listening: the edge takes the recording pink. */
+.try-note[data-listening] {
+  border-color: var(--color-logo-primary);
+}
+.try-note-page {
+  flex: 1;
+  width: 100%;
+  padding: 10px 13px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--color-text);
+  caret-color: var(--color-background-ui);
+  user-select: text;
+}
+.try-note-page::placeholder {
+  color: var(--color-ink-3);
 }
 
-/* ---------- the end: the move into All set (TryIt's stages) ---------- */
-
-/* Title and line cross-fade. The line keeps its one-line height with keys in
-   it, so the screen never jumps. */
-.try-swap {
-  animation: try-say-fade 260ms ease both;
-}
-.try-main > p.try-swap {
-  height: 24px;
-  line-height: 24px;
-}
 .try-sub-keys {
   margin: 0 3px;
 }
 
-/* The tray icon pops as it catches the glove (scale only). */
-.desktop-tray[data-caught] {
-  animation: try-catch 560ms var(--ease-glide);
-}
-@keyframes try-catch {
-  0% {
-    scale: 0.5;
-  }
-  40% {
-    scale: 1.5;
-  }
-}
-
-/* The note makes room for the panel, timed to the glove's flight. */
-.try-notes,
-.try-note-page {
-  transition:
-    inset 620ms var(--ease-glide) 280ms,
-    margin-bottom 620ms var(--ease-glide) 280ms;
-}
-.try-main:is([data-stage="fly"], [data-stage="set"]) .try-notes {
-  inset-inline-end: calc(
-    var(--try-panel-end) + var(--try-panel-width) + var(--try-panel-gap)
-  );
-}
-.try-main:is([data-stage="fly"], [data-stage="set"]) .try-note-page {
-  margin-bottom: 14px;
-}
-
-/* The bubble leaves with the high five. */
-.try-leaving {
-  animation: try-leave 220ms ease both;
-}
-@keyframes try-leave {
-  to {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-
-/* The High five button, full line width. */
-.try-say-sub.try-ask {
-  margin-top: 12px;
-}
-.try-five {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  width: 100%;
-  padding-block: 7px;
-  font-family: var(--font-display);
-  font-size: 15px;
-  font-weight: 650;
-}
-/* Waiting for five: upright with an occasional bob; leans in on hover. */
-.try-glove[data-mood="ready"] .try-pose {
-  animation: try-ready 2.8s ease-in-out 600ms infinite;
-}
-@keyframes try-ready {
-  0%,
-  70%,
-  100% {
-    transform: rotate(0deg) translateY(0);
-  }
-  80% {
-    transform: rotate(3deg) translateY(-4px);
-  }
-  90% {
-    transform: rotate(-2deg) translateY(0);
-  }
-}
-.try-guide:has(.try-five:hover, .try-five:focus-visible)
-  .try-glove[data-mood="ready"]
-  .try-pose,
-.try-glove[data-mood="ready"]:hover .try-pose {
-  animation: none;
-  transform: rotate(6deg) translateY(-4px) scale(1.04);
-}
-/* The finale wind-up: rears back and holds… */
-.try-glove[data-mood="windup"] .try-pose {
-  transform: rotate(18deg) translate(6px, -10px) scale(1.08);
-  transition-duration: 550ms;
-}
-[dir="rtl"] .try-glove[data-mood="windup"] .try-pose {
-  transform: rotate(-18deg) translate(-6px, -10px) scale(1.08);
-}
-/* The bubble moves with the glove so its tail stays at the face. */
-.try-main:is([data-stage="windup"], [data-stage="five"])
-  .try-glove[data-how="auto"]
-  + .try-bubble {
-  translate: 24px -8px;
-}
-[dir="rtl"]
-  .try-main:is([data-stage="windup"], [data-stage="five"])
-  .try-glove[data-how="auto"]
-  + .try-bubble {
-  translate: -24px -8px;
-}
-/* …then swings in and settles. It takes off on the slap, so the settle plays
-   in flight. */
-.try-main:is([data-stage="five"], [data-stage="fly"])
-  .try-glove[data-how="auto"]
-  .try-pose {
-  animation: try-lunge 520ms var(--ease-glide) both;
-}
-@keyframes try-lunge {
-  0% {
-    transform: rotate(18deg) translate(6px, -10px) scale(1.08);
-  }
-  38% {
-    transform: rotate(-8deg) translate(-10px, -6px) scale(1.3);
-  }
-}
-
-/* ---------- All set's panel (TrayPanel.tsx) ---------- */
-
-/* Hangs off the tray icon: under the menu bar, or above the taskbar. */
+/* ---------- All set's card (TrayPanel.tsx) ---------- */
 .try-panel {
-  --try-panel-edge: color-mix(in srgb, var(--color-text) 15%, transparent);
-  --try-panel-fill: var(--color-demo-window);
-  position: absolute;
-  z-index: 4;
-  /* Level with the note window, its tail up to the icon. */
-  top: 44px;
-  inset-inline-end: var(--try-panel-end);
-  width: var(--try-panel-width);
+  --try-panel-edge: color-mix(in srgb, var(--color-text) 13%, transparent);
+  margin-top: 16px;
   padding: 6px;
   border: 1px solid var(--try-panel-edge);
-  border-radius: 16px;
-  background: var(--try-panel-fill);
-  box-shadow: 0 14px 34px -12px rgb(0 0 0 / 0.3);
+  border-radius: 14px;
+  background: var(--color-demo-window);
   font-size: var(--text-small);
   line-height: 1.35;
   text-align: start;
-  transform-origin: calc(100% - var(--try-tail)) 0;
-  animation: try-drop 360ms var(--ease-glide) both;
-}
-.try-screen[data-os="win"] .try-panel {
-  top: auto;
-  bottom: 44px;
-  transform-origin: calc(100% - var(--try-tail)) 100%;
-  animation-name: try-rise;
-}
-[dir="rtl"] .try-panel {
-  transform-origin: var(--try-tail) 0;
-}
-[dir="rtl"] .try-screen[data-os="win"] .try-panel {
-  transform-origin: var(--try-tail) 100%;
-}
-@keyframes try-drop {
-  from {
-    opacity: 0;
-    transform: translateY(-6px) scale(0.94);
-  }
+  animation: try-rise 320ms var(--ease-glide) both;
 }
 @keyframes try-rise {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.94);
+    transform: translateY(6px);
   }
-}
-/* The bubble's tail, turned up to the icon (down to it on the taskbar). */
-.try-panel::before {
-  content: "";
-  position: absolute;
-  top: -6.5px;
-  inset-inline-end: calc(var(--try-tail) - 6.5px);
-  width: 12px;
-  height: 12px;
-  border: 0 solid var(--try-panel-edge);
-  border-top-width: 1px;
-  border-left-width: 1px;
-  border-radius: 3px 0 0 0;
-  background: var(--try-panel-fill);
-  transform: rotate(45deg);
-}
-.try-screen[data-os="win"] .try-panel::before {
-  top: auto;
-  bottom: -6.5px;
-  border-width: 0 1px 1px 0;
-  border-radius: 0 0 3px 0;
 }
 .try-panel-head {
   display: flex;
@@ -627,23 +288,15 @@ button.try-panel-row:focus-visible {
   cursor: pointer;
 }
 
-/* Infinite loops would strobe under the global 1ms rule: stop them. */
 @media (prefers-reduced-motion: reduce) {
-  .try-eased,
-  .try-bubble,
-  .try-bubble::after,
+  .try-card,
   .try-say,
-  .try-notes,
-  .try-note-page {
+  .try-note {
     transition: none;
   }
   .try-say-main,
   .try-say-sub,
   .try-tip,
-  .try-glove .try-pose,
-  .try-swap,
-  .desktop-tray[data-caught],
-  .try-leaving,
   .try-panel {
     animation: none !important;
   }

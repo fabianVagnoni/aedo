@@ -21,6 +21,9 @@
     "debug": "Fejlfinding",
     "about": "Om"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "Ikke officielt understøttet",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "Downloader, mens du gør opsætningen færdig"
     },
     "demo": {
-      "apps": {
-        "notes": "Noter"
-      },
-      "noteTitle": "Weekendplaner",
       "change": "Skift",
       "pressKeys": "Tryk på de nye taster",
       "addKey": "Tilføj nu en tast",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "Giv det et forsøg!",
-      "subtitle": "Local Voice er i hjørnet og hjælper dig igennem",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Note",
       "placeholder": "Ny note",
       "hold": "Hold <keys/> nede, og tal.",
@@ -182,14 +181,14 @@
       "doneHoldNext": "Nu til den håndfri måde.",
       "doneTap": "Highfive! Det var at trykke.",
       "doneTapNext": "Prøv nu at holde dem nede, mens du taler.",
-      "giveFive": "Du fik det til! Highfive",
-      "highFive": "Highfive",
       "nothingTyped": "Hmm, der kom ikke noget.",
       "nothingTypedSub": "Klik først ind i noten, og prøv så igen.",
       "silent": "Jeg hørte ingenting.",
       "silentSub": "Der kom ingen lyd fra denne mikrofon. Prøv en anden:",
       "noWords": "Jeg fangede ingen ord.",
       "noWordsSub": "Prøv igen, og sig en hel sætning.",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "Afslut",
       "skip": "Spring over"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "Så er du klar",
       "subMac": "Local Voice ligger nu i din menulinje. Hold eller tryk på <keys/> i en vilkårlig app for at tale.",
-      "subTray": "Local Voice ligger nu i dit meddelelsesområde. Hold eller tryk på <keys/> i en vilkårlig app for at tale.",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "Du kan ændre disse senere i Indstillinger",
-      "highFiveLabel": "Highfive",
       "atLogin": "Start Local Voice, når jeg logger ind",
       "finish": "Færdig",
       "panel": {

@@ -68,16 +68,17 @@ export const SettingContainer: React.FC<SettingContainerProps> = ({
     );
   }
 
-  // Horizontal layout (default)
+  // Horizontal layout (default). Local Voice: in the narrow panel a control
+  // that doesn't fit beside its title wraps under it, to the end.
   const horizontalContainerClasses = `${
     grouped
-      ? "flex items-center justify-between min-h-12 px-4 p-2"
-      : "flex items-center justify-between min-h-12 px-4 p-2 rounded-lg border border-line"
-  }${grow ? " gap-4" : ""}`;
-  const titleClasses = grow ? "max-w-2/3 shrink-0" : "max-w-2/3";
+      ? "flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 min-h-12 px-4 p-2"
+      : "flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 min-h-12 px-4 p-2 rounded-lg border border-line"
+  }`;
+  const titleClasses = grow ? "max-w-2/3 shrink-0" : "min-w-0 max-w-full";
   const controlClasses = grow
     ? "relative flex min-w-0 flex-1 justify-end"
-    : "relative";
+    : "relative ms-auto max-w-full";
 
   if (descriptionMode === "tooltip") {
     return (

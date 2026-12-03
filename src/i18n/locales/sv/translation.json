@@ -21,6 +21,9 @@
     "debug": "Felsökning",
     "about": "Om"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "Stöds inte officiellt",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "Laddas ner medan du slutför installationen"
     },
     "demo": {
-      "apps": {
-        "notes": "Anteckningar"
-      },
-      "noteTitle": "Helgplaner",
       "change": "Ändra",
       "pressKeys": "Tryck de nya tangenterna",
       "addKey": "Lägg nu till en tangent",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "Testa nu!",
-      "subtitle": "Local Voice finns i hörnet och guidar dig",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Anteckning",
       "placeholder": "Ny anteckning",
       "hold": "Håll in <keys/> och tala.",
@@ -182,14 +181,14 @@
       "doneHoldNext": "Nu till det handsfree-sättet.",
       "doneTap": "Klappa till! Så fungerar det att trycka.",
       "doneTapNext": "Prova nu att hålla in dem medan du talar.",
-      "giveFive": "Du klarade det! Ge mig en femma",
-      "highFive": "Femman",
       "nothingTyped": "Hmm, ingenting dök upp.",
       "nothingTypedSub": "Klicka i anteckningen först och försök sedan igen.",
       "silent": "Jag hörde ingenting.",
       "silentSub": "Inget ljud kom från den här mikrofonen. Prova en annan:",
       "noWords": "Jag uppfattade inga ord.",
       "noWordsSub": "Försök igen och säg en hel mening.",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "Slutför",
       "skip": "Hoppa över"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "Nu är allt klart",
       "subMac": "Local Voice finns nu i menyraden. Håll in eller tryck på <keys/> i valfri app för att tala.",
-      "subTray": "Local Voice finns nu i systemfältet. Håll in eller tryck på <keys/> i valfri app för att tala.",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "Du kan ändra detta senare i Inställningar",
-      "highFiveLabel": "Femman",
       "atLogin": "Starta Local Voice när jag loggar in",
       "finish": "Klar",
       "panel": {

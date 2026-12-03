@@ -21,6 +21,9 @@
     "debug": "Débogage",
     "about": "À propos"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "Non officiellement pris en charge",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "Se télécharge pendant que vous terminez la configuration"
     },
     "demo": {
-      "apps": {
-        "notes": "Notes"
-      },
-      "noteTitle": "Projets du week-end",
       "change": "Modifier",
       "pressKeys": "Appuyez sur les nouvelles touches",
       "addKey": "Ajoutez maintenant une touche",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "À vous de jouer !",
-      "subtitle": "Local Voice est dans le coin pour vous guider",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Note",
       "placeholder": "Nouvelle note",
       "hold": "Maintenez <keys/> et parlez.",
@@ -182,14 +181,14 @@
       "doneHoldNext": "Place à la méthode mains libres.",
       "doneTap": "Tope là ! Ça, c'était en appuyant.",
       "doneTapNext": "Essayez maintenant de les maintenir enfoncées pendant que vous parlez.",
-      "giveFive": "Bien joué ! Tope là",
-      "highFive": "Tope là",
       "nothingTyped": "Hmm, rien n'est arrivé.",
       "nothingTypedSub": "Cliquez d'abord dans la note, puis réessayez.",
       "silent": "Je n'ai rien entendu.",
       "silentSub": "Ce microphone n'a capté aucun son. Essayez-en un autre :",
       "noWords": "Je n'ai saisi aucun mot.",
       "noWordsSub": "Réessayez, en disant une phrase entière.",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "Terminer",
       "skip": "Passer"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "Tout est prêt",
       "subMac": "Local Voice est maintenant dans votre barre des menus. Maintenez ou appuyez sur <keys/> dans n'importe quelle app pour parler.",
-      "subTray": "Local Voice est maintenant dans votre zone de notification. Maintenez ou appuyez sur <keys/> dans n'importe quelle app pour parler.",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "Vous pourrez modifier tout cela plus tard dans les Paramètres",
-      "highFiveLabel": "Tope là",
       "atLogin": "Lancer Local Voice à l'ouverture de ma session",
       "finish": "Terminé",
       "panel": {

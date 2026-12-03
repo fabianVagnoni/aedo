@@ -21,6 +21,9 @@
     "debug": "Debug",
     "about": "Informazioni"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "Non ufficialmente supportato",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "Si scarica mentre completi la configurazione"
     },
     "demo": {
-      "apps": {
-        "notes": "Note"
-      },
-      "noteTitle": "Programmi per il weekend",
       "change": "Cambia",
       "pressKeys": "Premi i nuovi tasti",
       "addKey": "Ora aggiungi un tasto",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "Provaci!",
-      "subtitle": "Local Voice è nell'angolo per guidarti passo passo",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Nota",
       "placeholder": "Nuova nota",
       "hold": "Tieni premuto <keys/> e parla.",
@@ -182,14 +181,14 @@
       "doneHoldNext": "Ora, la modalità a mani libere.",
       "doneTap": "Batti il cinque! Questo era toccare.",
       "doneTapNext": "Ora prova a tenerli premuti mentre parli.",
-      "giveFive": "Ce l'hai fatta! Batti il cinque",
-      "highFive": "Batti il cinque",
       "nothingTyped": "Hmm, non è arrivato niente.",
       "nothingTypedSub": "Clicca prima dentro la nota, poi riprova.",
       "silent": "Non ho sentito niente.",
       "silentSub": "Da questo microfono non è arrivato alcun suono. Provane un altro:",
       "noWords": "Non ho colto nessuna parola.",
       "noWordsSub": "Riprova e di' una frase intera.",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "Fine",
       "skip": "Salta"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "È tutto pronto",
       "subMac": "Local Voice ora è nella barra dei menu. Tieni premuto o tocca <keys/> in qualsiasi app per parlare.",
-      "subTray": "Local Voice ora è nell'area di notifica. Tieni premuto o tocca <keys/> in qualsiasi app per parlare.",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "Puoi cambiare queste scelte più tardi nelle Impostazioni",
-      "highFiveLabel": "Batti il cinque",
       "atLogin": "Avvia Local Voice quando accedo",
       "finish": "Fatto",
       "panel": {

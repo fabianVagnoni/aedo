@@ -109,7 +109,7 @@ export const Welcome: React.FC<WelcomeProps> = ({
           <div
             role="group"
             aria-label={t("onboarding.welcome.languagesLabel")}
-            className="grid min-h-0 flex-1 grid-cols-3 content-start gap-[2px] overflow-y-auto p-[6px] pb-[14px] text-start [mask-image:linear-gradient(to_bottom,black_calc(100%-40px),transparent_calc(100%-6px))]"
+            className="grid min-h-0 flex-1 grid-cols-2 content-start gap-[2px] overflow-y-auto p-[6px] pb-[14px] text-start [mask-image:linear-gradient(to_bottom,black_calc(100%-40px),transparent_calc(100%-6px))]"
           >
             <LanguageOptions
               picker={picker}

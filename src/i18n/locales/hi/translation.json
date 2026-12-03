@@ -21,6 +21,9 @@
     "debug": "डिबग",
     "about": "के बारे में"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "आधिकारिक रूप से समर्थित नहीं",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "आपके सेटअप पूरा करते समय डाउनलोड होता रहेगा"
     },
     "demo": {
-      "apps": {
-        "notes": "नोट्स"
-      },
-      "noteTitle": "वीकेंड की योजना",
       "change": "बदलें",
       "pressKeys": "नई कुंजियां दबाएं",
       "addKey": "अब एक कुंजी और जोड़ें",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "ज़रा आज़माकर देखिए!",
-      "subtitle": "Local Voice कोने में है, आपको राह दिखाने के लिए",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "नोट",
       "placeholder": "नया नोट",
       "hold": "<keys/> दबाए रखें और बोलें.",
@@ -182,14 +181,14 @@
       "doneHoldNext": "अब, हैंड्स-फ़्री तरीका.",
       "doneTap": "ताली दो! यह था टैप करना.",
       "doneTapNext": "अब बोलते समय इन्हें दबाए रखकर देखें.",
-      "giveFive": "आपने कर दिखाया! हाई फ़ाइव दो",
-      "highFive": "हाई फ़ाइव",
       "nothingTyped": "हम्म, कुछ टाइप नहीं हुआ.",
       "nothingTypedSub": "पहले नोट में क्लिक करें, फिर दोबारा कोशिश करें.",
       "silent": "मुझे कुछ सुनाई नहीं दिया.",
       "silentSub": "इस माइक्रोफ़ोन से कोई आवाज़ नहीं आई. दूसरा आज़माएं:",
       "noWords": "मुझे कोई शब्द समझ नहीं आया.",
       "noWordsSub": "फिर से कोशिश करें, और पूरा वाक्य बोलें.",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "समाप्त करें",
       "skip": "छोड़ें"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "सब तैयार है",
       "subMac": "Local Voice अब आपके मेन्यू बार में है. बोलने के लिए किसी भी ऐप में <keys/> दबाए रखें या टैप करें.",
-      "subTray": "Local Voice अब आपके सिस्टम ट्रे में है. बोलने के लिए किसी भी ऐप में <keys/> दबाए रखें या टैप करें.",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "इन्हें आप बाद में सेटिंग्स में बदल सकते हैं",
-      "highFiveLabel": "हाई फ़ाइव",
       "atLogin": "लॉग इन करने पर Local Voice शुरू करें",
       "finish": "हो गया",
       "panel": {

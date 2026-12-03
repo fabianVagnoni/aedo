@@ -21,6 +21,9 @@
     "debug": "Дебаг",
     "about": "Інфо"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "Офіційно не підтримується",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "Завантажується, поки ви завершуєте налаштування"
     },
     "demo": {
-      "apps": {
-        "notes": "Нотатки"
-      },
-      "noteTitle": "Плани на вихідні",
       "change": "Змінити",
       "pressKeys": "Натисніть нові клавіші",
       "addKey": "Тепер додайте клавішу",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "Спробуйте!",
-      "subtitle": "Local Voice в кутку допоможе вам пройти цей шлях",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Нотатка",
       "placeholder": "Нова нотатка",
       "hold": "Утримуйте <keys/> і говоріть.",
@@ -182,14 +181,14 @@
       "doneHoldNext": "Далі: спосіб без рук.",
       "doneTap": "Дай п'ять! Це було натискання.",
       "doneTapNext": "Тепер спробуйте утримувати їх, поки говорите.",
-      "giveFive": "Вийшло! Дай п'ять",
-      "highFive": "Дай п'ять",
       "nothingTyped": "Хм, нічого не з'явилося.",
       "nothingTypedSub": "Спершу клацніть у нотатці, а тоді спробуйте ще раз.",
       "silent": "Я нічого не почув.",
       "silentSub": "З цього мікрофона не надійшло звуку. Спробуйте інший:",
       "noWords": "Я не розібрав жодного слова.",
       "noWordsSub": "Спробуйте ще раз і скажіть ціле речення.",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "Завершити",
       "skip": "Пропустити"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "Усе готово",
       "subMac": "Local Voice тепер у рядку меню. Утримуйте або натискайте <keys/> у будь-якій програмі, щоб говорити.",
-      "subTray": "Local Voice тепер у системному треї. Утримуйте або натискайте <keys/> у будь-якій програмі, щоб говорити.",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "Ви можете змінити це пізніше в налаштуваннях",
-      "highFiveLabel": "Дай п'ять",
       "atLogin": "Запускати Local Voice під час входу в систему",
       "finish": "Готово",
       "panel": {

@@ -21,6 +21,9 @@
     "debug": "ניפוי שגיאות",
     "about": "אודות"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "לא נתמך באופן רשמי",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "יורד בזמן שאתה מסיים את ההגדרה"
     },
     "demo": {
-      "apps": {
-        "notes": "פתקים"
-      },
-      "noteTitle": "תוכניות לסוף השבוע",
       "change": "שינוי",
       "pressKeys": "לחץ על המקשים החדשים",
       "addKey": "עכשיו הוסף מקש",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "בוא ננסה!",
-      "subtitle": "Local Voice בפינה, ילווה אותך בדרך",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "פתק",
       "placeholder": "פתק חדש",
       "hold": "החזק את <keys/> ודבר.",
@@ -182,14 +181,14 @@
       "doneHoldNext": "הלאה, בלי ידיים.",
       "doneTap": "תן כאן כיף! ככה מקישים.",
       "doneTapNext": "עכשיו נסה להחזיק אותם בזמן שאתה מדבר.",
-      "giveFive": "הצלחת! תן כיף",
-      "highFive": "כיף",
       "nothingTyped": "הממ, שום דבר לא נחת.",
       "nothingTypedSub": "לחץ קודם בתוך הפתק, ואז נסה שוב.",
       "silent": "לא שמעתי כלום.",
       "silentSub": "לא הגיע צליל מהמיקרופון הזה. נסה אחר:",
       "noWords": "לא קלטתי מילים.",
       "noWordsSub": "נסה שוב, ואמור משפט שלם.",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "סיום",
       "skip": "דלג"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "הכול מוכן",
       "subMac": "Local Voice נמצא עכשיו בשורת התפריטים. החזק או הקש על <keys/> בכל אפליקציה כדי לדבר.",
-      "subTray": "Local Voice נמצא עכשיו במגש המערכת. החזק או הקש על <keys/> בכל אפליקציה כדי לדבר.",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "אפשר לשנות את אלה אחר כך בהגדרות",
-      "highFiveLabel": "כיף",
       "atLogin": "הפעל את Local Voice כשאני נכנס למערכת",
       "finish": "סיום",
       "panel": {

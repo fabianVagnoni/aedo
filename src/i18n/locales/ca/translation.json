@@ -21,6 +21,9 @@
     "debug": "Depuració",
     "about": "Quant a"
   },
+  "panel": {
+    "back": "Back"
+  },
   "onboarding": {
     "customModelDescription": "Sense suport oficial",
     "migration": {
@@ -158,10 +161,6 @@
       "hint": "Es baixa mentre acabeu la configuració"
     },
     "demo": {
-      "apps": {
-        "notes": "Notes"
-      },
-      "noteTitle": "Plans per al cap de setmana",
       "change": "Canvia",
       "pressKeys": "Premeu les tecles noves",
       "addKey": "Ara afegiu-hi una tecla",
@@ -169,7 +168,7 @@
     },
     "try": {
       "title": "Proveu-ho!",
-      "subtitle": "El Local Voice és a la cantonada per guiar-vos",
+      "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Nota",
       "placeholder": "Nota nova",
       "hold": "Manteniu premut <keys/> i parleu.",
@@ -182,14 +181,14 @@
       "doneHoldNext": "Ara, la manera sense mans.",
       "doneTap": "Xoqueu-la! Això era prémer una vegada.",
       "doneTapNext": "Ara proveu de mantenir-les premudes mentre parleu.",
-      "giveFive": "Ho heu aconseguit! Xoqueu-la",
-      "highFive": "Xoqueu-la",
       "nothingTyped": "Mmm, no ha arribat res.",
       "nothingTypedSub": "Feu clic primer a la nota i torneu-ho a provar.",
       "silent": "No he sentit res.",
       "silentSub": "Aquest micròfon no ha captat cap so. Proveu-ne un altre:",
       "noWords": "No he entès cap paraula.",
       "noWordsSub": "Torneu-ho a provar i digueu una frase sencera.",
+      "bothDone": "You got it! Both ways work.",
+      "bothDoneSub": "Hold for a quick note, tap to talk hands-free.",
       "finish": "Acaba",
       "skip": "Omet"
     },
@@ -207,9 +206,8 @@
     "done": {
       "title": "Tot a punt",
       "subMac": "El Local Voice ja és a la barra de menús. Manteniu premut o premeu <keys/> a qualsevol aplicació per parlar.",
-      "subTray": "El Local Voice ja és a la safata del sistema. Manteniu premut o premeu <keys/> a qualsevol aplicació per parlar.",
+      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
       "hint": "Podeu canviar-ho més tard a la configuració",
-      "highFiveLabel": "Xoqueu-la",
       "atLogin": "Inicia el Local Voice quan entri a la sessió",
       "finish": "Fet",
       "panel": {

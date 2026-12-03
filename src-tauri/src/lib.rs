@@ -22,6 +22,7 @@ mod managers;
 mod memory;
 mod notices;
 mod overlay;
+mod panel;
 mod paste_tx;
 pub mod portable;
 #[cfg(target_os = "linux")]
@@ -116,12 +117,16 @@ fn build_console_filter() -> env_filter::Filter {
 
 fn show_main_window(app: &AppHandle) {
     if let Some(main_window) = app.get_webview_window("main") {
+        // Local Voice: the main window is the panel above the tray icon.
+        panel::place(app, &main_window);
         if let Err(e) = main_window.unminimize() {
             log::error!("Failed to unminimize webview window: {}", e);
         }
         if let Err(e) = main_window.show() {
             log::error!("Failed to show webview window: {}", e);
         }
+        // Showing it on another monitor rescales it; place it again.
+        panel::shown(app, &main_window);
         if let Err(e) = main_window.set_focus() {
             log::error!("Failed to focus webview window: {}", e);
         }
@@ -280,19 +285,16 @@ fn initialize_core_logic(app_handle: &AppHandle) {
             .show_menu_on_left_click(false)
             .on_tray_icon_event(|tray, event| {
                 use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
-                let opens_window = matches!(
-                    event,
-                    TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } | TrayIconEvent::DoubleClick {
-                        button: MouseButton::Left,
-                        ..
-                    }
-                );
-                if opens_window {
-                    show_main_window(tray.app_handle());
+                // Local Voice: a click toggles the panel (a double click's
+                // second click is handled there too).
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    rect,
+                    ..
+                } = event
+                {
+                    panel::on_tray_click(tray.app_handle(), &rect, show_main_window);
                 }
             });
     }
@@ -305,6 +307,8 @@ fn initialize_core_logic(app_handle: &AppHandle) {
         .on_menu_event(|app, event| match event.id.as_ref() {
             "settings" => {
                 show_main_window(app);
+                // Local Voice: the panel opens on its settings page.
+                let _ = app.emit_to("main", "panel-open-settings", ());
             }
             "secure_input_warning" => {
                 // Full explanation lives in the settings-window banner
@@ -834,6 +838,7 @@ pub fn run(cli_args: CliArgs) {
             tts::read_aloud::stop_read_aloud,
             tts::read_aloud::start_voice_assets_download,
             selection::set_own_selection,
+            panel::hide_panel,
         ])
         .events(collect_events![
             managers::history::HistoryUpdatePayload,
@@ -1033,10 +1038,14 @@ pub fn run(cli_args: CliArgs) {
             let mut win_builder =
                 tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("/".into()))
                     .title("Local Voice")
-                    .inner_size(utils::MAIN_WINDOW_SIZE.0, utils::MAIN_WINDOW_SIZE.1)
-                    .min_inner_size(utils::MAIN_WINDOW_SIZE.0, utils::MAIN_WINDOW_SIZE.1)
-                    .resizable(true)
-                    .maximizable(true)
+                    // Local Voice: a frameless panel above the tray icon.
+                    .inner_size(panel::PANEL_SIZE.0, panel::PANEL_SIZE.1)
+                    .resizable(false)
+                    .maximizable(false)
+                    .minimizable(false)
+                    .decorations(false)
+                    .skip_taskbar(true)
+                    .always_on_top(true)
                     .visible(false);
 
             if let Some(data_dir) = portable::data_dir() {
@@ -1152,10 +1161,11 @@ pub fn run(cli_args: CliArgs) {
                 tray::set_tray_visibility(&app_handle, false);
             }
 
-            // Show main window only if not starting hidden.
-            // CLI --start-hidden flag overrides the setting.
+            // Local Voice: the panel opens by itself only at first run
+            // (unless --start-hidden); otherwise it waits for a tray click.
             // But if permission onboarding is required, always show the window.
-            let should_hide = settings.start_hidden || cli_args.start_hidden;
+            let should_hide = !panel::opens_at_start(settings.onboarding_completed)
+                || cli_args.start_hidden;
             let should_force_show = should_force_show_permissions_window(&app_handle);
 
             // If start_hidden but tray is disabled, we must show the window
@@ -1203,6 +1213,10 @@ pub fn run(cli_args: CliArgs) {
                     }
                     // No tray: keep the dock icon visible so the user can reopen
                 }
+            }
+            // Local Voice: the panel hides when it loses focus.
+            tauri::WindowEvent::Focused(false) if window.label() == "main" => {
+                panel::on_blur(window.app_handle());
             }
             tauri::WindowEvent::ThemeChanged(theme) => {
                 log::info!("Theme changed to: {:?}", theme);

@@ -13,6 +13,10 @@ import {
   type OSType,
 } from "@/lib/utils/keyboard";
 
+/** How many shortcut captures are running; Esc is theirs while any is. */
+let capturesRunning = 0;
+export const shortcutCaptureRunning = () => capturesRunning > 0;
+
 interface HandyKeysEvent {
   modifiers: string[];
   key: string | null;
@@ -42,6 +46,13 @@ export const useShortcutCapture = (
   const [partial, setPartial] = useState("");
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
+  useEffect(() => {
+    if (!capturing) return;
+    capturesRunning++;
+    return () => {
+      capturesRunning--;
+    };
+  }, [capturing]);
 
   // What the capture holds in the backend, released on end or unmount.
   const held = useRef<"handyKeys" | "bindings" | null>(null);
