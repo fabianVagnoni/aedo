@@ -5,8 +5,8 @@ means for Task 3 (prefer the discrete GPU) and Task 5 (live preview tail decode)
 refresh at most about 600 ms, and release to text at most 250 ms p50 for 5 to 10 s utterances.
 
 **Result: Auto picks the NVIDIA RTX 5070 Laptop GPU (`Vulkan1`), not the Radeon 860M. An 8 s utterance
-(`en_med`, 7.51 s) decodes in about 100 to 200 ms on the RTX in the least-loaded runs (median 193 ms and
-minimum 92 ms over 30 runs, 90th percentile about 700 ms; the machine was under other load throughout
+(`en_med`, 7.51 s) decodes in about 100 to 200 ms on the RTX in the least-loaded runs (pooled over all 30
+runs of the three passes: median 193 ms, minimum 92 ms, 90th percentile about 700 ms; the machine was under other load throughout
 and no idle-machine run exists). WER is 0.000 on all five fixtures on every device. The Radeon and the CPU were measured once
 per file on the same loaded machine; those single runs are in the same range as the noisy RTX passes (the
 Radeon was faster than one of the two RTX passes on `en_short`, `en_long` and `es_med` in the table below), so this data does not
@@ -140,8 +140,9 @@ run on the RTX (by key) in two separate processes. After one warm-up on the firs
 decodes prefixes of `en_long.wav` once each: 2, 5, 8, 11, 14, 17, 20 and 24.0 s in increasing order, the
 same eight lengths again in a fixed shuffled order (exact repeats of the identical prefixes), and eight
 lengths with a different exact size (the same lengths plus 37 ms, shuffled). The increasing pass is the
-first sight of each length, the shuffled pass repeats identical prefixes, and the offset pass is the
-first sight of lengths 37 ms away from the earlier ones. Decode time in ms (full output in `stt-results/vary-rtx-process1.txt` and
+first sight of each length except 2 s, which repeats the warm-up audio; the shuffled pass repeats the
+identical prefixes of the increasing pass; the offset pass uses different exact lengths (37 ms away
+from the earlier ones). Decode time in ms (full output in `stt-results/vary-rtx-process1.txt` and
 `vary-rtx-process2.txt`):
 
 | Audio (s; the last row is 24.0 s, not the clip's full 24.63 s) | Increasing, process 1 | Increasing, process 2 | Shuffled (repeat), 1 / 2 | Unseen length, 1 / 2 |
@@ -157,7 +158,7 @@ first sight of lengths 37 ms away from the earlier ones. Decode time in ms (full
 
 The warm-up decode (2 s) took 2458 ms in process 1 and 107 ms in process 2.
 
-**Answer (n = 2 processes): the firm result is a one-off cost on the first decode of a process, about
+**Answer (n = 2 processes): the result that is consistent in both processes is a one-off cost on the first decode of a process, about
 2.5 s in process 1 and 0.1 s in process 2. There is no consistent per-shape cost.** Process 2 shows none:
 its increasing pass (each length decoded for the first time) is within a few tens of ms of the repeat and
 the offset-length passes. Process 1 shows an unexplained bump of about 50 to 120 ms at 8 and 11 s on first
@@ -176,7 +177,7 @@ investigated further.
 
 Consequence for the app, with only 2 processes measured: warm the model up once after load (decode a
 short silent or speech clip when the model finishes loading), so the user's first dictation or the first
-preview tick does not pay up to about 2.5 s; that conclusion is firm. Length bucketing or padding looks
+preview tick does not pay up to about 2.5 s; that conclusion is consistent in both processes. Length bucketing or padding looks
 unnecessary, because process 2 shows no per-length cost and process 1's bump is at most about 120 ms, but
 that is a weaker conclusion: if Task 5 sees unexplained latency on the first tail of a new length,
 check it with more processes before adding bucketing.
@@ -203,7 +204,7 @@ ms in the `--vary` passes) and up to about 700 ms (90th percentile) under the he
 of slack on a typical run and none on a bad one. Budget the tail decode at **at most 200 ms typical,
 and skip or coalesce a preview tick when the previous one is still running** so a slow decode
 (under load, or a GPU shared with a game) never queues. Decode time grows with audio length at about 10
-ms per second, so a 25 s window (`en_long`) costs about 250 to 280 ms in the `--vary` passes, but its
+ms per second, so a 24 s window (`en_long` prefix) costs about 250 to 280 ms in the `--vary` passes, but its
 5-run medians in the table were 828 to 2501 ms under load; that leaves little room in a 600 ms
 refresh, so keep the preview tail at about 8 s or less. Warm the model up once after load (see
 "First-run cost"), because the first decode in a process took up to about 2.5 s. This bench decodes
@@ -214,13 +215,13 @@ lightly loaded, not shown under load, and not measured on an idle machine.** Dec
 (`es_med` 8.58 s: 151 ms and 363 ms in two passes). That leaves only about 50 to 150 ms for
 everything after the key release (final audio flush, VAD, cleanup, paste), so the target holds
 only if the preview has already decoded most of the utterance and the final pass is a short tail.
-A full decode at release is marginal. Under the load measured here the p50 across passes
+A full decode at release is marginal. Under the load present during the runs (not measured) the p50 across passes
 (193 ms for 7.5 s) is inside 250 ms on its own but leaves no margin for the rest of the pipeline.
 These numbers come from back-to-back decodes on a GPU with no other work from this app. The 5-run and
-20-run passes decode identical input repeatedly, and so do the increasing and shuffled `--vary` passes
-(they repeat identical prefixes; only the offset-length pass uses different exact lengths). They use the
-default run options, so
-treat this verdict as a plausibility check. It needs re-measuring end to end in Task 5 on an idle
+20-run passes decode identical input repeatedly, and so does the shuffled `--vary` pass (it repeats the
+identical prefixes of the increasing pass); only the increasing pass (first sight of each length except
+2 s) and the offset-length pass use lengths not decoded before in the process. They use the default run
+options, so treat this verdict as a plausibility check. It needs re-measuring end to end in Task 5 on an idle
 machine, through the app's real run options and its stream path.
 
 ## Limitations
