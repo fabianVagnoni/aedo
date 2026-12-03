@@ -542,8 +542,11 @@ fn show_overlay_state(app_handle: &AppHandle, state: &str) {
     if settings.overlay_style == OverlayStyle::None {
         return;
     }
-    OVERLAY_SESSION_SHOWING.store(is_dictation_state(state), Ordering::SeqCst);
-    OVERLAY_SESSION_LIVE.store(is_live_state(state), Ordering::SeqCst);
+    // Local Voice: read aloud's states leave the dictation flags alone.
+    if is_dictation_state(state) {
+        OVERLAY_SESSION_SHOWING.store(true, Ordering::SeqCst);
+        OVERLAY_SESSION_LIVE.store(is_live_state(state), Ordering::SeqCst);
+    }
 
     // The rest queries monitors and the cursor and mutates window geometry. On
     // Linux the monitor/cursor lookups hit GDK/Xlib on the process's shared X11
@@ -751,8 +754,6 @@ pub fn show_overlay_hint(app_handle: &AppHandle, hint: &'static str) {
     if !OVERLAY_ENABLED.load(Ordering::Relaxed) {
         return;
     }
-    OVERLAY_SESSION_SHOWING.store(false, Ordering::SeqCst);
-    OVERLAY_SESSION_LIVE.store(false, Ordering::SeqCst);
     let handle = app_handle.clone();
     // On the main thread for the same reason as show_overlay_state.
     let _ = app_handle.run_on_main_thread(move || {

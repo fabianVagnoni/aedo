@@ -159,6 +159,13 @@ pub fn cancel_target(recording: bool, reading: bool) -> CancelTarget {
     }
 }
 
+/// Whether a tap taken at `tap_epoch` may put its state on the overlay: not
+/// once a dictation or a cancel has come since (the epoch moved), and not
+/// over a dictation's overlay.
+fn may_show(tap_epoch: u64, epoch_now: u64, dictation_showing: bool) -> bool {
+    tap_epoch == epoch_now && !dictation_showing
+}
+
 /// Whether to start downloading the voice now.
 fn should_download(ready: bool, downloading: bool, since_failure: Option<Duration>) -> bool {
     !ready && !downloading && since_failure.is_none_or(|since| since >= DOWNLOAD_RETRY_AFTER)
@@ -340,7 +347,7 @@ fn handle_tap(app: &AppHandle, released_at: Instant) {
             if kind == HintKind::Downloading {
                 download_if_wanted(app);
             }
-            show_hint(app, kind);
+            show_if_ours(app, &state, epoch, |app| show_hint(app, kind));
         }
         ReadAloudStep::Start(text) => start(app, &state, text, released_at, epoch),
     }
@@ -361,16 +368,16 @@ fn start(app: &AppHandle, state: &TtsState, text: String, released_at: Instant, 
     }
     // A dictation or a cancel since the tap owns the overlay from then on.
     let still_ours = || state.epoch.load(Ordering::SeqCst) == epoch;
-    show_reading(app);
+    show_if_ours(app, state, epoch, show_reading);
     let engine = match state.engine(app) {
         Ok(engine) => engine,
         Err(e) => {
             warn!("[read-aloud] the engine did not load: {e}");
-            if still_ours() {
-                hide(app);
-                if let TtsError::Missing(_) = e {
-                    show_hint(app, HintKind::Downloading);
-                }
+            hide(app);
+            if let TtsError::Missing(_) = e {
+                show_if_ours(app, state, epoch, |app| {
+                    show_hint(app, HintKind::Downloading)
+                });
             }
             if let Some(code) = notice_for_engine(&e) {
                 raise(app, code, e.to_string());
@@ -382,9 +389,7 @@ fn start(app: &AppHandle, state: &TtsState, text: String, released_at: Instant, 
         Ok(sink) => sink,
         Err(e) => {
             warn!("[read-aloud] no audio output: {e}");
-            if still_ours() {
-                hide(app);
-            }
+            hide(app);
             raise(app, NoticeCode::ReadAloudNoOutput, e);
             return;
         }
@@ -400,6 +405,9 @@ fn start(app: &AppHandle, state: &TtsState, text: String, released_at: Instant, 
         let mut session = lock(&state.session);
         if !still_ours() {
             info!("[read-aloud] not started: a dictation or a cancel came first");
+            drop(session);
+            // Only if our state is still what the overlay shows.
+            hide(app);
             return;
         }
         let read = Arc::new(ReadAloud::start(
@@ -482,22 +490,29 @@ fn raise(app: &AppHandle, code: NoticeCode, detail: String) {
     );
 }
 
-/// Shows the reading state on the overlay.
-fn show_reading(app: &AppHandle) {
-    // A dictation still transcribing keeps the overlay; it would hide ours
-    // when it ends. The read plays all the same.
-    if crate::overlay::is_session_showing() {
-        debug!("[read-aloud] reading under a dictation's overlay");
-        return;
+/// Runs `show` if the tap taken at `epoch` may still use the overlay
+/// ([`may_show`]). Under the session lock, which [`stop_for_other`] bumps
+/// the epoch under: a dictation starting now stops the read first and
+/// queues its own overlay after ours, so it ends up on top.
+fn show_if_ours(app: &AppHandle, state: &TtsState, epoch: u64, show: impl FnOnce(&AppHandle)) {
+    let _session = lock(&state.session);
+    let now = state.epoch.load(Ordering::SeqCst);
+    // A dictation still transcribing keeps the overlay (it would hide ours
+    // when it ends); the read plays all the same.
+    if may_show(epoch, now, crate::overlay::is_session_showing()) {
+        show(app);
+    } else {
+        debug!("[read-aloud] the overlay belongs to a dictation; not shown");
     }
+}
+
+/// Shows the reading state on the overlay (through [`show_if_ours`]).
+fn show_reading(app: &AppHandle) {
     crate::overlay::show_reading_overlay(app);
 }
 
-/// Shows `kind` on the overlay for a moment.
+/// Shows `kind` on the overlay for a moment (through [`show_if_ours`]).
 fn show_hint(app: &AppHandle, kind: HintKind) {
-    if crate::overlay::is_session_showing() {
-        return;
-    }
     crate::overlay::show_overlay_hint(app, kind.as_str());
 }
 
@@ -608,6 +623,16 @@ async fn preload(app: &AppHandle) {
 mod tests {
     use super::*;
     use crate::notices::NoticeLevel;
+
+    #[test]
+    fn a_tap_overtaken_by_a_dictation_leaves_the_overlay_alone() {
+        assert!(may_show(3, 3, false));
+        // Ctrl+Win (or Esc) during the capture bumped the epoch.
+        assert!(!may_show(3, 4, false));
+        // A dictation's overlay is up (recording or transcribing).
+        assert!(!may_show(3, 3, true));
+        assert!(!may_show(3, 4, true));
+    }
 
     #[test]
     fn esc_while_reading_stops_only_the_read() {
