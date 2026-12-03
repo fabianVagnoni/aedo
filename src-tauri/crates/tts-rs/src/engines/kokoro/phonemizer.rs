@@ -1,23 +1,10 @@
-use std::borrow::Cow;
 use std::collections::HashMap;
-use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
 
 use super::model::KokoroError;
-
-/// Configuration for locating the espeak-ng binary and its data directory.
-///
-/// When paths are `None`, falls back to `"espeak-ng"` on PATH with its
-/// compiled-in default data directory.
-#[derive(Debug, Clone, Default)]
-pub struct EspeakConfig {
-    /// Path to the espeak-ng binary. Falls back to `"espeak-ng"` on PATH.
-    pub bin_path: Option<PathBuf>,
-    /// Path to the espeak-ng-data directory. When set, passed via `--path`.
-    pub data_path: Option<PathBuf>,
-}
 
 /// Map a voice name prefix to an espeak-ng language code.
 ///
@@ -39,60 +26,166 @@ pub fn voice_lang(voice: &str) -> &'static str {
     }
 }
 
+/// The espeak-ng executable, run as a separate process for every text.
+///
+/// espeak-ng is GPL-3.0, so it is never linked into the app: we only pipe
+/// text to `espeak-ng.exe --ipa` and read the phonemes back.
+///
+/// A fresh espeak-ng process spends about 30 ms loading its voice and
+/// dictionary before it reads any input. To keep that off the
+/// time-to-first-audio, one idle process per language waits on its stdin
+/// ([`Espeak::prepare`]); a text is written to it, and a replacement is
+/// started in the background.
+pub struct Espeak {
+    exe: PathBuf,
+    /// The directory that holds `espeak-ng-data`.
+    data_root: PathBuf,
+    spares: Arc<Mutex<HashMap<String, Child>>>,
+}
+
+impl Espeak {
+    pub fn new(exe: PathBuf, data_root: PathBuf) -> Self {
+        Self {
+            exe,
+            data_root,
+            spares: Arc::default(),
+        }
+    }
+
+    /// Starts an idle process for `lang` if none is waiting.
+    pub fn prepare(&self, lang: &str) {
+        let mut spares = self.spares.lock().unwrap_or_else(|e| e.into_inner());
+        let alive = spares
+            .get_mut(lang)
+            .is_some_and(|c| matches!(c.try_wait(), Ok(None)));
+        if !alive {
+            match spawn(&self.exe, &self.data_root, lang) {
+                Ok(child) => {
+                    if let Some(mut old) = spares.insert(lang.to_string(), child) {
+                        let _ = old.kill();
+                    }
+                }
+                Err(e) => log::warn!("could not start espeak-ng for {lang}: {e}"),
+            }
+        }
+    }
+
+    fn take_spare(&self, lang: &str) -> Option<Child> {
+        let mut spares = self.spares.lock().unwrap_or_else(|e| e.into_inner());
+        let mut child = spares.remove(lang)?;
+        matches!(child.try_wait(), Ok(None)).then_some(child)
+    }
+
+    /// Phonemizes `input` (segments separated by blank lines) and returns
+    /// espeak-ng's IPA output.
+    fn run(&self, input: &str, lang: &str) -> Result<String, KokoroError> {
+        let child = match self.take_spare(lang) {
+            Some(child) => child,
+            None => spawn(&self.exe, &self.data_root, lang).map_err(|e| {
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    KokoroError::EspeakNotFound
+                } else {
+                    KokoroError::Io(e)
+                }
+            })?,
+        };
+        // The replacement loads while this one works.
+        let (exe, root, spares, l) = (
+            self.exe.clone(),
+            self.data_root.clone(),
+            self.spares.clone(),
+            lang.to_string(),
+        );
+        std::thread::spawn(move || {
+            if let Ok(next) = spawn(&exe, &root, &l) {
+                let mut spares = spares.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(mut old) = spares.insert(l, next) {
+                    let _ = old.kill();
+                }
+            }
+        });
+        finish(child, input)
+    }
+}
+
+impl Drop for Espeak {
+    fn drop(&mut self) {
+        let mut spares = self.spares.lock().unwrap_or_else(|e| e.into_inner());
+        for (_, mut child) in spares.drain() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+/// An espeak-ng process for `lang` that waits for text on stdin.
+fn spawn(exe: &Path, data_root: &Path, lang: &str) -> std::io::Result<Child> {
+    let mut cmd = Command::new(exe);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    // espeak-ng keeps its data path in a fixed-size buffer, so run it from
+    // the data's parent and pass a short relative path.
+    cmd.current_dir(data_root)
+        .args(["--ipa", "-q", "--stdin", "--path=.", "-v", lang])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+}
+
+fn finish(mut child: Child, input: &str) -> Result<String, KokoroError> {
+    if let Some(mut stdin) = child.stdin.take() {
+        // espeak-ng reads stdin line by line; without a final newline the
+        // last word can be under-processed. Dropping stdin sends EOF.
+        let mut payload = input.to_string();
+        if !payload.ends_with('\n') {
+            payload.push('\n');
+        }
+        stdin
+            .write_all(payload.as_bytes())
+            .map_err(KokoroError::Io)?;
+    }
+    let output = child.wait_with_output().map_err(KokoroError::Io)?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(KokoroError::PhonemizerFailed(format!(
+            "espeak-ng exited with code {:?}: {stderr}",
+            output.status.code()
+        )));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
 /// Convert text to Kokoro phoneme token IDs via espeak-ng.
 ///
-/// # Arguments
-/// - `text`: The input text to phonemize
-/// - `lang`: espeak-ng language code (e.g. `"en-us"`, `"fr"`, `"ja"`, `"cmn"`)
-/// - `vocab`: Mapping from IPA characters to token IDs
-///
-/// # Returns
-/// A `Vec<i64>` of token IDs. Characters not in the vocab are silently dropped,
-/// matching the behavior of the Python reference implementation.
+/// Follows kokoro-onnx (the `phonemizer` package with
+/// `preserve_punctuation=True`): the text is split at punctuation, the
+/// pieces between are phonemized, and the punctuation is put back with a
+/// space after it. Characters outside the vocabulary are dropped, as the
+/// Python reference does.
 pub fn phonemize(
     text: &str,
     lang: &str,
     vocab: &HashMap<char, i64>,
-    espeak: &EspeakConfig,
+    espeak: &Espeak,
 ) -> Result<Vec<i64>, KokoroError> {
     let parts = split_text_parts(text);
-    if parts.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let text_segments: Vec<&str> = parts
+    let segments: Vec<&str> = parts
         .iter()
         .filter_map(|part| match part {
             TextPart::Text(segment) => Some(segment.as_str()),
             TextPart::Punct(_) => None,
         })
         .collect();
-
-    let segment_ids = if text_segments.is_empty() {
-        Vec::new()
-    } else {
-        phonemize_segments_batch(&text_segments, lang, vocab, espeak)?
-    };
-
-    let mut ids = Vec::new();
-    let mut segment_index = 0usize;
-    for part in parts {
-        match part {
-            TextPart::Text(_) => {
-                if let Some(chunk) = segment_ids.get(segment_index) {
-                    ids.extend_from_slice(chunk);
-                }
-                segment_index += 1;
-            }
-            TextPart::Punct(ch) => {
-                if let Some(&id) = vocab.get(&ch) {
-                    ids.push(id);
-                }
-            }
-        }
+    if segments.is_empty() {
+        return Ok(Vec::new());
     }
-
-    Ok(ids)
+    let phonemes = phonemize_segments(&segments, lang, espeak)?;
+    Ok(to_ids(&assemble(&parts, &phonemes), vocab))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,21 +224,26 @@ fn split_text_parts(text: &str) -> Vec<TextPart> {
 
 fn flush_text_part(parts: &mut Vec<TextPart>, current: &mut String) {
     let trimmed = current.trim();
-    if trimmed.is_empty() {
-        current.clear();
-        return;
+    if !trimmed.is_empty() {
+        parts.push(TextPart::Text(trimmed.to_string()));
     }
-    parts.push(TextPart::Text(trimmed.to_string()));
     current.clear();
 }
 
+/// The `phonemizer` package's default punctuation marks, plus line breaks
+/// (read as a full stop).
 fn map_boundary_punctuation(ch: char) -> Option<char> {
     match ch {
-        '.' | '!' | '?' | ',' | ';' | ':' | '—' | '…' | '"' | '(' | ')' | '\u{201c}'
-        | '\u{201d}' => Some(ch),
+        ';' | ':' | ',' | '.' | '!' | '?' | '¡' | '¿' | '—' | '…' | '"' | '«' | '»' | '“' | '”'
+        | '(' | ')' => Some(ch),
         '\n' | '\r' => Some('.'),
         _ => None,
     }
+}
+
+/// Marks that open a phrase: a space goes before them, none after.
+fn is_opening(ch: char) -> bool {
+    matches!(ch, '¡' | '¿' | '«' | '“' | '(')
 }
 
 fn is_numeric_connector_between_digits(text: &str, idx: usize, ch_len: usize, ch: char) -> bool {
@@ -162,196 +260,107 @@ fn is_numeric_connector_between_digits(text: &str, idx: usize, ch_len: usize, ch
     )
 }
 
-const ESPEAK_SEGMENT_SEPARATOR: &str = "\n\n";
-
-fn phonemize_segments_batch(
+/// Phonemizes each segment, in one espeak-ng run when it gives one line per
+/// segment (a blank line between segments ends a clause), else one run per
+/// segment.
+fn phonemize_segments(
     segments: &[&str],
     lang: &str,
-    vocab: &HashMap<char, i64>,
-    espeak: &EspeakConfig,
-) -> Result<Vec<Vec<i64>>, KokoroError> {
-    // espeak-ng joins consecutive stdin lines into one clause unless they are
-    // separated by a blank line, so blank lines give one output line per segment.
-    let batched_input = segments.join(ESPEAK_SEGMENT_SEPARATOR);
-    let output = run_espeak(&batched_input, lang, espeak)?;
-    let lines: Vec<&str> = output
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .collect();
-
-    // If the one-line-per-segment assumption breaks, fall back to per-segment invocation.
-    if lines.len() != segments.len() {
-        return segments
-            .iter()
-            .map(|segment| {
-                let output = run_espeak(segment, lang, espeak)?;
-                Ok(ipa_to_ids(&output, vocab))
-            })
-            .collect();
+    espeak: &Espeak,
+) -> Result<Vec<String>, KokoroError> {
+    let output = espeak.run(&segments.join("\n\n"), lang)?;
+    let lines: Vec<&str> = output.lines().filter(|l| !l.trim().is_empty()).collect();
+    if lines.len() == segments.len() {
+        return Ok(lines.iter().map(|l| clean_ipa(l)).collect());
     }
-
-    Ok(lines.iter().map(|line| ipa_to_ids(line, vocab)).collect())
+    segments
+        .iter()
+        .map(|segment| {
+            let output = espeak.run(segment, lang)?;
+            let joined: Vec<String> = output
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .map(clean_ipa)
+                .collect();
+            Ok(joined.join(" "))
+        })
+        .collect()
 }
 
-/// espeak-ng keeps its data path in a 160-byte buffer on macOS and Linux and
-/// silently falls back to its compiled-in default when the path is longer
-/// (e.g. macOS App Translocation paths). Run it from the data directory's
-/// parent and pass the short directory name instead.
-fn espeak_data_path_arg(data_path: &Path) -> (Option<&Path>, OsString) {
-    match (data_path.parent(), data_path.file_name()) {
-        (Some(parent), Some(name)) if !parent.as_os_str().is_empty() => {
-            (Some(parent), name.to_owned())
-        }
-        _ => (None, data_path.as_os_str().to_owned()),
-    }
-}
-
-fn run_espeak(input: &str, lang: &str, espeak: &EspeakConfig) -> Result<String, KokoroError> {
-    let bin = espeak
-        .bin_path
-        .as_deref()
-        .map(|p| p.as_os_str().to_owned())
-        .unwrap_or_else(|| std::ffi::OsString::from("espeak-ng"));
-    let mut cmd = Command::new(&bin);
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    cmd.args(["--ipa", "--stdin", "-q", "-v", lang]);
-    if let Some(data_path) = espeak.data_path.as_deref() {
-        let (dir, arg) = espeak_data_path_arg(data_path);
-        if let Some(dir) = dir {
-            cmd.current_dir(dir);
-        }
-        cmd.arg("--path").arg(arg);
-    }
-    // When using a bundled binary, shared libraries (libespeak-ng.so,
-    // libpcaudio.so) are placed next to the binary.  On Linux, the dynamic
-    // linker needs LD_LIBRARY_PATH to find them (RPATH may not be set).
-    #[cfg(target_os = "linux")]
-    if let Some(bin_dir) = espeak.bin_path.as_deref().and_then(|p| p.parent()) {
-        cmd.env("LD_LIBRARY_PATH", bin_dir);
-    }
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                KokoroError::EspeakNotFound
-            } else {
-                KokoroError::Io(e)
+/// Trims a line of espeak-ng output and removes its language-switch flags
+/// such as `(en)`, which would otherwise turn into the tokens for `(`, `e`,
+/// `n` and `)`.
+fn clean_ipa(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line.trim();
+    while let Some(open) = rest.find('(') {
+        let after = &rest[open + 1..];
+        match after.find(')') {
+            Some(close)
+                if close > 0
+                    && close <= 12
+                    && after[..close]
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c == '-') =>
+            {
+                out.push_str(&rest[..open]);
+                rest = &after[close + 1..];
             }
-        })?;
-
-    if let Some(mut stdin) = child.stdin.take() {
-        // espeak-ng treats stdin as line-oriented input. Without a final line terminator,
-        // the last token can be under-processed. Enforce a canonical, newline-terminated
-        // payload as part of this I/O contract.
-        let stdin_payload = canonicalize_espeak_stdin_payload(input);
-        stdin
-            .write_all(stdin_payload.as_bytes())
-            .map_err(KokoroError::Io)?;
-    }
-
-    let output = child.wait_with_output().map_err(KokoroError::Io)?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(KokoroError::PhonemizerFailed(format!(
-            "espeak-ng exited with code {:?}: {stderr}",
-            output.status.code()
-        )));
-    }
-
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-}
-
-fn canonicalize_espeak_stdin_payload(input: &str) -> Cow<'_, str> {
-    if input.ends_with('\n') {
-        Cow::Borrowed(input)
-    } else {
-        Cow::Owned(format!("{input}\n"))
-    }
-}
-
-fn ipa_to_ids(ipa: &str, vocab: &HashMap<char, i64>) -> Vec<i64> {
-    let mut ids = Vec::new();
-    for line in ipa.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        for ch in line.chars() {
-            if ch == '_' {
-                continue;
-            }
-            if let Some(&id) = vocab.get(&ch) {
-                ids.push(id);
+            _ => {
+                out.push_str(&rest[..=open]);
+                rest = after;
             }
         }
     }
-    ids
+    out.push_str(rest);
+    out.replace('_', "")
+}
+
+/// Puts the punctuation back between the phonemized segments, the way the
+/// `phonemizer` package does: no space before a closing mark, one after it,
+/// none after an opening mark.
+fn assemble(parts: &[TextPart], segments: &[String]) -> String {
+    let mut out = String::new();
+    let mut next = segments.iter();
+    let needs_space = |s: &str| {
+        s.chars()
+            .next_back()
+            .is_some_and(|c| c != ' ' && !is_opening(c))
+    };
+    for part in parts {
+        match part {
+            TextPart::Text(_) => {
+                let Some(phonemes) = next.next() else { break };
+                if phonemes.is_empty() {
+                    continue;
+                }
+                if needs_space(&out) {
+                    out.push(' ');
+                }
+                out.push_str(phonemes);
+            }
+            TextPart::Punct(ch) => {
+                if is_opening(*ch) && needs_space(&out) {
+                    out.push(' ');
+                }
+                out.push(*ch);
+            }
+        }
+    }
+    out.trim().to_string()
+}
+
+fn to_ids(phonemes: &str, vocab: &HashMap<char, i64>) -> Vec<i64> {
+    phonemes
+        .chars()
+        .filter_map(|c| vocab.get(&c).copied())
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        canonicalize_espeak_stdin_payload, espeak_data_path_arg, ipa_to_ids, phonemize,
-        phonemize_segments_batch, run_espeak, split_text_parts, EspeakConfig, TextPart,
-        ESPEAK_SEGMENT_SEPARATOR,
-    };
+    use super::*;
     use crate::engines::kokoro::vocab::hardcoded_vocab;
-    use std::process::Command;
-
-    fn espeak_available() -> bool {
-        Command::new("espeak-ng").arg("--version").output().is_ok()
-    }
-
-    #[test]
-    fn passes_long_espeak_data_paths_relative_to_their_parent() {
-        let long = std::path::PathBuf::from(format!(
-            "/private/var/folders/{}/AppTranslocation/Parrot.app/Contents/Resources/resources/espeak-ng-data",
-            "x".repeat(120)
-        ));
-        let (dir, arg) = espeak_data_path_arg(&long);
-        assert_eq!(dir, long.parent());
-        assert_eq!(arg, "espeak-ng-data");
-
-        let (dir, arg) = espeak_data_path_arg(std::path::Path::new("espeak-ng-data"));
-        assert_eq!((dir, arg.to_str()), (None, Some("espeak-ng-data")));
-    }
-
-    #[test]
-    fn uses_bundled_data_from_a_path_longer_than_espeak_allows() {
-        if !espeak_available() {
-            return;
-        }
-        let bundled = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../resources/espeak-ng-data")
-            .canonicalize()
-            .unwrap();
-        let long_dir = std::env::temp_dir()
-            .join("x".repeat(80))
-            .join("y".repeat(80));
-        std::fs::create_dir_all(&long_dir).unwrap();
-        let data = long_dir.join("espeak-ng-data");
-        let _ = std::fs::remove_file(&data);
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&bundled, &data).unwrap();
-        #[cfg(not(unix))]
-        return;
-        assert!(data.as_os_str().len() > 160);
-        let espeak = EspeakConfig {
-            bin_path: None,
-            data_path: Some(data),
-        };
-        let ipa = run_espeak("hello", "en-us", &espeak).unwrap();
-        assert!(ipa.contains("həl"), "{ipa}");
-    }
 
     #[test]
     fn splits_text_and_punctuation_parts() {
@@ -382,112 +391,39 @@ mod tests {
     }
 
     #[test]
-    fn still_splits_comma_when_not_between_digits() {
-        let parts = split_text_parts("Value 2, next");
+    fn puts_punctuation_back_like_phonemizer() {
+        let parts = split_text_parts("Hola, ¿cómo estás?");
+        let segs = vec!["ˈola".to_string(), "kˈomo estˈas".to_string()];
+        assert_eq!(assemble(&parts, &segs), "ˈola, ¿kˈomo estˈas?");
+
+        let parts = split_text_parts("you selected, read aloud.");
+        let segs = vec!["juː sᵻlˈɛktᵻd".to_string(), "ɹˈiːd ɐlˈaʊd".to_string()];
+        assert_eq!(assemble(&parts, &segs), "juː sᵻlˈɛktᵻd, ɹˈiːd ɐlˈaʊd.");
+    }
+
+    #[test]
+    fn removes_language_switch_flags_but_keeps_real_parentheses() {
+        assert_eq!(clean_ipa(" (en)wˈʌn(es) dˈos "), "wˈʌn dˈos");
+        assert_eq!(clean_ipa("a (ˈbe) c"), "a (ˈbe) c");
+        assert_eq!(clean_ipa("h_ə_l"), "həl");
+    }
+
+    /// The token ids kokoro-onnx 0.6.1 produced for the benchmark's 12-word
+    /// English sentence (docs/benchmarks/tts.md), from its phoneme string.
+    #[test]
+    fn maps_phonemes_to_the_reference_tokens() {
+        let ids = to_ids(
+            "hˈɪɹ ɪz ðə fˈɜːst sˈɛntəns ʌvðɪ ˈɑːɹɾɪkəl juː sᵻlˈɛktᵻd, ɹˈiːd ɐlˈaʊd.",
+            &hardcoded_vocab(),
+        );
         assert_eq!(
-            parts,
-            vec![
-                TextPart::Text("Value 2".to_string()),
-                TextPart::Punct(','),
-                TextPart::Text("next".to_string()),
+            ids,
+            [
+                50, 156, 102, 123, 16, 102, 68, 16, 81, 83, 16, 48, 156, 87, 158, 61, 62, 16, 61,
+                156, 86, 56, 62, 83, 56, 61, 16, 138, 64, 81, 102, 16, 156, 69, 158, 123, 125, 102,
+                53, 83, 54, 16, 52, 63, 158, 16, 61, 177, 54, 156, 86, 53, 62, 177, 46, 3, 16, 123,
+                156, 51, 158, 46, 16, 70, 54, 156, 43, 135, 46, 4
             ]
         );
-    }
-
-    #[test]
-    fn appends_trailing_newline_for_espeak_stdin() {
-        assert_eq!(canonicalize_espeak_stdin_payload("America"), "America\n");
-    }
-
-    #[test]
-    fn keeps_single_trailing_newline_for_espeak_stdin() {
-        assert_eq!(canonicalize_espeak_stdin_payload("America\n"), "America\n");
-    }
-
-    #[test]
-    fn espeak_output_is_stable_with_or_without_trailing_newline() {
-        if !espeak_available() {
-            return;
-        }
-
-        let cfg = EspeakConfig::default();
-        let without_newline = run_espeak("America", "en-us", &cfg).expect("espeak should succeed");
-        let with_newline = run_espeak("America\n", "en-us", &cfg).expect("espeak should succeed");
-        assert_eq!(
-            without_newline.trim(),
-            with_newline.trim(),
-            "stdin canonicalization must prevent final-token truncation"
-        );
-    }
-
-    #[test]
-    fn phonemize_keeps_terminal_schwa_for_america() {
-        if !espeak_available() {
-            return;
-        }
-
-        let vocab = hardcoded_vocab();
-        let cfg = EspeakConfig::default();
-        let ids = phonemize("America", "en-us", &vocab, &cfg).expect("phonemize should succeed");
-        let schwa_id = *vocab
-            .get(&'ə')
-            .expect("hardcoded vocab should include schwa");
-        assert_eq!(
-            ids.last(),
-            Some(&schwa_id),
-            "terminal schwa should be preserved for 'America'"
-        );
-    }
-
-    const MULTI_SEGMENT_SEGMENTS: [&str; 5] = [
-        "Parrot multi paragraph test",
-        "The first paragraph is short",
-        "but it has commas",
-        "and a question",
-        "It also ends with a period",
-    ];
-
-    #[test]
-    fn batched_espeak_emits_one_line_per_segment() {
-        if !espeak_available() {
-            return;
-        }
-
-        let cfg = EspeakConfig::default();
-        let output = run_espeak(
-            &MULTI_SEGMENT_SEGMENTS.join(ESPEAK_SEGMENT_SEPARATOR),
-            "en-us",
-            &cfg,
-        )
-        .expect("espeak should succeed");
-        let lines = output
-            .lines()
-            .filter(|line| !line.trim().is_empty())
-            .count();
-        assert_eq!(
-            lines,
-            MULTI_SEGMENT_SEGMENTS.len(),
-            "a single espeak-ng call must phonemize every segment (no per-segment fallback)"
-        );
-    }
-
-    #[test]
-    fn batched_phonemization_matches_per_segment_phonemization() {
-        if !espeak_available() {
-            return;
-        }
-
-        let vocab = hardcoded_vocab();
-        let cfg = EspeakConfig::default();
-        let batched = phonemize_segments_batch(&MULTI_SEGMENT_SEGMENTS, "en-us", &vocab, &cfg)
-            .expect("batched phonemize should succeed");
-        let individual: Vec<Vec<i64>> = MULTI_SEGMENT_SEGMENTS
-            .iter()
-            .map(|segment| {
-                let output = run_espeak(segment, "en-us", &cfg).expect("espeak should succeed");
-                ipa_to_ids(&output, &vocab)
-            })
-            .collect();
-        assert_eq!(batched, individual);
     }
 }

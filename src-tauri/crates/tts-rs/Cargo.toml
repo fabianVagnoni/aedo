@@ -2,24 +2,30 @@
 name = "tts-rs"
 version = "2026.2.3"
 edition = "2021"
-description = "A Rust library for text-to-speech synthesis using the Kokoro engine"
+description = "Kokoro text-to-speech for Local Voice (vendored from Parrot's tts-rs)"
 license = "MIT"
-repository = "https://github.com/rishiskhare/tts-rs"
+publish = false
 
 [features]
 default = []
 
 # TTS engines
-kokoro = ["dep:ort", "dep:ndarray", "dep:zip"]
+kokoro = ["dep:ort", "dep:zip"]
 
 [dependencies]
-# Always required
-hound = "3.5.1"
-serde_json = "1.0"
 log = "0.4.28"
 thiserror = "2.0.16"
 
-# Kokoro (ONNX-based)
-ort = { version = "2.0.0-rc.10", optional = true }
-ndarray = { version = "0.17", optional = true }
-zip = { version = "2", optional = true, default-features = false, features = ["deflate"] }
+# Kokoro (ONNX-based). ONNX Runtime itself is not linked: `load-dynamic`
+# opens the onnxruntime.dll that Local Voice downloads (Microsoft's build
+# with the WebGPU execution provider), so the installer carries none of it.
+# api-22 asks the runtime for its 1.22 C API, which the downloaded 1.27 provides.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = [
+  "std",
+  "load-dynamic",
+  "webgpu",
+  "api-22",
+], optional = true }
+# The version Local Voice already uses. voices-v1.0.bin is an uncompressed
+# (stored) .npz, so no decompressor is needed.
+zip = { version = "4.6.1", optional = true, default-features = false }

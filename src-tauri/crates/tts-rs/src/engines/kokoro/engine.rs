@@ -1,169 +1,64 @@
-use std::path::{Path, PathBuf};
+use super::model::{Device, KokoroError, KokoroFiles, KokoroModel, LoadOptions};
+use super::phonemizer::{voice_lang, Espeak};
 
-use crate::{SynthesisEngine, SynthesisResult};
-
-use super::model::{KokoroError, KokoroModel, SAMPLE_RATE};
-use super::phonemizer::EspeakConfig;
-
-/// Parameters for configuring Kokoro model loading.
-#[derive(Debug, Clone, Default)]
-pub struct KokoroModelParams {
-    /// Number of CPU threads to use for inference.
-    /// `None` uses the ORT default (typically all available cores).
-    pub num_threads: Option<usize>,
-    /// Path for caching the Level3-optimized ONNX graph.
-    ///
-    /// - First load: ORT runs Level3 optimization and serialises the result here.
-    /// - Subsequent loads: the pre-built graph is loaded at `Disable` optimization,
-    ///   skipping the expensive 5–10 s re-optimization step entirely.
-    ///
-    /// Always write to a writable location (e.g. app data dir); bundled resource
-    /// directories may be read-only.
-    pub optimized_model_cache_path: Option<PathBuf>,
-}
-
-/// Parameters for configuring a Kokoro synthesis request.
-#[derive(Debug, Clone)]
-pub struct KokoroInferenceParams {
-    /// Voice name (e.g. `"af_heart"`, `"bf_emma"`, `"jf_alpha"`).
-    pub voice: String,
-    /// Speech speed multiplier. Range: 0.5–2.0, default 1.0.
-    pub speed: f32,
-    /// Override the style vector index. `None` = auto (uses phoneme token count).
-    pub style_index: Option<usize>,
-}
-
-impl Default for KokoroInferenceParams {
-    fn default() -> Self {
-        Self {
-            voice: "af_heart".to_string(),
-            speed: 1.0,
-            style_index: None,
-        }
-    }
-}
-
-/// Kokoro text-to-speech engine.
-///
-/// Uses the Kokoro-82M ONNX model for high-quality, fast TTS with support
-/// for 9 languages. Requires espeak-ng for phonemization.
-///
-/// # Quick Start
+/// Kokoro text-to-speech engine: the ONNX session, the voices and the
+/// espeak-ng phonemizer, loaded once and kept warm.
 ///
 /// ```rust,no_run
-/// use tts_rs::{SynthesisEngine, engines::kokoro::KokoroEngine};
-/// use std::path::PathBuf;
+/// use tts_rs::engines::kokoro::{KokoroEngine, KokoroFiles, LoadOptions};
+/// # fn files() -> KokoroFiles { unimplemented!() }
 ///
-/// // Uses system espeak-ng from PATH
-/// let mut engine = KokoroEngine::new();
-/// engine.load_model(&PathBuf::from("models/kokoro"))?;
-/// let result = engine.synthesize("Hello, world!", None)?;
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
-///
-/// # Bundled espeak-ng
-///
-/// ```rust,no_run
-/// use tts_rs::engines::kokoro::KokoroEngine;
-/// use std::path::PathBuf;
-///
-/// // Point to a bundled espeak-ng binary and data directory
-/// let engine = KokoroEngine::with_espeak(
-///     Some(PathBuf::from("/app/resources/espeak-ng/espeak-ng")),
-///     Some(PathBuf::from("/app/resources/espeak-ng-data")),
-/// );
-/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// let mut engine = KokoroEngine::load(&files(), &LoadOptions::default())?;
+/// let samples = engine.synthesize("Hello, world!", "af_heart", 1.0)?; // mono, 24 kHz
+/// # Ok::<(), tts_rs::engines::kokoro::KokoroError>(())
 /// ```
 pub struct KokoroEngine {
-    model: Option<KokoroModel>,
-    model_path: Option<PathBuf>,
-    espeak: EspeakConfig,
-}
-
-impl Default for KokoroEngine {
-    fn default() -> Self {
-        Self::new()
-    }
+    model: KokoroModel,
+    espeak: Espeak,
 }
 
 impl KokoroEngine {
-    /// Create a new engine that uses `espeak-ng` from PATH.
-    pub fn new() -> Self {
-        Self {
-            model: None,
-            model_path: None,
-            espeak: EspeakConfig::default(),
+    /// Loads the model and readies an espeak-ng process for American
+    /// English and Spanish.
+    pub fn load(files: &KokoroFiles, options: &LoadOptions) -> Result<Self, KokoroError> {
+        let espeak = Espeak::new(files.espeak.clone(), files.espeak_data_root.clone());
+        for lang in ["en-us", "es"] {
+            espeak.prepare(lang);
         }
+        let model = KokoroModel::load(files, options)?;
+        Ok(Self { model, espeak })
     }
 
-    /// Create a new engine with explicit espeak-ng binary and data paths.
-    ///
-    /// Use this when bundling espeak-ng with your application. Either path
-    /// can be `None` to fall back to the system default.
-    pub fn with_espeak(bin_path: Option<PathBuf>, data_path: Option<PathBuf>) -> Self {
-        Self {
-            model: None,
-            model_path: None,
-            espeak: EspeakConfig {
-                bin_path,
-                data_path,
-            },
-        }
+    /// Where the model runs.
+    pub fn device(&self) -> Device {
+        self.model.device()
     }
 
-    /// List all available voice names (requires model to be loaded).
-    pub fn list_voices(&self) -> Vec<&str> {
-        self.model
-            .as_ref()
-            .map(|m| m.list_voices())
-            .unwrap_or_default()
-    }
-}
-
-impl Drop for KokoroEngine {
-    fn drop(&mut self) {
-        self.unload_model();
-    }
-}
-
-impl SynthesisEngine for KokoroEngine {
-    type SynthesisParams = KokoroInferenceParams;
-    type ModelParams = KokoroModelParams;
-
-    fn load_model_with_params(
+    /// Synthesizes `text` with `voice` (e.g. `af_heart`, `ef_dora`) at
+    /// `speed` (1.0 is normal). Returns mono samples at
+    /// [`super::model::SAMPLE_RATE`].
+    pub fn synthesize(
         &mut self,
-        model_path: &Path,
-        params: Self::ModelParams,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let model = KokoroModel::load(
-            model_path,
-            params.num_threads,
-            params.optimized_model_cache_path.as_deref(),
-        )?;
-        self.model = Some(model);
-        self.model_path = Some(model_path.to_path_buf());
+        text: &str,
+        voice: &str,
+        speed: f32,
+    ) -> Result<Vec<f32>, KokoroError> {
+        self.model.synthesize_text(text, voice, speed, &self.espeak)
+    }
+
+    /// Runs one short synthesis per voice so the first real request does not
+    /// pay for shader compilation (GPU) or the first-run setup (CPU), and
+    /// keeps an espeak-ng process ready for each voice's language.
+    pub fn warm_up(&mut self, voices: &[&str]) -> Result<(), KokoroError> {
+        for voice in voices {
+            self.espeak.prepare(voice_lang(voice));
+            self.synthesize("Ready.", voice, 1.0)?;
+        }
         Ok(())
     }
 
-    fn unload_model(&mut self) {
-        self.model = None;
-        self.model_path = None;
-    }
-
-    fn synthesize(
-        &mut self,
-        text: &str,
-        params: Option<Self::SynthesisParams>,
-    ) -> Result<SynthesisResult, Box<dyn std::error::Error>> {
-        let model = self.model.as_mut().ok_or(KokoroError::ModelNotLoaded)?;
-
-        let p = params.unwrap_or_default();
-        let samples =
-            model.synthesize_text(text, &p.voice, p.speed, p.style_index, &self.espeak)?;
-
-        Ok(SynthesisResult {
-            samples,
-            sample_rate: SAMPLE_RATE,
-        })
+    /// List all available voice names.
+    pub fn list_voices(&self) -> Vec<&str> {
+        self.model.list_voices()
     }
 }

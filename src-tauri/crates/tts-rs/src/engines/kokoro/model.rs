@@ -1,14 +1,15 @@
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
-use ndarray::Array2;
-use ort::execution_providers::CPUExecutionProvider;
-use ort::inputs;
-use ort::session::builder::GraphOptimizationLevel;
+use ort::environment::Environment;
+use ort::ep;
+use ort::session::builder::{GraphOptimizationLevel, SessionBuilder};
 use ort::session::Session;
 use ort::value::TensorRef;
 
-use super::phonemizer::{phonemize, voice_lang, EspeakConfig};
+use super::onnx_patch;
+use super::phonemizer::{phonemize, voice_lang, Espeak};
 use super::voices::VoiceStore;
 
 /// Maximum number of phoneme tokens per chunk (before padding).
@@ -27,14 +28,11 @@ const CHUNK_CROSSFADE_SAMPLES: usize = 240; // 10ms @ 24kHz
 pub enum KokoroError {
     #[error("ONNX runtime error: {0}")]
     Ort(#[from] ort::Error),
+    #[error("could not load ONNX Runtime: {0}")]
+    Runtime(String),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
-    #[error("Array shape error: {0}")]
-    Shape(#[from] ndarray::ShapeError),
-    #[error(
-        "espeak-ng not found. Install: Linux: `sudo apt-get install espeak-ng`, \
-         macOS: `brew install espeak-ng`, Windows: https://espeak-ng.org/download"
-    )]
+    #[error("espeak-ng was not found")]
     EspeakNotFound,
     #[error("Phonemization failed: {0}")]
     PhonemizerFailed(String),
@@ -42,80 +40,128 @@ pub enum KokoroError {
     VoiceNotFound(String),
     #[error("Model not loaded. Call load_model() first.")]
     ModelNotLoaded,
-    #[error("Invalid config.json: {0}")]
-    Config(String),
     #[error("Failed to parse voice file: {0}")]
     VoiceParse(String),
+}
+
+impl From<ort::Error<SessionBuilder>> for KokoroError {
+    fn from(e: ort::Error<SessionBuilder>) -> Self {
+        Self::Ort(e.into())
+    }
+}
+
+/// Where the model runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Device {
+    /// ONNX Runtime's WebGPU execution provider (Direct3D 12 on Windows), on
+    /// the adapter Dawn picks as high-performance: the discrete GPU on a
+    /// laptop with two.
+    Gpu,
+    /// ONNX Runtime's CPU execution provider.
+    Cpu,
+}
+
+/// The files a Kokoro engine needs.
+#[derive(Debug, Clone)]
+pub struct KokoroFiles {
+    /// `onnxruntime.dll` of an ONNX Runtime build with the WebGPU execution
+    /// provider, with `dxcompiler.dll` and `dxil.dll` beside it.
+    pub runtime: PathBuf,
+    /// `kokoro-v1.0.onnx` (the graph is rewritten in memory at load).
+    pub model: PathBuf,
+    /// `voices-v1.0.bin`, the voices as a numpy `.npz`.
+    pub voices: PathBuf,
+    /// `espeak-ng.exe`.
+    pub espeak: PathBuf,
+    /// The directory that holds `espeak-ng-data`.
+    pub espeak_data_root: PathBuf,
+}
+
+/// How to load the model.
+#[derive(Debug, Clone)]
+pub struct LoadOptions {
+    /// Try the GPU first, and fall back to the CPU if it can't be used.
+    pub prefer_gpu: bool,
+    /// Intra-op threads for the CPU execution provider; 0 is ONNX Runtime's
+    /// default (one per physical core).
+    pub cpu_threads: usize,
+}
+
+impl Default for LoadOptions {
+    fn default() -> Self {
+        Self {
+            prefer_gpu: true,
+            cpu_threads: 4,
+        }
+    }
+}
+
+/// ONNX Runtime is loaded once per process; later calls reuse it whatever
+/// path they pass.
+fn environment(runtime: &Path) -> Result<&'static Environment, KokoroError> {
+    static ENV: OnceLock<Result<Environment, String>> = OnceLock::new();
+    ENV.get_or_init(|| {
+        let builder = ort::init_from(runtime).map_err(|e| format!("{}: {e}", runtime.display()))?;
+        builder
+            .with_name("local-voice-tts")
+            .build()
+            .map_err(|e| e.to_string())
+    })
+    .as_ref()
+    .map_err(|e| KokoroError::Runtime(e.clone()))
 }
 
 /// Internal Kokoro ONNX model state.
 pub struct KokoroModel {
     session: Session,
+    device: Device,
     voice_store: VoiceStore,
     vocab: HashMap<char, i64>,
-    /// Detected input name: "input_ids" or "tokens"
-    tokens_input_name: String,
-    /// True if the speed input expects int32, false for float32
-    speed_is_int32: bool,
 }
 
 impl KokoroModel {
-    /// Load the Kokoro model from a directory.
-    ///
-    /// The directory must contain:
-    /// - An `.onnx` file (preferably `kokoro-quant-convinteger.onnx`)
-    /// - A `voices-v1.0.bin` voice archive
-    /// - Optionally a `config.json` for vocabulary (falls back to hardcoded)
-    pub fn load(
-        model_dir: &Path,
-        num_threads: Option<usize>,
-        optimized_cache_path: Option<&Path>,
-    ) -> Result<Self, KokoroError> {
-        let onnx_path = find_onnx_file(model_dir)?;
-        log::info!("Loading Kokoro model from {}", onnx_path.display());
-
-        let session = init_session(&onnx_path, num_threads, optimized_cache_path)?;
-
-        // Detect input names at load time
-        let tokens_input_name = detect_tokens_input(&session);
-        let speed_is_int32 = detect_speed_type(&session);
-
-        log::info!(
-            "Detected: tokens_input='{}', speed_is_int32={}",
-            tokens_input_name,
-            speed_is_int32
-        );
-
-        // Load voices
-        let voices_path = model_dir.join("voices-v1.0.bin");
-        if !voices_path.exists() {
-            return Err(KokoroError::Io(std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                format!(
-                    "Voice file not found at {}. Download it from the Kokoro model repository.",
-                    voices_path.display()
-                ),
-            )));
-        }
-        let voice_store = VoiceStore::load(&voices_path)?;
-
-        // Load vocabulary
-        let config_path = model_dir.join("config.json");
-        let vocab = if config_path.exists() {
-            log::info!("Loading vocab from config.json");
-            super::vocab::load_vocab(&config_path)?
-        } else {
-            log::warn!("config.json not found, using hardcoded vocab");
-            super::vocab::hardcoded_vocab()
+    pub fn load(files: &KokoroFiles, options: &LoadOptions) -> Result<Self, KokoroError> {
+        let env = environment(&files.runtime)?;
+        log::info!("Loading Kokoro model from {}", files.model.display());
+        let original = std::fs::read(&files.model)?;
+        let graph = match onnx_patch::patch_stft(&original) {
+            Ok(patched) => patched,
+            Err(e) => {
+                log::warn!("{e}; keeping the original graph");
+                original
+            }
         };
+
+        let gpu = if options.prefer_gpu {
+            match build_session(env, &graph, Device::Gpu, options.cpu_threads) {
+                Ok(session) => Some(session),
+                Err(e) => {
+                    log::warn!("Kokoro on the GPU failed ({e}); using the CPU");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let (session, device) = match gpu {
+            Some(session) => (session, Device::Gpu),
+            None => (
+                build_session(env, &graph, Device::Cpu, options.cpu_threads)?,
+                Device::Cpu,
+            ),
+        };
+        log::info!("Kokoro runs on {device:?}");
 
         Ok(Self {
             session,
-            voice_store,
-            vocab,
-            tokens_input_name,
-            speed_is_int32,
+            device,
+            voice_store: VoiceStore::load(&files.voices)?,
+            vocab: super::vocab::hardcoded_vocab(),
         })
+    }
+
+    pub fn device(&self) -> Device {
+        self.device
     }
 
     /// Synthesize audio from text using the given voice and speed.
@@ -124,20 +170,21 @@ impl KokoroModel {
         text: &str,
         voice_name: &str,
         speed: f32,
-        style_idx_override: Option<usize>,
-        espeak: &EspeakConfig,
+        espeak: &Espeak,
     ) -> Result<Vec<f32>, KokoroError> {
-        let lang = voice_lang(voice_name);
-        let ids = phonemize(text, lang, &self.vocab, espeak)?;
+        // Check the voice before spending time on phonemes.
+        self.voice_store.get_style(voice_name, 0)?;
+        let ids = phonemize(text, voice_lang(voice_name), &self.vocab, espeak)?;
 
         if ids.is_empty() {
             log::warn!("No phoneme tokens produced for text: {text:?}");
             return Ok(vec![]);
         }
 
-        // Split into chunks if needed. Keep a stable style index so adjacent chunks
-        // don't change style/prosody based on chunk length.
-        let style_idx = style_idx_override.unwrap_or(ids.len());
+        // Kokoro's style vector depends on the phoneme count; the reference
+        // pipeline uses row `len - 1`. Keep it stable across the chunks of
+        // one long text.
+        let style_idx = ids.len() - 1;
         let estimated_samples = ids.len() * 300;
         let chunks = if ids.len() > MAX_PHONEME_LEN {
             log::debug!(
@@ -151,9 +198,8 @@ impl KokoroModel {
         };
 
         let mut combined = Vec::with_capacity(estimated_samples);
-
+        let style = self.voice_store.get_style(voice_name, style_idx)?;
         for chunk_ids in chunks.iter() {
-            let style = self.voice_store.get_style(voice_name, style_idx)?;
             let audio = self.synthesize_chunk(chunk_ids, &style, speed)?;
             if audio.is_empty() {
                 continue;
@@ -176,43 +222,19 @@ impl KokoroModel {
         style: &[f32; STYLE_DIM],
         speed: f32,
     ) -> Result<Vec<f32>, KokoroError> {
-        let seq_len = tokens.len() + 2; // +2 for padding tokens
+        // [[0, t1..tN, 0]]
+        let mut padded = Vec::with_capacity(tokens.len() + 2);
+        padded.push(0i64);
+        padded.extend_from_slice(tokens);
+        padded.push(0);
 
-        // Build tokens tensor: [[0, t1..tN, 0]]
-        let mut padded = vec![0i64; seq_len];
-        padded[1..seq_len - 1].copy_from_slice(tokens);
-        let tokens_arr = Array2::from_shape_vec((1, seq_len), padded)?;
-
-        // Build style tensor: [[s0..s255]] — use a view to avoid copying the 256-float array
-        let style_view = ndarray::ArrayView2::from_shape((1, STYLE_DIM), style.as_slice())?;
-
-        // Run session
-        let output = if self.speed_is_int32 {
-            let speed_arr = ndarray::arr1(&[speed as i32]);
-            let inputs = inputs![
-                self.tokens_input_name.as_str() => TensorRef::from_array_view(tokens_arr.view())?,
-                "style" => TensorRef::from_array_view(style_view)?,
-                "speed" => TensorRef::from_array_view(speed_arr.view())?,
-            ];
-            self.session.run(inputs)?
-        } else {
-            let speed_arr = ndarray::arr1(&[speed]);
-            let inputs = inputs![
-                self.tokens_input_name.as_str() => TensorRef::from_array_view(tokens_arr.view())?,
-                "style" => TensorRef::from_array_view(style_view)?,
-                "speed" => TensorRef::from_array_view(speed_arr.view())?,
-            ];
-            self.session.run(inputs)?
-        };
-
-        // Extract first output as waveform
-        let first_output = output
-            .iter()
-            .next()
-            .ok_or_else(|| KokoroError::Ort(ort::Error::new("No output from model")))?;
-        let waveform = first_output.1.try_extract_array::<f32>()?;
-
-        Ok(waveform.as_slice().unwrap_or(&[]).to_vec())
+        let output = self.session.run(ort::inputs![
+            "tokens" => TensorRef::from_array_view(([1usize, padded.len()], &padded[..]))?,
+            "style" => TensorRef::from_array_view(([1usize, STYLE_DIM], &style[..]))?,
+            "speed" => TensorRef::from_array_view(([1usize], &[speed][..]))?,
+        ])?;
+        let (_, waveform) = output[0].try_extract_tensor::<f32>()?;
+        Ok(waveform.to_vec())
     }
 
     /// List all available voice names.
@@ -221,119 +243,25 @@ impl KokoroModel {
     }
 }
 
-/// Find the ONNX model file in the given directory.
-///
-/// Prefers `kokoro-quant-convinteger.onnx`, then falls back to the first `.onnx` file found.
-fn find_onnx_file(model_dir: &Path) -> Result<std::path::PathBuf, KokoroError> {
-    let preferred = model_dir.join("kokoro-quant-convinteger.onnx");
-    if preferred.exists() {
-        return Ok(preferred);
-    }
-
-    // Scan for any .onnx file
-    for entry in std::fs::read_dir(model_dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        let is_graph_cache = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.ends_with("-optimized.onnx"));
-        if path.extension().and_then(|e| e.to_str()) == Some("onnx") && !is_graph_cache {
-            log::info!("Using ONNX file: {}", path.display());
-            return Ok(path);
-        }
-    }
-
-    Err(KokoroError::Io(std::io::Error::new(
-        std::io::ErrorKind::NotFound,
-        format!("No .onnx file found in {}", model_dir.display()),
-    )))
-}
-
-/// Initialize an ONNX session with optional on-disk graph caching.
-///
-/// The first time a model is loaded, ORT runs Level3 graph optimization (5–10 s)
-/// and serialises the result to `optimized_cache_path`.  Every subsequent load
-/// reads the pre-optimized file directly at `Disable` optimization level, cutting
-/// cold-start time to under one second.
-///
-/// If `optimized_cache_path` is `None` the original behaviour (always Level3) is
-/// preserved, which is useful for unit-testing or read-only deployments.
-pub(crate) fn init_session(
-    onnx_path: &Path,
-    num_threads: Option<usize>,
-    optimized_cache_path: Option<&Path>,
+fn build_session(
+    env: &Environment,
+    graph: &[u8],
+    device: Device,
+    cpu_threads: usize,
 ) -> Result<Session, KokoroError> {
-    let providers = vec![CPUExecutionProvider::default().build()];
-
-    // Choose load path and optimization level depending on cache state.
-    let (load_path, opt_level, write_cache) = match optimized_cache_path {
-        // Pre-optimized graph already on disk → load it directly, skip optimization.
-        Some(cache) if cache.exists() => {
-            log::info!(
-                "Loading pre-optimized Kokoro graph ({:.1} MB) from {:?} — skipping Level3",
-                cache
-                    .metadata()
-                    .map(|m| m.len() as f64 / 1_048_576.0)
-                    .unwrap_or(0.0),
-                cache
-            );
-            (cache, GraphOptimizationLevel::Disable, false)
-        }
-        // Cache path given but file does not exist yet → build + persist.
-        Some(cache) => {
-            log::info!(
-                "First load: running Level3 optimization; saving graph to {:?}",
-                cache
-            );
-            (onnx_path, GraphOptimizationLevel::Level3, true)
-        }
-        // No cache path → original behaviour.
-        None => (onnx_path, GraphOptimizationLevel::Level3, false),
+    let builder = Session::builder(env)?
+        .with_optimization_level(GraphOptimizationLevel::Level3)?
+        // Threads that spin between operators burn CPU for little gain here.
+        .with_intra_op_spinning(false)?;
+    let mut builder = match device {
+        // Only shape bookkeeping is left on the CPU.
+        Device::Gpu => builder
+            .with_intra_threads(1)?
+            .with_execution_providers([ep::WebGPU::default().build().error_on_failure()])?,
+        Device::Cpu if cpu_threads == 0 => builder,
+        Device::Cpu => builder.with_intra_threads(cpu_threads)?,
     };
-
-    let mut builder = Session::builder()?
-        .with_optimization_level(opt_level)?
-        .with_execution_providers(providers)?
-        .with_parallel_execution(true)?;
-
-    if write_cache {
-        // Serialise the optimized graph so the next launch can skip optimization.
-        let cache = optimized_cache_path.unwrap();
-        builder = builder.with_optimized_model_path(cache)?;
-    }
-
-    if let Some(threads) = num_threads {
-        builder = builder
-            .with_intra_threads(threads)?
-            .with_inter_threads(threads)?;
-    }
-
-    Ok(builder.commit_from_file(load_path)?)
-}
-
-/// Detect the token input name ("input_ids" or "tokens") from session inputs.
-fn detect_tokens_input(session: &Session) -> String {
-    for input in session.inputs() {
-        if input.name() == "input_ids" || input.name() == "tokens" {
-            return input.name().to_string();
-        }
-    }
-    // Default to "input_ids" if neither is found
-    "input_ids".to_string()
-}
-
-/// Detect whether the speed input expects int32 (true) or float32 (false).
-fn detect_speed_type(session: &Session) -> bool {
-    for input in session.inputs() {
-        if input.name() == "speed" {
-            // Check the type description
-            let type_str = format!("{:?}", input.dtype());
-            return type_str.contains("Int32") || type_str.contains("int32");
-        }
-    }
-    // Default: modern Kokoro models use int32
-    true
+    Ok(builder.commit_from_memory(graph)?)
 }
 
 /// Split phoneme IDs into chunks of at most `MAX_PHONEME_LEN`, preferring punctuation.

@@ -251,5 +251,79 @@ on WebGPU all give WER 0.
 
 ## Rust engine (Task 9)
 
-_To be filled in with the Rust engine's measurements and the round-trip WER (target at most 10 % EN
-and 15 % ES)._
+**Result: `src-tauri/src/tts/` on the vendored `tts-rs` crate, Kokoro fp32 on the RTX 5070 through
+WebGPU: 5 words in 250 ms and 12 words in 475 to 660 ms from text to audio, at 70 to 110 ms of CPU
+time; round-trip WER 0 % in English and Spanish.**
+
+### Engine choice
+
+- **`tts-rs` (Parrot's, vendored) over sherpa-onnx.** Both run the same Kokoro ONNX graph through ONNX
+  Runtime, so speed and quality depend on the runtime and device, not the wrapper. `tts-rs` is small
+  Rust on the `ort` crate, which takes an execution provider and a dynamically loaded
+  `onnxruntime.dll`: that is what puts Kokoro on WebGPU (above). sherpa-onnx ships its own ONNX
+  Runtime build and links its own espeak-ng fork into the process (GPL-3.0), and offers no WebGPU
+  provider, so here it would have been a CPU engine. It was not built.
+- **What changed in the crate** (in the commits after the vendoring commit): the WebGPU session with a
+  CPU fallback; `ort` 2.0.0-rc.15 with `load-dynamic` (the statically linked build fails to link with
+  MSVC 14.44: Microsoft's prebuilt `onnxruntime.lib` needs a newer STL); the in-memory `STFT`
+  rewrite (`onnx_patch.rs`, protobuf edited directly, no `onnx` dependency); a new phonemizer driver
+  for espeak-ng (below); the style row for `n` phoneme tokens is row `n - 1`, as in hexgrad's
+  reference pipeline (Parrot used row `n`); removed what is not used (`ndarray`,
+  `serde_json`, `hound`, its voice-directory loader).
+- **espeak-ng as a separate program.** espeak-ng is GPL-3.0, so it is not linked: the official 1.52.0
+  MSI is downloaded (pinned SHA-256), unpacked with `msiexec /a` (no install, no elevation) and run as
+  `espeak-ng --ipa -q --stdin -v <lang>`. It prints nothing until its input ends, so the engine keeps one process per language started and waiting, and starts
+  the next one while a request uses the current one: phonemization costs about 5 to 10 ms per
+  request. Punctuation is put back between segments as kokoro-onnx's phonemizer does (`¿`, `¡` and
+  quotes kept, language-switch markers such as `(en)` removed); the token ids of the 12-word English
+  sentence match kokoro-onnx's exactly (unit test).
+- **ONNX Runtime** is Microsoft's `onnxruntime-webgpu` 1.27.0 wheel from PyPI, downloaded as a pinned
+  zip asset and unpacked; `onnxruntime.dll`, `dxcompiler.dll` and `dxil.dll` come from its
+  `onnxruntime/capi/`.
+
+### Measurements
+
+`cargo run --release --example bench_tts` (`src-tauri/examples/bench_tts.rs`): `TtsEngine` loaded as the
+app loads it (rewrite, session, warm-up), then each sentence 10 times (5 on the CPU) after one
+untimed run; the time is `synthesize`, phonemization included, which is the time to first audio of
+that sentence. Below-normal priority, laptop in use. Set-up for the bench and for
+`cargo test --lib tts -- --ignored`: `.bench/tts-assets/tts/` holds the four assets of
+`src-tauri/src/tts/mod.rs` at their `dest` (the ONNX Runtime wheel unzipped into
+`onnxruntime-webgpu-1.27.0/`); the engine unpacks the espeak-ng MSI itself. Load takes 2.8 s on the GPU (1.4 s on the CPU),
+warm-up included.
+
+| Device | 5 words EN / ES | 12 words EN / ES | 10 varied EN, 12 words each | 10 varied ES | CPU time per 12-word sentence |
+|---|---:|---:|---:|---:|---:|
+| **GPU (WebGPU, RTX 5070)** | **250 / 250** | **533 / 513** | 473 to 660 | 478 to 640 | **73 to 111 ms** |
+| CPU, 4 threads (fallback) | 355 / 662 | 1,472 / 1,273 | 1,318 to 1,793 | 1,216 to 1,691 | 4.0 to 5.8 s |
+| CPU, default threads | 292 / 426 | 939 / 799 | 830 to 1,188 | 748 to 1,060 | 4.4 to 6.8 s |
+
+- The GPU adapter is the NVIDIA one: the bench process's `GPU Engine` counter shows the 3D engine of
+  LUID 0x180ba (RTX 5070) at 90 % while it runs, and nothing on the Radeon.
+- The first Rust run showed 320 ms for 5 words: the rewrite had failed on an INT32 constant and the
+  engine had fallen back to the original graph, as designed, but silently. Fixed, with an on-device
+  test that the pinned model is rewritten (`the_pinned_model_gets_its_stft_rewritten`). The rewritten
+  graph from Rust runs as fast as the Python-rewritten one (244 ms, 5 words).
+- Session options do not matter on WebGPU: 1 or default intra-op threads, spinning on or off, all
+  give 244 ms for 5 words.
+- **CPU fallback threads: 4.** Unlike Python (where 4 threads matched 8), in Rust 4 threads are about
+  1.5 times slower than the default, for about 10 % less CPU time. Kept at 4 because the fallback
+  exists for machines without a usable GPU, and it leaves half the cores to the user while it reads;
+  the default uses all physical cores for each sentence. Worth revisiting if the fallback is ever the
+  main path.
+- A 12-word first chunk is still about 0.5 s on the GPU, so the read-aloud action should start with a
+  short first chunk (5 words: 250 ms) and synthesize the rest while it plays.
+
+### Round trip
+
+The 24 sentences above (2 short and 10 varied per language, `af_heart` and `ef_dora`), written by
+`bench_tts --wav-dir` as 16 kHz WAVs and transcribed by `bench_stt` with Parakeet TDT 0.6B v3 Q8_0 on
+the RTX 5070: **WER 0.000 on every sentence, English and Spanish, from both the GPU and the CPU
+path** (targets: 10 % EN, 15 % ES).
+
+### Size
+
+Nothing is added to the installer. Downloaded on first use: 393.7 MB (model 325.5, voices 28.2, ONNX
+Runtime wheel 27.2, espeak-ng MSI 12.8); on disk after unpacking about 459 MB (ONNX Runtime 69 MB
+unpacked, espeak-ng 23 MB unpacked, the MSI kept for its verification marker). The Rust code adds
+`ort`'s bindings and the crate, about 0.4 MB to an executable that uses them.

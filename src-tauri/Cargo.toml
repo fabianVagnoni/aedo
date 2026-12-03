@@ -100,6 +100,8 @@ tauri-plugin-dialog = "2.6"
 hf-hub = { git = "https://github.com/cjpais/hf-hub", branch = "cancellable-downloads", features = [
   "tokio",
 ] }
+# Read aloud: Kokoro text-to-speech (vendored from Parrot, see THIRD_PARTY_NOTICES.md).
+tts-rs = { path = "crates/tts-rs", features = ["kokoro"] }
 
 [target.'cfg(unix)'.dependencies]
 signal-hook = "0.3"

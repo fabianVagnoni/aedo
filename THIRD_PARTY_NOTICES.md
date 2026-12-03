@@ -1,8 +1,9 @@
 # Third-party notices
 
 Local Voice is a fork of [Handy](https://github.com/cjpais/Handy) (MIT). Components that Local Voice
-downloads or ships for the local text clean-up step are listed below. Pinned URLs, hashes and sizes
-are in [docs/benchmarks/cleanup.md](docs/benchmarks/cleanup.md).
+downloads or ships for the local text clean-up and read-aloud steps are listed below. Pinned URLs,
+hashes and sizes are in [docs/benchmarks/cleanup.md](docs/benchmarks/cleanup.md) and
+[docs/benchmarks/tts.md](docs/benchmarks/tts.md).
 
 ## llama.cpp (`llama-server`, Windows x64 Vulkan build)
 
@@ -29,3 +30,33 @@ are in [docs/benchmarks/cleanup.md](docs/benchmarks/cleanup.md).
 - License: MIT, Copyright (c) 2025 Ilya Stupakov, Copyright (c) 2026 Rishi Khare (text in
   `src-tauri/crates/tts-rs/LICENSE`)
 - Vendored as-is in one commit; our changes are in the commits after it.
+
+## Kokoro-82M (read-aloud speech model and voices)
+
+- Model: Kokoro-82M v1.0 by hexgrad (<https://huggingface.co/hexgrad/Kokoro-82M>), Apache License 2.0
+- ONNX export and voice pack by kokoro-onnx (<https://github.com/thewh1teagle/kokoro-onnx>, MIT), release
+  `model-files-v1.0`: `kokoro-v1.0.onnx` (fp32) and `voices-v1.0.bin`
+- Downloaded on demand to the user's app data folder; not redistributed in the installer. Pinned URLs,
+  hashes and sizes are in `src-tauri/src/tts/mod.rs` and [docs/benchmarks/tts.md](docs/benchmarks/tts.md).
+
+## ONNX Runtime with the WebGPU execution provider
+
+- Microsoft's `onnxruntime-webgpu` 1.27.0 wheel from PyPI
+  (<https://pypi.org/project/onnxruntime-webgpu/1.27.0/>), used only for its DLLs; nothing runs Python
+- License: MIT, Copyright (c) Microsoft Corporation (`onnxruntime/LICENSE` in the wheel); bundled
+  components, including Dawn (BSD 3-Clause, The Dawn & Tint Authors), are listed in the wheel's
+  `onnxruntime/ThirdPartyNotices.txt`
+- The wheel also carries Microsoft's DirectX Shader Compiler (`dxcompiler.dll`, `dxil.dll`), which
+  Dawn loads on Direct3D 12, under the terms of its release
+  (<https://github.com/microsoft/DirectXShaderCompiler>)
+- Downloaded on demand to the user's app data folder; not redistributed in the installer.
+
+## espeak-ng (phonemes for read-aloud)
+
+- Version: 1.52.0, the official Windows x64 installer
+  (<https://github.com/espeak-ng/espeak-ng/releases/download/1.52.0/espeak-ng.msi>)
+- License: GNU General Public License v3.0 or later (<https://github.com/espeak-ng/espeak-ng>)
+- Local Voice does not link espeak-ng and does not ship it. The installer is downloaded on demand
+  to the user's app data folder, verified against its pinned SHA-256, unpacked there without
+  installing (`msiexec /a`), and `espeak-ng.exe` is run as a separate program that reads text on
+  standard input and writes phonemes on standard output. Its source is available at the link above.

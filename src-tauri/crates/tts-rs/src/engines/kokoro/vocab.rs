@@ -1,42 +1,7 @@
 use std::collections::HashMap;
-use std::path::Path;
 
-use super::model::KokoroError;
-
-/// Load the Kokoro vocabulary from a config.json file.
-///
-/// The config.json must contain a `"vocab"` field mapping single-character
-/// strings to integer token IDs.
-pub fn load_vocab(config_path: &Path) -> Result<HashMap<char, i64>, KokoroError> {
-    let content = std::fs::read_to_string(config_path)?;
-    let json: serde_json::Value = serde_json::from_str(&content)
-        .map_err(|e| KokoroError::Config(format!("Failed to parse JSON: {e}")))?;
-
-    let vocab_obj = json
-        .get("vocab")
-        .ok_or_else(|| KokoroError::Config("Missing 'vocab' field".to_string()))?
-        .as_object()
-        .ok_or_else(|| KokoroError::Config("'vocab' must be an object".to_string()))?;
-
-    let mut map = HashMap::new();
-    for (k, v) in vocab_obj {
-        let ch = k
-            .chars()
-            .next()
-            .ok_or_else(|| KokoroError::Config(format!("Empty key in vocab: {k:?}")))?;
-        let id = v
-            .as_i64()
-            .ok_or_else(|| KokoroError::Config(format!("Non-integer vocab value for key {k:?}")))?;
-        map.insert(ch, id);
-    }
-
-    Ok(map)
-}
-
-/// Hardcoded Kokoro vocabulary (from config.json, model-version-agnostic).
-///
-/// Only used as a fallback when config.json is not present. Prefer loading
-/// from config.json via `load_vocab()`.
+/// Kokoro's phoneme vocabulary (the `vocab` of Kokoro-82M's config.json,
+/// the same for every v1.0 export).
 pub fn hardcoded_vocab() -> HashMap<char, i64> {
     let entries: &[(char, i64)] = &[
         (';', 1),
