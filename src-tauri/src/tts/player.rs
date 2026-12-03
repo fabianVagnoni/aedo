@@ -12,10 +12,10 @@
 use super::{pick_voice, split_for_speech, TtsEngine, SAMPLE_RATE};
 use rodio::{ChannelCount, Player, SampleRate, Source};
 use std::num::NonZero;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Text to speech, one chunk at a time.
 pub trait Synth: Send + Sync {
@@ -52,6 +52,11 @@ pub const EDGE_FADE: Duration = Duration::from_millis(30);
 /// Fade out on [`ReadAloud::stop`], short enough to sound instant but
 /// without a click.
 pub const STOP_FADE: Duration = Duration::from_millis(10);
+/// The output counts as stalled once nothing has played for this long
+/// beyond the length of the chunk it should be playing.
+pub const STALL_GRACE: Duration = Duration::from_secs(2);
+/// How often the watchdog checks that the output is playing.
+const WATCH_EVERY: Duration = Duration::from_millis(100);
 
 fn samples_in(duration: Duration) -> usize {
     (u128::from(SAMPLE_RATE) * duration.as_millis() / 1000) as usize
@@ -80,12 +85,16 @@ struct Shared {
 struct Progress {
     state: Mutex<State>,
     changed: Condvar,
+    /// Samples the output has taken from the chunks, for the watchdog.
+    pulled: AtomicU64,
 }
 
 #[derive(Default)]
 struct State {
     appended: usize,
     played: usize,
+    /// Samples in each appended chunk.
+    lengths: Vec<usize>,
     synth_done: bool,
     error: Option<String>,
 }
@@ -103,6 +112,16 @@ impl ReadAloud {
     /// `audio_feedback::open_output_sink`, whose stream the caller keeps
     /// alive until the read ends. Returns at once.
     pub fn start(synth: Arc<dyn Synth>, sink: Player, text: String, speed: f32) -> Self {
+        Self::spawn(synth, sink, text, speed, STALL_GRACE)
+    }
+
+    fn spawn(
+        synth: Arc<dyn Synth>,
+        sink: Player,
+        text: String,
+        speed: f32,
+        stall_grace: Duration,
+    ) -> Self {
         let shared = Arc::new(Shared {
             sink,
             synth,
@@ -110,14 +129,17 @@ impl ReadAloud {
             progress: Arc::new(Progress::default()),
         });
         let worker = Arc::clone(&shared);
+        let watchdog = Arc::clone(&shared);
         let spawned = thread::Builder::new()
             .name("read-aloud".into())
-            .spawn(move || worker.run(&text, speed));
-        if let Err(e) = spawned {
-            shared.progress.update(|state| {
-                state.synth_done = true;
-                state.error = Some(format!("could not start reading aloud: {e}"));
+            .spawn(move || worker.run(&text, speed))
+            .and_then(|_| {
+                thread::Builder::new()
+                    .name("read-aloud-watch".into())
+                    .spawn(move || watchdog.watch(stall_grace))
             });
+        if let Err(e) = spawned {
+            shared.halt(Some(format!("could not start reading aloud: {e}")));
         }
         Self { shared }
     }
@@ -125,12 +147,7 @@ impl ReadAloud {
     /// Silences the audio within [`STOP_FADE`] and cancels the synthesis;
     /// returns at once, without waiting for a synthesis in flight.
     pub fn stop(&self) {
-        let shared = &self.shared;
-        if shared.stopped.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        // Wakes the synth thread if it waits for room, and `wait`.
-        shared.progress.update(|_| {});
+        self.shared.halt(None);
     }
 
     /// Whether it is still speaking or about to: false once stopped or once
@@ -139,9 +156,10 @@ impl ReadAloud {
         !self.shared.stopped.load(Ordering::SeqCst) && !lock(&self.shared.progress.state).ended()
     }
 
-    /// Blocks until the read ends: every chunk played, a stop, or a failed
-    /// synthesis (after the chunks before it played). Returns that failure,
-    /// for the caller to report.
+    /// Blocks until the read ends: every chunk played, a stop, a failed
+    /// synthesis (after the chunks before it played), or an output that
+    /// stopped playing (nothing for a chunk's length plus [`STALL_GRACE`]).
+    /// Returns those failures, for the caller to report.
     pub fn wait(&self) -> Result<(), String> {
         let progress = &self.shared.progress;
         let mut state = lock(&progress.state);
@@ -183,6 +201,54 @@ impl Shared {
         self.stopped.load(Ordering::SeqCst)
     }
 
+    /// Stops the read, keeping the first `error`. Wakes the synth thread
+    /// if it waits for room, and `wait`.
+    fn halt(&self, error: Option<String>) {
+        self.progress.update(|state| {
+            if let Some(error) = error {
+                state.error.get_or_insert(error);
+            }
+            self.stopped.store(true, Ordering::SeqCst);
+        });
+    }
+
+    /// The watchdog thread: ends the read with an error if the output takes
+    /// no samples for the length of the chunk due plus `stall_grace` (a
+    /// device that went away without an error, say), so it cannot hang.
+    fn watch(&self, stall_grace: Duration) {
+        let mut last_pulled = self.progress.pulled.load(Ordering::Relaxed);
+        let mut since = Instant::now();
+        loop {
+            thread::sleep(WATCH_EVERY);
+            if self.stopped() {
+                return;
+            }
+            let (ended, due) = {
+                let state = lock(&self.progress.state);
+                let due = (state.played < state.appended).then(|| state.lengths[state.played]);
+                (state.ended(), due)
+            };
+            if ended {
+                return;
+            }
+            let pulled = self.progress.pulled.load(Ordering::Relaxed);
+            let Some(due) = due.filter(|_| pulled == last_pulled) else {
+                last_pulled = pulled;
+                since = Instant::now();
+                continue;
+            };
+            let limit = Duration::from_secs_f64(due as f64 / f64::from(SAMPLE_RATE)) + stall_grace;
+            if since.elapsed() >= limit {
+                log::error!(
+                    "Read aloud stopped: the audio output played nothing for {:?}",
+                    since.elapsed()
+                );
+                self.halt(Some("audio output stopped".into()));
+                return;
+            }
+        }
+    }
+
     /// The synth thread.
     fn run(&self, text: &str, speed: f32) {
         let _done = SynthDone(&self.progress);
@@ -199,7 +265,10 @@ impl Shared {
             match result {
                 Ok(mut samples) if !samples.is_empty() => {
                     fade_edges(&mut samples);
-                    self.progress.update(|state| state.appended += 1);
+                    self.progress.update(|state| {
+                        state.appended += 1;
+                        state.lengths.push(samples.len());
+                    });
                     let stopped = Arc::clone(&self.stopped);
                     let progress = Arc::clone(&self.progress);
                     self.sink.append(Chunk::new(samples, stopped, progress));
@@ -298,6 +367,7 @@ impl Iterator for Chunk {
             return self.end();
         };
         self.position += 1;
+        self.progress.pulled.fetch_add(1, Ordering::Relaxed);
         Some(sample * gain)
     }
 }
@@ -418,6 +488,8 @@ mod tests {
         /// chunks heard, checked at every batch).
         peak_queued: Arc<AtomicUsize>,
         last_sound: Arc<Mutex<Option<Instant>>>,
+        /// Stops pulling, like a sound card that went away.
+        paused: Arc<AtomicBool>,
         quit: Arc<AtomicBool>,
         thread: Option<thread::JoinHandle<()>>,
     }
@@ -433,17 +505,23 @@ mod tests {
             let peak_queued = Arc::new(AtomicUsize::new(0));
             let last_sound = Arc::new(Mutex::new(None));
             let quit = Arc::new(AtomicBool::new(false));
+            let paused = Arc::new(AtomicBool::new(false));
             let thread = {
-                let (heard, peak_queued, last_sound, quit) = (
+                let (heard, peak_queued, last_sound, quit, paused) = (
                     Arc::clone(&heard),
                     Arc::clone(&peak_queued),
                     Arc::clone(&last_sound),
                     Arc::clone(&quit),
+                    Arc::clone(&paused),
                 );
                 let synth = Arc::clone(synth);
                 thread::spawn(move || {
                     let mut in_chunk = false;
                     while !quit.load(Ordering::SeqCst) {
+                        if paused.load(Ordering::SeqCst) {
+                            thread::sleep(every);
+                            continue;
+                        }
                         for _ in 0..batch {
                             let sample = output.next().unwrap_or(0.0);
                             if sample != 0.0 {
@@ -466,6 +544,7 @@ mod tests {
                 heard,
                 peak_queued,
                 last_sound,
+                paused,
                 quit,
                 thread: Some(thread),
             }
@@ -664,6 +743,40 @@ mod tests {
         drop(first);
         assert_eq!(next.wait(), Ok(()));
         assert_eq!(synth.calls(), 4);
+    }
+
+    #[test]
+    fn a_stalled_output_ends_the_read_with_an_error() {
+        let synth = Arc::new(FakeSynth::default());
+        let (player, output) = Player::new();
+        let sink = NullSink::start(output, &synth, REAL_TIME.0, REAL_TIME.1);
+        let grace = Duration::from_millis(200);
+        let read = ReadAloud::spawn(
+            Arc::clone(&synth) as Arc<dyn Synth>,
+            player,
+            text_of_chunks(10),
+            1.0,
+            grace,
+        );
+        wait_until("speech is heard", Duration::from_secs(2), || {
+            lock(&sink.last_sound).is_some()
+        });
+        sink.paused.store(true, Ordering::SeqCst);
+        let paused = Instant::now();
+
+        // A 1 s chunk plus the grace, give or take the watchdog's tick.
+        wait_until("the read ends", Duration::from_secs(3), || {
+            !read.is_playing()
+        });
+        let ended = paused.elapsed();
+        assert!(
+            ended > grace && ended < Duration::from_secs(1) + grace + Duration::from_millis(400),
+            "ended {ended:?} after the output stalled"
+        );
+        assert_eq!(read.wait(), Err("audio output stopped".to_string()));
+        let calls = synth.calls();
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(synth.calls(), calls, "synthesized after the stall");
     }
 
     #[test]

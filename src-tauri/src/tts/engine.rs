@@ -25,6 +25,8 @@ pub enum TtsError {
     /// The worker process died or hung (a GPU driver fault, say). The next
     /// call starts a new one.
     WorkerCrashed(String),
+    /// The app is exiting: no worker starts any more.
+    ShuttingDown,
     /// The caller cancelled the call
     /// ([`TtsEngine::synthesize_cancellable`]). Not a failure.
     Cancelled,
@@ -39,6 +41,7 @@ impl fmt::Display for TtsError {
             Self::Synthesis(e) => write!(f, "could not synthesize speech: {e}"),
             Self::WorkerCrashed(e) => write!(f, "the speech engine stopped unexpectedly: {e}"),
             Self::Cancelled => write!(f, "the speech was cancelled"),
+            Self::ShuttingDown => write!(f, "the app is exiting"),
         }
     }
 }
@@ -458,7 +461,14 @@ pub(super) mod tests {
             !modules_of(pid).contains("ntdll.dll"),
             "worker {pid} outlived the app's exit"
         );
+        let after_exit = first.synthesize("Hello.", "af_heart", 1.0);
+        assert!(
+            matches!(after_exit, Err(TtsError::ShuttingDown)),
+            "{after_exit:?}"
+        );
+        assert_eq!(first.worker_pid(), Some(pid), "a worker started after exit");
         drop(first);
+        super::super::supervisor::allow_after_exit();
 
         let second = engine();
         let pid = second.worker_pid().expect("a worker");

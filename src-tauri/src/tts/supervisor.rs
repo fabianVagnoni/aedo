@@ -17,6 +17,7 @@ use std::fmt;
 use std::io::{self, BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -107,6 +108,9 @@ pub struct Loaded {
     pub graph_rewritten: bool,
 }
 
+/// Builds the command that starts a worker.
+type Launch = Box<dyn Fn() -> io::Result<Command> + Send>;
+
 /// Owns at most one worker; callers serialize on it (one request at a time).
 pub struct Supervisor {
     files: Files,
@@ -116,6 +120,9 @@ pub struct Supervisor {
     gpu_crashes: GpuCrashes,
     last_spawn: Option<Instant>,
     cancel_grace: Duration,
+    launch: Launch,
+    /// Set once the app exits ([`EXITING`]; tests use their own).
+    exiting: &'static AtomicBool,
 }
 
 impl Supervisor {
@@ -128,6 +135,8 @@ impl Supervisor {
             gpu_crashes: GpuCrashes::default(),
             last_spawn: None,
             cancel_grace: CANCEL_GRACE,
+            launch: Box::new(worker_command),
+            exiting: &EXITING,
         }
     }
 
@@ -146,8 +155,12 @@ impl Supervisor {
         self.worker.as_ref().is_some_and(|w| w.exited().is_some())
     }
 
-    /// Starts and loads a worker unless one is running.
+    /// Starts and loads a worker unless one is running. Refuses once the
+    /// app is exiting.
     pub fn ensure_worker(&mut self) -> Result<Loaded, TtsError> {
+        if self.exiting() {
+            return Err(TtsError::ShuttingDown);
+        }
         if let Some(worker) = &self.worker {
             return Ok(worker.loaded);
         }
@@ -158,7 +171,8 @@ impl Supervisor {
         }
         self.last_spawn = Some(Instant::now());
         let prefer_gpu = self.options.prefer_gpu && !self.gpu_disabled;
-        let mut worker = Worker::spawn()
+        let mut worker = (self.launch)()
+            .and_then(Worker::spawn_command)
             .map_err(|e| TtsError::Load(format!("could not start the speech worker: {e}")))?;
         let request = Request::Load {
             files: self.files.clone(),
@@ -192,6 +206,9 @@ impl Supervisor {
                 // Loading creates the WebGPU session, so a crash there is
                 // the GPU's as much as one during synthesis.
                 drop(worker);
+                if self.exiting() {
+                    return Err(TtsError::ShuttingDown);
+                }
                 self.worker_lost(prefer_gpu, "loading");
                 Err(TtsError::WorkerCrashed(format!("{failure} while loading")))
             }
@@ -239,6 +256,9 @@ impl Supervisor {
     /// so the call starts a new one instead of failing. It counts as a
     /// crash like any other.
     fn reap_idle_death(&mut self) {
+        if self.exiting() {
+            return;
+        }
         let Some(worker) = &self.worker else { return };
         let Some(status) = worker.exited() else {
             return;
@@ -254,13 +274,20 @@ impl Supervisor {
     }
 
     /// Accounts for a worker that is gone and gives the call's error. A
-    /// worker killed for a cancel is no crash.
+    /// worker killed for a cancel or by the app's exit is no crash.
     fn lose_worker(&mut self, failure: Failure, on_gpu: bool, during: &str) -> TtsError {
         if let Failure::Cancelled = failure {
             return TtsError::Cancelled;
         }
+        if self.exiting() {
+            return TtsError::ShuttingDown;
+        }
         self.worker_lost(on_gpu, during);
         TtsError::WorkerCrashed(failure.to_string())
+    }
+
+    fn exiting(&self) -> bool {
+        self.exiting.load(Ordering::SeqCst)
     }
 
     /// Counts a lost worker against the GPU if it was using it.
@@ -282,6 +309,15 @@ impl Supervisor {
     }
 }
 
+/// Set by [`stop_all`]: from then on no worker starts.
+static EXITING: AtomicBool = AtomicBool::new(false);
+
+/// Lets workers start again after [`stop_all`], for tests that go on.
+#[cfg(test)]
+pub fn allow_after_exit() {
+    EXITING.store(false, Ordering::SeqCst);
+}
+
 /// Every worker process alive, for [`stop_all`].
 static LIVE: Mutex<Vec<Weak<Mutex<Child>>>> = Mutex::new(Vec::new());
 
@@ -289,9 +325,12 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Kills every read-aloud worker (app exit). The job
-/// object would take them down with the app anyway; this does it first.
+/// Kills every read-aloud worker (app exit), and keeps new ones from
+/// starting: a later request fails with [`TtsError::ShuttingDown`] and
+/// counts no crash. The job object would take them down with the app
+/// anyway; this does it first.
 pub fn stop_all() {
+    EXITING.store(true, Ordering::SeqCst);
     for child in lock(&LIVE).drain(..).filter_map(|c| c.upgrade()) {
         let mut child = lock(&child);
         let _ = child.kill();
@@ -316,15 +355,8 @@ struct Worker {
 }
 
 impl Worker {
-    fn spawn() -> io::Result<Self> {
-        let mut command = Command::new(worker_exe()?);
-        command
-            .arg(WORKER_FLAG)
-            .env(LOG_LEVEL_ENV, log::max_level().as_str());
-        Self::spawn_command(command)
-    }
-
-    /// Starts `command` as a worker (the tests start stand-ins this way).
+    /// Starts `command` as a worker ([`worker_command`], or a stand-in in
+    /// tests).
     fn spawn_command(mut command: Command) -> io::Result<Self> {
         command
             .stdin(Stdio::piped())
@@ -517,6 +549,15 @@ impl Drop for Worker {
             let _ = child.wait();
         }
     }
+}
+
+/// The command that starts a real worker.
+fn worker_command() -> io::Result<Command> {
+    let mut command = Command::new(worker_exe()?);
+    command
+        .arg(WORKER_FLAG)
+        .env(LOG_LEVEL_ENV, log::max_level().as_str());
+    Ok(command)
 }
 
 /// The program a worker runs: this very executable (the app, or a bench
@@ -761,6 +802,83 @@ mod tests {
         supervisor.reap_idle_death();
         assert!(supervisor.worker.is_none(), "kept a dead worker");
         assert_eq!(supervisor.gpu_crashes.0.len(), 1);
+    }
+
+    /// Counts the workers the supervisor tries to start; none starts.
+    fn count_launches(supervisor: &mut Supervisor) -> Arc<std::sync::atomic::AtomicUsize> {
+        let launches = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = Arc::clone(&launches);
+        supervisor.launch = Box::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            Err(io::Error::other("no real worker in unit tests"))
+        });
+        launches
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_worker_that_dies_mid_request_is_a_crash_and_replaced() {
+        let mut supervisor = supervisor();
+        let launches = count_launches(&mut supervisor);
+        // Reads the request, then dies about a second later.
+        supervisor.worker = Some(stand_in("ping -n 2 127.0.0.1 >NUL & exit 3", true));
+        let result = supervisor.synthesize("Hello.", "af_heart", 1.0, &|| false);
+        assert!(
+            matches!(result, Err(TtsError::WorkerCrashed(_))),
+            "{result:?}"
+        );
+        assert!(supervisor.worker.is_none());
+        assert_eq!(supervisor.gpu_crashes.0.len(), 1);
+        assert_eq!(launches.load(Ordering::SeqCst), 0);
+
+        let next = supervisor.synthesize("Hello.", "af_heart", 1.0, &|| false);
+        assert!(matches!(next, Err(TtsError::Load(_))), "{next:?}");
+        assert_eq!(
+            launches.load(Ordering::SeqCst),
+            1,
+            "the next call did not respawn"
+        );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn after_exit_a_dead_worker_is_neither_a_crash_nor_replaced() {
+        let mut supervisor = supervisor();
+        let launches = count_launches(&mut supervisor);
+        supervisor.exiting = Box::leak(Box::new(AtomicBool::new(true)));
+        let worker = stand_in("exit 3", true);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while worker.exited().is_none() {
+            assert!(Instant::now() < deadline, "cmd /C exit 3 did not exit");
+            thread::sleep(Duration::from_millis(20));
+        }
+        supervisor.worker = Some(worker);
+
+        let result = supervisor.synthesize("Hello.", "af_heart", 1.0, &|| false);
+        assert!(matches!(result, Err(TtsError::ShuttingDown)), "{result:?}");
+        assert!(supervisor.gpu_crashes.0.is_empty(), "counted as a crash");
+        assert_eq!(
+            launches.load(Ordering::SeqCst),
+            0,
+            "started a worker after exit"
+        );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn after_exit_a_call_in_flight_is_no_crash() {
+        let mut supervisor = supervisor();
+        let exiting: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
+        supervisor.exiting = exiting;
+        // Dies about a second after the request, as stop_all would end it.
+        supervisor.worker = Some(stand_in("ping -n 2 127.0.0.1 >NUL & exit 3", true));
+        thread::spawn(|| {
+            thread::sleep(Duration::from_millis(200));
+            exiting.store(true, Ordering::SeqCst);
+        });
+        let result = supervisor.synthesize("Hello.", "af_heart", 1.0, &|| false);
+        assert!(matches!(result, Err(TtsError::ShuttingDown)), "{result:?}");
+        assert!(supervisor.gpu_crashes.0.is_empty(), "counted as a crash");
     }
 
     #[test]
