@@ -196,7 +196,7 @@ unsafe fn selected_text(element: &IUIAutomationElement) -> windows::core::Result
     }
     let text = parts.join("\n");
     Ok(if text.trim().is_empty() {
-        UiaResult::Nothing("nothing selected".into())
+        UiaResult::NoSelection
     } else {
         UiaResult::Text(text)
     })
@@ -238,6 +238,10 @@ mod tests {
 
     impl HiddenEdit {
         fn open(stall: Duration) -> Self {
+            Self::open_selecting(stall, true)
+        }
+
+        fn open_selecting(stall: Duration, select: bool) -> Self {
             let (tx, rx) = mpsc::channel();
             let thread = thread::spawn(move || unsafe {
                 let hwnd = CreateWindowExW(
@@ -260,12 +264,18 @@ mod tests {
                     None,
                 )
                 .expect("create hidden edit");
-                let start = TEXT.find(SELECTED).unwrap();
+                let (start, end) = match select {
+                    true => {
+                        let start = TEXT.find(SELECTED).unwrap();
+                        (start, start + SELECTED.len())
+                    }
+                    false => (5, 5),
+                };
                 SendMessageW(
                     hwnd,
                     EM_SETSEL,
                     Some(WPARAM(start)),
-                    Some(LPARAM((start + SELECTED.len()) as isize)),
+                    Some(LPARAM(end as isize)),
                 );
                 tx.send((hwnd.0 as isize, GetCurrentThreadId())).unwrap();
                 thread::sleep(stall);
@@ -310,6 +320,16 @@ mod tests {
         println!("uia: first call {first_ms:.1} ms, warm call {warm_ms:.1} ms");
         assert_eq!(first, UiaResult::Text(SELECTED.to_string()));
         assert_eq!(warm, UiaResult::Text(SELECTED.to_string()));
+    }
+
+    /// A text pattern with nothing selected is reported apart from no text
+    /// pattern at all: line-copying editors aren't probed then.
+    #[test]
+    fn an_empty_selection_is_reported_as_no_selection() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let edit = HiddenEdit::open_selecting(Duration::ZERO, false);
+        let result = window_selection(edit.hwnd, Duration::from_secs(2));
+        assert_eq!(result, UiaResult::NoSelection);
     }
 
     #[test]

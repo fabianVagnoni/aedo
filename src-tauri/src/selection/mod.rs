@@ -78,8 +78,10 @@ pub(crate) struct ForegroundWindow {
 pub(crate) enum UiaResult {
     /// Selected text, never blank.
     Text(String),
-    /// No usable selection, and why (for the log): no text pattern, nothing
-    /// selected, no answer in time.
+    /// The element has a text pattern and nothing (or only blanks) selected.
+    NoSelection,
+    /// No usable answer, and why (for the log): no text pattern, no focused
+    /// element, no answer in time.
     Nothing(String),
 }
 
@@ -95,13 +97,16 @@ pub(crate) trait Desktop {
     fn wait_for_modifier_release(&self);
 }
 
-const TERMINAL_CLASSES: [&str; 3] = [
+const TERMINAL_CLASSES: [&str; 6] = [
     "ConsoleWindowClass",
     "CASCADIA_HOSTING_WINDOW_CLASS",
     "PseudoConsoleWindow",
+    "VirtualConsoleClass", // ConEmu, Cmder
+    "PuTTY",
+    "KiTTY",
 ];
 
-const TERMINAL_EXES: [&str; 7] = [
+const TERMINAL_EXES: [&str; 17] = [
     "WindowsTerminal.exe",
     "wezterm-gui.exe",
     "alacritty.exe",
@@ -109,6 +114,32 @@ const TERMINAL_EXES: [&str; 7] = [
     "cmd.exe",
     "powershell.exe",
     "pwsh.exe",
+    "ConEmu.exe",
+    "ConEmu64.exe",
+    "putty.exe",
+    "kitty.exe", // KiTTY, PuTTY's fork
+    "MobaXterm.exe",
+    "Tabby.exe",
+    "Hyper.exe",
+    "Warp.exe",
+    "wsl.exe",
+    "bash.exe",
+];
+
+/// WSL distribution launchers: `ubuntu.exe`, `ubuntu2204.exe` and so on.
+const TERMINAL_EXE_PREFIX: &str = "ubuntu";
+
+/// Editors where Ctrl+C with nothing selected copies the current line.
+const LINE_COPYING_EDITORS: [&str; 9] = [
+    "Code.exe",
+    "devenv.exe",
+    "idea64.exe",
+    "pycharm64.exe",
+    "rider64.exe",
+    "webstorm64.exe",
+    "clion64.exe",
+    "sublime_text.exe",
+    "notepad++.exe",
 ];
 
 /// True for console and terminal windows, where Ctrl+C interrupts the running
@@ -117,12 +148,22 @@ const TERMINAL_EXES: [&str; 7] = [
 /// ignoring case. Editors that host a terminal panel (VS Code) are not
 /// terminals here; see `docs/architecture.md` ("Selection").
 pub fn is_terminal_window(class_name: &str, exe_name: &str) -> bool {
+    let exe = exe_name.to_ascii_lowercase();
     TERMINAL_CLASSES
         .iter()
         .any(|class| class.eq_ignore_ascii_case(class_name))
         || TERMINAL_EXES
             .iter()
-            .any(|exe| exe.eq_ignore_ascii_case(exe_name))
+            .any(|known| known.eq_ignore_ascii_case(&exe))
+        || (exe.starts_with(TERMINAL_EXE_PREFIX) && exe.ends_with(".exe"))
+}
+
+/// True for editors that copy the current line on Ctrl+C with nothing
+/// selected, so an empty UIA selection there must not be probed.
+fn copies_line_without_selection(exe_name: &str) -> bool {
+    LINE_COPYING_EDITORS
+        .iter()
+        .any(|editor| editor.eq_ignore_ascii_case(exe_name))
 }
 
 /// Reads the current selection in the foreground app. Logs the method used
@@ -204,12 +245,18 @@ pub(crate) fn capture_with<C: probe::Clipboard>(
         .unwrap_or_default();
     let (selection, method) = match uia {
         UiaResult::Text(text) => (Selection::Text(text), Method::Uia),
-        UiaResult::Nothing(why) => {
-            debug!("[selection] UI Automation: {why}");
+        UiaResult::NoSelection | UiaResult::Nothing(_) => {
+            debug!("[selection] UI Automation: {uia:?}");
             match foreground {
                 None => (Selection::Unsupported, Method::None),
                 Some(window) if is_terminal_window(&window.class_name, &window.exe_name) => {
                     (Selection::Unsupported, Method::None)
+                }
+                Some(window)
+                    if uia == UiaResult::NoSelection
+                        && copies_line_without_selection(&window.exe_name) =>
+                {
+                    (Selection::Empty, Method::Uia)
                 }
                 Some(_) if clipboard.roaming_enabled() => {
                     debug!("[selection] cloud clipboard is on; no probe");
@@ -338,6 +385,9 @@ mod tests {
             "ConsoleWindowClass",
             "CASCADIA_HOSTING_WINDOW_CLASS",
             "PseudoConsoleWindow",
+            "VirtualConsoleClass",
+            "PuTTY",
+            "KiTTY",
         ] {
             assert!(is_terminal_window(class, ""), "{class}");
             assert!(is_terminal_window(&class.to_lowercase(), ""), "{class}");
@@ -350,6 +400,19 @@ mod tests {
             "cmd.exe",
             "powershell.exe",
             "pwsh.exe",
+            "ConEmu.exe",
+            "ConEmu64.exe",
+            "putty.exe",
+            "kitty.exe",
+            "MobaXterm.exe",
+            "Tabby.exe",
+            "Hyper.exe",
+            "Warp.exe",
+            "wsl.exe",
+            "bash.exe",
+            "ubuntu.exe",
+            "ubuntu2204.exe",
+            "Ubuntu2404.exe",
         ] {
             assert!(is_terminal_window("", exe), "{exe}");
             assert!(is_terminal_window("", &exe.to_uppercase()), "{exe}");
@@ -364,6 +427,9 @@ mod tests {
         // the probe (an accepted risk, see docs/architecture.md).
         assert!(!is_terminal_window("Chrome_WidgetWin_1", "Code.exe"));
         assert!(!is_terminal_window("", ""));
+        // The Ubuntu prefix needs the .exe and nothing before it.
+        assert!(!is_terminal_window("", "ubuntu-notes.txt"));
+        assert!(!is_terminal_window("", "myubuntu.exe"));
     }
 
     pub(crate) struct FakeDesktop {
@@ -419,7 +485,7 @@ mod tests {
     }
 
     fn nothing() -> UiaResult {
-        UiaResult::Nothing("nothing selected".to_string())
+        UiaResult::Nothing("no text pattern".to_string())
     }
 
     /// Runs `capture_with` on a fake clipboard holding the user's content;
@@ -602,6 +668,44 @@ mod tests {
         ] {
             capture_fake(&desktop, None);
             assert_eq!(desktop.modifier_waits.get(), 0);
+        }
+    }
+
+    /// Review fix: Ctrl+C with nothing selected copies the current line in
+    /// these editors, so when UIA shows an empty selection, it is `Empty`.
+    #[test]
+    fn line_copying_editors_with_no_ui_automation_selection_are_not_probed() {
+        for exe in [
+            "Code.exe",
+            "devenv.exe",
+            "idea64.exe",
+            "pycharm64.exe",
+            "rider64.exe",
+            "webstorm64.exe",
+            "clion64.exe",
+            "sublime_text.exe",
+            "notepad++.exe",
+            "CODE.EXE",
+        ] {
+            let desktop = FakeDesktop::new("SomeEditor", exe, UiaResult::NoSelection);
+            let (capture, clipboard, copies) = capture_fake(&desktop, Some("the current line"));
+            assert_eq!(capture.selection, Selection::Empty, "{exe}");
+            assert_eq!(capture.method, Method::Uia, "{exe}");
+            assert_eq!(copies, 0, "{exe}");
+            assert_eq!(clipboard.0.borrow().snapshots, 0, "{exe}");
+        }
+    }
+
+    #[test]
+    fn other_apps_and_editors_without_a_text_pattern_are_still_probed() {
+        for (exe, uia) in [
+            ("notepad.exe", UiaResult::NoSelection),
+            ("Code.exe", nothing()),
+        ] {
+            let desktop = FakeDesktop::new("Window", exe, uia);
+            let (capture, _, copies) = capture_fake(&desktop, Some("words"));
+            assert_eq!(capture.method, Method::Probe, "{exe}");
+            assert_eq!(copies, 1, "{exe}");
         }
     }
 
