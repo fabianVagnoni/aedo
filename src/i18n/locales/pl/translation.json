@@ -329,6 +329,10 @@
     },
     "general": {
       "title": "Ogólne",
+      "cleanup": {
+        "title": "Porządkuj moje dyktowanie",
+        "description": "Przed wklejeniem usuwa wyrazy wypełniające i poprawia interpunkcję za pomocą lokalnego modelu na karcie graficznej NVIDIA. Nic nie opuszcza Twojego komputera."
+      },
       "shortcut": {
         "title": "Skróty Handy",
         "description": "Skonfiguruj skróty klawiaturowe do uruchamiania nagrywania mowy",
@@ -961,6 +965,8 @@
     "cleanupDownloadFailed": "Nie udało się pobrać modelu porządkowania, więc dyktowany tekst jest wklejany bez porządkowania. Następnym razem nastąpi ponowna próba.",
     "cleanupStartFailedTitle": "Porządkowanie się nie uruchomiło",
     "cleanupStartFailed": "Lokalny silnik porządkowania się nie uruchomił, więc dyktowany tekst jest wklejany bez porządkowania. Następnym razem nastąpi ponowna próba.",
+    "cleanupSkippedTitle": "Pominięto porządkowanie",
+    "cleanupSkipped": "Porządkowanie nie skończyło się na czas albo jego wynik nie wyglądał poprawnie, więc transkrypcja została wklejona bez zmian.",
     "fileTranscriptionFailedTitle": "Transkrypcja pliku nie powiodła się",
     "transcriptionFailedTitle": "Transkrypcja nie powiodła się"
   },

@@ -329,6 +329,10 @@
     },
     "general": {
       "title": "Generelt",
+      "cleanup": {
+        "title": "Ryd op i min diktering",
+        "description": "Fjerner fyldord og retter tegnsætning med en lokal model på dit NVIDIA-grafikkort før indsættelse. Intet forlader din computer."
+      },
       "shortcut": {
         "title": "Handy-genveje",
         "description": "Konfigurer tastaturgenveje til at udløse tale-til-tekst-optagelse",
@@ -961,6 +965,8 @@
     "cleanupDownloadFailed": "Oprydningsmodellen kunne ikke downloades, så dikteringen indsættes uden oprydning. Der prøves igen næste gang.",
     "cleanupStartFailedTitle": "Oprydning startede ikke",
     "cleanupStartFailed": "Den lokale oprydningsmotor startede ikke, så dikteringen indsættes uden oprydning. Der prøves igen næste gang.",
+    "cleanupSkippedTitle": "Oprydning sprunget over",
+    "cleanupSkipped": "Oprydningen blev ikke færdig i tide, eller resultatet så forkert ud, så transskriptionen blev indsat, som den var.",
     "fileTranscriptionFailedTitle": "Transskription af fil mislykkedes",
     "transcriptionFailedTitle": "Transskription mislykkedes"
   },

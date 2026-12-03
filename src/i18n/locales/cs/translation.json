@@ -329,6 +329,10 @@
     },
     "general": {
       "title": "Obecné",
+      "cleanup": {
+        "title": "Čistit můj diktát",
+        "description": "Před vložením odstraní výplňová slova a opraví interpunkci pomocí místního modelu na grafické kartě NVIDIA. Nic neopustí váš počítač."
+      },
       "shortcut": {
         "title": "Zkratky Handy",
         "description": "Nastavte klávesové zkratky pro spuštění nahrávání řeči na text",
@@ -961,6 +965,8 @@
     "cleanupDownloadFailed": "Model pro čištění se nepodařilo stáhnout, takže diktát se vkládá bez čištění. Příště se to zkusí znovu.",
     "cleanupStartFailedTitle": "Čištění se nespustilo",
     "cleanupStartFailed": "Místní modul pro čištění se nespustil, takže diktát se vkládá bez čištění. Příště se to zkusí znovu.",
+    "cleanupSkippedTitle": "Čištění přeskočeno",
+    "cleanupSkipped": "Čištění nebylo hotové včas nebo výsledek nevypadal správně, proto byl přepis vložen beze změn.",
     "fileTranscriptionFailedTitle": "Přepis souboru selhal",
     "transcriptionFailedTitle": "Přepis selhal"
   },

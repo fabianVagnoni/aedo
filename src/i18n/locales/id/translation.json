@@ -329,6 +329,10 @@
     },
     "general": {
       "title": "Umum",
+      "cleanup": {
+        "title": "Bersihkan Dikte Saya",
+        "description": "Menghapus kata pengisi dan memperbaiki tanda baca dengan model lokal di GPU NVIDIA Anda sebelum menempel. Tidak ada yang keluar dari komputer Anda."
+      },
       "shortcut": {
         "title": "Pintasan Handy",
         "description": "Atur pintasan keyboard untuk memulai perekaman ucapan-ke-teks",
@@ -961,6 +965,8 @@
     "cleanupDownloadFailed": "Model pembersihan tidak dapat diunduh, jadi dikte ditempel tanpa dibersihkan. Akan dicoba lagi lain kali.",
     "cleanupStartFailedTitle": "Pembersihan Tidak Dimulai",
     "cleanupStartFailed": "Mesin pembersihan lokal tidak dimulai, jadi dikte ditempel tanpa dibersihkan. Akan dicoba lagi lain kali.",
+    "cleanupSkippedTitle": "Pembersihan Dilewati",
+    "cleanupSkipped": "Pembersihan tidak selesai tepat waktu atau hasilnya tampak tidak benar, jadi transkrip ditempel apa adanya.",
     "fileTranscriptionFailedTitle": "Transkripsi File Gagal",
     "transcriptionFailedTitle": "Transkripsi Gagal"
   },

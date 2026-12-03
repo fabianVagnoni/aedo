@@ -329,6 +329,10 @@
     },
     "general": {
       "title": "一般",
+      "cleanup": {
+        "title": "清理我的聽寫",
+        "description": "貼上前在你的 NVIDIA GPU 上用本機模型移除語助詞並修正標點。任何內容都不會離開你的電腦。"
+      },
       "shortcut": {
         "title": "Handy 快捷鍵",
         "description": "設定啟動語音轉文字錄製的鍵盤快捷鍵",
@@ -961,6 +965,8 @@
     "cleanupDownloadFailed": "無法下載清理模型，因此聽寫內容未經清理直接貼上。下次會再試一次。",
     "cleanupStartFailedTitle": "清理未啟動",
     "cleanupStartFailed": "本機清理引擎未啟動，因此聽寫內容未經清理直接貼上。下次會再試一次。",
+    "cleanupSkippedTitle": "已略過清理",
+    "cleanupSkipped": "清理未能及時完成或結果看起來不對，因此按原樣貼上了轉錄文字。",
     "fileTranscriptionFailedTitle": "檔案轉錄失敗",
     "transcriptionFailedTitle": "轉錄失敗"
   },

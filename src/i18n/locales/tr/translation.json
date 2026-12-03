@@ -329,6 +329,10 @@
     },
     "general": {
       "title": "Genel",
+      "cleanup": {
+        "title": "Diktemi Temizle",
+        "description": "Yapıştırmadan önce NVIDIA GPU'nuzdaki yerel bir modelle dolgu sözcüklerini kaldırır ve noktalamayı düzeltir. Hiçbir şey bilgisayarınızdan çıkmaz."
+      },
       "shortcut": {
         "title": "Handy Kısayolları",
         "description": "Sesle yazma kaydını başlatmak için klavye kısayollarını yapılandırın",
@@ -961,6 +965,8 @@
     "cleanupDownloadFailed": "Temizleme modeli indirilemedi, bu yüzden dikte temizlenmeden yapıştırılıyor. Bir dahaki sefere yeniden denenecek.",
     "cleanupStartFailedTitle": "Temizleme Başlamadı",
     "cleanupStartFailed": "Yerel temizleme motoru başlamadı, bu yüzden dikte temizlenmeden yapıştırılıyor. Bir dahaki sefere yeniden denenecek.",
+    "cleanupSkippedTitle": "Temizleme Atlandı",
+    "cleanupSkipped": "Temizleme zamanında bitmedi ya da sonucu doğru görünmedi, bu yüzden metin olduğu gibi yapıştırıldı.",
     "fileTranscriptionFailedTitle": "Dosya transkripsiyonu başarısız oldu",
     "transcriptionFailedTitle": "Transkripsiyon başarısız oldu"
   },

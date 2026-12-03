@@ -329,6 +329,10 @@
     },
     "general": {
       "title": "一般",
+      "cleanup": {
+        "title": "音声入力を整形する",
+        "description": "貼り付ける前に、NVIDIA GPU 上のローカルモデルでフィラー語を削除し、句読点を整えます。データがパソコンの外に出ることはありません。"
+      },
       "shortcut": {
         "title": "Handy ショートカット",
         "description": "音声録音を開始するキーボードショートカットを設定",
@@ -961,6 +965,8 @@
     "cleanupDownloadFailed": "整形モデルをダウンロードできなかったため、音声入力は整形せずに貼り付けられます。次回もう一度試します。",
     "cleanupStartFailedTitle": "整形を開始できませんでした",
     "cleanupStartFailed": "ローカル整形エンジンが起動しなかったため、音声入力は整形せずに貼り付けられます。次回もう一度試します。",
+    "cleanupSkippedTitle": "整形をスキップしました",
+    "cleanupSkipped": "整形が時間内に終わらなかったか、結果が正しくなさそうだったため、文字起こしをそのまま貼り付けました。",
     "fileTranscriptionFailedTitle": "ファイルの文字起こしに失敗しました",
     "transcriptionFailedTitle": "文字起こしに失敗しました"
   },

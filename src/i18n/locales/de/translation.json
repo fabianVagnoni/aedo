@@ -329,6 +329,10 @@
     },
     "general": {
       "title": "Allgemein",
+      "cleanup": {
+        "title": "Diktat bereinigen",
+        "description": "Entfernt Füllwörter und korrigiert die Zeichensetzung mit einem lokalen Modell auf deiner NVIDIA-GPU, bevor eingefügt wird. Nichts verlässt deinen Computer."
+      },
       "shortcut": {
         "title": "Handy-Tastenkürzel",
         "description": "Tastenkürzel für die Sprachaufnahme konfigurieren",
@@ -961,6 +965,8 @@
     "cleanupDownloadFailed": "Das Bereinigungsmodell konnte nicht heruntergeladen werden, daher wird das Diktat unbereinigt eingefügt. Beim nächsten Mal wird es erneut versucht.",
     "cleanupStartFailedTitle": "Bereinigung nicht gestartet",
     "cleanupStartFailed": "Die lokale Bereinigung ist nicht gestartet, daher wird das Diktat unbereinigt eingefügt. Beim nächsten Mal wird es erneut versucht.",
+    "cleanupSkippedTitle": "Bereinigung übersprungen",
+    "cleanupSkipped": "Die Bereinigung wurde nicht rechtzeitig fertig oder das Ergebnis sah nicht richtig aus, daher wurde das Transkript unverändert eingefügt.",
     "fileTranscriptionFailedTitle": "Dateitranskription fehlgeschlagen",
     "transcriptionFailedTitle": "Transkription fehlgeschlagen"
   },

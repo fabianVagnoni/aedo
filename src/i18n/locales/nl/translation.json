@@ -329,6 +329,10 @@
     },
     "general": {
       "title": "Algemeen",
+      "cleanup": {
+        "title": "Mijn dictaat opschonen",
+        "description": "Verwijdert opvulwoorden en verbetert de interpunctie met een lokaal model op je NVIDIA-GPU voordat er wordt geplakt. Er verlaat niets je computer."
+      },
       "shortcut": {
         "title": "Sneltoetsen",
         "description": "Configureer sneltoetsen om spraak-naar-tekst-opnames te starten",
@@ -961,6 +965,8 @@
     "cleanupDownloadFailed": "Het opschoonmodel kon niet worden gedownload, dus het dictaat wordt zonder opschonen geplakt. De volgende keer wordt het opnieuw geprobeerd.",
     "cleanupStartFailedTitle": "Opschonen niet gestart",
     "cleanupStartFailed": "De lokale opschoonengine is niet gestart, dus het dictaat wordt zonder opschonen geplakt. De volgende keer wordt het opnieuw geprobeerd.",
+    "cleanupSkippedTitle": "Opschonen overgeslagen",
+    "cleanupSkipped": "Het opschonen was niet op tijd klaar of het resultaat leek niet te kloppen, dus het transcript is ongewijzigd geplakt.",
     "fileTranscriptionFailedTitle": "Transcriptie van bestand mislukt",
     "transcriptionFailedTitle": "Transcriptie mislukt"
   },

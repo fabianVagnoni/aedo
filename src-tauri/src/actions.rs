@@ -453,6 +453,8 @@ pub(crate) struct ProcessedTranscription {
     pub post_process_prompt: Option<String>,
     /// `final_text` is the bare transcript because post-processing failed.
     pub post_process_failed: bool,
+    /// Local Voice: the main shortcut's cleanup pass was skipped.
+    pub cleanup_notice: Option<Notice>,
 }
 
 pub(crate) async fn process_transcription_output(
@@ -510,6 +512,7 @@ pub(crate) async fn process_transcription_output(
         post_processed_text,
         post_process_prompt,
         post_process_failed,
+        cleanup_notice: None,
     }
 }
 
@@ -678,6 +681,10 @@ impl ShortcutAction for TranscribeAction {
         if recording_error.is_none() {
             // Dynamically register the cancel shortcut in a separate task to avoid deadlock
             shortcut::register_cancel_shortcut(app);
+            // Local Voice: start the cleanup server while the user speaks.
+            if !self.post_process {
+                crate::cleanup::dictation::on_recording_start(app);
+            }
         } else {
             // Starting failed (for example due to blocked microphone permissions).
             // Revert UI state so we don't stay stuck in the recording overlay.
@@ -738,6 +745,9 @@ impl ShortcutAction for TranscribeAction {
 
         let binding_id = binding_id.to_string(); // Clone binding_id for the async task
         let post_process = self.post_process;
+        // Local Voice: the cleanup this recording started, taken before the
+        // next recording can replace it.
+        let cleanup = (!post_process).then(|| crate::cleanup::dictation::take_ticket(app));
         let cancel_generation = rm.cancel_generation();
 
         tauri::async_runtime::spawn(async move {
@@ -840,7 +850,23 @@ impl ShortcutAction for TranscribeAction {
                                 }
                             }
                             let Some(processed) = complete_unless_cancelled(
-                                process_transcription_output(&ah, &transcription, post_process),
+                                async {
+                                    let mut processed = process_transcription_output(
+                                        &ah,
+                                        &transcription,
+                                        post_process,
+                                    )
+                                    .await;
+                                    // Local Voice: the main shortcut's cleanup pass.
+                                    if let Some(cleanup) = cleanup {
+                                        processed.cleanup_notice =
+                                            cleanup.clean(&ah, &processed.final_text).await.apply(
+                                                &mut processed.final_text,
+                                                &mut processed.post_processed_text,
+                                            );
+                                    }
+                                    processed
+                                },
                                 || rm.was_cancelled_since(cancel_generation),
                             )
                             .await
@@ -892,6 +918,7 @@ impl ShortcutAction for TranscribeAction {
                                 let ah_clone = ah.clone();
                                 let paste_time = Instant::now();
                                 let post_process_failed = processed.post_process_failed;
+                                let cleanup_notice = processed.cleanup_notice;
                                 let rm_for_paste = Arc::clone(&rm);
                                 // Taken before the paste thread exists, and so
                                 // before the next session can start.
@@ -928,12 +955,14 @@ impl ShortcutAction for TranscribeAction {
                                                             NoticeSource::Dictation,
                                                         );
                                                     }
-                                                    let notice = post_process_failed.then(|| {
-                                                        Notice::new(
-                                                            NoticeCode::PostProcessFailed,
-                                                            NoticeSource::Dictation,
-                                                        )
-                                                    });
+                                                    let notice = post_process_failed
+                                                        .then(|| {
+                                                            Notice::new(
+                                                                NoticeCode::PostProcessFailed,
+                                                                NoticeSource::Dictation,
+                                                            )
+                                                        })
+                                                        .or(cleanup_notice);
                                                     (TranscriptionOutcome::Typed, notice)
                                                 }
                                                 Ok(utils::PasteOutcome::Blocked) => (

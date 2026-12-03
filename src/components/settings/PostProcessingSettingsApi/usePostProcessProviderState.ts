@@ -14,6 +14,7 @@ type PostProcessProviderState = {
   selectedProvider: PostProcessProvider | undefined;
   isCustomProvider: boolean;
   isAppleProvider: boolean;
+  isLocalProvider: boolean;
   appleIntelligenceUnavailable: boolean;
   baseUrl: string;
   handleBaseUrlChange: (value: string) => void;
@@ -36,6 +37,9 @@ type PostProcessProviderState = {
 };
 
 const APPLE_PROVIDER_ID = "apple_intelligence";
+// Local Voice: only the built-in local provider is offered; the cloud ones
+// stay in settings but out of the UI, so transcripts stay on the machine.
+const LOCAL_PROVIDER_ID = "local_builtin";
 
 export const usePostProcessProviderState = (): PostProcessProviderState => {
   const {
@@ -75,10 +79,12 @@ export const usePostProcessProviderState = (): PostProcessProviderState => {
   const model = settings?.post_process_models?.[selectedProviderId] ?? "";
 
   const providerOptions = useMemo<DropdownOption[]>(() => {
-    return providers.map((provider) => ({
-      value: provider.id,
-      label: provider.label,
-    }));
+    return providers
+      .filter((provider) => provider.id === LOCAL_PROVIDER_ID)
+      .map((provider) => ({
+        value: provider.id,
+        label: provider.label,
+      }));
   }, [providers]);
 
   const handleProviderSelect = useCallback(
@@ -227,6 +233,7 @@ export const usePostProcessProviderState = (): PostProcessProviderState => {
   );
 
   const isCustomProvider = selectedProvider?.id === "custom";
+  const isLocalProvider = selectedProvider?.id === LOCAL_PROVIDER_ID;
 
   // No automatic fetching - user must click refresh button
 
@@ -236,6 +243,7 @@ export const usePostProcessProviderState = (): PostProcessProviderState => {
     selectedProvider,
     isCustomProvider,
     isAppleProvider,
+    isLocalProvider,
     appleIntelligenceUnavailable,
     baseUrl,
     handleBaseUrlChange,

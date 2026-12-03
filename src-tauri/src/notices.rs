@@ -56,6 +56,7 @@ pub enum NoticeCode {
     FilePostProcessFailed,
     CleanupDownloadFailed,
     CleanupStartFailed,
+    CleanupSkipped,
 }
 
 impl NoticeCode {
@@ -75,7 +76,8 @@ impl NoticeCode {
             Self::PostProcessFailed
             | Self::FilePostProcessFailed
             | Self::CleanupDownloadFailed
-            | Self::CleanupStartFailed => NoticeLevel::Warning,
+            | Self::CleanupStartFailed
+            | Self::CleanupSkipped => NoticeLevel::Warning,
         }
     }
 
@@ -96,6 +98,7 @@ impl NoticeCode {
             Self::FilePostProcessFailed => &strings.file_post_process_failed_title,
             Self::CleanupDownloadFailed => &strings.cleanup_download_failed_title,
             Self::CleanupStartFailed => &strings.cleanup_start_failed_title,
+            Self::CleanupSkipped => &strings.cleanup_skipped_title,
         }
     }
 }
@@ -284,6 +287,7 @@ mod tests {
             NoticeLevel::Warning
         );
         assert_eq!(NoticeCode::CleanupStartFailed.level(), NoticeLevel::Warning);
+        assert_eq!(NoticeCode::CleanupSkipped.level(), NoticeLevel::Warning);
     }
 
     #[test]

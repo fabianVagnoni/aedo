@@ -329,6 +329,10 @@
     },
     "general": {
       "title": "Allmänt",
+      "cleanup": {
+        "title": "Rensa min diktering",
+        "description": "Tar bort utfyllnadsord och rättar skiljetecken med en lokal modell på ditt NVIDIA-grafikkort innan texten klistras in. Inget lämnar din dator."
+      },
       "shortcut": {
         "title": "Handy-kortkommandon",
         "description": "Konfigurera kortkommandon för att starta tal-till-text-inspelning",
@@ -961,6 +965,8 @@
     "cleanupDownloadFailed": "Rensningsmodellen kunde inte laddas ned, så dikteringen klistras in utan rensning. Det görs ett nytt försök nästa gång.",
     "cleanupStartFailedTitle": "Rensningen startade inte",
     "cleanupStartFailed": "Den lokala rensningsmotorn startade inte, så dikteringen klistras in utan rensning. Det görs ett nytt försök nästa gång.",
+    "cleanupSkippedTitle": "Rensning hoppades över",
+    "cleanupSkipped": "Rensningen blev inte klar i tid eller resultatet såg inte rätt ut, så transkriptionen klistrades in som den var.",
     "fileTranscriptionFailedTitle": "Transkriptionen av filen misslyckades",
     "transcriptionFailedTitle": "Transkriptionen misslyckades"
   },

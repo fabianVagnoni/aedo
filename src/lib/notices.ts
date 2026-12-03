@@ -66,6 +66,10 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
     title: "errors.cleanupStartFailedTitle",
     explanation: (t) => t("errors.cleanupStartFailed"),
   },
+  CleanupSkipped: {
+    title: "errors.cleanupSkippedTitle",
+    explanation: (t) => t("errors.cleanupSkipped"),
+  },
 };
 
 export const noticeDisplay = (code: NoticeCode) => NOTICE_DISPLAY[code];

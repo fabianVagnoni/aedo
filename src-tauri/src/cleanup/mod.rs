@@ -1,24 +1,23 @@
 //! Transcript cleanup: a local llama.cpp `llama-server` on the GPU that
 //! removes fillers and false starts before the text is pasted. This module
-//! owns the server's lifecycle; the dictation path (Task 8) asks
+//! owns the server's lifecycle; [`dictation`] asks
 //! [`CleanupEngine::ensure_running`] for a [`CleanupSession`], sends the
 //! request through `llm_client` with the `local_builtin` provider, and drops
 //! the session when the request is done.
 //!
 //! Choices are measured in `docs/benchmarks/cleanup.md`; the design is in
-//! `docs/architecture.md` ("Cleanup engine").
+//! `docs/architecture.md` ("Cleanup engine", "Cleanup in dictation").
 
-#![allow(dead_code)] // Task 8 wires ensure_running into dictation.
-
+pub mod dictation;
 pub mod guard;
 pub mod prompt;
 pub mod server;
 
 use crate::assets::{self, Asset, AssetState};
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
-use server::{BadAsset, Running};
+use server::{BadAsset, Running, StartFailure};
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -61,6 +60,9 @@ pub enum CleanupError {
     Download(String),
     /// The server would not start or become healthy.
     Start(String),
+    /// llama.cpp lists no Vulkan device cleanup may use (the transcription
+    /// GPU or an NVIDIA one); cleanup never runs on the CPU.
+    NoGpu,
 }
 
 impl std::fmt::Display for CleanupError {
@@ -68,6 +70,7 @@ impl std::fmt::Display for CleanupError {
         match self {
             Self::Download(e) => write!(f, "cleanup download failed: {e}"),
             Self::Start(e) => write!(f, "cleanup server failed to start: {e}"),
+            Self::NoGpu => write!(f, "no NVIDIA or transcription GPU for the cleanup server"),
         }
     }
 }
@@ -117,6 +120,12 @@ struct Shared {
     /// Sessions handed out and not yet dropped.
     in_flight: AtomicUsize,
     watcher: AtomicBool,
+    /// `llama-server --list-devices` output, once it listed something: the
+    /// Vulkan devices don't change while the app runs.
+    devices: Mutex<Option<String>>,
+    /// The start a recording kicked off, for its stop to await
+    /// ([`dictation`]).
+    pending: Mutex<Option<tauri::async_runtime::JoinHandle<dictation::Prepared>>>,
 }
 
 impl Shared {
@@ -156,24 +165,18 @@ impl CleanupEngine {
         };
 
         let gpu = transcription_gpu_name(app).await;
-        let log_path = log_path(app);
-        match server::start(&server_dir, &model, gpu.as_deref(), &log_path).await {
-            Ok(running) => {
-                let (base_url, api_key) = (running.base_url(), running.api_key().to_string());
-                let lease = {
-                    let mut slot = lock(&self.shared.running);
-                    *slot = Some(running);
-                    self.lease()
-                };
+        match self
+            .start_with(&server_dir, &model, gpu.as_deref(), &log_path(app))
+            .await
+        {
+            Ok(session) => {
                 self.start_idle_watcher(app);
                 notices::clear(app, NoticeSource::Cleanup);
-                Ok(CleanupSession {
-                    base_url,
-                    api_key,
-                    _lease: lease,
-                })
+                Ok(session)
             }
-            Err(failure) => {
+            // By design, not a failure to report: should_clean stops asking.
+            Err(None) => Err(CleanupError::NoGpu),
+            Err(Some(failure)) => {
                 log::error!("{}", failure.message);
                 if let Some(bad) = failure.bad_asset {
                     let asset = match bad {
@@ -194,11 +197,96 @@ impl CleanupEngine {
         }
     }
 
+    /// Starts the server from verified assets on the device cleanup may use
+    /// and returns a session on it. `Err(None)` when there is no such device.
+    /// Needs no app, so the on-device test drives it directly.
+    async fn start_with(
+        &self,
+        server_dir: &Path,
+        model: &Path,
+        gpu: Option<&str>,
+        log_path: &Path,
+    ) -> Result<CleanupSession, Option<StartFailure>> {
+        let listed = self.device_listing(server_dir).await;
+        let Some(device) = server::choose_vulkan_device(&listed, gpu) else {
+            log::warn!(
+                "no Vulkan device named {gpu:?} and no NVIDIA GPU, so no cleanup. Devices: {}",
+                listed.trim()
+            );
+            return Err(None);
+        };
+        log::info!(
+            "cleanup server will use Vulkan{device} ({}); transcription GPU: {gpu:?}",
+            server::device_name(&listed, device)
+        );
+        let running = server::start(server_dir, model, device, log_path)
+            .await
+            .map_err(Some)?;
+        let (base_url, api_key) = (running.base_url(), running.api_key().to_string());
+        let lease = {
+            let mut slot = lock(&self.shared.running);
+            *slot = Some(running);
+            self.lease()
+        };
+        Ok(CleanupSession {
+            base_url,
+            api_key,
+            _lease: lease,
+        })
+    }
+
+    /// The device listing, run once per app session (it is the slow part of
+    /// a first start). An empty listing (it failed or timed out) is not kept.
+    async fn device_listing(&self, server_dir: &Path) -> String {
+        if let Some(listed) = lock(&self.shared.devices).clone() {
+            return listed;
+        }
+        let listed = server::list_devices(&server::exe_path(server_dir)).await;
+        if !listed.trim().is_empty() {
+            *lock(&self.shared.devices) = Some(listed.clone());
+        }
+        listed
+    }
+
+    /// Whether the server would get a GPU: the transcription GPU or an NVIDIA
+    /// one, once the device listing has run; before that, whether
+    /// transcription found any GPU.
+    fn would_use_gpu(&self, gpu: Option<&str>, transcription_has_gpu: bool) -> bool {
+        match lock(&self.shared.devices).as_deref() {
+            Some(listed) => server::choose_vulkan_device(listed, gpu).is_some(),
+            None => transcription_has_gpu,
+        }
+    }
+
     /// Both assets are downloaded and verified (the server may not be running).
     pub fn is_ready(&self, app: &AppHandle) -> bool {
         [&LLAMA_SERVER, &CLEANUP_MODEL]
             .iter()
             .all(|a| matches!(assets::state(app, a), AssetState::Ready(_)))
+    }
+
+    /// Whether the server would get a GPU now (see [`Self::would_use_gpu`]).
+    async fn on_gpu(&self, app: &AppHandle) -> bool {
+        let listed = lock(&self.shared.devices).is_some();
+        let (gpu, any_gpu) = if listed {
+            (transcription_gpu_name(app).await, false)
+        } else {
+            (None, transcription_has_gpu(app).await)
+        };
+        self.would_use_gpu(gpu.as_deref(), any_gpu)
+    }
+
+    /// Kills the server unless a request is using it.
+    pub fn stop_if_idle(&self) {
+        let running = {
+            let mut slot = lock(&self.shared.running);
+            if self.shared.in_flight.load(Ordering::SeqCst) == 0 {
+                slot.take()
+            } else {
+                None
+            }
+        };
+        drop(running);
     }
 
     /// Kills the server if it is running.
@@ -285,6 +373,22 @@ impl CleanupEngine {
     }
 }
 
+/// Turns the cleanup pass on the main shortcut on or off. Turning it off also
+/// stops the server, unless a request is using it, to free the GPU memory.
+#[tauri::command]
+#[specta::specta]
+pub fn change_cleanup_enabled_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let mut settings = crate::settings::get_settings(&app);
+    settings.cleanup_enabled = enabled;
+    crate::settings::write_settings(&app, settings);
+    if !enabled {
+        if let Some(engine) = app.try_state::<CleanupEngine>() {
+            engine.stop_if_idle();
+        }
+    }
+    Ok(())
+}
+
 /// Stops the server when the app exits. The Windows job object covers a
 /// crash; this covers a normal quit on every platform.
 pub fn stop_on_exit(app: &AppHandle) {
@@ -345,6 +449,18 @@ async fn transcription_gpu_name(app: &AppHandle) -> Option<String> {
     .flatten()
 }
 
+/// Whether transcription's engine found any GPU.
+async fn transcription_has_gpu(app: &AppHandle) -> bool {
+    use crate::managers::transcription::TranscriptionManager;
+    let app = app.clone();
+    tokio::task::spawn_blocking(move || {
+        app.try_state::<Arc<TranscriptionManager>>()
+            .is_some_and(|tm| crate::managers::transcription::transcription_has_gpu(&tm))
+    })
+    .await
+    .unwrap_or(false)
+}
+
 fn log_path(app: &AppHandle) -> PathBuf {
     let dir = crate::portable::app_log_dir(app).unwrap_or_else(|_| std::env::temp_dir());
     let _ = std::fs::create_dir_all(&dir);
@@ -381,6 +497,40 @@ mod tests {
             assert!(!should_stop(hour, 1, timeout));
             assert!(!should_stop(hour, 3, timeout));
         }
+    }
+
+    const LAPTOP_DEVICES: &str = "Available devices:\n  \
+        Vulkan0: AMD Radeon (TM) 860M Graphics (16394 MiB, 15574 MiB free)\n  \
+        Vulkan1: NVIDIA GeForce RTX 5070 Laptop GPU (7891 MiB, 7123 MiB free)\n";
+
+    #[test]
+    fn before_the_device_listing_any_transcription_gpu_counts() {
+        let engine = CleanupEngine::new();
+        assert!(engine.would_use_gpu(None, true));
+        assert!(!engine.would_use_gpu(Some("NVIDIA GeForce RTX 5070"), false));
+    }
+
+    #[test]
+    fn after_the_device_listing_only_a_usable_vulkan_device_counts() {
+        let engine = CleanupEngine::new();
+        *lock(&engine.shared.devices) = Some(LAPTOP_DEVICES.to_string());
+        // CPU transcription still gets the NVIDIA GPU for cleanup.
+        assert!(engine.would_use_gpu(None, false));
+
+        let amd_only = "Available devices:\n  \
+                        Vulkan0: AMD Radeon (TM) 860M Graphics (16394 MiB, 15574 MiB free)\n";
+        *lock(&engine.shared.devices) = Some(amd_only.to_string());
+        assert!(!engine.would_use_gpu(None, true), "no NVIDIA, no match");
+        assert!(engine.would_use_gpu(Some("AMD Radeon (TM) 860M Graphics"), false));
+    }
+
+    #[test]
+    fn stopping_when_idle_spares_a_request_in_flight() {
+        let engine = CleanupEngine::new();
+        let lease = engine.lease();
+        engine.stop_if_idle();
+        assert_eq!(engine.shared.in_flight.load(Ordering::SeqCst), 1);
+        drop(lease);
     }
 
     #[test]

@@ -329,6 +329,10 @@
     },
     "general": {
       "title": "일반",
+      "cleanup": {
+        "title": "받아쓰기 정리",
+        "description": "붙여넣기 전에 NVIDIA GPU의 로컬 모델로 군더더기 표현을 없애고 문장 부호를 바로잡습니다. 어떤 내용도 컴퓨터 밖으로 나가지 않습니다."
+      },
       "shortcut": {
         "title": "Handy 단축키",
         "description": "음성-텍스트 녹음을 시작하는 키보드 단축키를 설정하세요",
@@ -961,6 +965,8 @@
     "cleanupDownloadFailed": "정리 모델을 다운로드할 수 없어 받아쓰기가 정리 없이 붙여넣어집니다. 다음에 다시 시도합니다.",
     "cleanupStartFailedTitle": "정리가 시작되지 않음",
     "cleanupStartFailed": "로컬 정리 엔진이 시작되지 않아 받아쓰기가 정리 없이 붙여넣어집니다. 다음에 다시 시도합니다.",
+    "cleanupSkippedTitle": "정리 건너뜀",
+    "cleanupSkipped": "정리가 제시간에 끝나지 않았거나 결과가 올바르지 않아 보여 받아쓴 내용을 그대로 붙여넣었습니다.",
     "fileTranscriptionFailedTitle": "파일 음성 인식 실패",
     "transcriptionFailedTitle": "음성 인식 실패"
   },

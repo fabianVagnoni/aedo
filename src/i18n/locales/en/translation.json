@@ -329,6 +329,10 @@
     },
     "general": {
       "title": "General",
+      "cleanup": {
+        "title": "Clean Up My Dictation",
+        "description": "Removes filler words and fixes punctuation with a local model on your NVIDIA GPU before pasting. Nothing leaves your computer."
+      },
       "shortcut": {
         "title": "Handy Shortcuts",
         "description": "Configure keyboard shortcuts to trigger speech-to-text recording",
@@ -961,6 +965,8 @@
     "cleanupDownloadFailed": "The cleanup model couldn't be downloaded, so dictation is pasted without cleanup. It will try again next time.",
     "cleanupStartFailedTitle": "Cleanup Didn't Start",
     "cleanupStartFailed": "The local cleanup engine didn't start, so dictation is pasted without cleanup. It will try again next time.",
+    "cleanupSkippedTitle": "Cleanup Skipped",
+    "cleanupSkipped": "Cleanup didn't finish in time or its result didn't look right, so the transcript was pasted as is.",
     "fileTranscriptionFailedTitle": "File Transcription Failed",
     "transcriptionFailedTitle": "Transcription Failed"
   },

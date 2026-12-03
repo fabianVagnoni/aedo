@@ -329,6 +329,10 @@
     },
     "general": {
       "title": "Általános",
+      "cleanup": {
+        "title": "Diktálás tisztítása",
+        "description": "Beillesztés előtt eltávolítja a töltelékszavakat és javítja az írásjeleket egy helyi modellel az NVIDIA GPU-n. Semmi sem hagyja el a számítógépet."
+      },
       "shortcut": {
         "title": "Handy billentyűparancsok",
         "description": "Állítsd be a billentyűparancsokat, amelyek elindítják a beszédfelvételt és az átírást",
@@ -961,6 +965,8 @@
     "cleanupDownloadFailed": "A tisztító modellt nem sikerült letölteni, ezért a diktálás tisztítás nélkül kerül beillesztésre. Legközelebb újra megpróbálja.",
     "cleanupStartFailedTitle": "A tisztítás nem indult el",
     "cleanupStartFailed": "A helyi tisztító motor nem indult el, ezért a diktálás tisztítás nélkül kerül beillesztésre. Legközelebb újra megpróbálja.",
+    "cleanupSkippedTitle": "Tisztítás kihagyva",
+    "cleanupSkipped": "A tisztítás nem készült el időben, vagy az eredménye nem tűnt helyesnek, ezért az átirat változatlanul lett beillesztve.",
     "fileTranscriptionFailedTitle": "A fájl átírása sikertelen",
     "transcriptionFailedTitle": "Az átírás sikertelen"
   },

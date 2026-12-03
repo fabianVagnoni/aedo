@@ -329,6 +329,10 @@
     },
     "general": {
       "title": "Geral",
+      "cleanup": {
+        "title": "Limpar meu ditado",
+        "description": "Remove palavras de preenchimento e corrige a pontuação com um modelo local na sua GPU NVIDIA antes de colar. Nada sai do seu computador."
+      },
       "shortcut": {
         "title": "Atalhos do Handy",
         "description": "Configure atalhos de teclado para iniciar a gravação de voz para texto",
@@ -961,6 +965,8 @@
     "cleanupDownloadFailed": "Não foi possível baixar o modelo de limpeza, então o ditado é colado sem limpeza. Será tentado novamente na próxima vez.",
     "cleanupStartFailedTitle": "A limpeza não foi iniciada",
     "cleanupStartFailed": "O mecanismo de limpeza local não foi iniciado, então o ditado é colado sem limpeza. Será tentado novamente na próxima vez.",
+    "cleanupSkippedTitle": "Limpeza ignorada",
+    "cleanupSkipped": "A limpeza não terminou a tempo ou o resultado não parecia correto, então a transcrição foi colada como estava.",
     "fileTranscriptionFailedTitle": "Falha na transcrição do arquivo",
     "transcriptionFailedTitle": "Falha na transcrição"
   },

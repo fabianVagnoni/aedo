@@ -24,6 +24,10 @@ const WARM_UP_TIMEOUT: Duration = Duration::from_secs(30);
 /// the GPU transcription uses; without it llama.cpp may spread the model over
 /// every GPU, the integrated one included.
 ///
+/// `--temp 0 --n-predict 400` make the benchmark's per-request settings
+/// (temperature 0, `max_tokens` 400) the server's defaults, so a plain
+/// `llm_client` request, which sends neither, gets the measured output.
+///
 /// Loopback is reachable by any local process and by web pages (llama-server
 /// allows every CORS origin), so each start gets a random API key (passed in
 /// the environment by [`server_command`], not here) and the `/slots`
@@ -47,6 +51,10 @@ pub fn server_args(model: &Path, port: u16, vulkan_device: Option<u32>) -> Vec<S
         "--reasoning",
         "off",
         "--no-slots",
+        "--temp",
+        "0",
+        "--n-predict",
+        "400",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -178,7 +186,6 @@ pub struct Running {
     /// Closing the job kills the process even if this one dies first.
     #[cfg(windows)]
     _job: Option<job::Job>,
-    pub log_path: PathBuf,
 }
 
 impl Running {
@@ -212,16 +219,29 @@ impl Drop for Running {
     }
 }
 
-/// Starts `llama-server.exe` from `server_dir` on `model`, waits for `/health`
-/// and sends one warm-up request. `gpu_name` is the GPU transcription uses;
-/// `log_path` receives the server's output (overwritten on each start).
+/// The server executable in an unpacked `server_dir`.
+pub fn exe_path(server_dir: &Path) -> PathBuf {
+    server_dir.join(exe_name())
+}
+
+/// The name llama.cpp lists for `VulkanN`, for the log.
+pub fn device_name(list_devices_output: &str, n: u32) -> &str {
+    vulkan_devices(list_devices_output)
+        .find(|d| d.0 == n)
+        .map_or("?", |d| d.1)
+}
+
+/// Starts `llama-server.exe` from `server_dir` on `model` and the Vulkan
+/// device `device` (from [`choose_vulkan_device`]; cleanup never runs on the
+/// CPU), waits for `/health` and sends one warm-up request. `log_path`
+/// receives the server's output (overwritten on each start).
 pub async fn start(
     server_dir: &Path,
     model: &Path,
-    gpu_name: Option<&str>,
+    device: u32,
     log_path: &Path,
 ) -> Result<Running, StartFailure> {
-    let exe = server_dir.join(exe_name());
+    let exe = exe_path(server_dir);
     if !exe.is_file() {
         return Err(StartFailure::new(
             format!("{} is missing", exe.display()),
@@ -229,27 +249,9 @@ pub async fn start(
         ));
     }
 
-    // Listed even without a GPU to match: it is cheap, and it takes the
-    // first-run delay of a freshly unpacked server (see LIST_DEVICES_TIMEOUT).
-    let listed = list_devices(&exe).await;
-    let device = choose_vulkan_device(&listed, gpu_name);
-    match device {
-        Some(n) => log::info!(
-            "cleanup server will use Vulkan{n} ({}); transcription GPU: {gpu_name:?}",
-            vulkan_devices(&listed)
-                .find(|d| d.0 == n)
-                .map_or("?", |d| d.1)
-        ),
-        None => log::warn!(
-            "no Vulkan device named {gpu_name:?} and no NVIDIA GPU; starting without \
-             --device. Devices: {}",
-            listed.trim()
-        ),
-    }
-
     let port = free_port().map_err(|e| StartFailure::new(format!("no free port: {e}"), None))?;
     let api_key = new_api_key().map_err(|e| StartFailure::new(e, None))?;
-    let args = server_args(model, port, device);
+    let args = server_args(model, port, Some(device));
     let mut running = spawn(&exe, &args, port, api_key, log_path)?;
     log::info!(
         "started llama-server (pid {}) on port {port}: {}",
@@ -299,8 +301,10 @@ fn hide_window(command: &mut Command) {
 }
 
 /// `llama-server --list-devices` output (stdout and stderr), or "" if it
-/// can't run or doesn't finish in [`LIST_DEVICES_TIMEOUT`].
-async fn list_devices(exe: &Path) -> String {
+/// can't run or doesn't finish in [`LIST_DEVICES_TIMEOUT`]. The first run of
+/// a freshly unpacked server is the slow one, so listing before
+/// [`start`] keeps that delay out of the health wait.
+pub async fn list_devices(exe: &Path) -> String {
     let exe = exe.to_path_buf();
     let run = tokio::task::spawn_blocking(move || -> std::io::Result<Option<String>> {
         let mut command = Command::new(&exe);
@@ -385,7 +389,6 @@ fn spawn(
         api_key,
         #[cfg(windows)]
         _job: job,
-        log_path: log_path.to_path_buf(),
     })
 }
 
@@ -551,6 +554,10 @@ mod tests {
                 "--reasoning",
                 "off",
                 "--no-slots",
+                "--temp",
+                "0",
+                "--n-predict",
+                "400",
                 "--device",
                 "Vulkan1",
             ]
@@ -561,7 +568,7 @@ mod tests {
     fn server_args_without_a_device_leave_device_out() {
         let args = server_args(Path::new("m.gguf"), 8080, None);
         assert!(!args.iter().any(|a| a == "--device"), "{args:?}");
-        assert_eq!(args.len(), 17);
+        assert_eq!(args.len(), 21);
     }
 
     #[test]
@@ -737,7 +744,9 @@ mod tests {
         let log_path = base.join("cleanup").join("llama-server-test.log");
 
         let started = Instant::now();
-        let running = start(&server_dir, &model, gpu.as_deref(), &log_path)
+        let listed = list_devices(&exe_path(&server_dir)).await;
+        let device = choose_vulkan_device(&listed, gpu.as_deref()).expect("a GPU for cleanup");
+        let running = start(&server_dir, &model, device, &log_path)
             .await
             .unwrap_or_else(|e| panic!("start failed: {e:?}"));
         println!(

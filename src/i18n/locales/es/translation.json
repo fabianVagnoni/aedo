@@ -329,6 +329,10 @@
     },
     "general": {
       "title": "General",
+      "cleanup": {
+        "title": "Limpiar mi dictado",
+        "description": "Elimina muletillas y corrige la puntuación con un modelo local en tu GPU NVIDIA antes de pegar. Nada sale de tu equipo."
+      },
       "shortcut": {
         "title": "Atajos de Handy",
         "description": "Configura atajos de teclado para activar la grabación de voz a texto",
@@ -961,6 +965,8 @@
     "cleanupDownloadFailed": "No se pudo descargar el modelo de limpieza, así que el dictado se pega sin limpiar. Se volverá a intentar la próxima vez.",
     "cleanupStartFailedTitle": "La limpieza no se inició",
     "cleanupStartFailed": "El motor de limpieza local no se inició, así que el dictado se pega sin limpiar. Se volverá a intentar la próxima vez.",
+    "cleanupSkippedTitle": "Limpieza omitida",
+    "cleanupSkipped": "La limpieza no terminó a tiempo o el resultado no parecía correcto, así que la transcripción se pegó tal cual.",
     "fileTranscriptionFailedTitle": "Error al transcribir el archivo",
     "transcriptionFailedTitle": "Error de transcripción"
   },

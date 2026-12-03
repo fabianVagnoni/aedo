@@ -329,6 +329,10 @@
     },
     "general": {
       "title": "Général",
+      "cleanup": {
+        "title": "Nettoyer ma dictée",
+        "description": "Supprime les mots de remplissage et corrige la ponctuation avec un modèle local sur votre GPU NVIDIA avant de coller. Rien ne quitte votre ordinateur."
+      },
       "shortcut": {
         "title": "Raccourcis Handy",
         "description": "Configurer les raccourcis clavier pour déclencher l'enregistrement de la reconnaissance vocale",
@@ -961,6 +965,8 @@
     "cleanupDownloadFailed": "Le modèle de nettoyage n'a pas pu être téléchargé, la dictée est donc collée sans nettoyage. Une nouvelle tentative aura lieu la prochaine fois.",
     "cleanupStartFailedTitle": "Le nettoyage n'a pas démarré",
     "cleanupStartFailed": "Le moteur de nettoyage local n'a pas démarré, la dictée est donc collée sans nettoyage. Une nouvelle tentative aura lieu la prochaine fois.",
+    "cleanupSkippedTitle": "Nettoyage ignoré",
+    "cleanupSkipped": "Le nettoyage n'a pas abouti à temps ou son résultat semblait incorrect, la transcription a donc été collée telle quelle.",
     "fileTranscriptionFailedTitle": "Échec de la transcription du fichier",
     "transcriptionFailedTitle": "Échec de la transcription"
   },

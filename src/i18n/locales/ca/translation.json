@@ -329,6 +329,10 @@
     },
     "general": {
       "title": "General",
+      "cleanup": {
+        "title": "Neteja el meu dictat",
+        "description": "Elimina les falques i corregeix la puntuació amb un model local a la GPU NVIDIA abans d'enganxar. Res no surt de l'ordinador."
+      },
       "shortcut": {
         "title": "Dreceres del Handy",
         "description": "Configura les dreceres de teclat per iniciar l'enregistrament de veu per a la transcripció",
@@ -961,6 +965,8 @@
     "cleanupDownloadFailed": "No s'ha pogut baixar el model de neteja, així que el dictat s'enganxa sense netejar. Es tornarà a provar la propera vegada.",
     "cleanupStartFailedTitle": "La neteja no s'ha iniciat",
     "cleanupStartFailed": "El motor de neteja local no s'ha iniciat, així que el dictat s'enganxa sense netejar. Es tornarà a provar la propera vegada.",
+    "cleanupSkippedTitle": "Neteja omesa",
+    "cleanupSkipped": "La neteja no ha acabat a temps o el resultat no semblava correcte, així que la transcripció s'ha enganxat tal com era.",
     "fileTranscriptionFailedTitle": "La transcripció del fitxer ha fallat",
     "transcriptionFailedTitle": "La transcripció ha fallat"
   },

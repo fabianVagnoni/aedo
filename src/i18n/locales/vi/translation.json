@@ -329,6 +329,10 @@
     },
     "general": {
       "title": "Chung",
+      "cleanup": {
+        "title": "Dọn dẹp văn bản đọc chính tả",
+        "description": "Loại bỏ từ đệm và sửa dấu câu bằng mô hình cục bộ trên GPU NVIDIA của bạn trước khi dán. Không có gì rời khỏi máy tính của bạn."
+      },
       "shortcut": {
         "title": "Phím tắt Handy",
         "description": "Cấu hình phím tắt để kích hoạt ghi âm chuyển đổi giọng nói thành văn bản",
@@ -961,6 +965,8 @@
     "cleanupDownloadFailed": "Không tải được mô hình dọn dẹp, nên văn bản đọc chính tả được dán mà không dọn dẹp. Sẽ thử lại vào lần sau.",
     "cleanupStartFailedTitle": "Dọn dẹp không khởi động",
     "cleanupStartFailed": "Công cụ dọn dẹp cục bộ không khởi động, nên văn bản đọc chính tả được dán mà không dọn dẹp. Sẽ thử lại vào lần sau.",
+    "cleanupSkippedTitle": "Đã bỏ qua dọn dẹp",
+    "cleanupSkipped": "Việc dọn dẹp không xong kịp hoặc kết quả có vẻ không đúng, nên bản chép lời được dán nguyên văn.",
     "fileTranscriptionFailedTitle": "Phiên âm tệp thất bại",
     "transcriptionFailedTitle": "Phiên âm thất bại"
   },
