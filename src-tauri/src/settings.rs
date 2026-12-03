@@ -1469,11 +1469,19 @@ fn self_update_possible() -> bool {
 /// `HANDY_DISABLE_UPDATER` is set — e.g. by the Nix package, since self-update
 /// can't work against an immutable /nix/store install — or when this build
 /// cannot install its own update (see `linux_self_update_possible`).
+///
+/// Local Voice has no release pipeline or update endpoint yet, so this is
+/// always `true`: the app must never contact Handy's update server.
+/// Re-enable at the release milestone, restoring the env/platform check
+/// below (kept so merges from upstream stay trivial).
 pub fn update_checks_forced_disabled() -> bool {
     use std::sync::OnceLock;
     static IS_UPDATER_DISABLED: OnceLock<bool> = OnceLock::new();
-    *IS_UPDATER_DISABLED
-        .get_or_init(|| utils::env_flag_enabled("HANDY_DISABLE_UPDATER") || !self_update_possible())
+    *IS_UPDATER_DISABLED.get_or_init(|| {
+        let _upstream_policy =
+            utils::env_flag_enabled("HANDY_DISABLE_UPDATER") || !self_update_possible();
+        true
+    })
 }
 
 /// Effective updater state: the user's stored preference, overridden to `false`
@@ -1519,6 +1527,12 @@ pub fn get_recording_retention_period(app: &AppHandle) -> RecordingRetentionPeri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn update_checks_are_forced_disabled_on_every_build() {
+        assert!(update_checks_forced_disabled());
+        assert!(!update_checks_effectively_enabled(&get_default_settings()));
+    }
 
     #[test]
     fn stored_binding_returns_the_requested_binding() {

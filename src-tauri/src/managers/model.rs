@@ -2746,23 +2746,14 @@ mod tests {
         let mut registry = HashMap::new();
         ModelManager::seed_catalog_models(&mut registry);
         for retired in RETIRED_ONNX_MODELS {
-            let replacement = registry
-                .values()
-                .find(|info| {
+            assert!(
+                registry.values().any(|info| {
                     matches!(&info.source, ModelSource::HuggingFace { repo_id, .. }
                         if repo_id == retired.replacement_repo)
-                })
-                .unwrap_or_else(|| {
-                    panic!(
-                        "{}: replacement {} is not offered",
-                        retired.id, retired.replacement_repo
-                    )
-                });
-            assert!(
-                !crate::catalog::mirror_fallbacks(&replacement.id).is_empty(),
-                "{}: replacement {} has no mirror fallback",
+                }),
+                "{}: replacement {} is not offered",
                 retired.id,
-                replacement.id
+                retired.replacement_repo
             );
         }
     }

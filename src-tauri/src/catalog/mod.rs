@@ -32,8 +32,10 @@ const SCHEMA: u32 = 2;
 /// Base URLs tried in order when the Hugging Face download fails. The full
 /// file URL is `{mirror}/{repo_id}/{revision}/{filename}` — the same three
 /// values that form the HF resolve URL, so a mirror is a plain static host.
-/// `scripts/mirror_models.py` populates it from this catalog.
-const MIRRORS: &[&str] = &["https://blob.handy.computer"];
+/// Empty on purpose: Handy's CDN is not ours, and nothing may leave the
+/// machine except fixed-URL, SHA-256-verified downloads from Hugging Face.
+/// Add our own host here if we ever run one.
+const MIRRORS: &[&str] = &[];
 
 /// Handy's list order and onboarding set, keyed by catalog id. Kept from the
 /// previous generator until onboarding moves to the package's recommendations.
@@ -570,18 +572,22 @@ mod tests {
     }
 
     #[test]
-    fn every_offered_model_has_mirror_fallbacks_with_hashes() {
-        // The mirror fallback is the safety net for HF outages and blocked
-        // networks; an offered entry without one silently loses that net.
+    fn no_handy_cdn_mirror_is_configured() {
+        // Nothing leaves the machine except fixed-URL, SHA-256-verified
+        // downloads from Hugging Face. Handy's CDN mirror is off until we
+        // run our own.
+        assert!(mirror_fallbacks(
+            "handy-computer/parakeet-tdt-0.6b-v3-gguf/parakeet-tdt-0.6b-v3-Q8_0.gguf"
+        )
+        .is_empty());
         for d in CATALOG.iter() {
-            let mirrors = mirror_fallbacks(&d.id);
-            assert!(!mirrors.is_empty(), "{}: no mirror fallbacks", d.id);
-            for m in &mirrors {
-                assert_eq!(m.sha256.len(), 64, "{}: mirror entry lacks a sha256", d.id);
-                assert!(m.size_bytes > 0, "{}: mirror entry lacks a size", d.id);
-                assert!(m.url.starts_with("https://"), "{}: bad url {}", d.id, m.url);
-            }
+            assert!(
+                mirror_fallbacks(&d.id).is_empty(),
+                "{}: unexpected mirror fallback",
+                d.id
+            );
         }
+        assert!(language_detector_mirrors().is_empty());
     }
 
     #[test]
