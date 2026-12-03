@@ -14,6 +14,8 @@ export const ResetButton: React.FC<ResetButtonProps> = React.memo(
     <button
       type="button"
       aria-label={ariaLabel}
+      // Local Voice: say what the bare arrow does on hover.
+      title={ariaLabel}
       className={`p-1 rounded-md border border-transparent transition-all duration-150 ${
         disabled
           ? "opacity-50 cursor-not-allowed text-ink-3"

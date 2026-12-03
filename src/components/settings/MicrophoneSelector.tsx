@@ -71,7 +71,10 @@ export const MicrophoneDropdown: React.FC<{
 export const MicrophoneSelector: React.FC<MicrophoneSelectorProps> = React.memo(
   ({ descriptionMode = "tooltip", grouped = false, layout }) => {
     const { t } = useTranslation();
-    const { resetSetting, isUpdating, isLoading } = useSettings();
+    const { resetSetting, isUpdating, isLoading, getSetting } = useSettings();
+    const selected = getSetting("selected_microphone");
+    // Local Voice: the arrow only when there's a choice to undo.
+    const isDefault = !selected || selected.toLowerCase() === "default";
 
     const handleReset = async () => {
       await resetSetting("selected_microphone");
@@ -89,13 +92,13 @@ export const MicrophoneSelector: React.FC<MicrophoneSelectorProps> = React.memo(
           <MicrophoneDropdown
             className={layout === "stacked" ? "min-w-0 flex-1" : undefined}
           />
-          <ResetButton
-            ariaLabel={t("common.resetSetting", {
-              setting: t("settings.sound.microphone.title"),
-            })}
-            onClick={handleReset}
-            disabled={isUpdating("selected_microphone") || isLoading}
-          />
+          {!isDefault && (
+            <ResetButton
+              ariaLabel={t("settings.sound.microphone.useDefault")}
+              onClick={handleReset}
+              disabled={isUpdating("selected_microphone") || isLoading}
+            />
+          )}
         </div>
       </SettingContainer>
     );

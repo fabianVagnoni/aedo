@@ -270,6 +270,16 @@ export const MODIFIERS = [
 export const bindingKeys = (binding: string | null | undefined): string[] =>
   binding ? binding.split("+").filter(Boolean) : [];
 
+/** Two bindings are the same keys, in any order or case. */
+export const sameBinding = (a: string, b: string): boolean => {
+  const keys = (binding: string) =>
+    bindingKeys(binding)
+      .map((k) => k.toLowerCase())
+      .sort()
+      .join("+");
+  return keys(a) === keys(b);
+};
+
 /** Only modifiers are held so far: the binding still needs a key. */
 export const isOnlyModifiers = (keys: string[]): boolean =>
   keys.length > 0 && keys.every((k) => MODIFIERS.includes(k.toLowerCase()));

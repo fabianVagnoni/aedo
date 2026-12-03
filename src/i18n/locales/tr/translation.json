@@ -36,7 +36,7 @@
     "chooseModel": "Choose what to download",
     "download": "Download ({{size}})",
     "voiceFailed": "Read aloud isn't ready",
-    "voiceFailedSub": "Its voice download stopped.",
+    "voiceFailedSub": "The voice download stopped.",
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "Dil ara",
     "addAnother": "Başka ekle",
+    "add": "Add",
     "remove": "{{language}} dilini kaldır",
     "alreadyAdded_one": "{{languages}} zaten ekli.",
     "alreadyAdded_other": "{{languages}} zaten ekli."
@@ -365,7 +366,8 @@
         "none": "Kısayol yapılandırılmadı",
         "notFound": "Kısayol bulunamadı",
         "notSet": "Ayarlanmadı",
-        "clickToChange": "Click to change",
+        "clickToChange": "Change shortcut",
+        "changeLabel": "Change {{shortcut}}",
         "pressKeys": "Tuşlara basın...",
         "bindings": {
           "transcribe": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "Mikrofon",
         "description": "Tercih ettiğiniz mikrofon cihazını seçin",
+        "useDefault": "Use the default microphone",
         "placeholder": "Mikrofon seçin...",
         "loading": "Yükleniyor..."
       },

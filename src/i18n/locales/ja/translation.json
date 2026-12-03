@@ -36,7 +36,7 @@
     "chooseModel": "Choose what to download",
     "download": "Download ({{size}})",
     "voiceFailed": "Read aloud isn't ready",
-    "voiceFailedSub": "Its voice download stopped.",
+    "voiceFailedSub": "The voice download stopped.",
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "言語を検索",
     "addAnother": "ほかを追加",
+    "add": "Add",
     "remove": "{{language}} を削除",
     "alreadyAdded_one": "{{languages}} はすでに追加されています。",
     "alreadyAdded_other": "{{languages}} はすでに追加されています。"
@@ -365,7 +366,8 @@
         "none": "ショートカットが設定されていません",
         "notFound": "ショートカットが見つかりません",
         "notSet": "未設定",
-        "clickToChange": "Click to change",
+        "clickToChange": "Change shortcut",
+        "changeLabel": "Change {{shortcut}}",
         "pressKeys": "キーを押してください…",
         "bindings": {
           "transcribe": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "マイク",
         "description": "使用するマイクデバイスを選択",
+        "useDefault": "Use the default microphone",
         "placeholder": "マイクを選択…",
         "loading": "読み込み中…"
       },

@@ -36,7 +36,7 @@
     "chooseModel": "Choose what to download",
     "download": "Download ({{size}})",
     "voiceFailed": "Read aloud isn't ready",
-    "voiceFailedSub": "Its voice download stopped.",
+    "voiceFailedSub": "The voice download stopped.",
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "Поиск языков",
     "addAnother": "Добавить ещё",
+    "add": "Add",
     "remove": "Удалить: {{language}}",
     "alreadyAdded_one": "Язык {{languages}} уже добавлен.",
     "alreadyAdded_other": "Языки {{languages}} уже добавлены."
@@ -365,7 +366,8 @@
         "none": "Ярлыки не настроены",
         "notFound": "Ярлык не найден",
         "notSet": "Не задано",
-        "clickToChange": "Click to change",
+        "clickToChange": "Change shortcut",
+        "changeLabel": "Change {{shortcut}}",
         "pressKeys": "Нажимайте клавиши...",
         "bindings": {
           "transcribe": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "Микрофон",
         "description": "Выберите предпочитаемое устройство ввода звука",
+        "useDefault": "Use the default microphone",
         "placeholder": "Выбрать микрофон...",
         "loading": "Загрузка..."
       },

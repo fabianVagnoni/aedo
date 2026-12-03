@@ -36,7 +36,7 @@
     "chooseModel": "Choose what to download",
     "download": "Download ({{size}})",
     "voiceFailed": "Read aloud isn't ready",
-    "voiceFailedSub": "Its voice download stopped.",
+    "voiceFailedSub": "The voice download stopped.",
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "Cari bahasa",
     "addAnother": "Tambah lagi",
+    "add": "Add",
     "remove": "Hapus {{language}}",
     "alreadyAdded_one": "{{languages}} sudah ditambahkan.",
     "alreadyAdded_other": "{{languages}} sudah ditambahkan."
@@ -365,7 +366,8 @@
         "none": "Belum ada pintasan yang diatur",
         "notFound": "Pintasan tidak ditemukan",
         "notSet": "Belum diatur",
-        "clickToChange": "Click to change",
+        "clickToChange": "Change shortcut",
+        "changeLabel": "Change {{shortcut}}",
         "pressKeys": "Tekan tombol...",
         "bindings": {
           "transcribe": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "Mikrofon",
         "description": "Pilih perangkat mikrofon yang Anda inginkan",
+        "useDefault": "Use the default microphone",
         "placeholder": "Pilih mikrofon...",
         "loading": "Memuat..."
       },

@@ -36,7 +36,7 @@
     "chooseModel": "Choose what to download",
     "download": "Download ({{size}})",
     "voiceFailed": "Read aloud isn't ready",
-    "voiceFailedSub": "Its voice download stopped.",
+    "voiceFailedSub": "The voice download stopped.",
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "Search languages",
     "addAnother": "Add another",
+    "add": "Add",
     "remove": "Remove {{language}}",
     "alreadyAdded_one": "{{languages}} is already added.",
     "alreadyAdded_other": "{{languages}} are already added."
@@ -365,12 +366,13 @@
         "none": "No shortcuts configured",
         "notFound": "Shortcut not found",
         "notSet": "Not set",
-        "clickToChange": "Click to change",
+        "clickToChange": "Change shortcut",
+        "changeLabel": "Change {{shortcut}}",
         "pressKeys": "Press keys...",
         "bindings": {
           "transcribe": {
             "name": "Dictation shortcut",
-            "description": "Press it in any app to dictate"
+            "description": "Hold to dictate in any app; tap for hands-free"
           },
           "cancel": {
             "name": "Cancel shortcut",
@@ -382,7 +384,7 @@
           },
           "read_aloud": {
             "name": "Read aloud shortcut",
-            "description": "Reads selected text; tap again to stop"
+            "description": "Reads selected text. Tap again to stop."
           }
         },
         "errors": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "Microphone",
         "description": "The microphone dictation listens to",
+        "useDefault": "Use the default microphone",
         "placeholder": "Select microphone...",
         "loading": "Loading..."
       },

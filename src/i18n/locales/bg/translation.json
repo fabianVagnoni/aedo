@@ -36,7 +36,7 @@
     "chooseModel": "Choose what to download",
     "download": "Download ({{size}})",
     "voiceFailed": "Read aloud isn't ready",
-    "voiceFailedSub": "Its voice download stopped.",
+    "voiceFailedSub": "The voice download stopped.",
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "Търсене на езици",
     "addAnother": "Добави още",
+    "add": "Add",
     "remove": "Премахни {{language}}",
     "alreadyAdded_one": "{{languages}} вече е добавен.",
     "alreadyAdded_other": "{{languages}} вече са добавени."
@@ -365,7 +366,8 @@
         "none": "Няма настроени бързи клавиши",
         "notFound": "Бързият клавиш не е намерен",
         "notSet": "Не е зададено",
-        "clickToChange": "Click to change",
+        "clickToChange": "Change shortcut",
+        "changeLabel": "Change {{shortcut}}",
         "pressKeys": "Натиснете клавишите...",
         "bindings": {
           "transcribe": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "Микрофон",
         "description": "Изберете предпочитано микрофонно устройство",
+        "useDefault": "Use the default microphone",
         "placeholder": "Изберете микрофон...",
         "loading": "Зареждане..."
       },

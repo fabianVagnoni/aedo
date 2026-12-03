@@ -36,7 +36,7 @@
     "chooseModel": "Choose what to download",
     "download": "Download ({{size}})",
     "voiceFailed": "Read aloud isn't ready",
-    "voiceFailedSub": "Its voice download stopped.",
+    "voiceFailedSub": "The voice download stopped.",
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "Nyelvek keresése",
     "addAnother": "Másik hozzáadása",
+    "add": "Add",
     "remove": "Eltávolítás: {{language}}",
     "alreadyAdded_one": "Már hozzáadva: {{languages}}.",
     "alreadyAdded_other": "Már hozzáadva: {{languages}}."
@@ -365,7 +366,8 @@
         "none": "Nincs beállított billentyűparancs",
         "notFound": "A billentyűparancs nem található",
         "notSet": "Nincs beállítva",
-        "clickToChange": "Click to change",
+        "clickToChange": "Change shortcut",
+        "changeLabel": "Change {{shortcut}}",
         "pressKeys": "Nyomd meg a billentyűket...",
         "bindings": {
           "transcribe": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "Mikrofon",
         "description": "Válaszd ki a használni kívánt mikrofont",
+        "useDefault": "Use the default microphone",
         "placeholder": "Mikrofon kiválasztása...",
         "loading": "Betöltés..."
       },

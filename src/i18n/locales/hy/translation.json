@@ -36,7 +36,7 @@
     "chooseModel": "Choose what to download",
     "download": "Download ({{size}})",
     "voiceFailed": "Read aloud isn't ready",
-    "voiceFailedSub": "Its voice download stopped.",
+    "voiceFailedSub": "The voice download stopped.",
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "Որոնել լեզուներ",
     "addAnother": "Ավելացնել ևս մեկը",
+    "add": "Add",
     "remove": "Հեռացնել {{language}}",
     "alreadyAdded_one": "{{languages}} լեզուն արդեն ավելացված է։",
     "alreadyAdded_other": "{{languages}} լեզուներն արդեն ավելացված են։"
@@ -365,7 +366,8 @@
         "none": "Դյուրանցումներ սահմանված չեն",
         "notFound": "Դյուրանցումը չի գտնվել",
         "notSet": "Սահմանված չէ",
-        "clickToChange": "Click to change",
+        "clickToChange": "Change shortcut",
+        "changeLabel": "Change {{shortcut}}",
         "pressKeys": "Սեղմեք ստեղները…",
         "bindings": {
           "transcribe": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "Խոսափող",
         "description": "Ընտրեք ձեր նախընտրած խոսափողը",
+        "useDefault": "Use the default microphone",
         "placeholder": "Ընտրեք խոսափող…",
         "loading": "Բեռնվում է…"
       },

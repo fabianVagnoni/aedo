@@ -36,7 +36,7 @@
     "chooseModel": "Choose what to download",
     "download": "Download ({{size}})",
     "voiceFailed": "Read aloud isn't ready",
-    "voiceFailedSub": "Its voice download stopped.",
+    "voiceFailedSub": "The voice download stopped.",
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "भाषाहरू खोज्नुहोस्",
     "addAnother": "अर्को थप्नुहोस्",
+    "add": "Add",
     "remove": "{{language}} हटाउनुहोस्",
     "alreadyAdded_one": "{{languages}} पहिले नै थपिएको छ।",
     "alreadyAdded_other": "{{languages}} पहिले नै थपिएका छन्।"
@@ -365,7 +366,8 @@
         "none": "कुनै सर्टकट सेट गरिएको छैन",
         "notFound": "सर्टकट भेटिएन",
         "notSet": "सेट गरिएको छैन",
-        "clickToChange": "Click to change",
+        "clickToChange": "Change shortcut",
+        "changeLabel": "Change {{shortcut}}",
         "pressKeys": "किहरू थिच्नुहोस्...",
         "bindings": {
           "transcribe": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "माइक्रोफोन",
         "description": "आफ्नो मनपर्ने माइक्रोफोन डिभाइस चयन गर्नुहोस्",
+        "useDefault": "Use the default microphone",
         "placeholder": "माइक्रोफोन चयन गर्नुहोस्...",
         "loading": "लोड गरिँदैछ..."
       },

@@ -19,10 +19,20 @@
   --dark-color-logo-primary: #f28cbb;
 
   /* Status colors. Each has a -wash tint below. */
-  --light-color-warning: #d97706;
+  /* Light warning text needs this depth for 4.5:1 on the background. */
+  --light-color-warning: #b45309;
   --light-color-error: #dc2626;
   --dark-color-warning: #fbbf24;
   --dark-color-error: #f87171;
+
+  /* Captions and hints: the lightest grey that still reads at 4.5:1. */
+  --light-color-ink-3: #6b6b6b;
+  --dark-color-ink-3: #a0a0a0;
+
+  /* Live signs (the overlay's listening dot and bars): the button pink on
+     light, the logo pink on dark, each well over 3:1 on its background. */
+  --light-color-live: #c03f7a;
+  --dark-color-live: var(--dark-color-logo-primary);
 
   /* Success. Pink already means "recording", so it gets its own hue. */
   --light-color-moss: #2f7d5b;
@@ -124,7 +134,10 @@
   );
 
   /* Tokens that do not change between light and dark */
-  --color-background-ui: #da5893;
+  /* Primary buttons: deep enough for white text at 4.5:1 (4.96), and a
+     darker hover rather than a faded one. */
+  --color-background-ui: #c03f7a;
+  --color-background-ui-hover: #a8336a;
   --color-mid-gray: #808080;
 
   /* Active palette — defaults to light, follows the OS via the media query
@@ -151,7 +164,8 @@
 
   /* Grey steps: secondary text, hints/icons, control edges, dividers, hover fill. */
   --color-ink-2: color-mix(in srgb, var(--color-text) 60%, transparent);
-  --color-ink-3: var(--color-mid-gray);
+  --color-ink-3: var(--light-color-ink-3);
+  --color-live: var(--light-color-live);
   --color-line-strong: color-mix(
     in srgb,
     var(--color-mid-gray) 80%,
@@ -171,6 +185,8 @@
     --color-background: var(--dark-color-background);
     --color-logo-primary: var(--dark-color-logo-primary);
     --color-warning: var(--dark-color-warning);
+    --color-ink-3: var(--dark-color-ink-3);
+    --color-live: var(--dark-color-live);
     --color-error: var(--dark-color-error);
     --color-moss: var(--dark-color-moss);
     --color-plum: var(--dark-color-plum);
@@ -204,6 +220,8 @@
   --color-background: var(--light-color-background);
   --color-logo-primary: var(--light-color-logo-primary);
   --color-warning: var(--light-color-warning);
+  --color-ink-3: var(--light-color-ink-3);
+  --color-live: var(--light-color-live);
   --color-error: var(--light-color-error);
   --color-moss: var(--light-color-moss);
   --color-plum: var(--light-color-plum);
@@ -226,6 +244,8 @@
   --color-background: var(--dark-color-background);
   --color-logo-primary: var(--dark-color-logo-primary);
   --color-warning: var(--dark-color-warning);
+  --color-ink-3: var(--dark-color-ink-3);
+  --color-live: var(--dark-color-live);
   --color-error: var(--dark-color-error);
   --color-moss: var(--dark-color-moss);
   --color-plum: var(--dark-color-plum);

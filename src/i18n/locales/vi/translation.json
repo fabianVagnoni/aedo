@@ -36,7 +36,7 @@
     "chooseModel": "Choose what to download",
     "download": "Download ({{size}})",
     "voiceFailed": "Read aloud isn't ready",
-    "voiceFailedSub": "Its voice download stopped.",
+    "voiceFailedSub": "The voice download stopped.",
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "Tìm kiếm ngôn ngữ",
     "addAnother": "Thêm ngôn ngữ khác",
+    "add": "Add",
     "remove": "Xóa {{language}}",
     "alreadyAdded_one": "Đã thêm {{languages}} rồi.",
     "alreadyAdded_other": "Đã thêm {{languages}} rồi."
@@ -365,7 +366,8 @@
         "none": "Chưa cấu hình phím tắt",
         "notFound": "Không tìm thấy phím tắt",
         "notSet": "Chưa đặt",
-        "clickToChange": "Click to change",
+        "clickToChange": "Change shortcut",
+        "changeLabel": "Change {{shortcut}}",
         "pressKeys": "Nhấn phím...",
         "bindings": {
           "transcribe": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "Micrô",
         "description": "Chọn thiết bị micrô ưa thích của bạn",
+        "useDefault": "Use the default microphone",
         "placeholder": "Chọn micrô...",
         "loading": "Đang tải..."
       },

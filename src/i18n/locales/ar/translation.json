@@ -36,7 +36,7 @@
     "chooseModel": "Choose what to download",
     "download": "Download ({{size}})",
     "voiceFailed": "Read aloud isn't ready",
-    "voiceFailedSub": "Its voice download stopped.",
+    "voiceFailedSub": "The voice download stopped.",
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "البحث عن اللغات",
     "addAnother": "إضافة أخرى",
+    "add": "Add",
     "remove": "إزالة {{language}}",
     "alreadyAdded_one": "{{languages}} مُضافة بالفعل.",
     "alreadyAdded_other": "{{languages}} مُضافة بالفعل."
@@ -365,7 +366,8 @@
         "none": "لا توجد اختصارات مجهزة",
         "notFound": "الاختصار غير موجود",
         "notSet": "غير محدد",
-        "clickToChange": "Click to change",
+        "clickToChange": "Change shortcut",
+        "changeLabel": "Change {{shortcut}}",
         "pressKeys": "اضغط على المفاتيح...",
         "bindings": {
           "transcribe": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "الميكروفون",
         "description": "اختر جهاز الميكروفون المفضل لديك",
+        "useDefault": "Use the default microphone",
         "placeholder": "اختر الميكروفون...",
         "loading": "جاري التحميل..."
       },

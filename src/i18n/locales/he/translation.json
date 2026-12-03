@@ -36,7 +36,7 @@
     "chooseModel": "Choose what to download",
     "download": "Download ({{size}})",
     "voiceFailed": "Read aloud isn't ready",
-    "voiceFailedSub": "Its voice download stopped.",
+    "voiceFailedSub": "The voice download stopped.",
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "חיפוש שפות",
     "addAnother": "הוסף עוד",
+    "add": "Add",
     "remove": "הסר את {{language}}",
     "alreadyAdded_one": "{{languages}} כבר נוספה.",
     "alreadyAdded_other": "{{languages}} כבר נוספו."
@@ -365,7 +366,8 @@
         "none": "לא הוגדרו קיצורי מקשים",
         "notFound": "קיצור הדרך לא נמצא",
         "notSet": "לא הוגדר",
-        "clickToChange": "Click to change",
+        "clickToChange": "Change shortcut",
+        "changeLabel": "Change {{shortcut}}",
         "pressKeys": "לחץ על המקשים...",
         "bindings": {
           "transcribe": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "מיקרופון",
         "description": "בחר את המיקרופון המועדף עליך",
+        "useDefault": "Use the default microphone",
         "placeholder": "בחר מיקרופון...",
         "loading": "טוען..."
       },

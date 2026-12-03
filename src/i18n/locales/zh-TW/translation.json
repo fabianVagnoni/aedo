@@ -36,7 +36,7 @@
     "chooseModel": "Choose what to download",
     "download": "Download ({{size}})",
     "voiceFailed": "Read aloud isn't ready",
-    "voiceFailedSub": "Its voice download stopped.",
+    "voiceFailedSub": "The voice download stopped.",
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "搜尋語言",
     "addAnother": "新增其他語言",
+    "add": "Add",
     "remove": "移除{{language}}",
     "alreadyAdded_one": "已新增{{languages}}。",
     "alreadyAdded_other": "已新增{{languages}}。"
@@ -365,7 +366,8 @@
         "none": "未設定快捷鍵",
         "notFound": "未找到快捷鍵",
         "notSet": "未設定",
-        "clickToChange": "Click to change",
+        "clickToChange": "Change shortcut",
+        "changeLabel": "Change {{shortcut}}",
         "pressKeys": "請按鍵...",
         "bindings": {
           "transcribe": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "麥克風",
         "description": "選擇您偏好的麥克風裝置",
+        "useDefault": "Use the default microphone",
         "placeholder": "選擇麥克風...",
         "loading": "載入中..."
       },

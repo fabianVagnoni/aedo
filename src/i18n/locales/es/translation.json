@@ -36,7 +36,7 @@
     "chooseModel": "Elegir qué descargar",
     "download": "Descargar ({{size}})",
     "voiceFailed": "La lectura en voz alta no está lista",
-    "voiceFailedSub": "La descarga de su voz se detuvo.",
+    "voiceFailedSub": "La descarga de la voz se detuvo.",
     "retry": "Reintentar",
     "hold": "Mantén <keys/> para dictar",
     "tap": "Toca <keys/> para leer en voz alta",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "Buscar idiomas",
     "addAnother": "Añadir otro",
+    "add": "Añadir",
     "remove": "Quitar {{language}}",
     "alreadyAdded_one": "{{languages}} ya está añadido.",
     "alreadyAdded_other": "{{languages}} ya están añadidos."
@@ -365,12 +366,13 @@
         "none": "No hay atajos configurados",
         "notFound": "Atajo no encontrado",
         "notSet": "Sin asignar",
-        "clickToChange": "Haz clic para cambiarlo",
+        "clickToChange": "Cambiar atajo",
+        "changeLabel": "Cambiar {{shortcut}}",
         "pressKeys": "Presiona teclas...",
         "bindings": {
           "transcribe": {
             "name": "Atajo de dictado",
-            "description": "Púlsalo en cualquier app para dictar"
+            "description": "Mantén para dictar en cualquier app; toca para manos libres"
           },
           "cancel": {
             "name": "Atajo de cancelar",
@@ -382,7 +384,7 @@
           },
           "read_aloud": {
             "name": "Atajo de lectura en voz alta",
-            "description": "Lee lo seleccionado; otra vez para parar"
+            "description": "Lee el texto seleccionado. Toca otra vez para parar."
           }
         },
         "errors": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "Micrófono",
         "description": "El micrófono que escucha el dictado",
+        "useDefault": "Usar el micrófono predeterminado",
         "placeholder": "Seleccionar micrófono...",
         "loading": "Cargando..."
       },

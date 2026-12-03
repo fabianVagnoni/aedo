@@ -36,7 +36,7 @@
     "chooseModel": "Choose what to download",
     "download": "Download ({{size}})",
     "voiceFailed": "Read aloud isn't ready",
-    "voiceFailedSub": "Its voice download stopped.",
+    "voiceFailedSub": "The voice download stopped.",
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "Søg efter sprog",
     "addAnother": "Tilføj et til",
+    "add": "Add",
     "remove": "Fjern {{language}}",
     "alreadyAdded_one": "{{languages}} er allerede tilføjet.",
     "alreadyAdded_other": "{{languages}} er allerede tilføjet."
@@ -365,7 +366,8 @@
         "none": "Ingen genveje konfigureret",
         "notFound": "Genvej ikke fundet",
         "notSet": "Ikke indstillet",
-        "clickToChange": "Click to change",
+        "clickToChange": "Change shortcut",
+        "changeLabel": "Change {{shortcut}}",
         "pressKeys": "Tryk på ønskede taster...",
         "bindings": {
           "transcribe": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "Mikrofon",
         "description": "Vælg din foretrukne mikrofonenhed",
+        "useDefault": "Use the default microphone",
         "placeholder": "Vælg mikrofon...",
         "loading": "Indlæser..."
       },

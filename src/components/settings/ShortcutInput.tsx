@@ -1,6 +1,6 @@
 import React, { useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { formatKeyCombination } from "../../lib/utils/keyboard";
+import { formatKeyCombination, sameBinding } from "../../lib/utils/keyboard";
 import { ResetButton } from "../ui/ResetButton";
 import { SettingContainer } from "../ui/SettingContainer";
 import { useSettings } from "../../hooks/useSettings";
@@ -8,6 +8,7 @@ import { useOsType } from "../../hooks/useOsType";
 import { useShortcutCapture } from "../../hooks/useShortcutCapture";
 import { usePressAway } from "../../hooks/usePressAway";
 import { Keycaps } from "../shared/Keycaps";
+import { Tooltip } from "../ui/Tooltip";
 
 interface ShortcutInputProps {
   descriptionMode?: "inline" | "tooltip";
@@ -117,29 +118,40 @@ export const ShortcutInput: React.FC<ShortcutInputProps> = ({
               : t("settings.general.shortcut.pressKeys")}
           </div>
         ) : (
-          // Local Voice: keycaps, as Home shows them; click to record.
-          <button
-            type="button"
-            title={t("settings.general.shortcut.clickToChange")}
-            className="cursor-pointer rounded-md px-1 py-[3px] text-sm font-semibold hover:bg-wash focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary"
-            onClick={start}
+          // Local Voice: keycaps, as Home shows them, in a box that reads as
+          // a button; click to record.
+          <Tooltip
+            text={t("settings.general.shortcut.clickToChange")}
+            placement="below"
           >
-            {binding.current_binding ? (
-              <Keycaps
-                binding={binding.current_binding}
-                osType={osType}
-                size="line"
-              />
-            ) : (
-              t("settings.general.shortcut.notSet")
-            )}
-          </button>
+            <button
+              type="button"
+              aria-label={t("settings.general.shortcut.changeLabel", {
+                shortcut: translatedName,
+              })}
+              className="cursor-pointer rounded-lg border border-line px-[5px] py-[4px] text-sm font-semibold transition-colors hover:border-line-strong hover:bg-wash focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary"
+              onClick={start}
+            >
+              {binding.current_binding ? (
+                <Keycaps
+                  binding={binding.current_binding}
+                  osType={osType}
+                  size="line"
+                />
+              ) : (
+                t("settings.general.shortcut.notSet")
+              )}
+            </button>
+          </Tooltip>
         )}
-        <ResetButton
-          ariaLabel={t("common.resetSetting", { setting: translatedName })}
-          onClick={() => resetBinding(shortcutId)}
-          disabled={isUpdating(`binding_${shortcutId}`)}
-        />
+        {/* Only when there's something to reset. */}
+        {!sameBinding(binding.current_binding, binding.default_binding) && (
+          <ResetButton
+            ariaLabel={t("common.resetSetting", { setting: translatedName })}
+            onClick={() => resetBinding(shortcutId)}
+            disabled={isUpdating(`binding_${shortcutId}`)}
+          />
+        )}
       </div>
     </SettingContainer>
   );

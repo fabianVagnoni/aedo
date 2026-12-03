@@ -76,6 +76,8 @@ const useChipsThatFit = (
   box: React.RefObject<HTMLDivElement | null>,
   measure: React.RefObject<HTMLDivElement | null>,
   languages: string[],
+  /** Something else in the box after the chips, whose room they leave. */
+  reserve?: React.RefObject<HTMLElement | null>,
 ) => {
   const [count, setCount] = useState(languages.length);
   const key = languages.join();
@@ -86,7 +88,8 @@ const useChipsThatFit = (
     const fit = () => {
       const kids = [...m.children] as HTMLElement[];
       const more = kids.pop()?.offsetWidth ?? 0;
-      const room = b.clientWidth;
+      const r = reserve?.current;
+      const room = b.clientWidth - (r ? r.offsetWidth + CHIP_GAP : 0);
       let used = 0;
       let n = 0;
       for (const [i, kid] of kids.entries()) {
@@ -103,7 +106,7 @@ const useChipsThatFit = (
     const observer = new ResizeObserver(fit);
     observer.observe(b);
     return () => observer.disconnect();
-  }, [box, measure, key]);
+  }, [box, measure, key, reserve]);
   return count;
 };
 
@@ -235,7 +238,14 @@ export const PreferredLanguages: React.FC<PreferredLanguagesProps> = ({
   const boxRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
 
-  const fit = useChipsThatFit(boxRef, measureRef, languages);
+  // Stacked, the add button sits right after the chips, inside their box.
+  const stacked = layout === "stacked";
+  const fit = useChipsThatFit(
+    boxRef,
+    measureRef,
+    languages,
+    stacked ? addRef : undefined,
+  );
   const shown = languages.slice(0, fit);
   const hidden = languages.slice(fit);
 
@@ -269,6 +279,29 @@ export const PreferredLanguages: React.FC<PreferredLanguagesProps> = ({
       }}
       locked={!picker.removable}
     />
+  );
+  const addButton = (
+    <button
+      ref={addRef}
+      type="button"
+      aria-label={
+        languages.length
+          ? t("languagePicker.addAnother")
+          : t("languagePicker.search")
+      }
+      aria-expanded={open}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={toggleMenu}
+      className={`inline-flex h-[26px] shrink-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md text-xs font-medium transition-colors hover:bg-wash hover:text-text ${
+        languages.length && !stacked ? "w-[26px]" : "px-2"
+      } ${open ? "bg-wash text-text" : "text-ink-2"}`}
+    >
+      <PlusIcon />
+      {/* With nothing picked, + alone would say too little. */}
+      {!languages.length
+        ? t("languagePicker.search")
+        : stacked && t("languagePicker.add")}
+    </button>
   );
   const moreLabel = hidden.length ? languageList(hidden, ui) : undefined;
   const moreClasses =
@@ -330,26 +363,9 @@ export const PreferredLanguages: React.FC<PreferredLanguagesProps> = ({
                 {`+${hidden.length}`}
               </button>
             )}
+            {stacked && addButton}
           </div>
-          <button
-            ref={addRef}
-            type="button"
-            aria-label={
-              languages.length
-                ? t("languagePicker.addAnother")
-                : t("languagePicker.search")
-            }
-            aria-expanded={open}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={toggleMenu}
-            className={`inline-flex h-[26px] shrink-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md text-xs font-medium transition-colors hover:bg-wash hover:text-text ${
-              languages.length ? "w-[26px]" : "px-2"
-            } ${open ? "bg-wash text-text" : "text-ink-2"}`}
-          >
-            <PlusIcon />
-            {/* With nothing picked, + alone would say too little. */}
-            {!languages.length && t("languagePicker.search")}
-          </button>
+          {!stacked && addButton}
           {open && (
             <LanguageMenu
               picker={picker}

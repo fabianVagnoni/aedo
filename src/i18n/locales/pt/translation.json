@@ -36,7 +36,7 @@
     "chooseModel": "Choose what to download",
     "download": "Download ({{size}})",
     "voiceFailed": "Read aloud isn't ready",
-    "voiceFailedSub": "Its voice download stopped.",
+    "voiceFailedSub": "The voice download stopped.",
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "Buscar idiomas",
     "addAnother": "Adicionar outro",
+    "add": "Add",
     "remove": "Remover {{language}}",
     "alreadyAdded_one": "{{languages}} já foi adicionado.",
     "alreadyAdded_other": "{{languages}} já foram adicionados."
@@ -365,7 +366,8 @@
         "none": "Nenhum atalho configurado",
         "notFound": "Atalho não encontrado",
         "notSet": "Não definido",
-        "clickToChange": "Click to change",
+        "clickToChange": "Change shortcut",
+        "changeLabel": "Change {{shortcut}}",
         "pressKeys": "Pressione as teclas...",
         "bindings": {
           "transcribe": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "Microfone",
         "description": "Selecione seu dispositivo de microfone preferido",
+        "useDefault": "Use the default microphone",
         "placeholder": "Selecionar microfone...",
         "loading": "Carregando..."
       },

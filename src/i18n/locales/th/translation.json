@@ -36,7 +36,7 @@
     "chooseModel": "Choose what to download",
     "download": "Download ({{size}})",
     "voiceFailed": "Read aloud isn't ready",
-    "voiceFailedSub": "Its voice download stopped.",
+    "voiceFailedSub": "The voice download stopped.",
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "ค้นหาภาษา",
     "addAnother": "เพิ่มอีกภาษา",
+    "add": "Add",
     "remove": "ลบภาษา {{language}}",
     "alreadyAdded_one": "ภาษา{{languages}} อยู่ในรายการอยู่แล้ว",
     "alreadyAdded_other": "ภาษา{{languages}} อยู่ในรายการอยู่แล้ว"
@@ -365,7 +366,8 @@
         "none": "ยังไม่ได้ตั้งค่าปุ่มลัด",
         "notFound": "ไม่พบปุ่มลัด",
         "notSet": "ยังไม่ได้ตั้งค่า",
-        "clickToChange": "Click to change",
+        "clickToChange": "Change shortcut",
+        "changeLabel": "Change {{shortcut}}",
         "pressKeys": "กดปุ่ม...",
         "bindings": {
           "transcribe": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "ไมโครโฟน",
         "description": "เลือกอุปกรณ์ไมโครโฟนที่ต้องการ",
+        "useDefault": "Use the default microphone",
         "placeholder": "เลือกไมโครโฟน...",
         "loading": "กำลังโหลด..."
       },

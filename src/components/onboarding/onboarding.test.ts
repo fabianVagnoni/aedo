@@ -142,6 +142,16 @@ assert.deepEqual(stepProgress(visibleSteps(false, true), "permissions"), {
   count: 4,
 });
 
+/* ---------- language names ---------- */
+
+// Each language by its own name, as the chips show them, in whatever UI
+// language: a list, not a sentence ("English and Español" reads oddly).
+const { languageList } = await import("@/lib/constants/languages");
+assert.equal(languageList(["en", "es"], "en"), "English, Español");
+assert.equal(languageList(["en", "es"], "es"), "English, Español");
+assert.equal(languageList(["fr"], "en"), "Français");
+assert.equal(languageList(["ja", "zh"], "ja"), "日本語、中文");
+
 /* ---------- what Try read reads ---------- */
 
 const { sentenceToRead } = await import("./readSentence");

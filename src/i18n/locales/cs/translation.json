@@ -36,7 +36,7 @@
     "chooseModel": "Choose what to download",
     "download": "Download ({{size}})",
     "voiceFailed": "Read aloud isn't ready",
-    "voiceFailedSub": "Its voice download stopped.",
+    "voiceFailedSub": "The voice download stopped.",
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "Hledat jazyky",
     "addAnother": "Přidat další",
+    "add": "Add",
     "remove": "Odebrat: {{language}}",
     "alreadyAdded_one": "{{languages}} je již přidán.",
     "alreadyAdded_other": "{{languages}} jsou již přidány."
@@ -365,7 +366,8 @@
         "none": "Žádné zkratky nejsou nastavené",
         "notFound": "Zkratka nenalezena",
         "notSet": "Nenastaveno",
-        "clickToChange": "Click to change",
+        "clickToChange": "Change shortcut",
+        "changeLabel": "Change {{shortcut}}",
         "pressKeys": "Stiskněte klávesy...",
         "bindings": {
           "transcribe": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "Mikrofon",
         "description": "Vyberte preferované zařízení mikrofonu",
+        "useDefault": "Use the default microphone",
         "placeholder": "Vyberte mikrofon...",
         "loading": "Načítání..."
       },

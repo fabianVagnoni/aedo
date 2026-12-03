@@ -25,11 +25,13 @@ export const languageName = (code: string, uiLanguage: string): string => {
   }
 };
 
-/** Languages' names as a list in the UI language ("English and Chinese"). */
+/**
+ * Languages as a list of their own names, as the chips show them
+ * ("English, Español"): commas, not "and", since a sentence mixing two
+ * languages' words reads oddly. Chinese and Japanese UIs list with "、".
+ */
 export const languageList = (codes: string[], uiLanguage: string): string =>
-  new Intl.ListFormat(uiLanguage, { type: "conjunction" }).format(
-    codes.map((code) => languageName(code, uiLanguage)),
-  );
+  codes.map(endonym).join(/^(zh|ja)(-|$)/.test(uiLanguage) ? "、" : ", ");
 
 // Scripts that capitalize a name's first letter. (Georgian has capitals but
 // doesn't start words with them.)

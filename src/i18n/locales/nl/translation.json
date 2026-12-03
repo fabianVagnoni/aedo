@@ -36,7 +36,7 @@
     "chooseModel": "Choose what to download",
     "download": "Download ({{size}})",
     "voiceFailed": "Read aloud isn't ready",
-    "voiceFailedSub": "Its voice download stopped.",
+    "voiceFailedSub": "The voice download stopped.",
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "Talen zoeken",
     "addAnother": "Nog een toevoegen",
+    "add": "Add",
     "remove": "{{language}} verwijderen",
     "alreadyAdded_one": "{{languages}} is al toegevoegd.",
     "alreadyAdded_other": "{{languages}} zijn al toegevoegd."
@@ -365,7 +366,8 @@
         "none": "Geen sneltoetsen geconfigureerd",
         "notFound": "Sneltoets niet gevonden",
         "notSet": "Niet ingesteld",
-        "clickToChange": "Click to change",
+        "clickToChange": "Change shortcut",
+        "changeLabel": "Change {{shortcut}}",
         "pressKeys": "Druk op toetsen...",
         "bindings": {
           "transcribe": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "Microfoon",
         "description": "Selecteer de gewenste microfoon",
+        "useDefault": "Use the default microphone",
         "placeholder": "Microfoon selecteren...",
         "loading": "Laden..."
       },

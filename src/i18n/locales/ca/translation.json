@@ -36,7 +36,7 @@
     "chooseModel": "Choose what to download",
     "download": "Download ({{size}})",
     "voiceFailed": "Read aloud isn't ready",
-    "voiceFailedSub": "Its voice download stopped.",
+    "voiceFailedSub": "The voice download stopped.",
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
@@ -326,6 +326,7 @@
   "languagePicker": {
     "search": "Cerca llengües",
     "addAnother": "Afegeix-ne una altra",
+    "add": "Add",
     "remove": "Elimina {{language}}",
     "alreadyAdded_one": "{{languages}} ja està afegida.",
     "alreadyAdded_other": "{{languages}} ja estan afegides."
@@ -365,7 +366,8 @@
         "none": "No hi ha cap drecera configurada",
         "notFound": "No s'ha trobat la drecera",
         "notSet": "Sense definir",
-        "clickToChange": "Click to change",
+        "clickToChange": "Change shortcut",
+        "changeLabel": "Change {{shortcut}}",
         "pressKeys": "Premeu les tecles...",
         "bindings": {
           "transcribe": {
@@ -491,6 +493,7 @@
       "microphone": {
         "title": "Micròfon",
         "description": "Selecciona el micròfon preferit",
+        "useDefault": "Use the default microphone",
         "placeholder": "Seleccionaun micròfon...",
         "loading": "S'està carregant..."
       },

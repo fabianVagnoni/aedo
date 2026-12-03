@@ -13,15 +13,10 @@
     var(--color-logo-primary) 20%,
     transparent
   );
-  /* Local Voice: the live signs (listening dot and bars, reading bars) in the
-     primary buttons' deeper pink, which reads on the light surface where the
-     logo pink is faint. */
-  --s-live: var(--color-background-ui);
-  --s-live-soft: color-mix(
-    in srgb,
-    var(--color-background-ui) 30%,
-    transparent
-  );
+  /* Local Voice: the live signs (listening dot and bars, reading bars,
+     spinner) in theme.css's --color-live, which reads on both surfaces. */
+  --s-live: var(--color-live);
+  --s-live-soft: color-mix(in srgb, var(--color-live) 30%, transparent);
   --s-muted: var(--color-ink-2);
   --s-faint: var(--color-ink-3);
   --s-border: var(--color-line);

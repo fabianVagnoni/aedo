@@ -100,17 +100,21 @@ export const SettingContainer: React.FC<SettingContainerProps> = ({
     );
   }
 
+  // Local Voice: the description runs under the title and the control, the
+  // row's full width, so a short line doesn't wrap beside the control.
   return (
     <div className={horizontalContainerClasses}>
       <div className={titleClasses}>
         <h3 className={`text-sm font-medium ${disabled ? "opacity-50" : ""}`}>
           {title}
         </h3>
-        <p className={`text-xs text-ink-3 ${disabled ? "opacity-50" : ""}`}>
-          {description}
-        </p>
       </div>
       <div className={controlClasses}>{children}</div>
+      <p
+        className={`-mt-1.5 basis-full text-xs text-ink-3 ${disabled ? "opacity-50" : ""}`}
+      >
+        {description}
+      </p>
     </div>
   );
 };
