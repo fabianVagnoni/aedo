@@ -196,7 +196,7 @@ pub fn kokoro_files(base: &Path) -> Result<KokoroFiles, TtsError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
@@ -204,7 +204,7 @@ mod tests {
     /// Asset files laid out as in the app data directory: the directory in
     /// `LOCAL_VOICE_TTS_ASSETS`, else `.bench/tts-assets` in the repository
     /// (set-up in docs/benchmarks/tts.md).
-    fn assets_dir() -> PathBuf {
+    pub(in crate::tts) fn assets_dir() -> PathBuf {
         std::env::var_os("LOCAL_VOICE_TTS_ASSETS")
             .map(PathBuf::from)
             .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../.bench/tts-assets"))

@@ -1,0 +1,797 @@
+//! Streaming playback for read aloud: speaks text chunk by chunk as it is
+//! synthesized, and stops at once.
+//!
+//! [`ReadAloud::start`] splits the text ([`split_for_speech`]), picks the
+//! voice ([`pick_voice`]) and runs a synth thread that keeps at most
+//! [`MAX_AHEAD`] chunks synthesized but not yet heard, appending each to one
+//! rodio [`Player`], so the chunks play back to back. Each chunk fades in and
+//! out over [`EDGE_FADE`]. [`ReadAloud::stop`] fades out what is playing
+//! within [`STOP_FADE`], drops the queued chunks and cancels the synthesis
+//! in flight ([`Synth::cancel`]) without waiting for it.
+
+use super::{pick_voice, split_for_speech, TtsEngine, SAMPLE_RATE};
+use rodio::{ChannelCount, Player, SampleRate, Source};
+use std::num::NonZero;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread;
+use std::time::Duration;
+
+/// Text to speech, one chunk at a time.
+pub trait Synth: Send + Sync {
+    /// Mono samples at [`SAMPLE_RATE`] for `text`.
+    fn synth(&self, text: &str, voice: &str, speed: f32) -> Result<Vec<f32>, String>;
+
+    /// Ends the calls to [`Self::synth`] running now early, if it can; their
+    /// results are dropped. Must not block.
+    fn cancel(&self) {}
+}
+
+impl Synth for TtsEngine {
+    fn synth(&self, text: &str, voice: &str, speed: f32) -> Result<Vec<f32>, String> {
+        self.synthesize(text, voice, speed)
+            .map_err(|e| e.to_string())
+    }
+
+    fn cancel(&self) {
+        TtsEngine::cancel(self);
+    }
+}
+
+/// Chunks synthesized but not yet played, at most. The first chunk is
+/// short (about 5 words, 250 ms on the GPU), so audio starts quickly, and
+/// each later one is synthesized while the one before it plays.
+pub const MAX_AHEAD: usize = 2;
+/// Fade in and out at each chunk's edges, so chunk boundaries don't click.
+pub const EDGE_FADE: Duration = Duration::from_millis(30);
+/// Fade out on [`ReadAloud::stop`], short enough to sound instant but
+/// without a click.
+pub const STOP_FADE: Duration = Duration::from_millis(10);
+
+fn samples_in(duration: Duration) -> usize {
+    (u128::from(SAMPLE_RATE) * duration.as_millis() / 1000) as usize
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// One text being read aloud. Dropping it stops it.
+pub struct ReadAloud {
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    sink: Player,
+    synth: Arc<dyn Synth>,
+    /// Set once by [`ReadAloud::stop`]. Each chunk checks it at every
+    /// sample, so one appended just as the stop came never sounds.
+    stopped: Arc<AtomicBool>,
+    progress: Arc<Progress>,
+}
+
+#[derive(Default)]
+struct Progress {
+    state: Mutex<State>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct State {
+    appended: usize,
+    played: usize,
+    synth_done: bool,
+    error: Option<String>,
+}
+
+impl Progress {
+    fn update(&self, change: impl FnOnce(&mut State)) {
+        change(&mut lock(&self.state));
+        self.changed.notify_all();
+    }
+}
+
+impl ReadAloud {
+    /// Starts reading `text` aloud at `speed` (1.0 is normal) through
+    /// `sink`, which must play somewhere: a [`Player`] from
+    /// `audio_feedback::open_output_sink`, whose stream the caller keeps
+    /// alive until the read ends. Returns at once.
+    pub fn start(synth: Arc<dyn Synth>, sink: Player, text: String, speed: f32) -> Self {
+        let shared = Arc::new(Shared {
+            sink,
+            synth,
+            stopped: Arc::new(AtomicBool::new(false)),
+            progress: Arc::new(Progress::default()),
+        });
+        let worker = Arc::clone(&shared);
+        let spawned = thread::Builder::new()
+            .name("read-aloud".into())
+            .spawn(move || worker.run(&text, speed));
+        if let Err(e) = spawned {
+            shared.progress.update(|state| {
+                state.synth_done = true;
+                state.error = Some(format!("could not start reading aloud: {e}"));
+            });
+        }
+        Self { shared }
+    }
+
+    /// Silences the audio within [`STOP_FADE`] and cancels the synthesis;
+    /// returns at once, without waiting for a synthesis in flight.
+    pub fn stop(&self) {
+        let shared = &self.shared;
+        if shared.stopped.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        shared.synth.cancel();
+        // Wakes the synth thread if it waits for room, and `wait`.
+        shared.progress.update(|_| {});
+    }
+
+    /// Whether it is still speaking or about to: false once stopped or once
+    /// every chunk has played.
+    pub fn is_playing(&self) -> bool {
+        !self.shared.stopped.load(Ordering::SeqCst) && !lock(&self.shared.progress.state).ended()
+    }
+
+    /// Blocks until the read ends: every chunk played, a stop, or a failed
+    /// synthesis (after the chunks before it played). Returns that failure,
+    /// for the caller to report.
+    pub fn wait(&self) -> Result<(), String> {
+        let progress = &self.shared.progress;
+        let mut state = lock(&progress.state);
+        while !self.shared.stopped.load(Ordering::SeqCst) && !state.ended() {
+            state = progress
+                .changed
+                .wait(state)
+                .unwrap_or_else(|e| e.into_inner());
+        }
+        state.error.clone().map_or(Ok(()), Err)
+    }
+}
+
+impl Drop for ReadAloud {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+impl State {
+    /// Every chunk synthesized and played (or synthesis failed and the
+    /// chunks before it played).
+    fn ended(&self) -> bool {
+        self.synth_done && self.played >= self.appended
+    }
+}
+
+/// Marks the synthesis done when the synth thread ends, even by a panic.
+struct SynthDone<'a>(&'a Progress);
+
+impl Drop for SynthDone<'_> {
+    fn drop(&mut self) {
+        self.0.update(|state| state.synth_done = true);
+    }
+}
+
+impl Shared {
+    fn stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
+
+    /// The synth thread.
+    fn run(&self, text: &str, speed: f32) {
+        let _done = SynthDone(&self.progress);
+        let chunks = split_for_speech(text);
+        let voice = pick_voice(text);
+        for chunk in &chunks {
+            if !self.wait_for_room() {
+                return;
+            }
+            let result = self.synth.synth(chunk, voice, speed);
+            if self.stopped() {
+                return;
+            }
+            match result {
+                Ok(mut samples) if !samples.is_empty() => {
+                    fade_edges(&mut samples);
+                    self.progress.update(|state| state.appended += 1);
+                    let stopped = Arc::clone(&self.stopped);
+                    let progress = Arc::clone(&self.progress);
+                    self.sink.append(Chunk::new(samples, stopped, progress));
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    log::error!("Read aloud stopped: {e}");
+                    self.progress.update(|state| state.error = Some(e));
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Waits until fewer than [`MAX_AHEAD`] chunks are waiting to be heard.
+    /// False once stopped.
+    fn wait_for_room(&self) -> bool {
+        let mut state = lock(&self.progress.state);
+        while !self.stopped() && state.appended - state.played >= MAX_AHEAD {
+            state = self
+                .progress
+                .changed
+                .wait(state)
+                .unwrap_or_else(|e| e.into_inner());
+        }
+        !self.stopped()
+    }
+}
+
+/// Fades the first and last [`EDGE_FADE`] of `samples` in and out, from
+/// and to silence.
+fn fade_edges(samples: &mut [f32]) {
+    let len = samples.len();
+    let fade = samples_in(EDGE_FADE).min(len / 2);
+    for i in 0..fade {
+        let gain = i as f32 / fade as f32;
+        samples[i] *= gain;
+        samples[len - 1 - i] *= gain;
+    }
+}
+
+/// One synthesized chunk, playing. Fades out over [`STOP_FADE`] and ends
+/// once `stopped` is set; counts itself played when it ends or is dropped.
+struct Chunk {
+    samples: Vec<f32>,
+    position: usize,
+    stopped: Arc<AtomicBool>,
+    /// Samples left in the stop fade, once stopping.
+    fading: Option<usize>,
+    progress: Arc<Progress>,
+    counted: bool,
+}
+
+impl Chunk {
+    fn new(samples: Vec<f32>, stopped: Arc<AtomicBool>, progress: Arc<Progress>) -> Self {
+        Self {
+            samples,
+            position: 0,
+            stopped,
+            fading: None,
+            progress,
+            counted: false,
+        }
+    }
+
+    fn end(&mut self) -> Option<f32> {
+        if !self.counted {
+            self.counted = true;
+            self.progress.update(|state| state.played += 1);
+        }
+        None
+    }
+}
+
+impl Iterator for Chunk {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        if self.fading.is_none() && self.stopped.load(Ordering::Relaxed) {
+            // Not started yet: nothing to fade.
+            self.fading = Some(if self.position == 0 {
+                0
+            } else {
+                samples_in(STOP_FADE)
+            });
+        }
+        let gain = match self.fading {
+            None => 1.0,
+            Some(0) => return self.end(),
+            Some(left) => {
+                self.fading = Some(left - 1);
+                left as f32 / samples_in(STOP_FADE) as f32
+            }
+        };
+        let Some(&sample) = self.samples.get(self.position) else {
+            return self.end();
+        };
+        self.position += 1;
+        Some(sample * gain)
+    }
+}
+
+impl Source for Chunk {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+
+    fn channels(&self) -> ChannelCount {
+        NonZero::<u16>::MIN
+    }
+
+    fn sample_rate(&self) -> SampleRate {
+        NonZero::new(SAMPLE_RATE).expect("not zero")
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        None
+    }
+}
+
+impl Drop for Chunk {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rodio::queue::SourcesQueueOutput;
+    use std::sync::atomic::AtomicUsize;
+    use std::time::Instant;
+
+    /// One second of a constant tone per chunk: never zero inside, so the
+    /// null sink can count chunks as runs of non-zero samples.
+    const TONE: f32 = 0.5;
+
+    #[derive(Default)]
+    struct FakeSynth {
+        /// Chunks the null sink has heard to the end.
+        heard: Arc<AtomicUsize>,
+        calls: AtomicUsize,
+        /// Calls started minus chunks heard, at each call.
+        ahead: Mutex<Vec<usize>>,
+        first_call: Mutex<Option<Instant>>,
+        cancels: AtomicUsize,
+        /// This call (1-based) fails.
+        fail_on: Option<usize>,
+        /// This call (1-based) blocks until `release`.
+        block_on: Option<usize>,
+        release: (Mutex<bool>, Condvar),
+    }
+
+    impl FakeSynth {
+        fn calls(&self) -> usize {
+            self.calls.load(Ordering::SeqCst)
+        }
+
+        fn unblock(&self) {
+            *lock(&self.release.0) = true;
+            self.release.1.notify_all();
+        }
+    }
+
+    impl Synth for FakeSynth {
+        fn synth(&self, _text: &str, _voice: &str, _speed: f32) -> Result<Vec<f32>, String> {
+            lock(&self.first_call).get_or_insert_with(Instant::now);
+            let call = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
+            let heard = self.heard.load(Ordering::SeqCst);
+            lock(&self.ahead).push(call.saturating_sub(heard));
+            if self.fail_on == Some(call) {
+                return Err("the fake failed".into());
+            }
+            if self.block_on == Some(call) {
+                let mut released = lock(&self.release.0);
+                while !*released {
+                    released = self.release.1.wait(released).unwrap();
+                }
+            }
+            Ok(vec![TONE; SAMPLE_RATE as usize])
+        }
+
+        fn cancel(&self) {
+            self.cancels.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// Stands in for the sound card: pulls `batch` samples every `every`
+    /// from the player's queue and counts what it hears.
+    struct NullSink {
+        heard: Arc<AtomicUsize>,
+        /// Synthesized chunks not yet heard, at most (calls finished minus
+        /// chunks heard, checked at every batch).
+        peak_queued: Arc<AtomicUsize>,
+        last_sound: Arc<Mutex<Option<Instant>>>,
+        quit: Arc<AtomicBool>,
+        thread: Option<thread::JoinHandle<()>>,
+    }
+
+    impl NullSink {
+        fn start(
+            mut output: SourcesQueueOutput,
+            synth: &Arc<FakeSynth>,
+            batch: usize,
+            every: Duration,
+        ) -> Self {
+            let heard = Arc::clone(&synth.heard);
+            let peak_queued = Arc::new(AtomicUsize::new(0));
+            let last_sound = Arc::new(Mutex::new(None));
+            let quit = Arc::new(AtomicBool::new(false));
+            let thread = {
+                let (heard, peak_queued, last_sound, quit) = (
+                    Arc::clone(&heard),
+                    Arc::clone(&peak_queued),
+                    Arc::clone(&last_sound),
+                    Arc::clone(&quit),
+                );
+                let synth = Arc::clone(synth);
+                thread::spawn(move || {
+                    let mut in_chunk = false;
+                    while !quit.load(Ordering::SeqCst) {
+                        for _ in 0..batch {
+                            let sample = output.next().unwrap_or(0.0);
+                            if sample != 0.0 {
+                                in_chunk = true;
+                                *lock(&last_sound) = Some(Instant::now());
+                            } else if in_chunk {
+                                in_chunk = false;
+                                heard.fetch_add(1, Ordering::SeqCst);
+                            }
+                        }
+                        let finished = lock(&synth.ahead).len()
+                            - usize::from(synth.fail_on.is_some_and(|n| synth.calls() >= n));
+                        let queued = finished.saturating_sub(heard.load(Ordering::SeqCst));
+                        peak_queued.fetch_max(queued, Ordering::SeqCst);
+                        thread::sleep(every);
+                    }
+                })
+            };
+            Self {
+                heard,
+                peak_queued,
+                last_sound,
+                quit,
+                thread: Some(thread),
+            }
+        }
+
+        fn heard(&self) -> usize {
+            self.heard.load(Ordering::SeqCst)
+        }
+    }
+
+    impl Drop for NullSink {
+        fn drop(&mut self) {
+            self.quit.store(true, Ordering::SeqCst);
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
+        }
+    }
+
+    /// A sentence of `n` words.
+    fn sentence(n: usize) -> String {
+        let mut words = vec!["word"; n].join(" ");
+        words.push('.');
+        words
+    }
+
+    /// Text that [`split_for_speech`] cuts into `n` (at least 3) chunks.
+    fn text_of_chunks(n: usize) -> String {
+        let mut text = vec![sentence(5), sentence(12)];
+        text.extend((2..n).map(|_| sentence(40)));
+        let text = text.join(" ");
+        assert_eq!(split_for_speech(&text).len(), n);
+        text
+    }
+
+    /// Plays fast: 1 s of audio (one chunk) per 10 ms.
+    const FAST: (usize, Duration) = (2_400, Duration::from_millis(1));
+    /// Plays in real time.
+    const REAL_TIME: (usize, Duration) = (240, Duration::from_millis(10));
+
+    fn start(
+        synth: &Arc<FakeSynth>,
+        text: String,
+        (batch, every): (usize, Duration),
+    ) -> (ReadAloud, NullSink) {
+        let (player, output) = Player::new();
+        let sink = NullSink::start(output, synth, batch, every);
+        let read = ReadAloud::start(Arc::clone(synth) as Arc<dyn Synth>, player, text, 1.0);
+        (read, sink)
+    }
+
+    fn wait_until(what: &str, timeout: Duration, done: impl Fn() -> bool) {
+        let deadline = Instant::now() + timeout;
+        while !done() {
+            assert!(Instant::now() < deadline, "timed out waiting until {what}");
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn plays_every_chunk_never_more_than_two_ahead() {
+        let synth = Arc::new(FakeSynth::default());
+        let (read, sink) = start(&synth, text_of_chunks(10), FAST);
+        assert_eq!(read.wait(), Ok(()));
+        assert!(!read.is_playing());
+        assert_eq!(synth.calls(), 10);
+        assert_eq!(sink.heard(), 10);
+        let ahead = lock(&synth.ahead).clone();
+        assert!(
+            ahead.iter().all(|&a| a <= MAX_AHEAD),
+            "synth calls ahead of playback: {ahead:?}"
+        );
+        assert!(sink.peak_queued.load(Ordering::SeqCst) <= MAX_AHEAD);
+    }
+
+    #[test]
+    fn stop_silences_within_100_ms_and_synthesizes_no_more() {
+        let synth = Arc::new(FakeSynth::default());
+        let (read, sink) = start(&synth, text_of_chunks(10), REAL_TIME);
+        wait_until("speech is heard", Duration::from_secs(2), || {
+            lock(&sink.last_sound).is_some()
+        });
+        thread::sleep(Duration::from_millis(300));
+
+        let stopping = Instant::now();
+        read.stop();
+        assert!(
+            stopping.elapsed() < Duration::from_millis(20),
+            "stop blocked"
+        );
+        assert!(!read.is_playing());
+        let calls = synth.calls();
+        assert_eq!(synth.cancels.load(Ordering::SeqCst), 1);
+
+        thread::sleep(Duration::from_millis(400));
+        let last_sound = lock(&sink.last_sound).expect("speech was heard");
+        assert!(
+            last_sound.saturating_duration_since(stopping) < Duration::from_millis(100),
+            "still sounding {:?} after the stop",
+            last_sound.saturating_duration_since(stopping)
+        );
+        assert_eq!(synth.calls(), calls, "synthesized after the stop");
+        assert_eq!(read.wait(), Ok(()));
+    }
+
+    #[test]
+    fn stop_returns_at_once_while_a_synthesis_is_blocked() {
+        let synth = Arc::new(FakeSynth {
+            block_on: Some(2),
+            ..FakeSynth::default()
+        });
+        let (read, sink) = start(&synth, text_of_chunks(10), FAST);
+        wait_until("the second synthesis", Duration::from_secs(2), || {
+            synth.calls() == 2
+        });
+
+        let stopping = Instant::now();
+        read.stop();
+        assert!(
+            stopping.elapsed() < Duration::from_millis(20),
+            "stop blocked"
+        );
+        assert!(!read.is_playing());
+        assert_eq!(synth.cancels.load(Ordering::SeqCst), 1, "not cancelled");
+        assert_eq!(read.wait(), Ok(()));
+
+        thread::sleep(Duration::from_millis(100)); // the stop fade plays out
+        let heard = sink.heard();
+        synth.unblock();
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(synth.calls(), 2, "synthesized after the stop");
+        assert_eq!(
+            sink.heard(),
+            heard,
+            "played a chunk finished after the stop"
+        );
+    }
+
+    #[test]
+    fn a_long_text_starts_at_once_and_queues_two_chunks_at_most() {
+        let words = vec!["word"; 5_000].join(" ");
+        let synth = Arc::new(FakeSynth::default());
+        let started = Instant::now();
+        let (read, sink) = start(&synth, words, FAST);
+        wait_until("the first synthesis", Duration::from_secs(2), || {
+            lock(&synth.first_call).is_some()
+        });
+        let first_call = lock(&synth.first_call).unwrap() - started;
+        assert!(
+            first_call < Duration::from_millis(100),
+            "first synthesis after {first_call:?}"
+        );
+        wait_until("20 chunks are heard", Duration::from_secs(10), || {
+            sink.heard() >= 20
+        });
+        read.stop();
+        assert!(
+            sink.peak_queued.load(Ordering::SeqCst) <= MAX_AHEAD,
+            "{} chunks queued",
+            sink.peak_queued.load(Ordering::SeqCst)
+        );
+        let ahead = lock(&synth.ahead).clone();
+        assert!(ahead.iter().all(|&a| a <= MAX_AHEAD), "{ahead:?}");
+    }
+
+    #[test]
+    fn a_failed_synthesis_ends_the_read_after_the_chunks_before_it() {
+        let synth = Arc::new(FakeSynth {
+            fail_on: Some(3),
+            ..FakeSynth::default()
+        });
+        let (read, sink) = start(&synth, text_of_chunks(10), FAST);
+        assert_eq!(read.wait(), Err("the fake failed".to_string()));
+        assert!(!read.is_playing());
+        assert_eq!(sink.heard(), 2);
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(synth.calls(), 3, "synthesized after the failure");
+    }
+
+    #[test]
+    fn text_with_nothing_to_say_ends_at_once() {
+        let synth = Arc::new(FakeSynth::default());
+        let (read, _sink) = start(&synth, "  ... ".into(), FAST);
+        assert_eq!(read.wait(), Ok(()));
+        assert!(!read.is_playing());
+        assert_eq!(synth.calls(), 0);
+    }
+
+    #[test]
+    fn chunk_edges_fade_from_and_to_silence() {
+        let mut samples = vec![1.0; SAMPLE_RATE as usize];
+        fade_edges(&mut samples);
+        let fade = samples_in(EDGE_FADE);
+        assert_eq!(fade, 720);
+        assert_eq!(samples[0], 0.0);
+        assert_eq!(*samples.last().unwrap(), 0.0);
+        assert!(
+            (samples[fade / 2] - 0.5).abs() < 0.01,
+            "{}",
+            samples[fade / 2]
+        );
+        assert!(samples[fade..samples.len() - fade]
+            .iter()
+            .all(|&s| s == 1.0));
+        assert!(samples.windows(2).take(fade).all(|w| w[0] <= w[1]));
+
+        let mut short = vec![1.0; 10];
+        fade_edges(&mut short);
+        assert_eq!((short[0], short[9]), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_stopped_chunk_fades_out_then_ends() {
+        let stopped = Arc::new(AtomicBool::new(false));
+        let progress = Arc::new(Progress::default());
+        let mut chunk = Chunk::new(
+            vec![1.0; SAMPLE_RATE as usize],
+            Arc::clone(&stopped),
+            Arc::clone(&progress),
+        );
+        assert_eq!(chunk.next(), Some(1.0));
+        stopped.store(true, Ordering::SeqCst);
+        let tail: Vec<f32> = chunk.by_ref().collect();
+        assert_eq!(tail.len(), samples_in(STOP_FADE));
+        assert!(tail.windows(2).all(|w| w[0] > w[1]), "not a fade out");
+        assert!(tail[0] <= 1.0 && *tail.last().unwrap() < 0.01);
+        assert_eq!(lock(&progress.state).played, 1);
+        drop(chunk);
+        assert_eq!(lock(&progress.state).played, 1, "counted twice");
+
+        let mut unplayed = Chunk::new(vec![1.0; 100], stopped, Arc::clone(&progress));
+        assert_eq!(unplayed.next(), None, "a stopped chunk started");
+    }
+
+    /// Records what a player plays, in real time, as a sound card would
+    /// pull it (never to the speakers).
+    struct Recorder {
+        samples: Arc<Mutex<Vec<f32>>>,
+        first_sound: Arc<Mutex<Option<Instant>>>,
+        quit: Arc<AtomicBool>,
+    }
+
+    impl Recorder {
+        fn start(mut output: SourcesQueueOutput) -> Self {
+            let samples = Arc::new(Mutex::new(Vec::new()));
+            let first_sound = Arc::new(Mutex::new(None));
+            let quit = Arc::new(AtomicBool::new(false));
+            let (into, first, stop) = (
+                Arc::clone(&samples),
+                Arc::clone(&first_sound),
+                Arc::clone(&quit),
+            );
+            thread::spawn(move || {
+                while !stop.load(Ordering::SeqCst) {
+                    let batch: Vec<f32> = output.by_ref().take(240).collect();
+                    if batch.iter().any(|&s| s != 0.0) {
+                        lock(&first).get_or_insert_with(Instant::now);
+                    }
+                    lock(&into).extend(batch);
+                    thread::sleep(Duration::from_millis(10));
+                }
+            });
+            Self {
+                samples,
+                first_sound,
+                quit,
+            }
+        }
+    }
+
+    impl Drop for Recorder {
+        fn drop(&mut self) {
+            self.quit.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Reads real speech through the worker into
+    /// `.bench/tts-out/read-aloud.wav`, then stops a long read mid-way.
+    #[test]
+    #[ignore = "needs the TTS assets and the built app (docs/benchmarks/tts.md)"]
+    fn reads_real_speech_and_stops_at_once() {
+        let assets = super::super::engine::tests::assets_dir();
+        let engine = Arc::new(TtsEngine::load_from(&assets).expect("load the engine"));
+
+        let (player, output) = Player::new();
+        let recorder = Recorder::start(output);
+        let started = Instant::now();
+        let text = "Read aloud is working. This sentence is synthesized while the first one \
+                    plays, and the next one after it. Each chunk fades in and out, so the \
+                    joins between them make no clicks.";
+        let read = ReadAloud::start(
+            Arc::clone(&engine) as Arc<dyn Synth>,
+            player,
+            text.into(),
+            1.0,
+        );
+        read.wait().expect("read aloud");
+        let first_audio = lock(&recorder.first_sound).expect("speech") - started;
+        eprintln!("first audio after {first_audio:?}");
+        assert!(first_audio < Duration::from_secs(1), "{first_audio:?}");
+
+        let samples = lock(&recorder.samples).clone();
+        let voiced = samples.iter().filter(|s| s.abs() > 0.01).count();
+        assert!(
+            voiced > SAMPLE_RATE as usize * 3,
+            "only {voiced} voiced samples"
+        );
+        let out = assets.join("../tts-out");
+        std::fs::create_dir_all(&out).unwrap();
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: SAMPLE_RATE,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let mut wav = hound::WavWriter::create(out.join("read-aloud.wav"), spec).unwrap();
+        for sample in samples {
+            wav.write_sample(sample).unwrap();
+        }
+        wav.finalize().unwrap();
+
+        let (player, output) = Player::new();
+        let recorder = Recorder::start(output);
+        let read = ReadAloud::start(
+            Arc::clone(&engine) as Arc<dyn Synth>,
+            player,
+            text.repeat(10),
+            1.0,
+        );
+        thread::sleep(Duration::from_millis(1500));
+        assert!(read.is_playing());
+        let stopping = Instant::now();
+        read.stop();
+        assert!(
+            stopping.elapsed() < Duration::from_millis(20),
+            "stop blocked"
+        );
+        assert!(!read.is_playing());
+        thread::sleep(Duration::from_millis(150));
+        let silent_from = lock(&recorder.samples).len();
+        thread::sleep(Duration::from_millis(300));
+        let after = lock(&recorder.samples)[silent_from..].to_vec();
+        assert!(
+            after.iter().all(|&s| s == 0.0),
+            "still sounding after the stop"
+        );
+
+        // The engine is free for the next read within the grace.
+        let next = Instant::now();
+        engine.synthesize("Hello.", "af_heart", 1.0).unwrap();
+        assert!(
+            next.elapsed() < super::super::supervisor::CANCEL_GRACE + Duration::from_secs(1),
+            "{:?}",
+            next.elapsed()
+        );
+    }
+}
