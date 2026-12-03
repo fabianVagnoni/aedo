@@ -885,6 +885,7 @@ impl TranscriptionManager {
                 model_id
             );
             self.router.clear();
+            crate::overlay::show_compact_without_preview(&self.app_handle);
             drain_until_finalize(rx);
             return;
         };
@@ -906,6 +907,7 @@ impl TranscriptionManager {
         let Some(mut session) = LiveSession::begin(self, mode, &info, &model_id) else {
             // Nothing to decode live: the recording is transcribed in batch.
             self.router.clear();
+            crate::overlay::show_compact_without_preview(&self.app_handle);
             drain_until_finalize(rx);
             return;
         };

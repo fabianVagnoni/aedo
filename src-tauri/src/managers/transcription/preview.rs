@@ -110,7 +110,9 @@ pub(super) type PreviewSink = Box<dyn FnMut(&str, &str) + Send>;
 /// what two decodes in a row agree on (LocalAgreement-2): once the tail
 /// passes [`MAX_TAIL_SAMPLES`], it is cut at a pause inside the agreed
 /// words, their text is shown as settled, and later decodes start at the
-/// cut. The final text never uses any of this.
+/// cut. Before any cut, the agreed words are shown solid too, only not
+/// kept: so an utterance under 8 s doesn't stay dimmed. The final text
+/// never uses any of this.
 pub(super) struct ChunkPreview {
     /// Each decoded chunk's text, in order.
     committed: Vec<String>,
@@ -162,7 +164,7 @@ impl ChunkPreview {
         self.settled.clear();
         self.offset = 0;
         self.previous.clear();
-        self.show("");
+        self.show("", "");
     }
 
     /// Decodes the tail as tentative text when it is due, with the decode's
@@ -214,14 +216,15 @@ impl ChunkPreview {
         let decoded = decode(tail.to_vec(), &mut self.run_options);
         self.clock.done();
         if let Some(transcript) = decoded {
-            let tentative = self.settle(transcript, tail.len());
-            self.show(&tentative);
+            let (solid, tentative) = self.settle(transcript, tail.len());
+            self.show(&solid, &tentative);
         }
     }
 
     /// Settles what can be settled of a decode of the `tail_samples` from
-    /// `offset`, and returns the rest: the tentative text.
-    fn settle(&mut self, transcript: Transcript, tail_samples: usize) -> String {
+    /// `offset`, and splits the rest into what this decode and the one
+    /// before agree on, shown solid but not kept, and the tentative text.
+    fn settle(&mut self, transcript: Transcript, tail_samples: usize) -> (String, String) {
         let words = transcript.words;
         let agreed = words
             .iter()
@@ -241,8 +244,13 @@ impl ChunkPreview {
             None
         };
         let Some((settled, at_ms)) = cut else {
+            let split = if words.is_empty() {
+                (String::new(), transcript.text)
+            } else {
+                (join_words(&words[..agreed]), join_words(&words[agreed..]))
+            };
             self.previous = words;
-            return transcript.text;
+            return split;
         };
         let text = if words.is_empty() {
             transcript.text
@@ -253,11 +261,23 @@ impl ChunkPreview {
         self.offset += (at_ms.clamp(0, tail_ms) * 16) as usize;
         // The rest is what the next decode, from the cut, starts with.
         self.previous = words[settled..].to_vec();
-        join_words(&self.previous)
+        let agreed = agreed.saturating_sub(settled).min(self.previous.len());
+        (
+            join_words(&self.previous[..agreed]),
+            join_words(&self.previous[agreed..]),
+        )
     }
 
-    fn show(&mut self, tentative: &str) {
-        let shown = [self.committed.as_slice(), self.settled.as_slice()].concat();
+    /// Shows the committed and settled text, then `solid` after it, then
+    /// `tentative`.
+    fn show(&mut self, solid: &str, tentative: &str) {
+        let solid = [solid.to_string()];
+        let shown = [
+            self.committed.as_slice(),
+            self.settled.as_slice(),
+            solid.as_slice(),
+        ]
+        .concat();
         let (committed, tentative) = assemble(&shown, tentative);
         if (self.open)() {
             (self.sink)(&committed, &tentative);
@@ -527,9 +547,11 @@ mod tests {
             Some(&pair("", "Hello there. How are you?"))
         );
         step(&mut preview, 9 * SECOND + 8_000, Some(transcript(&hello())));
+        // Settled up to the cut, and the rest both decodes agree on is
+        // solid too.
         assert_eq!(
             shown.lock().unwrap().last(),
-            Some(&pair("Hello there.", "How are you"))
+            Some(&pair("Hello there. How are you", ""))
         );
         // The cut is mid-pause, at 1100 ms: later decodes start there.
         assert_eq!(
@@ -540,14 +562,31 @@ mod tests {
 
     #[test]
     fn a_tail_under_8_s_is_not_cut() {
-        let (mut preview, shown) = recording();
+        let (mut preview, _) = recording();
         step(&mut preview, 7 * SECOND, Some(transcript(&hello())));
         step(&mut preview, 8 * SECOND, Some(transcript(&hello())));
+        assert_eq!(step(&mut preview, 8 * SECOND, None), Some(8 * SECOND));
+    }
+
+    /// An utterance under 8 s is never cut, but what two decodes in a row
+    /// agree on is shown solid, not dimmed with the rest.
+    #[test]
+    fn words_two_decodes_agree_on_show_solid_before_any_cut() {
+        let (mut preview, shown) = recording();
+        let mut first = hello();
+        first[3] = word("were", 1550, 1700);
+        step(&mut preview, 3 * SECOND, Some(transcript(&first)));
         assert_eq!(
             shown.lock().unwrap().last(),
-            Some(&pair("", "Hello there. How are you"))
+            Some(&pair("", "Hello there. How were you"))
         );
-        assert_eq!(step(&mut preview, 8 * SECOND, None), Some(8 * SECOND));
+        step(&mut preview, 3 * SECOND, Some(transcript(&hello())));
+        assert_eq!(
+            shown.lock().unwrap().last(),
+            Some(&pair("Hello there. How", "are you"))
+        );
+        // Shown, not settled: the next decode still starts at the beginning.
+        assert_eq!(step(&mut preview, 3 * SECOND, None), Some(3 * SECOND));
     }
 
     #[test]
@@ -591,9 +630,12 @@ mod tests {
     #[test]
     fn with_no_pause_a_tail_of_8_to_12_s_waits() {
         let (mut preview, shown) = recording();
-        step(&mut preview, 11 * SECOND, Some(transcript(&unpaused(11))));
+        let mut first = unpaused(11);
+        first[0] = word("other", 0, 480);
+        step(&mut preview, 11 * SECOND, Some(transcript(&first)));
         step(&mut preview, 11 * SECOND, Some(transcript(&unpaused(11))));
         assert_eq!(shown.lock().unwrap().last().unwrap().0, "");
+        assert_eq!(step(&mut preview, 11 * SECOND, None), Some(11 * SECOND));
     }
 
     #[test]
@@ -647,7 +689,10 @@ mod tests {
         let (mut preview, shown) = recording();
         step(&mut preview, 9 * SECOND, Some(transcript(&hello())));
         step(&mut preview, 9 * SECOND, Some(transcript(&hello())));
-        assert_eq!(shown.lock().unwrap().last().unwrap().0, "Hello there.");
+        assert_eq!(
+            shown.lock().unwrap().last().unwrap().0,
+            "Hello there. How are you"
+        );
         preview.commit("Hello there. How are you?");
         assert_eq!(
             shown.lock().unwrap().last(),

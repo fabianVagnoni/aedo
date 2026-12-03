@@ -78,7 +78,9 @@ export const PanelApp: React.FC<PanelAppProps> = (debug) => {
       <Home
         onSettings={() => open("settings")}
         onModels={() => open("models")}
-        footer={<PanelFooter onShowHistory={showHistory} />}
+        footer={(withModel) => (
+          <PanelFooter onShowHistory={showHistory} withModel={withModel} />
+        )}
       />
     );
   } else if (view === "settings") {
@@ -153,12 +155,15 @@ export const PanelApp: React.FC<PanelAppProps> = (debug) => {
 };
 
 /** The landing page's foot: the model in use, background work, notices. */
-const PanelFooter: React.FC<{ onShowHistory: () => void }> = ({
-  onShowHistory,
-}) => (
-  <div className="flex h-[36px] flex-none items-center justify-between gap-3 border-t border-line px-[12px] text-xs text-ink-2">
+const PanelFooter: React.FC<{
+  onShowHistory: () => void;
+  withModel: boolean;
+}> = ({ onShowHistory, withModel }) => (
+  <div
+    className={`flex h-[36px] flex-none items-center justify-between gap-3 px-[12px] text-xs text-ink-2 ${withModel ? "border-t border-line" : ""}`}
+  >
     <div className="flex min-w-0 items-center gap-3">
-      <ModelSelector />
+      {withModel && <ModelSelector />}
       <TranscriptionStatus onShowHistory={onShowHistory} />
     </div>
     <NoticeChip />

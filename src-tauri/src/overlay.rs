@@ -732,6 +732,27 @@ pub fn is_session_showing() -> bool {
     OVERLAY_SESSION_SHOWING.load(Ordering::SeqCst)
 }
 
+/// Local Voice: whether a session still shows the Live window though its
+/// model turned out to have no live preview.
+fn live_window_unused(session_showing: bool, session_live: bool) -> bool {
+    session_showing && session_live
+}
+
+/// Local Voice: the session's model has no live preview after all (that's
+/// known only once it's loaded; Whisper, say), so the Live window would stay
+/// empty: shrink it to the compact pill while the session still shows it.
+/// On the main thread, so it runs after the session's own show.
+pub fn show_compact_without_preview(app_handle: &AppHandle) {
+    let handle = app_handle.clone();
+    let _ = app_handle.run_on_main_thread(move || {
+        let live = OVERLAY_SESSION_LIVE.load(Ordering::SeqCst);
+        if live_window_unused(is_session_showing(), live) {
+            OVERLAY_SESSION_LIVE.store(false, Ordering::SeqCst);
+            show_overlay_state_on_main(&handle, "recording");
+        }
+    });
+}
+
 /// Local Voice: shows that read aloud is reading; the overlay's cancel stops
 /// it. Hidden by [`hide_reading_overlay`].
 pub fn show_reading_overlay(app_handle: &AppHandle) {
@@ -941,6 +962,16 @@ pub fn emit_levels(app_handle: &AppHandle, levels: &[f32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_without_a_live_preview_leaves_the_live_window() {
+        // Still recording in the Live window: shrink to the pill.
+        assert!(live_window_unused(true, true));
+        // Already compact, transcribing, or over (released, cancelled).
+        assert!(!live_window_unused(true, false));
+        assert!(!live_window_unused(false, true));
+        assert!(!live_window_unused(false, false));
+    }
 
     #[test]
     fn a_read_aloud_hide_never_takes_a_dictations_overlay() {

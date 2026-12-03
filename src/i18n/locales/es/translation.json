@@ -367,7 +367,7 @@
         "pressKeys": "Presiona teclas...",
         "bindings": {
           "transcribe": {
-            "name": "Atajo de transcripción",
+            "name": "Atajo de dictado",
             "description": "El atajo de teclado para grabar y transcribir tu voz."
           },
           "cancel": {

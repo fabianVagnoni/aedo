@@ -21,7 +21,8 @@ interface HomeProps {
   onSettings: () => void;
   /** Where a missing speech model is chosen. */
   onModels: () => void;
-  footer: React.ReactNode;
+  /** The page's foot; `withModel` is false while Home shows a download. */
+  footer: (withModel: boolean) => React.ReactNode;
 }
 
 /** The speech model in use, from the model list. */
@@ -108,7 +109,8 @@ export const Home: React.FC<HomeProps> = ({ onSettings, onModels, footer }) => {
           <Settings size={19} />
         </button>
       }
-      footer={footer}
+      // One progress at a time: the model's own is in the status line.
+      footer={footer(status?.kind !== "preparing")}
       fill
     >
       <div className="px-[4px] pt-[2px]">
