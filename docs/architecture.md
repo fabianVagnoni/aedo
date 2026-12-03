@@ -66,3 +66,14 @@ Then:
 Conflict hot spots are the files we touch: `src-tauri/tauri.conf.json`, `src-tauri/src/settings.rs`, `src-tauri/src/catalog/mod.rs`, `src-tauri/src/lib.rs`, `src-tauri/src/tray.rs`, `AGENTS.md`.
 
 Upstream's pull request and issue templates, and its feature freeze, don't apply to this fork.
+
+## assets.rs
+
+`src-tauri/src/assets.rs` is the one downloader for assets we own: the llama-server sidecar, the cleanup GGUF and the Kokoro model and voices. An `Asset` is a fixed `url`, its `sha256` and `size`, a `dest` relative to the app data directory, and an `unzip` flag. Both URL and hash are `&'static str`, so nothing the user types can become a download. `ensure(app, asset, on_progress)` returns the verified path; `state(app, asset)` returns `Missing`, `Downloading { done, total }`, `Ready(path)` or `Failed(message)`.
+
+- **Transport.** It reuses Handy's resumable HTTP downloader (`download_http_resumable_with_events` in `managers/model/download.rs`, made `pub(crate)`): resume from `<dest>.part` with `Range`, a size cap, stall and connect timeouts, and the SHA-256 check, which deletes the `.part` on a mismatch. Nothing else here fetches anything.
+- **Landing.** Verified bytes are renamed to `dest`. For a zip they are extracted into `<dest>.extracting` and that directory is renamed to `dest`, so a half-extracted directory never sits there. Entries whose path escapes the target (`..`, absolute paths) fail the whole extraction.
+- **Marker.** After the rename, `<dest>.verified` gets the asset's SHA-256. `state` is Ready only if the marker matches the pin and the file still has the pinned size (or `dest` is a directory), so it is cheap and never hashes a multi-GB file. A newer build with a new pin sees the old marker as stale and downloads again.
+- **Concurrency.** A per-`dest` async lock serializes `ensure` calls. The second caller finds the asset ready and downloads nothing.
+- **Errors.** `ensure` returns `Err(String)` and `state` reports `Failed` until the next attempt. It raises no notice itself: the caller knows what the asset is for and raises its own `NoticeCode` through `notices::raise`.
+- **Upstream hooks.** `mod assets;` in `lib.rs`, `pub(crate)` on the downloader and its two types in `managers/model/download.rs`, and `pub(crate) mod download;` in `managers/model.rs`. The `zip` crate (deflate only) is a direct dependency; it was already in the lock through Tauri's build tooling.
