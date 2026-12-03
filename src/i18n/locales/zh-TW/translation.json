@@ -43,7 +43,8 @@
     "tapSub": "Reads selected text. Tap again to stop.",
     "tryLabel": "Try it here",
     "tryPlaceholder": "Click here, then hold the keys and talk.",
-    "tryWaiting": "You can try it in a moment."
+    "tryWaiting": "You can try it in a moment.",
+    "tryNeedsModel": "Set up dictation above to try it here."
   },
   "onboarding": {
     "customModelDescription": "官方不支援",

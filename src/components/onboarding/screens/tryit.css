@@ -79,6 +79,10 @@
   color: var(--color-ink-2);
   text-wrap: pretty;
 }
+/* Local Voice: alone in the card (a stopped download), no gap above it. */
+.try-say-sub:first-child {
+  margin-top: 0;
+}
 
 /* Keys in the line, just above the baseline. */
 .try-say-main .try-keys {

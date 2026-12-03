@@ -29,8 +29,11 @@ pub fn apply_autostart(app: &AppHandle, enabled: bool) {
     let manager = app.autolaunch();
     let result = if enabled {
         manager.enable()
-    } else {
+    } else if manager.is_enabled().unwrap_or(true) {
+        // Local Voice: deleting a Run value that isn't there logs os error 2.
         manager.disable()
+    } else {
+        Ok(())
     };
     if let Err(e) = result {
         log::warn!(

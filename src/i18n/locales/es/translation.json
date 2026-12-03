@@ -43,7 +43,8 @@
     "tapSub": "Lee el texto seleccionado. Toca otra vez para parar.",
     "tryLabel": "Pruébalo aquí",
     "tryPlaceholder": "Haz clic aquí, mantén las teclas y habla.",
-    "tryWaiting": "Podrás probarlo en un momento."
+    "tryWaiting": "Podrás probarlo en un momento.",
+    "tryNeedsModel": "Configura el dictado arriba para probarlo aquí."
   },
   "onboarding": {
     "customModelDescription": "Sin soporte oficial",

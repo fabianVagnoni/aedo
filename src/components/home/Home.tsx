@@ -16,6 +16,7 @@ import { PanelPage } from "../panel/PanelPage";
 import {
   homeStatus,
   shortcutsWork,
+  tryPlaceholder,
   type HomeStatus,
   type ModelPart,
   type VoicePart,
@@ -201,9 +202,7 @@ export const Home: React.FC<HomeProps> = ({ onSettings, onModels, footer }) => {
         </span>
         <textarea
           ref={box}
-          placeholder={t(
-            works.dictate ? "home.tryPlaceholder" : "home.tryWaiting",
-          )}
+          placeholder={t(tryPlaceholder(modelNow))}
           spellCheck={false}
           onSelect={report}
           onKeyUp={report}

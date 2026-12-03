@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { homeStatus, shortcutsWork } from "./homeStatus";
+import { homeStatus, shortcutsWork, tryPlaceholder } from "./homeStatus";
 
 const ready = { kind: "ready" } as const;
 const MB = 1024 * 1024;
@@ -100,5 +100,13 @@ assert.deepEqual(shortcutsWork(ready, { kind: "none" }), {
   dictate: true,
   read: true,
 });
+
+// The try box: an invitation once dictation works, a wait while its model
+// downloads, and a pointer to the status line while nothing is coming.
+assert.equal(tryPlaceholder(ready), "home.tryPlaceholder");
+assert.equal(tryPlaceholder(downloading), "home.tryWaiting");
+assert.equal(tryPlaceholder({ kind: "missing" }), "home.tryNeedsModel");
+// Before the model list loads: no claim either way.
+assert.equal(tryPlaceholder(null), "home.tryPlaceholder");
 
 console.log("homeStatus: ok");

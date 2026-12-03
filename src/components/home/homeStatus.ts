@@ -84,3 +84,15 @@ export const shortcutsWork = (
   dictate: model.kind === "ready",
   read: voice.kind === "ready" || voice.kind === "none",
 });
+
+/**
+ * The try box's placeholder key: an invitation once dictation works (or
+ * before the model list loads), a short wait while its model downloads, and
+ * a pointer to the status line's setup when nothing is coming.
+ */
+export const tryPlaceholder = (model: ModelPart | null) =>
+  !model || model.kind === "ready"
+    ? "home.tryPlaceholder"
+    : model.kind === "downloading"
+      ? "home.tryWaiting"
+      : "home.tryNeedsModel";
