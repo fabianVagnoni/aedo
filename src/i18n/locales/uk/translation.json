@@ -1013,7 +1013,13 @@
   "overlay": {
     "transcribing": "Обробка...",
     "processing": "Постобробка...",
-    "loadingModel": "Завантаження моделі..."
+    "loadingModel": "Завантаження моделі...",
+    "reading": "Читання вголос",
+    "hint": {
+      "empty": "Спершу виділіть текст",
+      "unsupported": "Тут не вдалося прочитати виділення",
+      "downloading": "Голос ще завантажується"
+    }
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} може блокувати 1 комбінацію клавіш",

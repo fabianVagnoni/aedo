@@ -1013,7 +1013,13 @@
   "overlay": {
     "transcribing": "Transcrevendo...",
     "processing": "Processando...",
-    "loadingModel": "Carregando modelo..."
+    "loadingModel": "Carregando modelo...",
+    "reading": "Lendo em voz alta",
+    "hint": {
+      "empty": "Selecione um texto primeiro",
+      "unsupported": "Não foi possível ler a seleção aqui",
+      "downloading": "A voz ainda está sendo baixada"
+    }
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} pode estar bloqueando 1 atalho",

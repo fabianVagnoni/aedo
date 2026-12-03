@@ -173,6 +173,10 @@
 .scard.level-warning {
   --notice: var(--color-warning);
 }
+/* Local Voice: a read-aloud hint is a notice pill in the muted color. */
+.scard.chint {
+  --notice: var(--s-muted);
+}
 .sbase.snotice {
   grid-template-columns: auto minmax(0, max-content);
   justify-content: center;
@@ -430,6 +434,37 @@
 }
 .sx:active {
   transform: scale(0.95);
+}
+
+/* Local Voice: reading aloud — three bars that rise and fall like speech */
+.sread {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+}
+.sread i {
+  display: block;
+  width: 3px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--s-accent);
+  animation: sread-talk 0.9s ease-in-out infinite;
+}
+.sread i:nth-child(2) {
+  animation-delay: 150ms;
+}
+.sread i:nth-child(3) {
+  animation-delay: 300ms;
+}
+@keyframes sread-talk {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
 }
 
 /* working state (transcribing / polishing) — spinner + label */

@@ -446,17 +446,28 @@ fn raise(app: &AppHandle, code: NoticeCode, detail: String) {
 }
 
 /// Shows the reading state on the overlay.
-fn show_reading(_app: &AppHandle) {
-    debug!("[read-aloud] reading");
+fn show_reading(app: &AppHandle) {
+    // A dictation still transcribing keeps the overlay; it would hide ours
+    // when it ends. The read plays all the same.
+    if crate::overlay::is_session_showing() {
+        debug!("[read-aloud] reading under a dictation's overlay");
+        return;
+    }
+    crate::overlay::show_reading_overlay(app);
 }
 
 /// Shows `kind` on the overlay for a moment.
-fn show_hint(_app: &AppHandle, kind: HintKind) {
-    debug!("[read-aloud] hint: {}", kind.as_str());
+fn show_hint(app: &AppHandle, kind: HintKind) {
+    if crate::overlay::is_session_showing() {
+        return;
+    }
+    crate::overlay::show_overlay_hint(app, kind.as_str());
 }
 
-/// Hides the reading state.
-fn hide(_app: &AppHandle) {}
+/// Hides the reading state, unless something newer is on the overlay.
+fn hide(app: &AppHandle) {
+    crate::overlay::hide_reading_overlay(app);
+}
 
 /// At app start: download the voice if it is missing, then load the engine,
 /// all in the background.
@@ -782,6 +793,23 @@ mod tests {
             sorted[sorted.len() - 1]
         );
         assert!(sorted[sorted.len() / 2] < 400, "p50 over the 400 ms target");
+    }
+
+    #[test]
+    fn the_overlay_has_english_text_for_reading_and_every_hint() {
+        let en: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../src/i18n/locales/en/translation.json"
+        ))
+        .unwrap();
+        let overlay = &en["overlay"];
+        assert!(overlay["reading"].is_string());
+        for kind in [
+            HintKind::Empty,
+            HintKind::Unsupported,
+            HintKind::Downloading,
+        ] {
+            assert!(overlay["hint"][kind.as_str()].is_string(), "{kind:?}");
+        }
     }
 
     #[test]

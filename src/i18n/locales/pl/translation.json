@@ -1013,7 +1013,13 @@
   "overlay": {
     "transcribing": "Transkrypcja...",
     "processing": "Przetwarzanie...",
-    "loadingModel": "Wczytywanie modelu..."
+    "loadingModel": "Wczytywanie modelu...",
+    "reading": "Czytanie na głos",
+    "hint": {
+      "empty": "Najpierw zaznacz tekst",
+      "unsupported": "Nie można tu odczytać zaznaczenia",
+      "downloading": "Głos wciąż się pobiera"
+    }
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} może blokować 1 skrót",

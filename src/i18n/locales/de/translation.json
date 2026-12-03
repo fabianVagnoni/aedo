@@ -1013,7 +1013,13 @@
   "overlay": {
     "transcribing": "Transkribiere...",
     "processing": "Verarbeite...",
-    "loadingModel": "Modell wird geladen..."
+    "loadingModel": "Modell wird geladen...",
+    "reading": "Wird vorgelesen",
+    "hint": {
+      "empty": "Markiere zuerst einen Text",
+      "unsupported": "Auswahl hier nicht lesbar",
+      "downloading": "Stimme wird noch geladen"
+    }
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} blockiert möglicherweise 1 Tastenkürzel",

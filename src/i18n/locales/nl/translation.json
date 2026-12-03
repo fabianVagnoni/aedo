@@ -1013,7 +1013,13 @@
   "overlay": {
     "transcribing": "Transcriberen...",
     "processing": "Verwerken...",
-    "loadingModel": "Model laden..."
+    "loadingModel": "Model laden...",
+    "reading": "Voorlezen",
+    "hint": {
+      "empty": "Selecteer eerst tekst",
+      "unsupported": "Selectie hier niet leesbaar",
+      "downloading": "Stem wordt nog gedownload"
+    }
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} blokkeert mogelijk 1 sneltoets",

@@ -1013,7 +1013,13 @@
   "overlay": {
     "transcribing": "Transkribe ediliyor...",
     "processing": "İşleniyor...",
-    "loadingModel": "Model yükleniyor..."
+    "loadingModel": "Model yükleniyor...",
+    "reading": "Sesli okunuyor",
+    "hint": {
+      "empty": "Önce bir metin seçin",
+      "unsupported": "Seçim burada okunamadı",
+      "downloading": "Ses hâlâ indiriliyor"
+    }
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} 1 kısayolu engelliyor olabilir",

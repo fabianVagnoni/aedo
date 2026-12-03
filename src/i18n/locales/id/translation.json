@@ -1013,7 +1013,13 @@
   "overlay": {
     "transcribing": "Mentranskripsikan...",
     "processing": "Memproses...",
-    "loadingModel": "Memuat model..."
+    "loadingModel": "Memuat model...",
+    "reading": "Membacakan",
+    "hint": {
+      "empty": "Pilih teks terlebih dahulu",
+      "unsupported": "Pilihan tidak dapat dibaca di sini",
+      "downloading": "Suara masih diunduh"
+    }
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} mungkin memblokir 1 pintasan",

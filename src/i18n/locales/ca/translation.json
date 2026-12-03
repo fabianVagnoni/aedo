@@ -1013,7 +1013,13 @@
   "overlay": {
     "transcribing": "S'està transcrivint...",
     "processing": "S'està processant...",
-    "loadingModel": "S'està carregant el model..."
+    "loadingModel": "S'està carregant el model...",
+    "reading": "Llegint en veu alta",
+    "hint": {
+      "empty": "Selecciona un text primer",
+      "unsupported": "No es pot llegir la selecció aquí",
+      "downloading": "La veu encara s'està baixant"
+    }
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} pot estar blocant 1 drecera",

@@ -22,7 +22,13 @@ type OverlayState =
   | "transcribing"
   | "processing"
   | "notice"
-  | "live_notice";
+  | "live_notice"
+  // Local Voice: read aloud is reading, or says why it can't.
+  | "reading"
+  | "hint";
+
+// The keys under `overlay.hint`, sent by `show_overlay_hint` in overlay.rs.
+type ReadAloudHint = "empty" | "unsupported" | "downloading";
 
 const isNoticeState = (state: OverlayState) =>
   state === "notice" || state === "live_notice";
@@ -80,6 +86,7 @@ const RecordingOverlay: React.FC = () => {
   // while overflowing, so the resting first line stays crisp flush under the pill.
   const [overflowing, setOverflowing] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [hint, setHint] = useState<ReadAloudHint | null>(null);
   const [noticeWidth, setNoticeWidth] = useState<number>();
   const noticeProbeRef = useRef<HTMLSpanElement>(null);
   const fadeTimerRef = useRef<ReturnType<typeof setTimeout>>();
@@ -98,6 +105,14 @@ const RecordingOverlay: React.FC = () => {
         clearTimeout(fadeTimerRef.current);
         setNotice(event.payload);
       });
+
+      const unlistenHint = await listen<ReadAloudHint>(
+        "overlay-hint",
+        (event) => {
+          clearTimeout(fadeTimerRef.current);
+          setHint(event.payload);
+        },
+      );
 
       const unlistenShow = await listen("show-overlay", async (event) => {
         const overlayState = event.payload as OverlayState;
@@ -145,6 +160,7 @@ const RecordingOverlay: React.FC = () => {
         clearTimeout(fadeTimerRef.current);
         fadeTimerRef.current = setTimeout(() => {
           setNotice(null);
+          setHint(null);
           setStreamText({ committed: "", tentative: "" });
         }, OVERLAY_FADE_MS);
       });
@@ -205,6 +221,7 @@ const RecordingOverlay: React.FC = () => {
 
       return () => {
         unlistenNotice();
+        unlistenHint();
         unlistenShow();
         unlistenHide();
         unlistenReady();
@@ -250,9 +267,13 @@ const RecordingOverlay: React.FC = () => {
   }, [session]);
 
   const shownNotice = notice && isNoticeState(state) ? notice : null;
+  const shownHint = hint && state === "hint" ? hint : null;
+  // A hint is drawn like a notice: a pill that hugs its text.
   const noticeTitle = shownNotice
     ? t(noticeDisplay(shownNotice.code).title)
-    : "";
+    : shownHint
+      ? t(`overlay.hint.${shownHint}`)
+      : "";
 
   // CSS can't animate to an intrinsic width, so a notice pill gets a measured one.
   useLayoutEffect(() => {
@@ -263,7 +284,7 @@ const RecordingOverlay: React.FC = () => {
     );
   }, [noticeTitle, isVisible]);
 
-  if (!isVisible && !shownNotice) return null;
+  if (!isVisible && !shownNotice && !shownHint) return null;
 
   // Re-pin when the user is within ~a line of the bottom; unpin otherwise.
   const handleStreamScroll = () => {
@@ -343,12 +364,16 @@ const RecordingOverlay: React.FC = () => {
       <span className="nlabel">{noticeTitle}</span>
     </div>
   );
-  const noticeProbe = shownNotice && (
+  const noticeProbe = (shownNotice || shownHint) && (
     <span ref={noticeProbeRef} className="nlabel nprobe" aria-hidden="true">
       {noticeTitle}
     </span>
   );
-  const noticeClass = shownNotice ? `cnotice level-${shownNotice.level}` : "";
+  const noticeClass = shownNotice
+    ? `cnotice level-${shownNotice.level}`
+    : shownHint
+      ? "chint"
+      : "";
   const dismissNotice = shownNotice
     ? () => commands.dismissOverlayNotice()
     : undefined;
@@ -435,6 +460,23 @@ const RecordingOverlay: React.FC = () => {
   const working = state === "transcribing" || state === "processing";
   const workLabel =
     state === "processing" ? t("overlay.processing") : transcribingLabel;
+  const reading = state === "reading";
+
+  // Local Voice: speaker bars (left) | label | stop (right), on the working
+  // pill's grid. The cancel button stops the read.
+  const readingRow = (
+    <div className="sbase">
+      <div className="sbase-l">
+        <span className="sread" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+      </div>
+      <span className="swork-label">{t("overlay.reading")}</span>
+      <div className="sbase-r">{cancelBtn}</div>
+    </div>
+  );
 
   return (
     <div
@@ -443,15 +485,17 @@ const RecordingOverlay: React.FC = () => {
     >
       {noticeProbe}
       <div
-        className={`scard compact ${working && isVisible ? "cworking" : ""} ${noticeClass}`}
-        style={shownNotice ? { width: noticeWidth } : undefined}
+        className={`scard compact ${(working || reading) && isVisible ? "cworking" : ""} ${noticeClass}`}
+        style={shownNotice || shownHint ? { width: noticeWidth } : undefined}
         onClick={dismissNotice}
       >
-        {shownNotice
+        {shownNotice || shownHint
           ? noticeRow
-          : working
-            ? workingRow(workLabel, true)
-            : listeningRow(false, true)}
+          : reading
+            ? readingRow
+            : working
+              ? workingRow(workLabel, true)
+              : listeningRow(false, true)}
       </div>
     </div>
   );

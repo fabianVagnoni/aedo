@@ -1013,7 +1013,13 @@
   "overlay": {
     "transcribing": "جاري التفريغ...",
     "processing": "جاري المعالجة...",
-    "loadingModel": "جارٍ تحميل النموذج..."
+    "loadingModel": "جارٍ تحميل النموذج...",
+    "reading": "جارٍ القراءة بصوت عالٍ",
+    "hint": {
+      "empty": "حدد نصًا أولًا",
+      "unsupported": "تعذرت قراءة التحديد هنا",
+      "downloading": "لا يزال الصوت قيد التنزيل"
+    }
   },
   "secureInput": {
     "blockedWithCulprit_one": "قد يحظر {{name}} اختصارًا واحدًا",

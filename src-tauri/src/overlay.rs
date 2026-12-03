@@ -57,6 +57,17 @@ const OVERLAY_STREAM_HEIGHT: f64 = 120.0;
 
 const NOTICE_STATE: &str = "notice";
 const LIVE_NOTICE_STATE: &str = "live_notice";
+// Local Voice: read aloud's states (tts/read_aloud.rs), not dictation sessions.
+const READING_STATE: &str = "reading";
+const HINT_STATE: &str = "hint";
+
+/// How long a read-aloud hint holds before the overlay fades it.
+const HINT_HOLD: Duration = Duration::from_secs(2);
+
+/// Whether `state` is a dictation session's (recording to transcribed).
+fn is_dictation_state(state: &str) -> bool {
+    state != READING_STATE && state != HINT_STATE
+}
 
 /// How long a notice holds before the overlay fades it.
 const NOTICE_HOLD: Duration = Duration::from_secs(4);
@@ -531,7 +542,7 @@ fn show_overlay_state(app_handle: &AppHandle, state: &str) {
     if settings.overlay_style == OverlayStyle::None {
         return;
     }
-    OVERLAY_SESSION_SHOWING.store(true, Ordering::SeqCst);
+    OVERLAY_SESSION_SHOWING.store(is_dictation_state(state), Ordering::SeqCst);
     OVERLAY_SESSION_LIVE.store(is_live_state(state), Ordering::SeqCst);
 
     // The rest queries monitors and the cursor and mutates window geometry. On
@@ -711,6 +722,53 @@ pub fn is_session_showing() -> bool {
     OVERLAY_SESSION_SHOWING.load(Ordering::SeqCst)
 }
 
+/// Local Voice: shows that read aloud is reading; the overlay's cancel stops
+/// it. Hidden by [`hide_reading_overlay`].
+pub fn show_reading_overlay(app_handle: &AppHandle) {
+    show_overlay_state(app_handle, READING_STATE);
+    // Queued after the show, so it records the reading state's generation.
+    let _ = app_handle.run_on_main_thread(|| {
+        let generation = OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst);
+        OVERLAY_READING_GENERATION.store(generation, Ordering::SeqCst);
+    });
+}
+
+/// Local Voice: hides the reading state, unless something newer has shown.
+pub fn hide_reading_overlay(app_handle: &AppHandle) {
+    let handle = app_handle.clone();
+    // On the main thread, so it runs after a show still queued there.
+    let _ = app_handle.run_on_main_thread(move || {
+        let shown = OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst);
+        if OVERLAY_READING_GENERATION.load(Ordering::SeqCst) == shown {
+            hide_recording_overlay(&handle);
+        }
+    });
+}
+
+/// Local Voice: shows read aloud's `hint` (a key under `overlay.hint`) and
+/// fades it after [`HINT_HOLD`] unless something newer has shown.
+pub fn show_overlay_hint(app_handle: &AppHandle, hint: &'static str) {
+    if !OVERLAY_ENABLED.load(Ordering::Relaxed) {
+        return;
+    }
+    OVERLAY_SESSION_SHOWING.store(false, Ordering::SeqCst);
+    OVERLAY_SESSION_LIVE.store(false, Ordering::SeqCst);
+    let handle = app_handle.clone();
+    // On the main thread for the same reason as show_overlay_state.
+    let _ = app_handle.run_on_main_thread(move || {
+        let _ = handle.emit_to("recording_overlay", "overlay-hint", hint);
+        show_overlay_state_on_main(&handle, HINT_STATE);
+
+        let generation = OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst);
+        std::thread::spawn(move || {
+            std::thread::sleep(HINT_HOLD);
+            if OVERLAY_SHOW_GENERATION.load(Ordering::SeqCst) == generation {
+                hide_recording_overlay(&handle);
+            }
+        });
+    });
+}
+
 /// Updates the overlay window position based on current settings
 pub fn update_overlay_position(app_handle: &AppHandle) {
     // Positioning queries monitors/cursor (GDK/Xlib on Linux) and moves the
@@ -769,6 +827,10 @@ static OVERLAY_SHOW_GENERATION: AtomicU64 = AtomicU64::new(0);
 /// The show generation of the latest notice; it's on screen while this matches
 /// `OVERLAY_SHOW_GENERATION`.
 static OVERLAY_NOTICE_GENERATION: AtomicU64 = AtomicU64::new(u64::MAX);
+
+/// Local Voice: the show generation of the latest reading state; it's on
+/// screen while this matches `OVERLAY_SHOW_GENERATION`.
+static OVERLAY_READING_GENERATION: AtomicU64 = AtomicU64::new(u64::MAX);
 
 /// Set while the overlay shows a recording or transcribing session.
 static OVERLAY_SESSION_SHOWING: AtomicBool = AtomicBool::new(false);
@@ -863,6 +925,17 @@ pub fn emit_levels(app_handle: &AppHandle, levels: &[f32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_aloud_states_are_compact_and_not_dictation_sessions() {
+        for state in ["recording", "streaming", "transcribing", "processing"] {
+            assert!(is_dictation_state(state), "{state}");
+        }
+        for state in [READING_STATE, HINT_STATE] {
+            assert!(!is_dictation_state(state), "{state}");
+            assert_eq!(overlay_dimensions(state), (OVERLAY_WIDTH, OVERLAY_HEIGHT));
+        }
+    }
 
     #[test]
     fn a_notice_keeps_the_size_of_its_session() {

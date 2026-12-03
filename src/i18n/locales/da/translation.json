@@ -1013,7 +1013,13 @@
   "overlay": {
     "transcribing": "Transskriberer...",
     "processing": "Behandler...",
-    "loadingModel": "Indlæser model..."
+    "loadingModel": "Indlæser model...",
+    "reading": "Læser op",
+    "hint": {
+      "empty": "Marker først noget tekst",
+      "unsupported": "Markeringen kan ikke læses her",
+      "downloading": "Stemmen hentes stadig"
+    }
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} blokerer muligvis 1 genvej",

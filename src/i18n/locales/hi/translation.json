@@ -1013,7 +1013,13 @@
   "overlay": {
     "transcribing": "ट्रांसक्राइब हो रहा है...",
     "processing": "प्रोसेस हो रहा है...",
-    "loadingModel": "मॉडल लोड हो रहा है..."
+    "loadingModel": "मॉडल लोड हो रहा है...",
+    "reading": "ज़ोर से पढ़ रहा है",
+    "hint": {
+      "empty": "पहले कुछ टेक्स्ट चुनें",
+      "unsupported": "यहाँ चयन पढ़ा नहीं जा सका",
+      "downloading": "आवाज़ अभी डाउनलोड हो रही है"
+    }
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} शायद 1 शॉर्टकट को ब्लॉक कर रहा है",

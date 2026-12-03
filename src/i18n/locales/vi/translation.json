@@ -1013,7 +1013,13 @@
   "overlay": {
     "transcribing": "Đang chuyển đổi...",
     "processing": "Đang xử lý...",
-    "loadingModel": "Đang tải mô hình..."
+    "loadingModel": "Đang tải mô hình...",
+    "reading": "Đang đọc to",
+    "hint": {
+      "empty": "Hãy chọn văn bản trước",
+      "unsupported": "Không đọc được vùng chọn ở đây",
+      "downloading": "Giọng đọc vẫn đang tải"
+    }
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} có thể đang chặn 1 phím tắt",

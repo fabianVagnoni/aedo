@@ -1013,7 +1013,13 @@
   "overlay": {
     "transcribing": "Transcribing...",
     "processing": "Processing...",
-    "loadingModel": "Loading model..."
+    "loadingModel": "Loading model...",
+    "reading": "Reading aloud",
+    "hint": {
+      "empty": "Select some text first",
+      "unsupported": "Couldn't read the selection here",
+      "downloading": "Voice is still downloading"
+    }
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} may be blocking 1 shortcut",

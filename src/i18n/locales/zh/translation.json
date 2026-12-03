@@ -1013,7 +1013,13 @@
   "overlay": {
     "transcribing": "正在转录...",
     "processing": "处理中...",
-    "loadingModel": "正在加载模型..."
+    "loadingModel": "正在加载模型...",
+    "reading": "正在朗读",
+    "hint": {
+      "empty": "请先选择文本",
+      "unsupported": "无法在此读取所选内容",
+      "downloading": "语音仍在下载"
+    }
   },
   "secureInput": {
     "blockedWithCulprit_one": "{{name}} 可能正在阻止 1 个快捷键",
