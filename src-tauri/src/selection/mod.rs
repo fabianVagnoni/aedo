@@ -18,10 +18,21 @@ mod probe;
 #[cfg(windows)]
 mod uia;
 
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
 use log::{debug, info};
 use tauri::AppHandle;
+
+/// Held by whoever is using the clipboard for a moment: the selection probe
+/// and the reliable paste (`paste_tx::windows::run`), so the two never
+/// interleave. Take it with [`clipboard_lock`].
+pub(crate) static CLIPBOARD_LOCK: Mutex<()> = Mutex::new(());
+
+/// Takes [`CLIPBOARD_LOCK`], even if a holder panicked.
+pub(crate) fn clipboard_lock() -> MutexGuard<'static, ()> {
+    CLIPBOARD_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// What the user has selected in the foreground app.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -193,6 +204,10 @@ fn log_capture(capture: &Capture) {
 #[cfg(windows)]
 const COPY_HOLD_MS: u64 = 20;
 
+/// How long Ctrl+C waits for the input lock before the probe gives up.
+#[cfg(windows)]
+const INPUT_LOCK_WAIT: Duration = Duration::from_millis(10);
+
 #[cfg(windows)]
 fn capture(app: &AppHandle) -> Capture {
     use tauri::Manager;
@@ -201,7 +216,19 @@ fn capture(app: &AppHandle) -> Capture {
         let input = app
             .try_state::<crate::input::EnigoState>()
             .ok_or("input is not initialized")?;
-        let mut enigo = input.0.lock().map_err(|_| "input state is poisoned")?;
+        // A paste holds the input lock while it waits for the clipboard lock,
+        // which the probe holds now: never block on it, and don't let the
+        // foreground check just made go stale.
+        let deadline = Instant::now() + INPUT_LOCK_WAIT;
+        let mut enigo = loop {
+            match input.0.try_lock() {
+                Ok(enigo) => break enigo,
+                Err(std::sync::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err(_) => return Err("input is busy".to_string()),
+            }
+        };
         crate::input::send_copy_ctrl_c(&mut enigo, COPY_HOLD_MS)
     };
     capture_with(

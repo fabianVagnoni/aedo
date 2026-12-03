@@ -601,6 +601,8 @@ pub(super) fn run(
     auto_submit_key: AutoSubmitKey,
     clipboard_handling: ClipboardHandling,
 ) -> Result<(), String> {
+    // Shared with the read-aloud selection probe, so the two never interleave.
+    let _clipboard = crate::selection::clipboard_lock();
     let shared = Arc::new(WinTxShared {
         state: Mutex::new(TxState::new()),
         text: text.to_string(),

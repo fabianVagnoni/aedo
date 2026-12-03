@@ -52,6 +52,8 @@ pub(super) fn probe<C: Clipboard>(
     send_copy: impl FnOnce() -> Result<(), String>,
     wait: Duration,
 ) -> Selection {
+    // Declared first, so it is released after the restore below.
+    let _clipboard = super::clipboard_lock();
     let snapshot = match clipboard.snapshot() {
         Ok(snapshot) => snapshot,
         Err(e) => {
@@ -520,6 +522,25 @@ pub(crate) mod tests {
         assert_eq!(state.contents, user_content());
         assert!(state.sentinels.is_empty());
         assert_eq!(state.restores, 0);
+    }
+
+    /// Review fix: a dictation paste (`paste_tx::windows::run`) and the
+    /// probe take the same lock, so they can't interleave on the clipboard.
+    #[test]
+    fn the_probe_holds_the_clipboard_lock_throughout() {
+        let mut clipboard = FakeClipboard::with_user_content();
+        let app = clipboard.0.clone();
+        let mut held_during_copy = false;
+        probe(
+            &mut clipboard,
+            || {
+                held_during_copy = crate::selection::CLIPBOARD_LOCK.try_lock().is_err();
+                app.borrow_mut().copy("words");
+                Ok(())
+            },
+            WAIT,
+        );
+        assert!(held_during_copy);
     }
 
     #[test]
