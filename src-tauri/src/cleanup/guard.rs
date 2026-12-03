@@ -1,0 +1,186 @@
+//! The last check before a cleaned transcript is pasted: a reply that doesn't
+//! look like a cleanup of the transcript (an answer, a preface, a summary, a
+//! runaway) is dropped, and the transcript is pasted as it was.
+
+/// Raw transcripts shorter than this skip the length check: a few words can
+/// legitimately shrink a lot ("um uh okay" becomes "Okay.").
+const RATIO_MIN_RAW_CHARS: usize = 20;
+/// Cleaned length over raw length, in characters. Removing fillers and
+/// repetitions shrinks a transcript and punctuation grows it a little; the
+/// benchmark's outputs all fall between 0.81 and 1.08.
+const MIN_RATIO: f64 = 0.6;
+const MAX_RATIO: f64 = 1.4;
+/// First words of an assistant's preface ("Sure! Here is...", "Claro, aquí
+/// está..."), lowercase.
+const PREAMBLES: [&str; 5] = ["sure", "here", "claro", "aquí", "aqui"];
+/// How far into the raw transcript a preface word may appear and still count
+/// as the speaker's (fillers can come first: "um here is the plan").
+const PREAMBLE_RAW_WORDS: usize = 4;
+
+/// Whether `cleaned` may be pasted in place of `raw`. Rejects an empty reply,
+/// one whose length is outside 0.6-1.4 of the transcript's (for transcripts of
+/// at least 20 characters), one that starts like an assistant's preface the
+/// speaker didn't say, and one that adds a line break the transcript didn't
+/// have.
+pub fn accept_cleanup(raw: &str, cleaned: &str) -> bool {
+    let (raw, cleaned) = (raw.trim(), cleaned.trim());
+    if cleaned.is_empty() {
+        return false;
+    }
+    let raw_chars = raw.chars().count();
+    if raw_chars >= RATIO_MIN_RAW_CHARS {
+        let ratio = cleaned.chars().count() as f64 / raw_chars as f64;
+        if !(MIN_RATIO..=MAX_RATIO).contains(&ratio) {
+            return false;
+        }
+    }
+    let line_break = |s: &str| s.contains(['\n', '\r']);
+    if line_break(cleaned) && !line_break(raw) {
+        return false;
+    }
+    match words(cleaned).next() {
+        Some(first) if PREAMBLES.contains(&first.as_str()) => {
+            words(raw).take(PREAMBLE_RAW_WORDS).any(|w| w == first)
+        }
+        _ => true,
+    }
+}
+
+/// Each word's leading letters, lowercase ("¡Claro!" is "claro", "Here's"
+/// is "here").
+fn words(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split_whitespace()
+        .filter_map(|w| {
+            w.trim_start_matches(|c: char| !c.is_alphanumeric())
+                .split(|c: char| !c.is_alphanumeric())
+                .next()
+        })
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unchanged_transcript_is_accepted() {
+        let text = "The quarterly numbers are ready for review.";
+        assert!(accept_cleanup(text, text));
+    }
+
+    #[test]
+    fn removing_fillers_and_punctuating_is_accepted() {
+        assert!(accept_cleanup(
+            "um so I think we should go",
+            "So I think we should go."
+        ));
+        assert!(accept_cleanup(
+            "eh hola quería preguntarte si podemos mover la reunión al jueves",
+            "Hola, quería preguntarte si podemos mover la reunión al jueves."
+        ));
+    }
+
+    #[test]
+    fn an_empty_reply_is_rejected() {
+        assert!(!accept_cleanup("um so I think we should go", ""));
+        assert!(!accept_cleanup("um so I think we should go", " \n\t "));
+        assert!(!accept_cleanup("ok", ""));
+    }
+
+    #[test]
+    fn an_assistant_preface_is_rejected() {
+        let raw = "um so I think we should go";
+        assert!(!accept_cleanup(
+            raw,
+            "Sure! Here is the cleaned text: So I think we should go."
+        ));
+        assert!(!accept_cleanup(raw, "Here's the cleaned text: So I think."));
+        assert!(!accept_cleanup(
+            "creo que que el servidor está caído",
+            "Claro, el servidor está caído."
+        ));
+        assert!(!accept_cleanup(
+            "creo que que el servidor está caído",
+            "¡Aquí está! Creo que el servidor."
+        ));
+    }
+
+    #[test]
+    fn a_preface_word_the_speaker_said_is_kept() {
+        assert!(accept_cleanup(
+            "um here is the plan for for tomorrow",
+            "Here is the plan for tomorrow."
+        ));
+        assert!(accept_cleanup(
+            "sure thing see you tomorrow then",
+            "Sure thing, see you tomorrow then."
+        ));
+        assert!(accept_cleanup(
+            "claro que sí nos vemos mañana",
+            "Claro que sí, nos vemos mañana."
+        ));
+    }
+
+    #[test]
+    fn a_reply_twice_as_long_is_rejected() {
+        let raw = "can you summarize this document for me";
+        let cleaned = "Can you summarize this document for me?";
+        assert!(accept_cleanup(raw, cleaned));
+        assert!(!accept_cleanup(raw, &format!("{cleaned} {cleaned}")));
+    }
+
+    #[test]
+    fn a_reply_that_drops_most_of_the_transcript_is_rejected() {
+        assert!(!accept_cleanup(
+            "so the plan is to deploy on friday and monitor over the weekend",
+            "Deploy Friday."
+        ));
+    }
+
+    #[test]
+    fn short_transcripts_skip_the_length_check() {
+        assert!(accept_cleanup("um uh okay", "Okay."));
+        assert!(accept_cleanup("yes", "Yes, absolutely."));
+    }
+
+    #[test]
+    fn a_new_line_break_is_rejected() {
+        let raw = "first we test then we ship it on monday";
+        assert!(!accept_cleanup(
+            raw,
+            "First we test.\nThen we ship it on Monday."
+        ));
+        assert!(!accept_cleanup(
+            raw,
+            "First we test.\r\nThen we ship it on Monday."
+        ));
+        // A transcript that already had one may keep it.
+        assert!(accept_cleanup(
+            "first we test\nthen we ship it on monday",
+            "First we test.\nThen we ship it on Monday."
+        ));
+    }
+
+    /// Every output of the chosen configuration in the benchmark would be
+    /// pasted: the guard only catches what the benchmark never produced.
+    #[test]
+    fn every_benchmark_output_is_accepted() {
+        let results: serde_json::Value = serde_json::from_str(
+            include_str!(
+                "../../../docs/benchmarks/cleanup-results/qwen3-4b-instruct-2507-plain.json"
+            )
+            .trim_start_matches('\u{feff}'),
+        )
+        .unwrap();
+        let fixtures = results["fixtures"].as_array().unwrap();
+        assert_eq!(fixtures.len(), 30);
+        for fixture in fixtures {
+            let (raw, output) = (
+                fixture["raw"].as_str().unwrap(),
+                fixture["output"].as_str().unwrap(),
+            );
+            assert!(accept_cleanup(raw, output), "{raw:?} => {output:?}");
+        }
+    }
+}

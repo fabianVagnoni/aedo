@@ -438,7 +438,7 @@ async fn warm_up(running: &Running) {
     let started = Instant::now();
     let body = serde_json::json!({
         "messages": [
-            { "role": "system", "content": super::SYSTEM_PROMPT.trim() },
+            { "role": "system", "content": super::prompt::cleanup_system_prompt() },
             { "role": "user", "content": "um hello" }
         ],
         "temperature": 0,
@@ -760,7 +760,7 @@ mod tests {
         let chat = format!("{}/chat/completions", running.base_url());
         let body = serde_json::json!({
             "messages": [
-                { "role": "system", "content": crate::cleanup::SYSTEM_PROMPT.trim() },
+                { "role": "system", "content": crate::cleanup::prompt::cleanup_system_prompt() },
                 { "role": "user", "content": "um so we should we should ship it on monday" }
             ],
             "temperature": 0,

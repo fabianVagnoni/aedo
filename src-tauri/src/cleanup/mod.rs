@@ -10,6 +10,8 @@
 
 #![allow(dead_code)] // Task 8 wires ensure_running into dictation.
 
+pub mod guard;
+pub mod prompt;
 pub mod server;
 
 use crate::assets::{self, Asset, AssetState};
@@ -42,11 +44,6 @@ pub const CLEANUP_MODEL: Asset = Asset {
     dest: "cleanup/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
     unzip: false,
 };
-
-/// The cleanup system prompt the benchmark measured. The warm-up sends it
-/// so the server caches its tokens; the dictation request must send the
-/// same text, trimmed, to hit that cache.
-pub const SYSTEM_PROMPT: &str = include_str!("../../../scripts/cleanup_prompt.txt");
 
 /// Retries after a failed `ensure`. A download resumes from its `.part`, so
 /// a retry costs little.
