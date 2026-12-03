@@ -1,0 +1,12 @@
+devices:
+requested Auto "[\"vulkan\",\"name\",\"Vulkan0\"]" -> bound AMD Radeon (TM) 860M Graphics [Vulkan0] (load 1862 ms)
+  en_short.wav: runs_ms = 125
+en_short.wav, 3.25, 125, AMD Radeon (TM) 860M Graphics [Vulkan0], 0.000, Please send me the report by Friday afternoon.
+  en_med.wav: runs_ms = 1032
+en_med.wav, 7.51, 1032, AMD Radeon (TM) 860M Graphics [Vulkan0], 0.000, Hi Sarah, just a quick note to let you know that the team meeting has moved to Thursday morning in the main conference room.
+  en_long.wav: runs_ms = 754
+en_long.wav, 24.63, 754, AMD Radeon (TM) 860M Graphics [Vulkan0], 0.000, Hi Daniel, thanks for sending over the draft of the proposal. I read through it last night and I think the structure works well. The budget section needs a little more detail about the licensing costs. Could you also add a short paragraph explaining the schedule for the first phase? Once that is done, send it to Maria for a final review before the end of the week so we can send it to the client.
+  es_short.wav: runs_ms = 120
+es_short.wav, 3.48, 120, AMD Radeon (TM) 860M Graphics [Vulkan0], 0.000, Por favor, envíame el informe antes del viernes.
+  es_med.wav: runs_ms = 294
+es_med.wav, 8.58, 294, AMD Radeon (TM) 860M Graphics [Vulkan0], 0.000, Hola Carlos, te escribo para avisarte de que la reunión de mañana se ha movido a la sala grande del segundo piso, junto a la recepción del edificio.

@@ -7,23 +7,31 @@ refresh at most about 600 ms, and release to text at most 250 ms p50 for 5 to 10
 **Result: Auto picks the NVIDIA RTX 5070 Laptop GPU (`Vulkan1`), not the Radeon 860M. An 8 s utterance
 (`en_med`, 7.51 s) decodes in about 100 to 200 ms on the RTX when the machine is quiet (median 193 ms and
 minimum 92 ms over 30 runs, 90th percentile about 700 ms because the machine was under other load while
-measuring). WER is 0.000 on all five fixtures on the RTX. The Radeon and the CPU were measured once per
-file and are slower or no better; they are fallbacks only.**
+measuring). WER is 0.000 on all five fixtures on every device. The Radeon and the CPU were measured once
+per file on the same loaded machine; those single runs are in the same range as the noisy RTX passes (the
+Radeon was faster than one of the two RTX passes on `en_short`, `en_long` and `es_med` in the table below), so this data does not
+show the RTX to be faster than the Radeon. The choice of the RTX rests on the owner's preference for the
+NVIDIA dGPU and on the 8 GB dedicated memory, not on this table. The cost of a decode is about 10 ms per
+second of audio plus a one-off first decode per process (see "First-run cost").**
 
 ## Method
 
 - Tool: [`src-tauri/examples/bench_stt.rs`](../../src-tauri/examples/bench_stt.rs). It loads the model with
   `transcribe_cpp` directly, the way the engine worker does (`engine_supervisor/worker.rs`:
   `init_backends_default`, `Model::load_with(ModelOptions { backend, device })`, `Session::run` with
-  `RunOptions::default()`). Device choices match the app: `auto` is `Backend::Auto` with no device,
+  `RunOptions::default()`; see the caveat in the next bullet). Device choices match the app: `auto` is `Backend::Auto` with no device,
   `cpu` is `Backend::Cpu`, a GPU key is `Backend::Auto` plus that exact device (what the app does for a
   saved GPU choice). It prints the bound device and backend after loading.
-- Timed region: `Session::run` only (the same call the worker makes), on the whole clip. The app also
-  runs the whole clip in one call for these lengths (its chunking only cuts audio over 40 s). Audio is
-  already 16 kHz mono f32, so resampling, VAD and paste are not in the numbers.
+- Timed region: `Session::run` only, on the whole clip. **Caveat:** the bench calls batch `session.run`
+  with `RunOptions::default()`. The app passes its own run options (language, task, custom-word vocabulary;
+  `transcription.rs` around lines 1194-1219 and 1376), so its numbers can differ, and live preview may use
+  the stream path (`start_stream`) instead of batch runs, which this bench does not exercise. The app
+  runs the whole clip in one batch call for these lengths (its chunking only cuts audio over 40 s).
+  Audio is already 16 kHz mono f32, so resampling, VAD and paste are not in the numbers.
 - Runs: one untimed warm-up on the first file, then each file is decoded `--runs` times (5 unless noted)
-  and the **median** is reported. Each file's first timed run also pays for a new input shape on the GPU
-  (about 0.2 to 0.9 s for `en_med` and over 20 s for `en_long` once), which the median hides.
+  and the **median** is reported. Some first timed runs were very slow (917 ms for `en_med`, 22010 ms for
+  `en_long`) and the median hides them; they were first thought to be a cost per new input length, which
+  the `--vary` measurement below did not reproduce (see "First-run cost").
 - WER: word-level edit distance over reference word count, after lowercasing and replacing everything
   except letters, digits and apostrophes with spaces. The reference `.txt` is trimmed first (CRLF).
 - Fixtures: [`scripts/make_fixtures.ps1`](../../scripts/make_fixtures.ps1) (Kokoro synthesis, git-ignored
@@ -33,15 +41,25 @@ file and are slower or no better; they are fallbacks only.**
   revision `85ac09ea12fc4b1112fa76810059364bc6adc9de`, 739508576 bytes, SHA-256
   `5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7`. Downloaded once from
   `https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/85ac09ea12fc4b1112fa76810059364bc6adc9de/parakeet-tdt-0.6b-v3-Q8_0.gguf`
-  into the git-ignored `.bench/models/`, size and hash verified (the example re-checks with `--sha256`).
-- Commands (from `src-tauri/`, after `cargo build --release --example bench_stt`):
+  into the git-ignored `.bench/models/`. Size and hash were verified by hand with `sha256sum` after the
+  download. `--sha256` is opt-in, and only the first Auto pass used it; the other passes loaded the
+  same file without re-checking.
+- Commands. The exe was built with `cargo build --release --example bench_stt` in `src-tauri/` and run from
+  the repo root as `src-tauri/target/release/examples/bench_stt.exe`, with the model at
+  `.bench/models/parakeet-tdt-0.6b-v3-Q8_0.gguf` and the WAVs in `src-tauri/tests/fixtures/speech/`:
 
 ```text
 bench_stt --list-devices
 bench_stt --model <gguf> --sha256 <hex> --device auto <5 wavs>
 bench_stt --model <gguf> --device "<key>" [--runs N] <wavs>
 bench_stt --model <gguf> --device cpu --runs 1 en_med.wav es_med.wav
+bench_stt --model <gguf> --device "<rtx key>" --vary en_long.wav
 ```
+
+Raw outputs of every pass, including each run's `runs_ms`, are committed in
+[`stt-results/`](stt-results/): `devices.txt`, `auto-rtx-5runs.txt`, `rtx-key-5runs.txt`,
+`auto-rtx-20runs.txt`, `radeon-1run.txt`, `cpu-1run.txt`, `vary-rtx-process1.txt` and
+`vary-rtx-process2.txt`.
 
 ## Environment
 
@@ -70,7 +88,8 @@ one driver set, so it is not proof that Auto always picks the dGPU (see Decision
 
 ## Results
 
-Median decode time in ms (`runs_ms` of each run are in the raw outputs). Audio length in seconds.
+Median decode time in ms. Each run's time is in [`stt-results/`](stt-results/) (the `runs_ms` lines),
+and the per-run times of the 5-run passes are repeated here. Audio length in seconds.
 
 | Fixture | Audio (s) | Auto = RTX 5070, 5 runs | RTX 5070 by key, 5 runs | Radeon 860M, 1 run | CPU, 1 run |
 |---|---:|---:|---:|---:|---:|
@@ -80,9 +99,20 @@ Median decode time in ms (`runs_ms` of each run are in the raw outputs). Audio l
 | es_short | 3.48 | 147 | 70 | 120 | not run |
 | es_med | 8.58 | 151 | 363 | 294 | 566 |
 
-The Radeon and CPU columns are **single runs** (no median), so they are indicative only. A single
-run also pays the new-shape cost described under Method, which inflates `en_med` on the Radeon (1032 ms).
-WER is 0.000 on every fixture and every device.
+The Radeon and CPU columns are **single runs** (no median), so they are indicative only; a single
+run on a loaded machine can be off by several times (the same fixture on the RTX ranged from 60 to
+1415 ms). WER is 0.000 on every fixture and every device. The 1-run columns cannot rank the devices, and
+on these numbers the Radeon is not clearly slower than the RTX.
+
+Per-run times (ms) of the 5-run passes:
+
+| Fixture | Auto = RTX 5070 | RTX 5070 by key |
+|---|---|---|
+| en_short | 69 68 71 113 157 | 841 487 593 302 488 |
+| en_med | 917 205 98 92 122 | 687 695 1415 1166 283 |
+| en_long | 22010 1236 998 5287 2501 | 2591 3268 647 828 309 |
+| es_short | 210 147 75 171 121 | 73 73 62 70 60 |
+| es_med | 156 133 151 138 196 | 165 186 363 391 661 |
 
 The two RTX columns are separate passes of the same device, minutes apart, and they disagree by up to
 5x on the same file (`en_med` 122 vs 695 ms). That spread is the machine load described above, not a
@@ -97,6 +127,45 @@ Auto (RTX):
 Raw 20-run times for `en_med` (ms): 116 110 155 168 181 460 143 166 592 277 364 322 181 297 113 335 109
 502 140 101. For `en_short` on the same pass: median 99 ms, min 60 ms.
 
+### First-run cost (`--vary`)
+
+Some first runs were very slow (`en_med` 917 ms, `en_long` 22010 ms), and the `en_med` and `en_long`
+medians above are also much higher than the same lengths in the table below. To find out whether
+that is a cost per new input length, per longer-than-seen length, or a one-off per process, `--vary` was
+run on the RTX (by key) in two separate processes. After one warm-up on the first 2 s of `en_long`, it
+decodes prefixes of `en_long.wav` once each: 2, 5, 8, 11, 14, 17, 20 and 24 s in increasing order, the
+same eight lengths in a fixed shuffled order, and eight lengths never seen before (the same lengths
+plus 37 ms, shuffled). Decode time in ms (full output in `stt-results/vary-rtx-process1.txt` and
+`vary-rtx-process2.txt`):
+
+| Audio (s) | Increasing, process 1 | Increasing, process 2 | Shuffled (repeat), 1 / 2 | Unseen length, 1 / 2 |
+|---:|---:|---:|---:|---:|
+| 2 | 55 | 51 | 66 / 69 | 127 / 71 |
+| 5 | 106 | 101 | 84 / 80 | 91 / 79 |
+| 8 | 178 | 113 | 121 / 119 | 111 / 113 |
+| 11 | 260 | 134 | 139 / 140 | 162 / 144 |
+| 14 | 164 | 146 | 157 / 161 | 167 / 159 |
+| 17 | 189 | 186 | 183 / 185 | 199 / 209 |
+| 20 | 216 | 240 | 229 / 213 | 218 / 210 |
+| 24 | 278 | 252 | 263 / 249 | 254 / 235 |
+
+The warm-up decode (2 s) took 2458 ms in process 1 and 107 ms in process 2.
+
+**Answer: it is a one-off cost on the first decode of a process (0.1 to 2.5 s here), not a cost per
+input shape and not a cost for longer-than-seen input.** Lengths seen for the first time (increasing
+pass, never decoded before) cost nothing extra over repeats or over lengths offset by 37 ms, in both
+processes, and decode time is smooth and roughly linear at about 9 to 10 ms per second of audio (about 50
+ms at 2 s, about 110 to 180 ms at 8 s, about 250 to 280 ms at 24 s). The slow first runs and the high
+`en_long` medians seen earlier in the 5-run passes are therefore not explained by the input shape; they
+coincide with a busy machine and are best read as load (the load was not measured during `--vary`, so this
+is an inference, not a proof). The first-decode cost itself looks like GPU pipeline setup or the driver's
+shader cache (2458 ms once, 107 ms the next process), and it was not investigated further.
+
+Consequence for the app: no length bucketing or padding is needed for the preview and final passes; the
+final pass can be a different length from the previous preview tick without a penalty. The first decode
+after a model load should be warmed up (decode a short silent or speech clip when the model finishes
+loading) so the user's first dictation or the first preview tick does not pay up to about 2.5 s.
+
 ## Decision
 
 **Task 3 (prefer the discrete GPU under Auto): needed.** Auto did pick the RTX 5070 here, but by the
@@ -108,14 +177,22 @@ Windows or the driver reorders devices, a hybrid-graphics setup lists the Radeon
 runs on battery and a different device wins. Record in the Task 3 work what Auto does on a battery run,
 which this task did not test.
 
+Since commit 0374309, Auto no longer relies on the library's pick. With the setting on Auto, the app
+loads on the discrete GPU with the most memory (here the RTX 5070, `Vulkan1`) and logs `preferring
+discrete GPU <name> [<key>]`. With no discrete GPU, or on a GPU-disabled host, upstream Auto behaviour
+stands. An explicit CPU or GPU choice always wins.
+
 **Task 5 tail-decode budget.** Decoding an 8 s tail (`en_med`, 7.51 s) on the RTX takes about 100 to
-200 ms typically (median 122 to 193 ms, min 92 ms) and up to about 700 ms (90th percentile) under
-the heavy load seen here. Against the 600 ms preview refresh target that leaves roughly 400 ms
+200 ms typically (median 122 to 193 ms in the 5-run passes and the 30-run pool, min 92 ms; 113 to 178
+ms in the `--vary` passes) and up to about 700 ms (90th percentile) under the heavy load seen here. Against the 600 ms preview refresh target that leaves roughly 400 ms
 of slack on a typical run and none on a bad one. Budget the tail decode at **at most 200 ms typical,
 and skip or coalesce a preview tick when the previous one is still running** so a slow decode
-(under load, or a GPU shared with a game) never queues. A 25 s window (`en_long`) is not safe for a
-preview refresh: medians of 828 to 2501 ms, with a one-time first run of over 20 s. Keep the
-preview tail at about 8 s or less.
+(under load, or a GPU shared with a game) never queues. Decode time grows with audio length at about 10
+ms per second, so a 25 s window (`en_long`) costs about 250 to 280 ms in the `--vary` passes, but its
+5-run medians in the table were 828 to 2501 ms under load; that leaves little room in a 600 ms
+refresh, so keep the preview tail at about 8 s or less. Warm the model up once after load (see
+"First-run cost"), because the first decode in a process took up to about 2.5 s. This bench decodes
+with batch `session.run`; if live preview uses the stream path, re-measure it there.
 
 **Release to text at most 250 ms p50 for 5 to 10 s utterances: looks achievable on a quiet machine, not
 shown under load.** Decode alone is about 100 to 200 ms for 7.5 to 8.6 s of audio on the RTX
@@ -124,13 +201,18 @@ everything after the key release (final audio flush, VAD, cleanup, paste), so th
 only if the preview has already decoded most of the utterance and the final pass is a short tail.
 A full decode at release is marginal. Under the load measured here the p50 across passes
 (193 ms for 7.5 s) is inside 250 ms on its own but leaves no margin for the rest of the pipeline.
-This needs re-measuring end to end in Task 5 on a quiet machine.
+These numbers come from back-to-back decodes on a GPU with no other work from this app (the `--vary`
+passes at least decode different lengths, not identical input), with the default run options, so
+treat this verdict as a plausibility check. It needs re-measuring end to end in Task 5 on a quiet
+machine, through the app's real run options and its stream path.
 
 ## Limitations
 
 - The machine was loaded by other work during every measurement, so absolute numbers are noisy.
   Re-run on an idle machine before quoting a latency to users.
 - Radeon and CPU rows are single runs on two or fewer fixtures, as agreed, to spare the machine.
+- The cause of the slow first runs in the 5-run passes was not isolated. `--vary` shows no per-length
+  cost, and attributes none to the input shape, but only two quiet-ish processes were run.
 - Only AC power and the Balanced plan were tested. Battery and other plans were not.
 - Fixtures are synthetic Kokoro speech, so WER is not representative of a real microphone. English is
   the optimization target; the two Spanish fixtures are a sanity check.

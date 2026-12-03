@@ -1,0 +1,6 @@
+devices:
+requested Cpu "cpu" -> bound AMD Ryzen AI 7 350 w/ Radeon 860M               [CPU] (load 530 ms)
+  en_med.wav: runs_ms = 850
+en_med.wav, 7.51, 850, AMD Ryzen AI 7 350 w/ Radeon 860M               [CPU], 0.000, Hi Sarah, just a quick note to let you know that the team meeting has moved to Thursday morning in the main conference room.
+  es_med.wav: runs_ms = 566
+es_med.wav, 8.58, 566, AMD Ryzen AI 7 350 w/ Radeon 860M               [CPU], 0.000, Hola Carlos, te escribo para avisarte de que la reunión de mañana se ha movido a la sala grande del segundo piso, junto a la recepción del edificio.

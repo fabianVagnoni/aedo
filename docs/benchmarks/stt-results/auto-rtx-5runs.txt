@@ -1,0 +1,16 @@
+model sha256 ok: 5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7
+devices:
+  AMD Radeon (TM) 860M Graphics (Igpu, 16394 MB) key=["vulkan","name","Vulkan0"]
+  NVIDIA GeForce RTX 5070 Laptop GPU (Gpu, 7891 MB) key=["vulkan","id","0000:04:00.0"]
+  AMD Ryzen AI 7 350 w/ Radeon 860M               (Cpu, 31764 MB) key=["cpu","name","CPU"]
+requested Auto "auto" -> bound NVIDIA GeForce RTX 5070 Laptop GPU [Vulkan1] (load 1894 ms)
+  en_short.wav: runs_ms = 69 68 71 113 157
+en_short.wav, 3.25, 71, NVIDIA GeForce RTX 5070 Laptop GPU [Vulkan1], 0.000, Please send me the report by Friday afternoon.
+  en_med.wav: runs_ms = 917 205 98 92 122
+en_med.wav, 7.51, 122, NVIDIA GeForce RTX 5070 Laptop GPU [Vulkan1], 0.000, Hi Sarah, just a quick note to let you know that the team meeting has moved to Thursday morning in the main conference room.
+  en_long.wav: runs_ms = 22010 1236 998 5287 2501
+en_long.wav, 24.63, 2501, NVIDIA GeForce RTX 5070 Laptop GPU [Vulkan1], 0.000, Hi Daniel, thanks for sending over the draft of the proposal. I read through it last night and I think the structure works well. The budget section needs a little more detail about the licensing costs. Could you also add a short paragraph explaining the schedule for the first phase? Once that is done, send it to Maria for a final review before the end of the week so we can send it to the client.
+  es_short.wav: runs_ms = 210 147 75 171 121
+es_short.wav, 3.48, 147, NVIDIA GeForce RTX 5070 Laptop GPU [Vulkan1], 0.000, Por favor, envíame el informe antes del viernes.
+  es_med.wav: runs_ms = 156 133 151 138 196
+es_med.wav, 8.58, 151, NVIDIA GeForce RTX 5070 Laptop GPU [Vulkan1], 0.000, Hola Carlos, te escribo para avisarte de que la reunión de mañana se ha movido a la sala grande del segundo piso, junto a la recepción del edificio.

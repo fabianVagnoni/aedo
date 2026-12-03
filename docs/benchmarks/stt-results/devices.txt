@@ -1,0 +1,3 @@
+index=0 kind=vulkan type=Igpu name=AMD Radeon (TM) 860M Graphics vram_mb=16394 key=["vulkan","name","Vulkan0"]
+index=1 kind=vulkan type=Gpu name=NVIDIA GeForce RTX 5070 Laptop GPU vram_mb=7891 key=["vulkan","id","0000:04:00.0"]
+index=2 kind=cpu type=Cpu name=AMD Ryzen AI 7 350 w/ Radeon 860M               vram_mb=31764 key=["cpu","name","CPU"]

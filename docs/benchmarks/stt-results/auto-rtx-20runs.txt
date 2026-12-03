@@ -1,0 +1,6 @@
+devices:
+requested Auto "auto" -> bound NVIDIA GeForce RTX 5070 Laptop GPU [Vulkan1] (load 1370 ms)
+  en_med.wav: runs_ms = 116 110 155 168 181 460 143 166 592 277 364 322 181 297 113 335 109 502 140 101
+en_med.wav, 7.51, 174, NVIDIA GeForce RTX 5070 Laptop GPU [Vulkan1], 0.000, Hi Sarah, just a quick note to let you know that the team meeting has moved to Thursday morning in the main conference room.
+  en_short.wav: runs_ms = 73 181 219 113 69 65 74 60 62 61 68 69 113 269 539 217 100 120 98 114
+en_short.wav, 3.25, 99, NVIDIA GeForce RTX 5070 Laptop GPU [Vulkan1], 0.000, Please send me the report by Friday afternoon.
