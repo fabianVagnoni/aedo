@@ -1,29 +1,37 @@
 # Third-party notices
 
-Local Voice is a fork of [Handy](https://github.com/cjpais/Handy) (MIT). Components that Local Voice
-downloads or ships for the local text clean-up and read-aloud steps are listed below. Pinned URLs,
-hashes and sizes are in [docs/benchmarks/cleanup.md](docs/benchmarks/cleanup.md) and
-[docs/benchmarks/tts.md](docs/benchmarks/tts.md).
+Local Voice is a fork of [Handy](https://github.com/cjpais/Handy) by CJ Pais and is released under the
+same MIT license ([LICENSE](LICENSE)). This file lists what Local Voice ships in its installer and what it
+downloads on first use, with each component's license. Pinned URLs, SHA-256 hashes and sizes are in the
+code (`src-tauri/src/tts/mod.rs`, `src-tauri/src/cleanup/mod.rs`, `src-tauri/src/catalog/catalog.json`)
+and in [docs/benchmarks/](docs/benchmarks/).
 
-## llama.cpp (`llama-server`, Windows x64 Vulkan build)
+| Component                   | License               | How Local Voice uses it                                                         |
+| --------------------------- | --------------------- | ------------------------------------------------------------------------------- |
+| Handy                       | MIT                   | the code this app is built from, in the installer                               |
+| tts-rs (from Parrot)        | MIT                   | vendored source, compiled into the app                                          |
+| transcribe.cpp, ggml, miniz | MIT                   | speech recognition: `transcribe.dll` and the `ggml*.dll` files in the installer |
+| Silero VAD v6.2             | MIT                   | model file in the installer (speech detection)                                  |
+| Parakeet TDT 0.6B v3        | CC-BY-4.0             | speech model, downloaded on first use                                           |
+| Qwen3-4B-Instruct-2507      | Apache-2.0            | clean-up model, downloaded after the first dictation                            |
+| llama.cpp `llama-server`    | MIT                   | runs the clean-up model, downloaded, run as a separate program                  |
+| Kokoro-82M                  | Apache-2.0            | read-aloud model, downloaded on first use                                       |
+| kokoro-onnx model files     | MIT                   | Kokoro's ONNX export and voice pack, downloaded on first use                    |
+| ONNX Runtime (WebGPU)       | MIT                   | runs Kokoro, downloaded on first use                                            |
+| DirectX Shader Compiler     | NCSA; Microsoft terms | comes with ONNX Runtime's download                                              |
+| espeak-ng 1.52.0            | GPL-3.0-or-later      | pronunciation for read aloud, downloaded, run as a separate program, not linked |
 
-- Version: release `b12927` (commit `765002119`)
-- License: MIT, Copyright (c) 2023-2026 The ggml authors
-- Source: <https://github.com/ggml-org/llama.cpp>
-- Binary: <https://github.com/ggml-org/llama.cpp/releases/download/b12927/llama-b12927-bin-win-vulkan-x64.zip>
-- The release zip also bundles `libomp.dll` (LLVM OpenMP runtime, Apache License 2.0 with LLVM
-  Exceptions; its license text ships in the zip as `LICENSE-LLVM-OpenMP`).
+Other Rust crates and npm packages that the app is built from are listed in `src-tauri/Cargo.lock` and
+`bun.lock`, each under its own license.
 
-## Qwen3-4B-Instruct-2507 (clean-up language model, Q4_K_M GGUF)
+## Shipped in the installer
 
-- Model: Qwen3-4B-Instruct-2507 by the Qwen team, Alibaba Cloud
-- License: Apache License 2.0 (<https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507>)
-- Quantized GGUF by Unsloth (same license): <https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF>
-- File: `Qwen3-4B-Instruct-2507-Q4_K_M.gguf`
-  (<https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf>)
-- The model is downloaded on demand to the user's app data folder and is not redistributed in the installer.
+### Handy
 
-## tts-rs (vendored Rust crate, `src-tauri/crates/tts-rs/`)
+- Source: <https://github.com/cjpais/Handy>
+- License: MIT, Copyright (c) 2025 CJ Pais (text below)
+
+### tts-rs (vendored Rust crate, `src-tauri/crates/tts-rs/`)
 
 - Source: Parrot (<https://github.com/rishiskhare/parrot>), directory `src-tauri/crates/tts-rs`, commit
   `c972eb5fcfea7a135cea396d37e1898f6f9a82ce`; itself derived from transcribe-rs by CJ Pais
@@ -31,15 +39,62 @@ hashes and sizes are in [docs/benchmarks/cleanup.md](docs/benchmarks/cleanup.md)
   `src-tauri/crates/tts-rs/LICENSE`)
 - Vendored as-is in one commit; our changes are in the commits after it.
 
-## Kokoro-82M (read-aloud speech model and voices)
+### transcribe.cpp, with ggml and miniz
+
+- Source: <https://github.com/handy-computer/transcribe.cpp> (crates `transcribe-cpp` and
+  `transcribe-cpp-sys` 0.5.0), which vendors ggml (<https://github.com/ggml-org/ggml>) and miniz
+- License: MIT. Copyright (c) 2026 The transcribe.cpp authors; Copyright (c) 2023-2026 The ggml authors;
+  miniz Copyright 2013-2014 RAD Game Tools and Valve Software, Copyright 2010-2014 Rich Geldreich and
+  Tenacious Software LLC. The crate's `THIRD-PARTY-LICENSES.md` has each text.
+
+### Silero VAD v6.2
+
+- Model: Silero VAD by the Silero Team (<https://github.com/snakers4/silero-vad>), as the GGUF file
+  `silero-vad-v6.2-F32.gguf` from <https://huggingface.co/handy-computer/silero-vad-v6.2-gguf>
+- License: MIT, Copyright (c) 2020-present Silero Team (recorded in the file's own metadata)
+
+## Downloaded on first use
+
+None of these are in the installer. Local Voice downloads each from its publisher's fixed address, checks
+its pinned SHA-256 and keeps it in the user's app data folder (`%APPDATA%\com.localvoice.app`).
+
+### Parakeet TDT 0.6B v3 (speech recognition)
+
+- Model: Parakeet TDT 0.6B v3 by NVIDIA (<https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3>)
+- License: Creative Commons Attribution 4.0 International (CC-BY-4.0,
+  <https://creativecommons.org/licenses/by/4.0/>)
+- Local Voice downloads the Q8_0 GGUF conversion `parakeet-tdt-0.6b-v3-Q8_0.gguf` from
+  <https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf>. The conversion changes the file
+  format and quantizes the weights to 8 bits; it is not NVIDIA's original file.
+- Other speech models the app offers in its model list are downloaded only if the user picks them; each
+  shows its license in the catalog (`src-tauri/src/catalog/catalog.json`).
+
+### Qwen3-4B-Instruct-2507 (clean-up language model, Q4_K_M GGUF)
+
+- Model: Qwen3-4B-Instruct-2507 by the Qwen team, Alibaba Cloud
+  (<https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507>)
+- License: Apache License 2.0 (<https://www.apache.org/licenses/LICENSE-2.0>)
+- Quantized GGUF by Unsloth (same license): `Qwen3-4B-Instruct-2507-Q4_K_M.gguf` from
+  <https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF>
+
+### llama.cpp (`llama-server`, Windows x64 Vulkan build)
+
+- Version: release `b12927` (commit `765002119`)
+- Source: <https://github.com/ggml-org/llama.cpp>
+- Binary: <https://github.com/ggml-org/llama.cpp/releases/download/b12927/llama-b12927-bin-win-vulkan-x64.zip>
+- License: MIT, Copyright (c) 2023-2026 The ggml authors
+- The release zip also bundles `libomp.dll` (LLVM OpenMP runtime, Apache License 2.0 with LLVM
+  Exceptions; its license text ships in the zip as `LICENSE-LLVM-OpenMP`).
+
+### Kokoro-82M (read-aloud speech model and voices)
 
 - Model: Kokoro-82M v1.0 by hexgrad (<https://huggingface.co/hexgrad/Kokoro-82M>), Apache License 2.0
-- ONNX export and voice pack by kokoro-onnx (<https://github.com/thewh1teagle/kokoro-onnx>, MIT), release
-  `model-files-v1.0`: `kokoro-v1.0.onnx` (fp32) and `voices-v1.0.bin`
-- Downloaded on demand to the user's app data folder; not redistributed in the installer. Pinned URLs,
-  hashes and sizes are in `src-tauri/src/tts/mod.rs` and [docs/benchmarks/tts.md](docs/benchmarks/tts.md).
+  (<https://www.apache.org/licenses/LICENSE-2.0>)
+- ONNX export and voice pack by kokoro-onnx (<https://github.com/thewh1teagle/kokoro-onnx>), release
+  `model-files-v1.0`: `kokoro-v1.0.onnx` (fp32) and `voices-v1.0.bin`. kokoro-onnx is MIT, Copyright (c)
+  2025 github.com/thewh1teagle.
 
-## ONNX Runtime with the WebGPU execution provider
+### ONNX Runtime with the WebGPU execution provider
 
 - Microsoft's `onnxruntime-webgpu` 1.27.0 wheel from PyPI
   (<https://pypi.org/project/onnxruntime-webgpu/1.27.0/>), used only for its DLLs; nothing runs Python
@@ -51,14 +106,43 @@ hashes and sizes are in [docs/benchmarks/cleanup.md](docs/benchmarks/cleanup.md)
   - `dxcompiler.dll`: University of Illinois/NCSA Open Source License (LLVM-derived)
   - `dxil.dll`: Microsoft proprietary (the DXIL signing library), under Microsoft's own license
     terms; downloaded from PyPI with the wheel, not redistributed by Local Voice
-- Downloaded on demand to the user's app data folder; not redistributed in the installer.
 
-## espeak-ng (phonemes for read-aloud)
+### espeak-ng (phonemes for read aloud)
 
 - Version: 1.52.0, the official Windows x64 installer
   (<https://github.com/espeak-ng/espeak-ng/releases/download/1.52.0/espeak-ng.msi>)
-- License: GNU General Public License v3.0 or later (<https://github.com/espeak-ng/espeak-ng>)
-- Local Voice does not link espeak-ng and does not ship it. The installer is downloaded on demand
-  to the user's app data folder, verified against its pinned SHA-256, unpacked there without
-  installing (`msiexec /a`), and `espeak-ng.exe` is run as a separate program that reads text on
-  standard input and writes phonemes on standard output. Its source is available at the link above.
+- License: GNU General Public License, version 3 or (at your option) any later version
+  (<https://www.gnu.org/licenses/gpl-3.0.html>; the MSI's own license page carries the full text)
+- Source code: <https://github.com/espeak-ng/espeak-ng>, tag `1.52.0`
+  (<https://github.com/espeak-ng/espeak-ng/tree/1.52.0>)
+- Local Voice does not link espeak-ng and does not ship it. It downloads the official installer, checks
+  its pinned SHA-256, unpacks it into the user's app data folder without installing it (`msiexec /a`),
+  and runs `espeak-ng.exe` as a separate program that reads text on standard input and writes phonemes
+  on standard output. Local Voice's own code is not a derivative of espeak-ng and stays under the MIT
+  license.
+
+## MIT License
+
+The MIT-licensed components above (Handy, tts-rs, transcribe.cpp, ggml, miniz, Silero VAD, llama.cpp,
+kokoro-onnx and ONNX Runtime) are each distributed under this text, with the copyright lines given in
+their sections:
+
+```text
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

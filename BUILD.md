@@ -1,6 +1,6 @@
 # Build Instructions
 
-This guide covers how to set up the development environment and build Handy from source across different platforms.
+This guide covers how to set up the development environment and build Local Voice from source. Local Voice is Windows-first: the Windows steps are the ones we build and test with. The macOS and Linux notes are Handy's, kept for upstream merges, and untested for this fork (where they say Handy, read Local Voice).
 
 ## Prerequisites
 
@@ -87,8 +87,8 @@ This guide covers how to set up the development environment and build Handy from
 ### 1. Clone the Repository
 
 ```bash
-git clone git@github.com:cjpais/Handy.git
-cd Handy
+git clone https://github.com/fabianVagnoni/local-voice.git
+cd local-voice
 ```
 
 ### 2. Install Dependencies
@@ -109,7 +109,24 @@ bun tauri dev
 bun run tauri build
 ```
 
-This compiles a release binary and generates platform-specific bundles (deb, rpm, AppImage on Linux; dmg on macOS; msi on Windows).
+This compiles a release binary and builds the installer. Local Voice builds only the NSIS installer (`bundle.targets` in `src-tauri/tauri.conf.json`): `src-tauri/target/release/bundle/nsis/Local Voice_<version>_x64-setup.exe`. It installs per user (`installMode: currentUser`), so it needs no administrator rights, and it is not signed, so SmartScreen warns about it. The models, `llama-server`, ONNX Runtime and espeak-ng are not in it; the app downloads them on first use.
+
+The release build links with LTO and one codegen unit, so it is slow. To keep the machine usable meanwhile, run it at low priority with fewer jobs:
+
+```powershell
+$env:CARGO_BUILD_JOBS = 6; $env:CMAKE_BUILD_PARALLEL_LEVEL = 6
+(Get-Process -Id $PID).PriorityClass = 'BelowNormal'   # child processes inherit it
+bun run tauri build
+```
+
+### Icons
+
+The app, installer and tray icons are made from the SVGs in `src-tauri/icons/source/`. After changing one:
+
+```bash
+bun src-tauri/icons/source/render.ts             # icons/logo.png and the tray PNGs in resources/
+bun run tauri icon src-tauri/icons/logo.png      # every app and installer icon size
+```
 
 ## Linux Install (from source)
 
@@ -270,9 +287,12 @@ Signing C:\...\handy.exe with a custom signing command
 failed to bundle project `program not found`
 ```
 
-that's the code-signing step: `tauri.conf.json` configures a custom
+that's the code-signing step: Handy's `tauri.conf.json` configures a custom
 `signCommand` (`trusted-signing-cli`, Azure Trusted Signing) that only exists
-in the release CI environment. Local development doesn't need it:
+in its release CI environment. Local Voice's config has none, so this only
+happens if an upstream merge brings it back; remove it from `bundle.windows`
+(see [docs/architecture.md](docs/architecture.md#fork-and-upstream)). To skip
+bundling anyway:
 
 ```powershell
 # Development (no bundling/signing at all):
