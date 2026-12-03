@@ -475,10 +475,24 @@ const RecordingOverlay: React.FC = () => {
       </div>
       <span className="swork-label">{t("overlay.reading")}</span>
       <div className="sbase-r">
-        {/* Stops the read alone; the full cancel is for recordings. */}
-        {React.cloneElement(cancelBtn, {
-          onClick: () => commands.stopReadAloud(),
-        })}
+        {/* Stops the read alone; the full cancel is for recordings. A
+            square, since it stops playback. */}
+        <button
+          className="sx"
+          aria-label="stop"
+          onClick={() => commands.stopReadAloud()}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <rect
+              x="3"
+              y="3"
+              width="10"
+              height="10"
+              rx="2"
+              fill="currentColor"
+            />
+          </svg>
+        </button>
       </div>
     </div>
   );

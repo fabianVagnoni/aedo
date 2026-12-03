@@ -1053,7 +1053,7 @@
     }
   },
   "overlay": {
-    "transcribing": "Transcribiendo...",
+    "transcribing": "Escribiendo…",
     "processing": "Procesando...",
     "loadingModel": "Cargando modelo...",
     "reading": "Leyendo en voz alta",
