@@ -944,10 +944,15 @@
         "description": "सोर्स कोड देखें और योगदान दें",
         "button": "GitHub पर देखें"
       },
-      "supportDevelopment": {
-        "title": "डेवलपमेंट में सहयोग करें",
-        "description": "Handy को आगे बढ़ाने में हमारी मदद करें",
-        "button": "दान करें"
+      "licenses": {
+        "title": "Licenses",
+        "description": "Licenses of the open-source parts Local Voice uses",
+        "button": "View licenses"
+      },
+      "basedOn": {
+        "title": "Based on Handy",
+        "description": "Local Voice is built on Handy, the open-source app by CJ Pais",
+        "button": "View Handy"
       },
       "acknowledgments": {
         "title": "आभार",

@@ -17,6 +17,7 @@ mod helpers;
 mod input;
 mod language_detection;
 mod languages;
+mod licenses;
 mod llm_client;
 mod managers;
 mod memory;
@@ -842,6 +843,7 @@ pub fn run(cli_args: CliArgs) {
             panel::hide_panel,
             panel::dismiss_window,
             panel::has_tray_icon,
+            licenses::open_license_notices,
         ])
         .events(collect_events![
             managers::history::HistoryUpdatePayload,

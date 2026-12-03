@@ -1117,6 +1117,18 @@ async dismissWindow() : Promise<void> {
  */
 async hasTrayIcon() : Promise<boolean> {
     return await TAURI_INVOKE("has_tray_icon");
+},
+/**
+ * Opens the bundled third-party notices. Windows may have no app for
+ * `.md`; then they open in Notepad.
+ */
+async openLicenseNotices() : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("open_license_notices") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 

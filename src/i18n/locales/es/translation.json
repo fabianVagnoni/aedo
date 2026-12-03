@@ -944,10 +944,15 @@
         "description": "Ver código fuente y contribuir",
         "button": "Ver en GitHub"
       },
-      "supportDevelopment": {
-        "title": "Apoyar el desarrollo",
-        "description": "Ayúdanos a continuar construyendo Handy",
-        "button": "Donar"
+      "licenses": {
+        "title": "Licencias",
+        "description": "Licencias de las piezas de código abierto que usa Local Voice",
+        "button": "Ver licencias"
+      },
+      "basedOn": {
+        "title": "Basado en Handy",
+        "description": "Local Voice se basa en Handy, la app de código abierto de CJ Pais",
+        "button": "Ver Handy"
       },
       "acknowledgments": {
         "title": "Reconocimientos",
