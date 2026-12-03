@@ -1,8 +1,9 @@
 //! Transcript cleanup: a local llama.cpp `llama-server` on the GPU that
 //! removes fillers and false starts before the text is pasted. This module
 //! owns the server's lifecycle; the dictation path (Task 8) asks
-//! [`CleanupEngine::ensure_running`] for a base URL and sends the request
-//! through `llm_client` with the `local_builtin` provider.
+//! [`CleanupEngine::ensure_running`] for a [`CleanupSession`], sends the
+//! request through `llm_client` with the `local_builtin` provider, and drops
+//! the session when the request is done.
 //!
 //! Choices are measured in `docs/benchmarks/cleanup.md`; the design is in
 //! `docs/architecture.md` ("Cleanup engine").
@@ -16,7 +17,7 @@ use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 use server::{BadAsset, Running};
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
@@ -52,6 +53,10 @@ pub const SYSTEM_PROMPT: &str = include_str!("../../../scripts/cleanup_prompt.tx
 const ENSURE_RETRIES: u32 = 2;
 const ENSURE_BACKOFF: Duration = Duration::from_secs(2);
 const IDLE_CHECK: Duration = Duration::from_secs(5);
+/// The shortest idle time before the server stops, whatever
+/// `model_unload_timeout` says ("Immediately" included): reloading 2.5 GB
+/// for every dictation would throw away the warm-up.
+const MIN_IDLE: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CleanupError {
@@ -72,8 +77,31 @@ impl std::fmt::Display for CleanupError {
 
 impl std::error::Error for CleanupError {}
 
+/// A running server, for one request. Hold it until the request is done:
+/// while any session is alive the idle stop waits, and dropping it counts as
+/// the server's last use.
+pub struct CleanupSession {
+    /// OpenAI-compatible base URL (`http://127.0.0.1:<port>/v1`).
+    pub base_url: String,
+    _lease: Lease,
+}
+
+/// One in-flight request. Created under the `running` lock, so the idle stop
+/// never sees a count of zero for a session it is about to hand out.
+struct Lease {
+    shared: Arc<Shared>,
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        self.shared.in_flight.fetch_sub(1, Ordering::SeqCst);
+        self.shared.touch();
+    }
+}
+
 /// The cleanup server, started on demand and stopped when idle for the
-/// `model_unload_timeout` setting or when the app exits. Cheap to clone.
+/// `model_unload_timeout` setting (at least [`MIN_IDLE`]) or when the app
+/// exits. Cheap to clone.
 #[derive(Clone, Default)]
 pub struct CleanupEngine {
     shared: Arc<Shared>,
@@ -85,7 +113,15 @@ struct Shared {
     starting: tokio::sync::Mutex<()>,
     running: Mutex<Option<Running>>,
     last_used: Mutex<Option<Instant>>,
+    /// Sessions handed out and not yet dropped.
+    in_flight: AtomicUsize,
     watcher: AtomicBool,
+}
+
+impl Shared {
+    fn touch(&self) {
+        *lock(&self.last_used) = Some(Instant::now());
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -98,16 +134,16 @@ impl CleanupEngine {
     }
 
     /// Downloads the assets if needed, starts the server if it isn't running
-    /// and returns its OpenAI-compatible base URL. Failures raise a
-    /// `Cleanup` notice; a start failure that points at a file drops that
-    /// file's marker so the next call fetches it again.
-    pub async fn ensure_running(&self, app: &AppHandle) -> Result<String, CleanupError> {
-        if let Some(url) = self.running_url() {
-            return Ok(url);
+    /// and returns a session for one request. Failures raise a `Cleanup`
+    /// notice; a start failure that points at a file drops that file's marker
+    /// so the next call fetches it again.
+    pub async fn ensure_running(&self, app: &AppHandle) -> Result<CleanupSession, CleanupError> {
+        if let Some(session) = self.running_session() {
+            return Ok(session);
         }
         let _turn = self.shared.starting.lock().await;
-        if let Some(url) = self.running_url() {
-            return Ok(url);
+        if let Some(session) = self.running_session() {
+            return Ok(session);
         }
 
         let (server_dir, model) = match self.ensure_assets(app).await {
@@ -122,12 +158,18 @@ impl CleanupEngine {
         let log_path = log_path(app);
         match server::start(&server_dir, &model, gpu.as_deref(), &log_path).await {
             Ok(running) => {
-                let url = running.base_url();
-                *lock(&self.shared.running) = Some(running);
-                self.touch();
+                let base_url = running.base_url();
+                let lease = {
+                    let mut slot = lock(&self.shared.running);
+                    *slot = Some(running);
+                    self.lease()
+                };
                 self.start_idle_watcher(app);
                 notices::clear(app, NoticeSource::Cleanup);
-                Ok(url)
+                Ok(CleanupSession {
+                    base_url,
+                    _lease: lease,
+                })
             }
             Err(failure) => {
                 log::error!("{}", failure.message);
@@ -163,23 +205,27 @@ impl CleanupEngine {
         drop(lock(&self.shared.running).take());
     }
 
-    /// The base URL if a live server is there; forgets one that died.
-    fn running_url(&self) -> Option<String> {
+    /// A session on the live server, if there is one; forgets one that died.
+    fn running_session(&self) -> Option<CleanupSession> {
         let mut running = lock(&self.shared.running);
         if let Some(status) = running.as_mut().and_then(Running::exited) {
             log::warn!("llama-server exited on its own ({status}); it will be started again");
             *running = None;
         }
-        let url = running.as_ref().map(Running::base_url);
-        drop(running);
-        if url.is_some() {
-            self.touch();
-        }
-        url
+        let base_url = running.as_ref().map(Running::base_url)?;
+        Some(CleanupSession {
+            base_url,
+            _lease: self.lease(),
+        })
     }
 
-    fn touch(&self) {
-        *lock(&self.shared.last_used) = Some(Instant::now());
+    /// Counts one more request in flight. Call with `running` locked.
+    fn lease(&self) -> Lease {
+        self.shared.in_flight.fetch_add(1, Ordering::SeqCst);
+        self.shared.touch();
+        Lease {
+            shared: self.shared.clone(),
+        }
     }
 
     async fn ensure_assets(&self, app: &AppHandle) -> Result<(PathBuf, PathBuf), String> {
@@ -198,8 +244,9 @@ impl CleanupEngine {
         Ok((server, model))
     }
 
-    /// One background task per engine that stops the server once it has
-    /// been idle for `model_unload_timeout`.
+    /// One background task per engine that stops the server once no request
+    /// is in flight and it has been idle for `model_unload_timeout` (at least
+    /// [`MIN_IDLE`]).
     fn start_idle_watcher(&self, app: &AppHandle) {
         if self.shared.watcher.swap(true, Ordering::SeqCst) {
             return;
@@ -211,11 +258,23 @@ impl CleanupEngine {
                 let timeout = crate::settings::get_settings(&app)
                     .model_unload_timeout
                     .to_seconds();
-                let idle = lock(&engine.shared.last_used).map(|t| t.elapsed());
-                let running = lock(&engine.shared.running).is_some();
-                if running && idle.is_some_and(|idle| idle_expired(idle, timeout)) {
-                    log::info!("cleanup server idle for {timeout:?} s; stopping it");
-                    engine.stop();
+                // Decided and taken under the `running` lock, which is also
+                // where sessions are handed out; dropped (killed) after it.
+                let stopped = {
+                    let mut slot = lock(&engine.shared.running);
+                    let idle = lock(&engine.shared.last_used).map(|t| t.elapsed());
+                    let in_flight = engine.shared.in_flight.load(Ordering::SeqCst);
+                    let stop = slot.is_some()
+                        && idle.is_some_and(|idle| should_stop(idle, in_flight, timeout));
+                    if stop {
+                        slot.take()
+                    } else {
+                        None
+                    }
+                };
+                if let Some(running) = stopped {
+                    log::info!("cleanup server idle (unload timeout {timeout:?} s); stopping it");
+                    drop(running);
                 }
             }
         });
@@ -230,10 +289,12 @@ pub fn stop_on_exit(app: &AppHandle) {
     }
 }
 
-/// Whether a server idle for `idle` should stop, given the
-/// `model_unload_timeout` in seconds (`None` is "never").
-fn idle_expired(idle: Duration, timeout_secs: Option<u64>) -> bool {
-    timeout_secs.is_some_and(|secs| idle >= Duration::from_secs(secs))
+/// Whether the idle stop should take the server down: never while a request
+/// is in flight, never for a `model_unload_timeout` of `None` ("never"), and
+/// otherwise after that many seconds, but no sooner than [`MIN_IDLE`].
+fn should_stop(idle: Duration, in_flight: usize, timeout_secs: Option<u64>) -> bool {
+    in_flight == 0
+        && timeout_secs.is_some_and(|secs| idle >= Duration::from_secs(secs).max(MIN_IDLE))
 }
 
 /// Runs `attempt` once, then up to `retries` more times after a growing pause.
@@ -292,12 +353,45 @@ mod tests {
     use std::sync::atomic::AtomicU32;
 
     #[test]
-    fn idle_timeout_follows_the_unload_setting() {
+    fn idle_stop_follows_the_unload_setting() {
         let minute = Duration::from_secs(60);
-        assert!(!idle_expired(minute, None), "never");
-        assert!(idle_expired(Duration::ZERO, Some(0)), "immediately");
-        assert!(!idle_expired(minute * 4, Some(300)));
-        assert!(idle_expired(minute * 5, Some(300)));
+        assert!(!should_stop(minute * 600, 0, None), "never");
+        assert!(!should_stop(minute * 4, 0, Some(300)));
+        assert!(should_stop(minute * 5, 0, Some(300)));
+    }
+
+    #[test]
+    fn idle_stop_waits_at_least_a_minute() {
+        let second = Duration::from_secs(1);
+        for short in [Some(0), Some(15)] {
+            // "Immediately" and the 15 s debug option.
+            assert!(!should_stop(second * 59, 0, short), "{short:?}");
+            assert!(should_stop(second * 60, 0, short), "{short:?}");
+        }
+    }
+
+    #[test]
+    fn idle_stop_never_kills_a_request_in_flight() {
+        let hour = Duration::from_secs(3600);
+        for timeout in [Some(0), Some(300)] {
+            assert!(!should_stop(hour, 1, timeout));
+            assert!(!should_stop(hour, 3, timeout));
+        }
+    }
+
+    #[test]
+    fn a_session_lease_counts_in_flight_and_touches_on_drop() {
+        let engine = CleanupEngine::new();
+        let first = engine.lease();
+        let second = engine.lease();
+        assert_eq!(engine.shared.in_flight.load(Ordering::SeqCst), 2);
+
+        *lock(&engine.shared.last_used) = None;
+        drop(first);
+        assert_eq!(engine.shared.in_flight.load(Ordering::SeqCst), 1);
+        assert!(lock(&engine.shared.last_used).is_some(), "drop is a use");
+        drop(second);
+        assert_eq!(engine.shared.in_flight.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]
