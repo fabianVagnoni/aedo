@@ -137,21 +137,42 @@ const TERMINAL_EXES: [&str; 17] = [
     "bash.exe",
 ];
 
-/// WSL distribution launchers: `ubuntu.exe`, `ubuntu2204.exe` and so on.
-const TERMINAL_EXE_PREFIX: &str = "ubuntu";
-
 /// Editors where Ctrl+C with nothing selected copies the current line.
-const LINE_COPYING_EDITORS: [&str; 9] = [
+const LINE_COPYING_EDITORS: [&str; 19] = [
     "Code.exe",
+    "Code - Insiders.exe",
+    "VSCodium.exe",
+    "Cursor.exe",
+    "Windsurf.exe",
     "devenv.exe",
     "idea64.exe",
     "pycharm64.exe",
     "rider64.exe",
     "webstorm64.exe",
     "clion64.exe",
+    "goland64.exe",
+    "phpstorm64.exe",
+    "rubymine64.exe",
+    "datagrip64.exe",
+    "rustrover64.exe",
+    "studio64.exe", // Android Studio
     "sublime_text.exe",
     "notepad++.exe",
 ];
+
+/// WSL distribution launchers: `ubuntu.exe` with an optional version
+/// (`ubuntu2204.exe`, `ubuntu22.04.exe`), `debian.exe`, `kali.exe` and
+/// `opensuse*.exe`. `exe` is lowercase.
+fn is_wsl_launcher(exe: &str) -> bool {
+    let Some(stem) = exe.strip_suffix(".exe") else {
+        return false;
+    };
+    matches!(stem, "debian" | "kali")
+        || stem.starts_with("opensuse")
+        || stem
+            .strip_prefix("ubuntu")
+            .is_some_and(|version| version.chars().all(|c| c.is_ascii_digit() || c == '.'))
+}
 
 /// True for console and terminal windows, where Ctrl+C interrupts the running
 /// program instead of copying, so the selection may only be read through UI
@@ -166,7 +187,7 @@ pub fn is_terminal_window(class_name: &str, exe_name: &str) -> bool {
         || TERMINAL_EXES
             .iter()
             .any(|known| known.eq_ignore_ascii_case(&exe))
-        || (exe.starts_with(TERMINAL_EXE_PREFIX) && exe.ends_with(".exe"))
+        || is_wsl_launcher(&exe)
 }
 
 /// True for editors that copy the current line on Ctrl+C with nothing
@@ -440,6 +461,11 @@ mod tests {
             "ubuntu.exe",
             "ubuntu2204.exe",
             "Ubuntu2404.exe",
+            "ubuntu22.04.exe",
+            "debian.exe",
+            "kali.exe",
+            "opensuse-leap-15.6.exe",
+            "openSUSE-Tumbleweed.exe",
         ] {
             assert!(is_terminal_window("", exe), "{exe}");
             assert!(is_terminal_window("", &exe.to_uppercase()), "{exe}");
@@ -457,6 +483,11 @@ mod tests {
         // The Ubuntu prefix needs the .exe and nothing before it.
         assert!(!is_terminal_window("", "ubuntu-notes.txt"));
         assert!(!is_terminal_window("", "myubuntu.exe"));
+        // Review fix: only `ubuntu`, digits and dots, then `.exe`.
+        assert!(!is_terminal_window("", "ubuntu-notes.exe"));
+        assert!(!is_terminal_window("", "ubuntuone.exe"));
+        assert!(!is_terminal_window("", "debian-installer.exe"));
+        assert!(!is_terminal_window("", "opensuse.txt"));
     }
 
     pub(crate) struct FakeDesktop {
@@ -712,6 +743,16 @@ mod tests {
             "sublime_text.exe",
             "notepad++.exe",
             "CODE.EXE",
+            "goland64.exe",
+            "phpstorm64.exe",
+            "rubymine64.exe",
+            "datagrip64.exe",
+            "studio64.exe",
+            "rustrover64.exe",
+            "Cursor.exe",
+            "Windsurf.exe",
+            "VSCodium.exe",
+            "Code - Insiders.exe",
         ] {
             let desktop = FakeDesktop::new("SomeEditor", exe, UiaResult::NoSelection);
             let (capture, clipboard, copies) = capture_fake(&desktop, Some("the current line"));

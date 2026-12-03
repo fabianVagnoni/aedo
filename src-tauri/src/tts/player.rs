@@ -76,7 +76,8 @@ struct Shared {
     synth: Arc<dyn Synth>,
     /// Set once by [`ReadAloud::stop`]. Each chunk checks it at every
     /// sample, so one appended just as the stop came never sounds, and the
-    /// synthesis in flight polls it.
+    /// synthesis in flight polls it once the worker has it (a call still
+    /// queued behind another read's checks it when its turn comes).
     stopped: Arc<AtomicBool>,
     progress: Arc<Progress>,
 }
@@ -201,12 +202,16 @@ impl Shared {
         self.stopped.load(Ordering::SeqCst)
     }
 
-    /// Stops the read, keeping the first `error`. Wakes the synth thread
-    /// if it waits for room, and `wait`.
+    /// Stops the read, keeping the first `error`. An error that comes after
+    /// the read was stopped is not the read's: a stop ends it well. Checked
+    /// under the lock that `halt` itself holds, so a stop and an error can't
+    /// interleave. Wakes the synth thread if it waits for room, and `wait`.
     fn halt(&self, error: Option<String>) {
         self.progress.update(|state| {
-            if let Some(error) = error {
-                state.error.get_or_insert(error);
+            if !self.stopped() {
+                if let Some(error) = error {
+                    state.error.get_or_insert(error);
+                }
             }
             self.stopped.store(true, Ordering::SeqCst);
         });
@@ -276,7 +281,12 @@ impl Shared {
                 Ok(_) => {}
                 Err(e) => {
                     log::error!("Read aloud stopped: {e}");
-                    self.progress.update(|state| state.error = Some(e));
+                    // Not if a stop came after the check above.
+                    self.progress.update(|state| {
+                        if !self.stopped() {
+                            state.error = Some(e);
+                        }
+                    });
                     return;
                 }
             }
@@ -777,6 +787,24 @@ mod tests {
         let calls = synth.calls();
         thread::sleep(Duration::from_millis(200));
         assert_eq!(synth.calls(), calls, "synthesized after the stall");
+    }
+
+    /// Review fix: a read the user stopped ended well, even if the watchdog
+    /// or a failed synthesis reports an error just after the stop.
+    #[test]
+    fn an_error_after_a_stop_is_not_the_reads() {
+        let synth = Arc::new(FakeSynth {
+            block_on: Some(1),
+            ..FakeSynth::default()
+        });
+        let (read, _sink) = start(&synth, text_of_chunks(3), FAST);
+        wait_until("the first synthesis", Duration::from_secs(2), || {
+            synth.calls() == 1
+        });
+        read.stop();
+        read.shared.halt(Some("audio output stopped".into()));
+        assert_eq!(read.wait(), Ok(()));
+        synth.unblock();
     }
 
     #[test]

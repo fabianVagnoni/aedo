@@ -103,9 +103,20 @@ fn cut_point(words: &[String], cap: usize) -> usize {
     at
 }
 
+/// A markdown link, `[text](url)`, and a URL in angle brackets, `<url>`.
+static LINKS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?i)\[([^\[\]]*)\]\([^()\s]*\)|<(?:https?://|www\.)[^<>\s]*>")
+        .expect("valid regex")
+});
+
 /// Replaces each URL in a line with the word "link", keeping the
-/// punctuation that follows it.
+/// punctuation that follows it. A markdown link is spoken by its text (or
+/// as "link" without one).
 fn speakable(line: &str) -> String {
+    let line = LINKS.replace_all(line, |link: &regex::Captures| match link.get(1) {
+        Some(text) if has_content(text.as_str()) => text.as_str().to_string(),
+        _ => "link".to_string(),
+    });
     line.split_whitespace()
         .map(|token| {
             let body = token.trim_start_matches(['(', '[', '"', '\'', '“', '‘']);
@@ -162,6 +173,26 @@ fn sentences(line: &str) -> Vec<String> {
     }
     out.push(cur);
     out.retain(|s| has_content(s));
+    join_one_word_sentences(out)
+}
+
+/// Joins each one-word sentence ("Dr.", "1.") to the sentence after it on
+/// the same line: alone, it would be spoken as a sentence.
+fn join_one_word_sentences(sentences: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(sentences.len());
+    let mut pending: Option<String> = None;
+    for sentence in sentences {
+        let sentence = match pending.take() {
+            Some(word) => format!("{} {}", word.trim_end(), sentence.trim_start()),
+            None => sentence,
+        };
+        if sentence.split_whitespace().count() == 1 {
+            pending = Some(sentence);
+        } else {
+            out.push(sentence);
+        }
+    }
+    out.extend(pending);
     out
 }
 
@@ -346,6 +377,56 @@ mod tests {
     fn decimals_and_ellipses_are_handled() {
         let chunks = split_for_speech("Pi is 3.14 today… and tomorrow too.");
         assert_eq!(chunks[0], "Pi is 3.14 today…");
+    }
+
+    /// Review fix: an abbreviation or a list number is no sentence of its
+    /// own; alone as a chunk it would be spoken as one, with a full stop.
+    #[test]
+    fn a_one_word_sentence_joins_the_next_one() {
+        let chunks = split_for_speech("Dr. Smith is here. He will see you now.");
+        assert_eq!(chunks[0], "Dr. Smith is here.");
+        let chunks = split_for_speech(
+            "1. Buy milk and eggs.
+2. Call home.",
+        );
+        assert_eq!(chunks[0], "1. Buy milk and eggs.");
+        assert!(chunks.iter().all(|c| count(c) > 1), "{chunks:?}");
+        // A one-word line stays its own sentence, and so does a last one.
+        let chunks = split_for_speech(
+            "Introduction
+The text starts here.",
+        );
+        assert_eq!(chunks[0], "Introduction");
+        let chunks = split_for_speech("This is the end. Bye.");
+        assert_eq!(chunks.join(" "), "This is the end. Bye.");
+        assert_lossless("Mr. and Mrs. Smith went to St. Louis. Fine.");
+    }
+
+    /// Review fix: a URL in angle brackets is a link, and a markdown link is
+    /// spoken by its text.
+    #[test]
+    fn bracketed_and_markdown_links_are_spoken_as_link_or_their_text() {
+        assert_eq!(
+            split_for_speech("See <https://example.com/a?b=c> now.").join(" "),
+            "See link now."
+        );
+        assert_eq!(
+            split_for_speech("Read [the docs](https://x.org/d) today.").join(" "),
+            "Read the docs today."
+        );
+        assert_eq!(
+            split_for_speech("Open [https://x.org](https://x.org), then wait.").join(" "),
+            "Open link, then wait."
+        );
+        assert_eq!(
+            split_for_speech("A [](https://x.org/y) here.").join(" "),
+            "A link here."
+        );
+        // Not links: kept as they are.
+        assert_eq!(
+            split_for_speech("Use a < b and [x] (y) here.").join(" "),
+            "Use a < b and [x] (y) here."
+        );
     }
 
     #[test]

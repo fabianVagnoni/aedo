@@ -11,7 +11,8 @@ use std::time::{Duration, SystemTime};
 
 /// History timestamps and the probe's start come from the same clock, but
 /// the history may round; this much earlier still counts as the probe's.
-const CLOCK_SLACK: Duration = Duration::from_secs(1);
+/// Kept small: an item from before the probe is the user's own copy.
+const CLOCK_SLACK: Duration = Duration::from_millis(100);
 
 /// Windows clipboard history, so the cleanup can run on a fake.
 pub(crate) trait History {
@@ -73,7 +74,7 @@ pub(super) fn from_winrt_ticks(ticks: i64) -> Option<SystemTime> {
 }
 
 /// Whether the cloud clipboard is on: WinRT's `Clipboard::IsRoamingEnabled`,
-/// else the user's setting in the registry.
+/// else the user's setting in the registry ([`roaming_from_registry`]).
 #[cfg(windows)]
 pub(super) fn cloud_clipboard_enabled() -> bool {
     use windows::ApplicationModel::DataTransfer::Clipboard;
@@ -81,11 +82,25 @@ pub(super) fn cloud_clipboard_enabled() -> bool {
         Ok(enabled) => enabled,
         Err(e) => {
             log::debug!("[selection] IsRoamingEnabled failed ({e}); reading the registry");
-            winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
-                .open_subkey(r"Software\Microsoft\Clipboard")
-                .and_then(|key| key.get_value::<u32, _>("EnableCloudClipboard"))
-                .map(|value| value == 1)
-                .unwrap_or(false)
+            roaming_from_registry(
+                winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+                    .open_subkey(r"Software\Microsoft\Clipboard")
+                    .and_then(|key| key.get_value::<u32, _>("EnableCloudClipboard")),
+            )
+        }
+    }
+}
+
+/// The cloud clipboard setting from the registry's `EnableCloudClipboard`.
+/// Fails closed: only a missing key or value means off (the user never
+/// turned it on); any other error counts as on, so there is no probe.
+fn roaming_from_registry(value: std::io::Result<u32>) -> bool {
+    match value {
+        Ok(value) => value == 1,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => {
+            log::debug!("[selection] cloud clipboard setting unreadable ({e}); assuming on");
+            true
         }
     }
 }
@@ -299,6 +314,40 @@ mod tests {
             Ok(true)
         );
         assert_eq!(history.looks, 1);
+    }
+
+    /// Review fix: the probe must fail closed. Only a missing key or value
+    /// means the user never turned the cloud clipboard on; any other registry
+    /// error might hide an "on", so it counts as on (no probe).
+    #[test]
+    fn the_registry_fallback_fails_closed() {
+        use std::io::{Error, ErrorKind};
+        assert!(roaming_from_registry(Ok(1)));
+        assert!(!roaming_from_registry(Ok(0)));
+        assert!(!roaming_from_registry(Err(Error::from(
+            ErrorKind::NotFound
+        ))));
+        assert!(roaming_from_registry(Err(Error::from(
+            ErrorKind::PermissionDenied
+        ))));
+        assert!(roaming_from_registry(Err(Error::other("bad value type"))));
+    }
+
+    /// Review fix: an item from before the probe is the user's own copy of
+    /// the same text, so only a little clock rounding is allowed.
+    #[test]
+    fn a_copy_from_well_before_the_probe_is_left_alone() {
+        let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let users_own = item(start - Duration::from_millis(500), "words");
+        let rounded = item(start - Duration::from_millis(50), "other");
+        let mut history = FakeHistory {
+            items: vec![users_own.clone(), rounded.clone()],
+            ..Default::default()
+        };
+        assert_eq!(delete_probed(&mut history, start, "words"), Ok(false));
+        assert!(history.deleted.is_empty());
+        assert_eq!(delete_probed(&mut history, start, "other"), Ok(true));
+        assert_eq!(history.deleted, vec![rounded]);
     }
 
     #[test]

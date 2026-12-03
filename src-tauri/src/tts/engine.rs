@@ -141,11 +141,13 @@ impl TtsEngine {
     }
 
     /// [`Self::synthesize`], ended early with [`TtsError::Cancelled`] once
-    /// `cancelled` returns `true` (polled while waiting for the worker, also
-    /// for a call queued behind another): when the worker finishes the chunk
-    /// (its audio is dropped), or within [`super::supervisor::CANCEL_GRACE`]
-    /// by killing the worker, which is then replaced without counting as a
-    /// crash. Only this call is affected.
+    /// `cancelled` returns `true`: polled while the worker works on this
+    /// call, the call ends when the worker finishes the chunk (its audio is
+    /// dropped), or within [`super::supervisor::CANCEL_GRACE`] by killing
+    /// the worker, which is then replaced without counting as a crash. A
+    /// call queued behind another one is not polled while it waits for its
+    /// turn; it checks `cancelled` when its turn comes, before it sends
+    /// anything. Only this call is affected.
     pub fn synthesize_cancellable(
         &self,
         text: &str,
