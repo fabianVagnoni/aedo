@@ -266,12 +266,19 @@ unsafe fn settle_clipboard(shared: &WinTxShared) {
 }
 
 /// Restores the snapshotted clipboard contents. Safe to call from any thread.
-/// Returns false if the clipboard could not be opened.
-pub(crate) unsafe fn restore_snapshot(shared: &ClipboardSnapshot) -> bool {
+unsafe fn restore_snapshot(shared: &ClipboardSnapshot) {
     if OpenClipboard(None).is_err() {
         warn!("[reliable-paste] could not open clipboard to restore");
-        return false;
+        return;
     }
+    write_snapshot(shared);
+    let _ = CloseClipboard();
+    info!("[reliable-paste] restored previous clipboard");
+}
+
+/// Empties the clipboard, which the caller has open, and puts the snapshot
+/// on it.
+pub(crate) unsafe fn write_snapshot(shared: &ClipboardSnapshot) {
     let _ = EmptyClipboard();
     if let Ok(formats) = shared.snapshot.lock() {
         for saved in formats.iter() {
@@ -299,9 +306,6 @@ pub(crate) unsafe fn restore_snapshot(shared: &ClipboardSnapshot) -> bool {
             let _ = SetClipboardData(CF_BITMAP.0 as u32, Some(HANDLE(raw as *mut _)));
         }
     }
-    let _ = CloseClipboard();
-    info!("[reliable-paste] restored previous clipboard");
-    true
 }
 
 pub(crate) unsafe fn snapshot_clipboard(

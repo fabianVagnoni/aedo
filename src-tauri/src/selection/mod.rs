@@ -2,7 +2,9 @@
 //!
 //! [`capture_selection`] asks UI Automation for the focused element's
 //! selection (`uia`); outside terminals, when that gives nothing, it copies
-//! the selection with Ctrl+C and puts the user's clipboard back (`probe`).
+//! the selection with Ctrl+C and puts the user's clipboard back (`probe`),
+//! unless the cloud clipboard is on, then removes the copy from clipboard
+//! history (`history`).
 //! The design and the per-app results are in `docs/architecture.md`
 //! ("Selection").
 //!
@@ -11,11 +13,12 @@
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
+pub(crate) mod history;
 mod probe;
 #[cfg(windows)]
 mod uia;
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use log::{debug, info};
 use tauri::AppHandle;
@@ -181,7 +184,9 @@ fn capture(_app: &AppHandle) -> Capture {
 
 /// The capture rules: UI Automation's text if it has some; otherwise the
 /// probe, except in a terminal or without a foreground window, where the
-/// selection is unsupported. `send_copy` sends Ctrl+C. It is never called in
+/// selection is unsupported, and with the cloud clipboard on (the app's copy
+/// would roam). Text the probe read is then removed from clipboard history.
+/// `send_copy` sends Ctrl+C. It is never called in
 /// a terminal, and only if the window read after UI Automation is still the
 /// foreground window right before it.
 pub(crate) fn capture_with<C: probe::Clipboard>(
@@ -206,6 +211,10 @@ pub(crate) fn capture_with<C: probe::Clipboard>(
                 Some(window) if is_terminal_window(&window.class_name, &window.exe_name) => {
                     (Selection::Unsupported, Method::None)
                 }
+                Some(_) if clipboard.roaming_enabled() => {
+                    debug!("[selection] cloud clipboard is on; no probe");
+                    (Selection::Unsupported, Method::None)
+                }
                 Some(window) => {
                     desktop.wait_for_modifier_release();
                     let checked_copy = || {
@@ -214,10 +223,12 @@ pub(crate) fn capture_with<C: probe::Clipboard>(
                         }
                         send_copy()
                     };
-                    (
-                        probe::probe(clipboard, checked_copy, probe::WAIT),
-                        Method::Probe,
-                    )
+                    let probe_started = SystemTime::now();
+                    let selection = probe::probe(clipboard, checked_copy, probe::WAIT);
+                    if let Selection::Text(text) = &selection {
+                        clipboard.forget_from_history(probe_started, text);
+                    }
+                    (selection, Method::Probe)
                 }
             }
         }
@@ -516,6 +527,59 @@ mod tests {
         let state = clipboard.0.borrow();
         assert_eq!(state.contents, user_content());
         assert_eq!(state.restores, 1);
+    }
+
+    /// Review fix (privacy): with the cloud clipboard on, the app's copy on
+    /// Ctrl+C would roam to the user's other devices, so there is no probe.
+    #[test]
+    fn with_the_cloud_clipboard_on_there_is_no_probe() {
+        let desktop = FakeDesktop::new("Notepad", "notepad.exe", nothing());
+        let mut clipboard = FakeClipboard::with_user_content();
+        clipboard.0.borrow_mut().roaming = true;
+        let mut copies = 0;
+        let capture = capture_with(&desktop, &mut clipboard, || {
+            copies += 1;
+            Ok(())
+        });
+        assert_eq!(capture.selection, Selection::Unsupported);
+        assert_eq!(capture.method, Method::None);
+        assert_eq!(copies, 0);
+        let state = clipboard.0.borrow();
+        assert_eq!(state.snapshots, 0);
+        assert!(state.sentinels.is_empty());
+        assert_eq!(desktop.modifier_waits.get(), 0);
+    }
+
+    #[test]
+    fn the_cloud_clipboard_does_not_stop_ui_automation() {
+        let desktop = FakeDesktop::new("Notepad", "notepad.exe", UiaResult::Text("Hi.".into()));
+        let mut clipboard = FakeClipboard::with_user_content();
+        clipboard.0.borrow_mut().roaming = true;
+        let capture = capture_with(&desktop, &mut clipboard, || Ok(()));
+        assert_eq!(capture.selection, Selection::Text("Hi.".into()));
+    }
+
+    #[test]
+    fn probed_text_is_removed_from_clipboard_history() {
+        let desktop = FakeDesktop::new("Notepad", "notepad.exe", nothing());
+        let (capture, clipboard, _) = capture_fake(&desktop, Some("Probed words."));
+        assert_eq!(capture.method, Method::Probe);
+        assert_eq!(
+            clipboard.0.borrow().forgotten,
+            vec!["Probed words.".to_string()]
+        );
+
+        for desktop in [
+            FakeDesktop::new("Notepad", "notepad.exe", nothing()),
+            FakeDesktop::new("Notepad", "notepad.exe", UiaResult::Text("UIA.".into())),
+        ] {
+            let copied = match desktop.uia {
+                UiaResult::Text(_) => Some("ignored"),
+                _ => None,
+            };
+            let (_, clipboard, _) = capture_fake(&desktop, copied);
+            assert!(clipboard.0.borrow().forgotten.is_empty());
+        }
     }
 
     #[test]

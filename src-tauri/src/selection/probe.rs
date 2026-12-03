@@ -25,6 +25,12 @@ pub(crate) trait Clipboard {
     fn sequence(&mut self) -> u32;
     /// The clipboard's text, if any; `Err` while another app holds it open.
     fn read_text(&mut self) -> Result<Option<String>, String>;
+    /// Whether the cloud clipboard (roaming to the user's other devices) is
+    /// on. The probe never runs then: the app's copy would be uploaded.
+    fn roaming_enabled(&mut self) -> bool;
+    /// Removes `text`, copied by the probe at or after `since`, from the
+    /// clipboard history, best effort and in the background.
+    fn forget_from_history(&mut self, since: std::time::SystemTime, text: &str);
 }
 
 /// The text the probe writes before Ctrl+C: if it is still there afterwards,
@@ -139,7 +145,7 @@ mod win {
 
     use super::{Clipboard, WinClipboard};
     use crate::paste_tx::windows::{
-        publish_history_exclusion, restore_snapshot, snapshot_clipboard, ClipboardSnapshot,
+        publish_history_exclusion, snapshot_clipboard, write_snapshot, ClipboardSnapshot,
     };
 
     const RETRY: Duration = Duration::from_millis(5);
@@ -175,15 +181,21 @@ mod win {
             Ok(snapshot)
         }
 
+        /// Puts the user's content back with the opt-out markers, so the
+        /// restore isn't recorded in history or uploaded as a new copy. The
+        /// retries are quiet; the probe logs a final failure once.
         fn restore(&mut self, snapshot: ClipboardSnapshot) -> Result<(), String> {
-            retry(RESTORE_ATTEMPTS, || {
-                // SAFETY: opens, fills and closes the clipboard.
-                if unsafe { restore_snapshot(&snapshot) } {
-                    Ok(())
-                } else {
-                    Err("could not open the clipboard to restore it".to_string())
-                }
-            })
+            retry(RESTORE_ATTEMPTS, || unsafe {
+                OpenClipboard(None).map_err(|e| format!("OpenClipboard failed: {e}"))
+            })?;
+            // SAFETY: the clipboard is open; the markers go last so they
+            // replace any the snapshot carried.
+            unsafe {
+                write_snapshot(&snapshot);
+                publish_history_exclusion();
+                let _ = CloseClipboard();
+            }
+            Ok(())
         }
 
         fn write_sentinel(&mut self, text: &str) -> Result<(), String> {
@@ -200,6 +212,14 @@ mod win {
         fn sequence(&mut self) -> u32 {
             // SAFETY: no arguments.
             unsafe { GetClipboardSequenceNumber() }
+        }
+
+        fn roaming_enabled(&mut self) -> bool {
+            crate::selection::history::cloud_clipboard_enabled()
+        }
+
+        fn forget_from_history(&mut self, since: std::time::SystemTime, text: &str) {
+            crate::selection::history::forget_in_background(since, text.to_string());
         }
 
         fn read_text(&mut self) -> Result<Option<String>, String> {
@@ -277,6 +297,9 @@ pub(crate) mod tests {
         pub fail_sentinel: bool,
         /// Reads that fail as if another app held the clipboard open.
         pub busy_reads: u32,
+        pub roaming: bool,
+        /// The texts `forget_from_history` was asked to remove.
+        pub forgotten: Vec<String>,
     }
 
     impl FakeState {
@@ -353,6 +376,14 @@ pub(crate) mod tests {
                 return Err("clipboard busy".into());
             }
             Ok(state.contents.text.clone())
+        }
+
+        fn roaming_enabled(&mut self) -> bool {
+            self.0.borrow().roaming
+        }
+
+        fn forget_from_history(&mut self, _since: std::time::SystemTime, text: &str) {
+            self.0.borrow_mut().forgotten.push(text.to_string());
         }
     }
 
