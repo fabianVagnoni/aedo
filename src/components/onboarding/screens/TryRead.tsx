@@ -79,7 +79,6 @@ export const TryRead: React.FC<TryReadProps> = ({
   }, []);
 
   const keycaps = <Keycaps binding={keys} osType={os} size="line" />;
-  const ready = voice.progress?.state === "ready";
 
   let status: React.ReactNode = null;
   if (heard) {
@@ -107,7 +106,9 @@ export const TryRead: React.FC<TryReadProps> = ({
         <TextLink onClick={voice.retry}>{t("onboarding.read.retry")}</TextLink>
       </>
     );
-  } else if (voice.progress && !ready) {
+  } else if (voice.progress?.state === "downloading") {
+    // Only a running download shows progress; "unneeded" (no read aloud
+    // here) shows nothing, though Try read isn't a step then anyway.
     const { downloaded, total } = voice.progress;
     const size = (bytes: number) =>
       formatModelSize(Math.max(bytes, 1) / BYTES_PER_MB);

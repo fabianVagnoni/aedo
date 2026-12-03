@@ -191,6 +191,7 @@
       "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "नोट",
       "placeholder": "नया नोट",
+      "waiting": "You can try it in a moment.",
       "hold": "<keys/> दबाए रखें और बोलें.",
       "tapNext": "अब <keys/> एक बार टैप करें, फिर बोलें.",
       "letGo": "बोल चुकें तो <keys/> छोड़ दें.",

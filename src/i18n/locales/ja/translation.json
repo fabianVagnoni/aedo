@@ -191,6 +191,7 @@
       "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "メモ",
       "placeholder": "新規メモ",
+      "waiting": "You can try it in a moment.",
       "hold": "<keys/> を押したまま話してください。",
       "tapNext": "次は <keys/> を1回タップして、話してください。",
       "letGo": "話し終えたら <keys/> を離してください。",

@@ -191,6 +191,7 @@
       "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Nota",
       "placeholder": "Nuova nota",
+      "waiting": "You can try it in a moment.",
       "hold": "Tieni premuto <keys/> e parla.",
       "tapNext": "Ora tocca <keys/> una volta, poi parla.",
       "letGo": "Rilascia <keys/> quando hai finito.",

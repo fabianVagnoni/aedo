@@ -191,6 +191,7 @@
       "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "备忘录",
       "placeholder": "新备忘录",
+      "waiting": "You can try it in a moment.",
       "hold": "按住 <keys/> 并说话。",
       "tapNext": "现在轻按一下 <keys/>，然后说话。",
       "letGo": "说完后松开 <keys/>。",

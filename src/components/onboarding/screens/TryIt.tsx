@@ -21,7 +21,7 @@ import "./tryit.css";
 type Say =
   | { shape: "instruction"; id: string; line: React.ReactNode }
   | {
-      shape: "outcome" | "problem";
+      shape: "outcome" | "problem" | "waiting";
       id: string;
       line: string;
       sub: React.ReactNode;
@@ -81,6 +81,8 @@ interface TryItProps {
   finished: boolean;
   /** The model is on disk. */
   ready: boolean;
+  /** The model is still downloading (or stopped): dictation can't type yet. */
+  waiting: boolean;
   /** Download status, in the footer (and All set's card) until ready. */
   download: React.ReactNode;
   /** Edit from All set's card, then return here. */
@@ -100,6 +102,7 @@ export const TryIt: React.FC<TryItProps> = ({
   os,
   finished,
   ready,
+  waiting,
   download,
   onEdit,
   onBack,
@@ -255,6 +258,16 @@ export const TryIt: React.FC<TryItProps> = ({
         line: t("onboarding.try.bothDone"),
         sub: t("onboarding.try.bothDoneSub"),
       };
+    // Local Voice: before the model is on disk the shortcut can't type
+    // yet, so the card says so and shows the download instead of the keys.
+    if (waiting)
+      return {
+        shape: "waiting",
+        id: "waiting",
+        line: t("onboarding.try.waiting"),
+        // The download's own lines: "Getting dictation ready", how much.
+        sub: <div className="try-wait-progress">{download}</div>,
+      };
     return instruction(
       e.todo === "hold" ? "onboarding.try.hold" : "onboarding.try.tapNext",
     );
@@ -270,9 +283,6 @@ export const TryIt: React.FC<TryItProps> = ({
     ) : (
       t("onboarding.done.hint")
     )
-  ) : !ready ? (
-    // The shortcut says so too, until the model is on disk.
-    download
   ) : !anyDone && os === "linux" ? (
     <LinuxGuide i18nKey="onboarding.linux.tryIt" />
   ) : (

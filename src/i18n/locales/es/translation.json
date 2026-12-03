@@ -191,6 +191,7 @@
       "subtitlePanel": "Tus palabras aparecen donde esté el cursor. Pruébalo en esta nota.",
       "noteLabel": "Nota",
       "placeholder": "Nueva nota",
+      "waiting": "Podrás probarlo en un momento.",
       "hold": "Mantén pulsado <keys/> y habla.",
       "tapNext": "Ahora toca <keys/> una vez y habla.",
       "letGo": "Suelta <keys/> cuando termines.",
@@ -552,8 +553,8 @@
         "description": "Lanzar en la bandeja del sistema sin abrir la ventana."
       },
       "autostart": {
-        "label": "Iniciar al arranque",
-        "description": "Iniciar Local Voice automáticamente cuando inicies sesión en tu computadora."
+        "label": "Iniciar Local Voice al iniciar sesión",
+        "description": "Espera en la bandeja, lista para tus atajos"
       },
       "showTrayIcon": {
         "label": "Mostrar icono de bandeja",

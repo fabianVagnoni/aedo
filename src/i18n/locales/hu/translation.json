@@ -191,6 +191,7 @@
       "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Jegyzet",
       "placeholder": "Új jegyzet",
+      "waiting": "You can try it in a moment.",
       "hold": "Tartsd lenyomva: <keys/>, és beszélj.",
       "tapNext": "Most koppints egyszer: <keys/>, majd beszélj.",
       "letGo": "Engedd el: <keys/>, ha végeztél.",

@@ -17,6 +17,10 @@
   position: relative;
   flex: none;
   min-height: 74px;
+  /* Local Voice: a one-line instruction sits in the middle, not on top of
+     empty space. */
+  display: flex;
+  align-items: center;
   margin-top: 14px;
   border: 1px solid var(--try-card-edge);
   border-radius: 14px;
@@ -38,6 +42,7 @@
 }
 /* New lines fade in place; each part fades on its own so the keys can stay. */
 .try-say {
+  width: 100%;
   padding: 13px 15px 14px;
   transition: opacity 220ms ease;
 }
@@ -62,6 +67,10 @@
   line-height: 1.45;
   color: var(--color-text);
   text-wrap: pretty;
+}
+/* Local Voice: the model download, inside the card while it waits. */
+.try-wait-progress {
+  margin-top: 8px;
 }
 .try-say-sub {
   margin-top: 3px;

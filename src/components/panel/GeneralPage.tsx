@@ -9,6 +9,7 @@ import { MicrophoneSelector } from "../settings/MicrophoneSelector";
 import { ShortcutInput } from "../settings/ShortcutInput";
 import { PreferredLanguages } from "../settings/PreferredLanguages";
 import { CleanupToggle } from "../settings/CleanupToggle";
+import { AutostartToggle } from "../settings/AutostartToggle";
 
 /**
  * Settings' short page: what most people change. Every row says what it
@@ -74,6 +75,9 @@ export const GeneralPage: React.FC = () => {
           />
         </SettingsGroup>
       )}
+      <SettingsGroup title={t("settings.advanced.groups.app")}>
+        <AutostartToggle descriptionMode="inline" grouped />
+      </SettingsGroup>
     </div>
   );
 };

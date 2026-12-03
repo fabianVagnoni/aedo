@@ -191,6 +191,7 @@
       "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Заметка",
       "placeholder": "Новая заметка",
+      "waiting": "You can try it in a moment.",
       "hold": "Удерживайте <keys/> и говорите.",
       "tapNext": "Теперь один раз нажмите <keys/> и говорите.",
       "letGo": "Закончив, отпустите <keys/>.",

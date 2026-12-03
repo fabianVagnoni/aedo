@@ -191,6 +191,7 @@
       "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "פתק",
       "placeholder": "פתק חדש",
+      "waiting": "You can try it in a moment.",
       "hold": "החזק את <keys/> ודבר.",
       "tapNext": "עכשיו הקש פעם אחת על <keys/>, ואז דבר.",
       "letGo": "שחרר את <keys/> כשתסיים.",

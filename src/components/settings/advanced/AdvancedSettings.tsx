@@ -5,7 +5,6 @@ import { ShowOverlay } from "../ShowOverlay";
 import { ModelUnloadTimeoutSetting } from "../ModelUnloadTimeout";
 import { CustomWords } from "../CustomWords";
 import { SettingsGroup } from "../../ui/SettingsGroup";
-import { AutostartToggle } from "../AutostartToggle";
 import { ShowTrayIcon } from "../ShowTrayIcon";
 import { PasteMethodSetting } from "../PasteMethod";
 import { TypingToolSetting } from "../TypingTool";
@@ -36,7 +35,8 @@ export const AdvancedSettings: React.FC = () => {
   return (
     <div className="max-w-3xl w-full mx-auto space-y-6">
       <SettingsGroup title={t("settings.advanced.groups.app")}>
-        <AutostartToggle descriptionMode="tooltip" grouped={true} />
+        {/* Local Voice: start at login is in General, under its onboarding
+            name. */}
         {/* Local Voice: on Windows the panel opens from the tray icon, so it
             always shows. */}
         {!isWindows && (

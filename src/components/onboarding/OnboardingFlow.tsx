@@ -246,6 +246,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           os={osType}
           finished={step === "done"}
           ready={modelReady}
+          // A known download still to finish: Try it's card waits for it.
+          waiting={!!downloaded && !modelReady}
           download={
             <div className="flex min-w-0 items-center gap-[12px]">
               <DownloadStatus models={models} model={downloaded} plain />

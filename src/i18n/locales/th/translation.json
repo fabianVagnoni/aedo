@@ -191,6 +191,7 @@
       "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "โน้ต",
       "placeholder": "โน้ตใหม่",
+      "waiting": "You can try it in a moment.",
       "hold": "กด <keys/> ค้างไว้แล้วพูด",
       "tapNext": "ทีนี้กด <keys/> ครั้งเดียว แล้วพูด",
       "letGo": "ปล่อย <keys/> เมื่อพูดเสร็จ",

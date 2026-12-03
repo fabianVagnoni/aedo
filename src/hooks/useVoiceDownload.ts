@@ -28,16 +28,24 @@ const follow = () => {
     .catch(console.error);
 };
 
-/** Starts the download, or joins the one running, and records its state. */
+/**
+ * Starts the download, or joins the one running, and records its state. A
+ * call that fails reads as a failed download, so the page offers Try again
+ * instead of waiting forever.
+ */
 const start = () => {
   const asked = useVoiceStore.getState().seen;
+  const record = (now: VoiceAssetsProgress) => {
+    if (useVoiceStore.getState().seen === asked)
+      useVoiceStore.setState({ progress: now });
+  };
   commands
     .startVoiceAssetsDownload()
-    .then((now) => {
-      if (useVoiceStore.getState().seen === asked)
-        useVoiceStore.setState({ progress: now });
-    })
-    .catch(console.error);
+    .then(record)
+    .catch((e) => {
+      console.error(e);
+      record({ state: "failed", downloaded: 0, total: 0 });
+    });
 };
 
 const READY: VoiceAssetsProgress = { state: "ready", downloaded: 0, total: 0 };

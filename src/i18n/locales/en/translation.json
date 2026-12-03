@@ -191,6 +191,7 @@
       "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Note",
       "placeholder": "New note",
+      "waiting": "You can try it in a moment.",
       "hold": "Hold <keys/> and talk.",
       "tapNext": "Now tap <keys/> once, then talk.",
       "letGo": "Let go of <keys/> when you're done.",
@@ -552,8 +553,8 @@
         "description": "Launch to system tray without opening the window."
       },
       "autostart": {
-        "label": "Launch on startup",
-        "description": "Automatically start Local Voice when you log in to your computer."
+        "label": "Start Local Voice when I log in",
+        "description": "It waits in the tray, ready for your shortcuts"
       },
       "showTrayIcon": {
         "label": "Show tray icon",

@@ -191,6 +191,7 @@
       "subtitlePanel": "Your words land wherever the cursor is. Try it in this note.",
       "noteLabel": "Note",
       "placeholder": "Ny note",
+      "waiting": "You can try it in a moment.",
       "hold": "Hold <keys/> nede, og tal.",
       "tapNext": "Tryk nu på <keys/> én gang, og tal.",
       "letGo": "Slip <keys/>, når du er færdig.",
