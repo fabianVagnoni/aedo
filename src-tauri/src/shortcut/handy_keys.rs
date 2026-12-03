@@ -280,7 +280,7 @@ impl HandyKeysState {
     /// Register a shortcut binding
     pub fn register(&self, binding: &ShortcutBinding) -> Result<(), String> {
         // An unbound shortcut (empty binding) has nothing to register.
-        if binding.current_binding.trim().is_empty() {
+        if super::is_unbound(&binding.id, &binding.current_binding) {
             return Ok(());
         }
         let (tx, rx) = mpsc::channel();

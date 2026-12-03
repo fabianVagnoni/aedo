@@ -33,7 +33,11 @@ use crate::tray;
 
 /// Initialize shortcuts using the configured implementation
 pub fn init_shortcuts(app: &AppHandle) {
-    let user_settings = settings::load_or_create_app_settings(app);
+    let mut user_settings = settings::load_or_create_app_settings(app);
+    if heal_empty_bindings(&mut user_settings) {
+        warn!("A stored shortcut was empty; reset it to its default");
+        settings::write_settings(app, user_settings.clone());
+    }
 
     // Check which implementation to use
     match user_settings.keyboard_implementation {
@@ -170,6 +174,23 @@ fn ships_unbound(id: &str) -> bool {
         .bindings
         .get(id)
         .is_some_and(|b| b.default_binding.is_empty())
+}
+
+/// Reset stored bindings that are empty but may not be (a corrupt store) to
+/// their defaults, like an invalid one. Returns whether anything changed.
+fn heal_empty_bindings(settings: &mut crate::settings::AppSettings) -> bool {
+    let defaults = settings::get_default_settings().bindings;
+    let mut changed = false;
+    for (id, binding) in settings.bindings.iter_mut() {
+        if is_unbound(id, &binding.current_binding) || !binding.current_binding.trim().is_empty() {
+            continue;
+        }
+        if let Some(default) = defaults.get(id) {
+            binding.current_binding = default.current_binding.clone();
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// An empty binding is "unbound": nothing to register, and valid only for a
@@ -1581,6 +1602,33 @@ pub async fn get_available_accelerators(
 mod tests {
     use handy_keys::Hotkey;
     use tauri_plugin_global_shortcut::Shortcut;
+
+    #[test]
+    fn a_stored_empty_dictation_shortcut_heals_but_post_process_stays_unbound() {
+        let defaults = crate::settings::get_default_settings();
+        let mut settings = defaults.clone();
+        for id in ["transcribe", "transcribe_with_post_process"] {
+            settings
+                .bindings
+                .get_mut(id)
+                .unwrap()
+                .current_binding
+                .clear();
+        }
+
+        assert!(super::heal_empty_bindings(&mut settings));
+        assert_eq!(
+            settings.bindings["transcribe"].current_binding,
+            defaults.bindings["transcribe"].default_binding
+        );
+        assert_eq!(
+            settings.bindings["transcribe_with_post_process"].current_binding,
+            ""
+        );
+        // Nothing left to heal.
+        assert!(!super::heal_empty_bindings(&mut settings));
+        assert!(!super::heal_empty_bindings(&mut defaults.clone()));
+    }
 
     #[test]
     fn only_shortcuts_that_ship_unbound_may_be_empty() {

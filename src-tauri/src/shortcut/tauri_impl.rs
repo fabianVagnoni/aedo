@@ -76,7 +76,7 @@ pub fn validate_shortcut(raw: &str) -> Result<(), String> {
 /// Register a shortcut using Tauri's global-shortcut plugin
 pub fn register_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<(), String> {
     // An unbound shortcut (empty binding) has nothing to register.
-    if binding.current_binding.trim().is_empty() {
+    if super::is_unbound(&binding.id, &binding.current_binding) {
         return Ok(());
     }
     // Validate for Tauri requirements
@@ -145,7 +145,7 @@ pub fn register_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<()
 
 /// Unregister a shortcut from Tauri's global-shortcut plugin
 pub fn unregister_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<(), String> {
-    if binding.current_binding.trim().is_empty() {
+    if super::is_unbound(&binding.id, &binding.current_binding) {
         return Ok(());
     }
     let shortcut = match binding.current_binding.parse::<Shortcut>() {
