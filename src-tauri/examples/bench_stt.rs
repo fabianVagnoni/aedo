@@ -18,6 +18,11 @@
 //! `decode_ms` is the median of `--runs` timed runs (default 5) after one
 //! untimed warm-up. `wer` is word error rate against the sibling `.txt`
 //! reference (`-` when there is none). Fixtures: `scripts/make_fixtures.ps1`.
+//!
+//! `--vary` measures the first-run cost of a new input length instead: after one
+//! warm-up on the shortest prefix it decodes prefixes of the first WAV, each once,
+//! in increasing order, again in a fixed shuffled order, and finally at lengths
+//! not seen before (offset by 37 ms). It prints one `vary` line per decode.
 
 use anyhow::{anyhow, bail, Context, Result};
 use sha2::{Digest, Sha256};
@@ -32,6 +37,7 @@ struct Args {
     device: String,
     runs: usize,
     list_devices: bool,
+    vary: bool,
     wavs: Vec<PathBuf>,
 }
 
@@ -42,6 +48,7 @@ fn parse_args() -> Result<Args> {
         device: "auto".into(),
         runs: 5,
         list_devices: false,
+        vary: false,
         wavs: Vec::new(),
     };
     let mut it = std::env::args().skip(1);
@@ -53,10 +60,11 @@ fn parse_args() -> Result<Args> {
             "--device" => args.device = value("--device")?,
             "--runs" => args.runs = value("--runs")?.parse().context("--runs")?,
             "--list-devices" => args.list_devices = true,
+            "--vary" => args.vary = true,
             "-h" | "--help" => {
                 println!(
                     "bench_stt --model <path.gguf> [--sha256 <hex>] [--device auto|cpu|<key>] \
-                     [--runs N] <wav>...\nbench_stt --list-devices"
+                     [--runs N] <wav>...\nbench_stt ... --vary <wav>\nbench_stt --list-devices"
                 );
                 std::process::exit(0);
             }
@@ -224,6 +232,49 @@ fn median(values: &mut [f64]) -> f64 {
     }
 }
 
+/// Decode prefixes of one clip at different lengths, each once, to see whether
+/// the first-run cost is per input length, per longer-than-seen length, or a
+/// one-off per process.
+fn vary(
+    session: &mut transcribe_cpp::Session,
+    options: &RunOptions,
+    wav: &Path,
+    device: &str,
+) -> Result<()> {
+    let pcm = read_wav(wav)?;
+    let full_s = pcm.len() as f64 / 16_000.0;
+    let lengths = [2.0, 5.0, 8.0, 11.0, 14.0, 17.0, 20.0, full_s.min(24.0)];
+    // Fixed shuffle of the same lengths (indices into `lengths`).
+    let shuffled = [4, 1, 7, 0, 6, 2, 5, 3];
+    let unseen: Vec<f64> = shuffled.iter().map(|&i| lengths[i] + 0.037).collect();
+    let mut timed = |pass: &str, secs: f64| -> Result<()> {
+        let n = ((secs * 16_000.0) as usize).min(pcm.len());
+        let start = Instant::now();
+        let transcript = session
+            .run(&pcm[..n], options)
+            .map_err(|e| anyhow!("{}: run failed: {e}", wav.display()))?;
+        let ms = start.elapsed().as_secs_f64() * 1000.0;
+        println!(
+            "vary pass={pass} len_s={:.3} decode_ms={ms:.0} words={} device={device}",
+            n as f64 / 16_000.0,
+            words(&transcript.text).len()
+        );
+        Ok(())
+    };
+    // The warm-up: the shortest prefix.
+    timed("warmup", lengths[0])?;
+    for &l in &lengths {
+        timed("increasing", l)?;
+    }
+    for &i in &shuffled {
+        timed("shuffled", lengths[i])?;
+    }
+    for &l in &unseen {
+        timed("unseen_lengths", l)?;
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args = parse_args()?;
 
@@ -292,6 +343,9 @@ fn main() -> Result<()> {
     );
 
     let options = RunOptions::default();
+    if args.vary {
+        return vary(&mut session, &options, &args.wavs[0], &bound_name);
+    }
     let mut warmed = false;
     for wav in &args.wavs {
         let pcm = read_wav(wav)?;
@@ -321,7 +375,8 @@ fn main() -> Result<()> {
         let wer_col = match std::fs::read_to_string(wav.with_extension("txt")) {
             // CRLF checkouts: trim the reference.
             Ok(reference) => format!("{:.3}", wer(reference.trim(), &text)),
-            Err(_) => "-".to_string(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => "-".to_string(),
+            Err(e) => bail!("cannot read reference for {}: {e}", wav.display()),
         };
         let decode_ms = median(&mut times);
         let name = wav.file_name().map_or_else(
