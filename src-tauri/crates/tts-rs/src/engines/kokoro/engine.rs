@@ -34,6 +34,11 @@ impl KokoroEngine {
         self.model.device()
     }
 
+    /// Why the model runs on the CPU although the GPU was preferred.
+    pub fn cpu_reason(&self) -> Option<&str> {
+        self.model.cpu_reason()
+    }
+
     /// Whether the graph's `STFT` was rewritten as a `Conv` (see
     /// [`super::onnx_patch`]); `false` means it runs on the CPU, slowly.
     pub fn graph_rewritten(&self) -> bool {

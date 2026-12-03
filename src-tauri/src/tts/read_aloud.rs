@@ -10,10 +10,11 @@
 //! thread waits for the read to end, then hides the overlay and reports a
 //! failure as a notice. A dictation or the cancel shortcut stops the read.
 //!
-//! The voice (the four [`super::ASSETS`], about 394 MB) downloads in the
-//! background at app start if it is missing, never on the dictation path,
-//! and the engine loads once it is there, so the first tap doesn't wait for
-//! it. See `docs/architecture.md` ("Read aloud").
+//! On Windows with the shortcut bound, the voice (the four
+//! [`super::ASSETS`], about 394 MB) downloads in the background at app start
+//! if it is missing, never on the dictation path, and the engine preloads
+//! once it is there and speech-to-text has loaded; it stops again after
+//! `model_unload_timeout` idle. See `docs/architecture.md` ("Read aloud").
 
 use super::{ReadAloud, ReadError, Synth, TtsEngine, TtsError, ASSETS, STOP_FADE};
 use crate::assets::{self, AssetState};
@@ -26,6 +27,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
+use tts_rs::engines::kokoro::gpu::{pick_adapter, Adapter};
 
 /// The shortcut binding's id.
 pub const BINDING: &str = "read_aloud";
@@ -166,6 +168,42 @@ fn may_show(tap_epoch: u64, epoch_now: u64, dictation_showing: bool) -> bool {
     tap_epoch == epoch_now && !dictation_showing
 }
 
+/// The preload waits for the first speech-to-text load, or this long after
+/// the start, whichever comes first, so the two loads don't compete.
+const PRELOAD_AFTER: Duration = Duration::from_secs(30);
+
+/// Whether read aloud's voice is wanted at all: the selection is read only
+/// on Windows, and an unbound shortcut never reads.
+fn wants_voice(windows: bool, binding: &str) -> bool {
+    windows && !binding.trim().is_empty()
+}
+
+/// Whether the engine's preload may start now.
+fn preload_may_start(stt_loaded: bool, since_start: Duration) -> bool {
+    stt_loaded || since_start >= PRELOAD_AFTER
+}
+
+/// Whether to tell the user that read aloud runs on the CPU: once per app
+/// session, after a move off a GPU that crashed, or when it started on the
+/// CPU although this machine has a discrete GPU.
+fn cpu_notice_due(on_cpu: bool, crashed_off_gpu: bool, discrete_gpu: bool, reported: bool) -> bool {
+    !reported && on_cpu && (crashed_off_gpu || discrete_gpu)
+}
+
+/// Whether any adapter is a GPU Kokoro could use (by tts-rs's own rule,
+/// whichever adapter DXGI lists first).
+fn has_discrete_gpu(adapters: &[Adapter]) -> bool {
+    adapters
+        .iter()
+        .any(|adapter| pick_adapter(std::slice::from_ref(adapter)).is_ok())
+}
+
+/// Whether the idle engine should be stopped: as cleanup's server, after
+/// `model_unload_timeout` and no sooner than a minute, never while in use.
+fn should_unload(idle: Duration, in_use: bool, timeout_secs: Option<u64>) -> bool {
+    crate::cleanup::should_stop(idle, usize::from(in_use), timeout_secs)
+}
+
 /// Whether to start downloading the voice now.
 fn should_download(ready: bool, downloading: bool, since_failure: Option<Duration>) -> bool {
     !ready && !downloading && since_failure.is_none_or(|since| since >= DOWNLOAD_RETRY_AFTER)
@@ -182,9 +220,19 @@ struct Session {
 /// Read aloud's managed state.
 #[derive(Default)]
 pub struct TtsState {
-    engine: OnceLock<Arc<TtsEngine>>,
+    /// The warm engine; dropped (its worker stopped) after it idles for
+    /// `model_unload_timeout`, and loaded again by the next tap.
+    engine: Mutex<Option<Arc<TtsEngine>>>,
+    /// When the engine was last loaded or used.
+    last_used: Mutex<Option<Instant>>,
     /// Held while the engine loads, so it loads once.
     loading: Mutex<()>,
+    /// The GPU crashed an engine off it this session: reloads use the CPU.
+    gpu_off: AtomicBool,
+    /// `ReadAloudOnCpu` was raised this session.
+    cpu_reported: AtomicBool,
+    /// Whether this machine has a GPU Kokoro could use (asked once).
+    discrete_gpu: OnceLock<bool>,
     session: Mutex<Option<Session>>,
     tap: Mutex<Tap>,
     /// Held while a tap is handled, so taps take turns.
@@ -209,23 +257,63 @@ impl TtsState {
     }
 
     /// The engine, loading it first if needed (seconds: call off the main
-    /// and hotkey threads).
-    fn engine(&self, app: &AppHandle) -> Result<Arc<TtsEngine>, TtsError> {
-        if let Some(engine) = self.engine.get() {
-            return Ok(Arc::clone(engine));
-        }
+    /// and hotkey threads); at below-normal priority if `background`.
+    fn engine(&self, app: &AppHandle, background: bool) -> Result<Arc<TtsEngine>, TtsError> {
         let _loading = lock(&self.loading);
-        if let Some(engine) = self.engine.get() {
+        *lock(&self.last_used) = Some(Instant::now());
+        if let Some(engine) = lock(&self.engine).as_ref() {
             return Ok(Arc::clone(engine));
         }
         let started = Instant::now();
-        let engine = Arc::new(TtsEngine::load(app)?);
+        let prefer_gpu = !self.gpu_off.load(Ordering::SeqCst);
+        let engine = Arc::new(TtsEngine::load(app, prefer_gpu, background)?);
         info!(
             "[read-aloud] engine loaded on the {:?} in {} ms",
             engine.device(),
             started.elapsed().as_millis()
         );
-        Ok(Arc::clone(self.engine.get_or_init(|| engine)))
+        *lock(&self.engine) = Some(Arc::clone(&engine));
+        *lock(&self.last_used) = Some(Instant::now());
+        Ok(engine)
+    }
+
+    /// Stops the engine if it has idled long enough (see [`should_unload`]).
+    /// A tap in progress keeps it, as does a read.
+    fn unload_if_idle(&self, timeout_secs: Option<u64>) {
+        let Ok(_turn) = self.turn.try_lock() else {
+            return;
+        };
+        let _loading = lock(&self.loading);
+        let in_use = lock(&self.session).is_some();
+        let idle = lock(&self.last_used).map_or(Duration::ZERO, |at| at.elapsed());
+        if !should_unload(idle, in_use, timeout_secs) {
+            return;
+        }
+        let Some(engine) = lock(&self.engine).take() else {
+            return;
+        };
+        if engine.gpu_disabled() {
+            self.gpu_off.store(true, Ordering::SeqCst);
+        }
+        info!(
+            "[read-aloud] stopping the engine after {} s idle",
+            idle.as_secs()
+        );
+        // The worker stops when the last reference goes.
+        drop(engine);
+    }
+
+    /// Whether this machine has a GPU Kokoro could use.
+    fn discrete_gpu(&self) -> bool {
+        *self.discrete_gpu.get_or_init(|| {
+            match tts_rs::engines::kokoro::gpu::high_performance_adapters() {
+                Ok(adapters) => has_discrete_gpu(&adapters),
+                Err(e) => {
+                    debug!("[read-aloud] no adapter list: {e}");
+                    false
+                }
+            }
+        })
     }
 }
 
@@ -330,6 +418,12 @@ fn handle_tap(app: &AppHandle, released_at: Instant) {
     let epoch = state.epoch.load(Ordering::SeqCst);
     let playing = state.is_playing();
     let ready = assets_ready(app);
+    // A read may follow: open the output device (tens of ms) while the
+    // selection is captured. Unused, it closes on its own thread.
+    let output = (!playing && ready).then(|| {
+        let app = app.clone();
+        thread::spawn(move || crate::audio_feedback::open_output_sink(&app))
+    });
     let selection = if playing || !ready {
         Selection::Empty
     } else {
@@ -349,11 +443,28 @@ fn handle_tap(app: &AppHandle, released_at: Instant) {
             }
             show_if_ours(app, &state, epoch, |app| show_hint(app, kind));
         }
-        ReadAloudStep::Start(text) => start(app, &state, text, released_at, epoch),
+        ReadAloudStep::Start(text) => {
+            let output = match output.map(|opening| opening.join()) {
+                Some(Ok(opened)) => opened,
+                Some(Err(_)) => Err("opening the output device panicked".to_string()),
+                None => crate::audio_feedback::open_output_sink(app),
+            };
+            start(app, &state, text, output, released_at, epoch)
+        }
     }
 }
 
-fn start(app: &AppHandle, state: &TtsState, text: String, released_at: Instant, epoch: u64) {
+/// An output stream and the player on it, or why there is none.
+type Output = Result<(MixerDeviceSink, rodio::Player), String>;
+
+fn start(
+    app: &AppHandle,
+    state: &TtsState,
+    text: String,
+    output: Output,
+    released_at: Instant,
+    epoch: u64,
+) {
     // The previous read has ended (or this would be a stop); end it for good.
     let old = {
         let mut session = lock(&state.session);
@@ -369,7 +480,7 @@ fn start(app: &AppHandle, state: &TtsState, text: String, released_at: Instant, 
     // A dictation or a cancel since the tap owns the overlay from then on.
     let still_ours = || state.epoch.load(Ordering::SeqCst) == epoch;
     show_if_ours(app, state, epoch, show_reading);
-    let engine = match state.engine(app) {
+    let engine = match state.engine(app, false) {
         Ok(engine) => engine,
         Err(e) => {
             warn!("[read-aloud] the engine did not load: {e}");
@@ -385,7 +496,7 @@ fn start(app: &AppHandle, state: &TtsState, text: String, released_at: Instant, 
             return;
         }
     };
-    let (output, player) = match crate::audio_feedback::open_output_sink(app) {
+    let (output, player) = match output {
         Ok(sink) => sink,
         Err(e) => {
             warn!("[read-aloud] no audio output: {e}");
@@ -464,6 +575,8 @@ fn watch(app: &AppHandle, id: u64, read: &ReadAloud, engine: &TtsEngine, release
         drop(session);
         hide(app);
     }
+    // The idle time before the engine stops counts from here.
+    *lock(&state.last_used) = Some(Instant::now());
     match &result {
         Ok(()) => info!("[read-aloud] read ended"),
         Err(e) => {
@@ -473,12 +586,35 @@ fn watch(app: &AppHandle, id: u64, read: &ReadAloud, engine: &TtsEngine, release
             }
         }
     }
-    report_cpu_fallback(app, engine);
+    report_cpu(app, &state, engine);
 }
 
-fn report_cpu_fallback(app: &AppHandle, engine: &TtsEngine) {
-    if engine.take_cpu_fallback() {
-        raise(app, NoticeCode::ReadAloudOnCpu, String::new());
+/// Raises `ReadAloudOnCpu` once per app session if `engine` runs on the
+/// CPU where a GPU could have served ([`cpu_notice_due`]), with the reason.
+fn report_cpu(app: &AppHandle, state: &TtsState, engine: &TtsEngine) {
+    let crashed = engine.take_cpu_fallback();
+    if crashed {
+        state.gpu_off.store(true, Ordering::SeqCst);
+    }
+    let on_cpu = crashed || engine.device() == super::Device::Cpu;
+    if !on_cpu || state.cpu_reported.load(Ordering::SeqCst) {
+        return;
+    }
+    // The adapter list is read only now that it matters.
+    let discrete_gpu = crashed || state.discrete_gpu();
+    if cpu_notice_due(on_cpu, crashed, discrete_gpu, false)
+        && !state.cpu_reported.swap(true, Ordering::SeqCst)
+    {
+        let reason = if crashed {
+            "the worker crashed on the GPU twice".to_string()
+        } else {
+            engine
+                .cpu_reason()
+                .unwrap_or("the GPU was not used")
+                .to_string()
+        };
+        warn!("[read-aloud] runs on the CPU: {reason}");
+        raise(app, NoticeCode::ReadAloudOnCpu, reason);
     }
 }
 
@@ -521,19 +657,72 @@ fn hide(app: &AppHandle) {
     crate::overlay::hide_reading_overlay(app);
 }
 
-/// At app start: download the voice if it is missing, then load the engine,
-/// all in the background.
+/// Whether the voice is wanted with the current settings ([`wants_voice`]).
+fn voice_wanted(app: &AppHandle) -> bool {
+    let settings = crate::settings::get_settings(app);
+    let binding = settings
+        .bindings
+        .get(BINDING)
+        .map_or("", |binding| binding.current_binding.as_str());
+    wants_voice(cfg!(windows), binding)
+}
+
+/// At app start, if read aloud can be used (Windows, a bound shortcut):
+/// download the voice if it is missing, then preload the engine once
+/// speech-to-text has loaded (or after [`PRELOAD_AFTER`]), all in the
+/// background; and stop the engine whenever it idles too long.
 pub fn on_app_start(app: &AppHandle) {
-    if state(app).is_none() {
+    if state(app).is_none() || !cfg!(windows) {
+        return;
+    }
+    // Also with no shortcut yet: one bound later loads the engine on its
+    // first tap, and that engine should stop when idle too.
+    let watcher = app.clone();
+    let spawned = thread::Builder::new()
+        .name("read-aloud-idle".into())
+        .spawn(move || watch_idle(&watcher));
+    if let Err(e) = spawned {
+        warn!("[read-aloud] could not watch the engine's idle time: {e}");
+    }
+    if !voice_wanted(app) {
+        info!("[read-aloud] no shortcut: the voice is neither downloaded nor loaded");
         return;
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        let started = Instant::now();
         if !assets_ready(&app) && !download(&app).await {
             return;
         }
-        preload(&app).await;
+        while !preload_may_start(stt_loaded(&app), started.elapsed()) {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        if voice_wanted(&app) {
+            preload(&app).await;
+        }
     });
+}
+
+/// Whether speech-to-text has a model loaded.
+fn stt_loaded(app: &AppHandle) -> bool {
+    app.try_state::<Arc<crate::managers::transcription::TranscriptionManager>>()
+        .is_some_and(|tm| tm.is_model_loaded())
+}
+
+/// How often the idle engine is checked.
+const IDLE_CHECK: Duration = Duration::from_secs(10);
+
+/// Stops the engine after `model_unload_timeout` idle (see
+/// [`TtsState::unload_if_idle`]); runs for the app's life.
+fn watch_idle(app: &AppHandle) {
+    loop {
+        thread::sleep(IDLE_CHECK);
+        let Some(state) = state(app) else { return };
+        let timeout = crate::settings::get_settings(app)
+            .model_unload_timeout
+            .to_seconds();
+        state.unload_if_idle(timeout);
+    }
 }
 
 /// A tap found no voice: start a download if none is running and the last
@@ -607,8 +796,8 @@ async fn preload(app: &AppHandle) {
     let app = app.clone();
     let loaded = tauri::async_runtime::spawn_blocking(move || {
         let state = state(&app)?;
-        match state.engine(&app) {
-            Ok(engine) => report_cpu_fallback(&app, &engine),
+        match state.engine(&app, true) {
+            Ok(engine) => report_cpu(&app, &state, &engine),
             Err(e) => warn!("[read-aloud] the engine did not preload: {e}"),
         }
         Some(())
@@ -623,6 +812,69 @@ async fn preload(app: &AppHandle) {
 mod tests {
     use super::*;
     use crate::notices::NoticeLevel;
+
+    #[test]
+    fn the_voice_is_wanted_only_on_windows_with_a_shortcut() {
+        assert!(wants_voice(true, "alt+super"));
+        assert!(!wants_voice(true, ""));
+        assert!(!wants_voice(true, "  "));
+        assert!(!wants_voice(false, "alt+super"));
+    }
+
+    #[test]
+    fn the_preload_waits_for_speech_to_text_or_half_a_minute() {
+        let second = Duration::from_secs(1);
+        assert!(!preload_may_start(false, second));
+        assert!(!preload_may_start(false, second * 29));
+        assert!(preload_may_start(false, second * 30));
+        assert!(preload_may_start(true, second));
+    }
+
+    #[test]
+    fn the_cpu_is_reported_once_and_only_where_a_gpu_could_do_better() {
+        // Started on the CPU next to a discrete GPU (DLLs missing, adapter
+        // refused, session failed).
+        assert!(cpu_notice_due(true, false, true, false));
+        // Moved off a GPU that crashed twice.
+        assert!(cpu_notice_due(true, true, false, false));
+        // No discrete GPU: the CPU is all there is.
+        assert!(!cpu_notice_due(true, false, false, false));
+        // On the GPU, or already said this session.
+        assert!(!cpu_notice_due(false, false, true, false));
+        assert!(!cpu_notice_due(true, true, true, true));
+    }
+
+    #[test]
+    fn a_discrete_gpu_anywhere_in_the_list_counts() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        let adapter = |name: &str, vendor_id, dedicated_vram, software| Adapter {
+            name: name.into(),
+            vendor_id,
+            dedicated_vram,
+            software,
+        };
+        let intel_igpu = adapter("Intel UHD", 0x8086, 128 << 20, false);
+        let rtx = adapter("NVIDIA RTX 5070", 0x10DE, 8 * GIB, false);
+        let basic = adapter("Microsoft Basic Render Driver", 0x1414, 0, true);
+        assert!(has_discrete_gpu(&[intel_igpu.clone(), rtx.clone()]));
+        assert!(has_discrete_gpu(&[rtx]));
+        assert!(!has_discrete_gpu(&[intel_igpu, basic.clone()]));
+        assert!(!has_discrete_gpu(&[basic]));
+        assert!(!has_discrete_gpu(&[]));
+    }
+
+    #[test]
+    fn the_idle_engine_stops_like_the_cleanup_server() {
+        let second = Duration::from_secs(1);
+        // "Immediately" still waits a minute.
+        assert!(!should_unload(second * 59, false, Some(0)));
+        assert!(should_unload(second * 60, false, Some(0)));
+        assert!(!should_unload(second * 299, false, Some(300)));
+        assert!(should_unload(second * 300, false, Some(300)));
+        // "Never", and never while a read uses it.
+        assert!(!should_unload(second * 86_400, false, None));
+        assert!(!should_unload(second * 86_400, true, Some(60)));
+    }
 
     #[test]
     fn a_tap_overtaken_by_a_dictation_leaves_the_overlay_alone() {

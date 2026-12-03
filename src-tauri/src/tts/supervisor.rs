@@ -102,10 +102,12 @@ impl fmt::Display for Failure {
 }
 
 /// What the loaded worker reported.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Loaded {
     pub on_gpu: bool,
     pub graph_rewritten: bool,
+    /// Why it runs on the CPU although the GPU was wanted.
+    pub cpu_reason: Option<String>,
 }
 
 /// Builds the command that starts a worker.
@@ -123,6 +125,9 @@ pub struct Supervisor {
     launch: Launch,
     /// Set once the app exits ([`EXITING`]; tests use their own).
     exiting: &'static AtomicBool,
+    /// The next worker loads at below-normal priority, then runs at normal
+    /// priority ([`Self::load_in_background`]).
+    background_load: bool,
 }
 
 impl Supervisor {
@@ -137,12 +142,19 @@ impl Supervisor {
             cancel_grace: CANCEL_GRACE,
             launch: Box::new(worker_command),
             exiting: &EXITING,
+            background_load: false,
         }
+    }
+
+    /// Loads the next worker at below-normal priority (a preload nobody is
+    /// waiting for); it runs at normal priority once loaded.
+    pub fn load_in_background(&mut self) {
+        self.background_load = true;
     }
 
     /// What the current worker loaded, if there is one.
     pub fn loaded(&self) -> Option<Loaded> {
-        self.worker.as_ref().map(|w| w.loaded)
+        self.worker.as_ref().map(|w| w.loaded.clone())
     }
 
     /// Whether new workers run on the CPU after [`GPU_CRASH_LIMIT`] GPU
@@ -169,7 +181,7 @@ impl Supervisor {
             return Err(TtsError::ShuttingDown);
         }
         if let Some(worker) = &self.worker {
-            return Ok(worker.loaded);
+            return Ok(worker.loaded.clone());
         }
         let wait = respawn_delay(self.last_spawn, Instant::now());
         if !wait.is_zero() {
@@ -181,6 +193,10 @@ impl Supervisor {
         let mut worker = (self.launch)()
             .and_then(Worker::spawn_command)
             .map_err(|e| TtsError::Load(format!("could not start the speech worker: {e}")))?;
+        let background = std::mem::take(&mut self.background_load);
+        if background {
+            worker.set_background(true);
+        }
         let request = Request::Load {
             files: self.files.clone(),
             prefer_gpu,
@@ -191,19 +207,24 @@ impl Supervisor {
                 Response::Loaded {
                     on_gpu,
                     graph_rewritten,
+                    cpu_reason,
                 },
                 _,
             )) => {
                 worker.loaded = Loaded {
                     on_gpu,
                     graph_rewritten,
+                    cpu_reason,
                 };
+                if background {
+                    worker.set_background(false);
+                }
                 info!(
                     "Read-aloud worker (pid {}) ready on the {}",
                     worker.pid,
                     if on_gpu { "GPU" } else { "CPU" }
                 );
-                let loaded = worker.loaded;
+                let loaded = worker.loaded.clone();
                 self.worker = Some(worker);
                 Ok(loaded)
             }
@@ -362,6 +383,31 @@ struct Worker {
 }
 
 impl Worker {
+    /// Runs the worker at below-normal priority (a background load) or at
+    /// normal priority again.
+    fn set_background(&self, on: bool) {
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            use windows::Win32::Foundation::HANDLE;
+            use windows::Win32::System::Threading::{
+                SetPriorityClass, BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
+            };
+            let class = if on {
+                BELOW_NORMAL_PRIORITY_CLASS
+            } else {
+                NORMAL_PRIORITY_CLASS
+            };
+            let child = lock(&self.child);
+            // SAFETY: the child's handle is open while `child` is borrowed.
+            if let Err(e) = unsafe { SetPriorityClass(HANDLE(child.as_raw_handle()), class) } {
+                warn!("Could not set the read-aloud worker's priority: {e}");
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = on;
+    }
+
     /// Starts `command` as a worker ([`worker_command`], or a stand-in in
     /// tests).
     fn spawn_command(mut command: Command) -> io::Result<Self> {
@@ -398,10 +444,7 @@ impl Worker {
             replies,
             stderr_done,
             stderr_tail: Arc::clone(&stderr_tail),
-            loaded: Loaded {
-                on_gpu: false,
-                graph_rewritten: false,
-            },
+            loaded: Loaded::default(),
             #[cfg(windows)]
             _job: job,
         };
@@ -682,6 +725,26 @@ mod tests {
     /// Reads the request and never answers, like a worker stuck on the GPU.
     #[cfg(windows)]
     const SILENT: &str = "ping -n 30 127.0.0.1 >NUL";
+
+    #[cfg(windows)]
+    #[test]
+    fn a_background_worker_runs_below_normal_priority() {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::System::Threading::{
+            GetPriorityClass, BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
+        };
+        let worker = stand_in(SILENT, false);
+        let class = || {
+            let child = lock(&worker.child);
+            // SAFETY: the child's handle is open while `child` is borrowed.
+            unsafe { GetPriorityClass(HANDLE(child.as_raw_handle())) }
+        };
+        worker.set_background(true);
+        assert_eq!(class(), BELOW_NORMAL_PRIORITY_CLASS.0);
+        worker.set_background(false);
+        assert_eq!(class(), NORMAL_PRIORITY_CLASS.0);
+    }
 
     #[test]
     fn a_cancel_never_counts_against_the_gpu() {

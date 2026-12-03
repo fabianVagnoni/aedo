@@ -35,6 +35,10 @@ pub enum Response {
     Loaded {
         on_gpu: bool,
         graph_rewritten: bool,
+        /// Why it runs on the CPU although the GPU was preferred (the
+        /// DLLs, the adapter or the session); `None` on the GPU.
+        #[serde(default)]
+        cpu_reason: Option<String>,
     },
     /// Mono samples at 24 kHz follow in the frame's PCM section.
     Audio,
@@ -109,6 +113,19 @@ mod tests {
             read_message(&mut frame.as_slice()).unwrap().unwrap();
         assert_eq!(got, Response::Audio);
         assert_eq!(pcm, samples, "bit-exact");
+    }
+
+    #[test]
+    fn a_loaded_reply_says_why_it_is_on_the_cpu() {
+        let reply = Response::Loaded {
+            on_gpu: false,
+            graph_rewritten: true,
+            cpu_reason: Some("dxil.dll missing beside onnxruntime.dll".into()),
+        };
+        let mut frame = Vec::new();
+        write_message(&mut frame, &reply, None).unwrap();
+        let (got, _): (Response, Vec<f32>) = read_message(&mut frame.as_slice()).unwrap().unwrap();
+        assert_eq!(got, reply);
     }
 
     #[test]

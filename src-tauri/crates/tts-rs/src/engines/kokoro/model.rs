@@ -121,6 +121,7 @@ pub(crate) fn environment(runtime: &Path) -> Result<&'static Environment, Kokoro
 pub struct KokoroModel {
     session: Session,
     device: Device,
+    cpu_reason: Option<String>,
     graph_rewritten: bool,
     voice_store: VoiceStore,
     vocab: HashMap<char, i64>,
@@ -140,35 +141,40 @@ impl KokoroModel {
             }
         };
 
+        // The GPU session, or why there is none (when the GPU was wanted).
         let gpu = if options.prefer_gpu {
             match gpu::webgpu_adapter(&files.runtime) {
                 Ok(adapter) => match build_session(env, &graph, Device::Gpu, options.cpu_threads) {
                     Ok(session) => {
                         log::info!("Kokoro uses WebGPU on {}", adapter.name);
-                        Some(session)
+                        Ok(session)
                     }
                     Err(e) => {
                         log::warn!("Kokoro on the GPU failed ({e}); using the CPU");
-                        None
+                        Err(Some(format!(
+                            "the GPU session failed on {}: {e}",
+                            adapter.name
+                        )))
                     }
                 },
                 Err(refusal @ gpu::Refusal::MissingDlls(_)) => {
                     log::error!("Kokoro cannot use the GPU: {refusal}; using the CPU");
-                    None
+                    Err(Some(refusal.to_string()))
                 }
                 Err(refusal) => {
                     log::warn!("Kokoro does not use the GPU: {refusal}; using the CPU");
-                    None
+                    Err(Some(refusal.to_string()))
                 }
             }
         } else {
-            None
+            Err(None)
         };
-        let (session, device) = match gpu {
-            Some(session) => (session, Device::Gpu),
-            None => (
+        let (session, device, cpu_reason) = match gpu {
+            Ok(session) => (session, Device::Gpu, None),
+            Err(reason) => (
                 build_session(env, &graph, Device::Cpu, options.cpu_threads)?,
                 Device::Cpu,
+                reason,
             ),
         };
         log::info!("Kokoro runs on {device:?}");
@@ -176,6 +182,7 @@ impl KokoroModel {
         Ok(Self {
             session,
             device,
+            cpu_reason,
             graph_rewritten,
             voice_store: VoiceStore::load(&files.voices)?,
             vocab: super::vocab::hardcoded_vocab(),
@@ -184,6 +191,13 @@ impl KokoroModel {
 
     pub fn device(&self) -> Device {
         self.device
+    }
+
+    /// Why the model runs on the CPU although the GPU was preferred: the
+    /// shader compiler DLLs are missing, the adapter was refused, or the
+    /// GPU session failed. `None` on the GPU, or when the CPU was asked for.
+    pub fn cpu_reason(&self) -> Option<&str> {
+        self.cpu_reason.as_deref()
     }
 
     /// Whether the session runs the rewritten graph (`STFT` as `Conv`); if

@@ -66,6 +66,8 @@ pub struct TtsEngine {
     on_gpu: AtomicBool,
     graph_rewritten: AtomicBool,
     cpu_fallback: CpuFallback,
+    /// Why the first worker ran on the CPU although the GPU was wanted.
+    cpu_reason: Option<String>,
 }
 
 /// Whether the worker was moved to the CPU after crashing on the GPU, for
@@ -97,17 +99,23 @@ const _: () = {
 };
 
 impl TtsEngine {
-    /// Loads the engine from the verified assets in the app data directory.
-    /// Fails with [`TtsError::Missing`] if any is not downloaded yet
-    /// (`assets::ensure` each of [`super::ASSETS`] first).
-    pub fn load(app: &AppHandle) -> Result<Self, TtsError> {
+    /// Loads the engine from the verified assets in the app data directory,
+    /// on the GPU if `prefer_gpu` and one is usable, and at below-normal
+    /// priority if `background` (a preload nobody waits for). Fails with
+    /// [`TtsError::Missing`] if any is not downloaded yet (`assets::ensure`
+    /// each of [`super::ASSETS`] first).
+    pub fn load(app: &AppHandle, prefer_gpu: bool, background: bool) -> Result<Self, TtsError> {
         for asset in &ASSETS {
             if !matches!(assets::state(app, asset), AssetState::Ready(_)) {
                 return Err(TtsError::Missing(asset.id));
             }
         }
         let base = crate::portable::app_data_dir(app).map_err(|e| TtsError::Load(e.to_string()))?;
-        Self::load_from(&base)
+        let options = LoadOptions {
+            prefer_gpu,
+            ..LoadOptions::default()
+        };
+        Self::load_with_priority(&base, &options, background)
     }
 
     /// Loads the engine from asset files laid out under `base` as the app
@@ -120,8 +128,20 @@ impl TtsEngine {
     /// Starts the worker and waits until it is warm. A worker that crashes
     /// while loading is replaced, on the CPU after the second GPU crash.
     pub fn load_with(base: &Path, options: &LoadOptions) -> Result<Self, TtsError> {
+        Self::load_with_priority(base, options, false)
+    }
+
+    /// [`Self::load_with`], at below-normal priority if `background`.
+    pub fn load_with_priority(
+        base: &Path,
+        options: &LoadOptions,
+        background: bool,
+    ) -> Result<Self, TtsError> {
         let files = kokoro_files(base)?;
         let mut supervisor = Supervisor::new(files.into(), options.clone());
+        if background {
+            supervisor.load_in_background();
+        }
         let mut crashes = 0;
         let loaded = loop {
             match supervisor.ensure_worker() {
@@ -137,6 +157,7 @@ impl TtsEngine {
             on_gpu: AtomicBool::new(loaded.on_gpu),
             graph_rewritten: AtomicBool::new(loaded.graph_rewritten),
             cpu_fallback,
+            cpu_reason: loaded.cpu_reason,
         })
     }
 
@@ -156,6 +177,19 @@ impl TtsEngine {
     /// GPU was usable from the start.
     pub fn take_cpu_fallback(&self) -> bool {
         self.cpu_fallback.take()
+    }
+
+    /// Whether the GPU is off for this engine after crashing on it, so a
+    /// reload can start on the CPU straight away.
+    pub fn gpu_disabled(&self) -> bool {
+        self.cpu_fallback.happened.load(Ordering::Relaxed)
+    }
+
+    /// Why the engine started on the CPU although the GPU was wanted: the
+    /// shader compiler DLLs are missing, the adapter was refused, or the
+    /// GPU session failed. `None` on the GPU.
+    pub fn cpu_reason(&self) -> Option<&str> {
+        self.cpu_reason.as_deref()
     }
 
     /// Whether the graph's `STFT` was rewritten as a `Conv`; `false` means

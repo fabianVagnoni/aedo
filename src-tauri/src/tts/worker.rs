@@ -55,6 +55,7 @@ pub fn run() -> i32 {
                         let response = Response::Loaded {
                             on_gpu: loaded.device() == Device::Gpu,
                             graph_rewritten: loaded.graph_rewritten(),
+                            cpu_reason: loaded.cpu_reason().map(str::to_owned),
                         };
                         engine = Some(loaded);
                         (response, None)

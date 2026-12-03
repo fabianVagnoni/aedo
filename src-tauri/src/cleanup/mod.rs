@@ -437,7 +437,7 @@ pub fn stop_on_exit(app: &AppHandle) {
 /// Whether the idle stop should take the server down: never while a request
 /// is in flight, never for a `model_unload_timeout` of `None` ("never"), and
 /// otherwise after that many seconds, but no sooner than [`MIN_IDLE`].
-fn should_stop(idle: Duration, in_flight: usize, timeout_secs: Option<u64>) -> bool {
+pub(crate) fn should_stop(idle: Duration, in_flight: usize, timeout_secs: Option<u64>) -> bool {
     in_flight == 0
         && timeout_secs.is_some_and(|secs| idle >= Duration::from_secs(secs).max(MIN_IDLE))
 }
