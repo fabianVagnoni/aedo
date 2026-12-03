@@ -142,6 +142,23 @@ assert.deepEqual(stepProgress(visibleSteps(false, true), "permissions"), {
   count: 4,
 });
 
+/* ---------- onboarding's close button ---------- */
+
+// Its tip says where the app goes: the tray by the clock, the menu bar, the
+// system tray, or with no tray icon, the taskbar (minimized).
+const { closeHintKey } = await import("./closeHint");
+assert.equal(closeHintKey("windows", true), "onboarding.shell.closeHint");
+assert.equal(closeHintKey("macos", true), "onboarding.shell.closeHintMac");
+assert.equal(closeHintKey("linux", true), "onboarding.shell.closeHintLinux");
+for (const os of ["windows", "macos", "linux"] as const)
+  assert.equal(closeHintKey(os, false), "onboarding.shell.closeHintNoTray");
+for (const tray of [true, false])
+  assert.ok(
+    en.onboarding.shell[
+      closeHintKey("windows", tray).split(".")[2] as "closeHint"
+    ],
+  );
+
 /* ---------- language names ---------- */
 
 // Each language by its own name, as the chips show them, in whatever UI

@@ -1110,6 +1110,13 @@ async hidePanel() : Promise<void> {
  */
 async dismissWindow() : Promise<void> {
     await TAURI_INVOKE("dismiss_window");
+},
+/**
+ * Whether there is a tray icon to open the window from, so onboarding's
+ * close button can say where the app goes.
+ */
+async hasTrayIcon() : Promise<boolean> {
+    return await TAURI_INVOKE("has_tray_icon");
 }
 }
 

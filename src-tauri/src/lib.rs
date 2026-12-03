@@ -841,6 +841,7 @@ pub fn run(cli_args: CliArgs) {
             selection::set_own_selection,
             panel::hide_panel,
             panel::dismiss_window,
+            panel::has_tray_icon,
         ])
         .events(collect_events![
             managers::history::HistoryUpdatePayload,

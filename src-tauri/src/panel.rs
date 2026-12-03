@@ -179,6 +179,24 @@ pub fn blur(mode: WindowMode, since_shown: Option<Duration>) -> Blur {
     Blur::CheckAfter(rest.max(BLUR_SETTLE))
 }
 
+/// The window when a blur's wait is over.
+#[derive(Clone, Copy, Debug)]
+pub struct BlurCheck {
+    pub visible: bool,
+    pub focused: bool,
+    /// A window of ours (a file picker, say) is in front.
+    pub ours_in_front: bool,
+}
+
+/// Whether a blur's check hides the panel once its wait is over: only if the
+/// panel is still the show the blur came from (`shown_then`, the show time
+/// when it arrived, is still `shown_now`), and still visible, not focused,
+/// with no window of ours in front. A check from an earlier show (the panel
+/// was hidden and shown again during the wait) leaves the new show alone.
+pub fn blur_hides(shown_then: Option<Instant>, shown_now: Option<Instant>, w: BlurCheck) -> bool {
+    shown_then == shown_now && w.visible && !w.focused && !w.ours_in_front
+}
+
 /// Whether Esc hides the window: only a panel, and not while Esc is
 /// cancelling a dictation or a read (`busy`).
 pub fn esc_hides(mode: WindowMode, busy: bool) -> bool {
@@ -409,7 +427,8 @@ pub fn on_tray_click(app: &AppHandle, rect: &tauri::Rect, show: fn(&AppHandle)) 
 /// The panel lost focus: once focus has settled, hide it unless it came
 /// back or went to another window of ours (a file dialog it opened).
 pub fn on_blur(app: &AppHandle) {
-    let since_shown = timing().shown.map(|i| i.elapsed());
+    let shown_then = timing().shown;
+    let since_shown = shown_then.map(|i| i.elapsed());
     let Blur::CheckAfter(wait) = blur(mode(app), since_shown) else {
         return;
     };
@@ -421,9 +440,13 @@ pub fn on_blur(app: &AppHandle) {
             let Some(window) = main_window(&handle) else {
                 return;
             };
-            let visible = window.is_visible().unwrap_or(false);
-            let focused = window.is_focused().unwrap_or(false);
-            if visible && !focused && !foreground_is_ours() {
+            let now = BlurCheck {
+                visible: window.is_visible().unwrap_or(false),
+                focused: window.is_focused().unwrap_or(false),
+                ours_in_front: foreground_is_ours(),
+            };
+            let shown_now = timing().shown;
+            if blur_hides(shown_then, shown_now, now) {
                 timing().blur_hid = Some(Instant::now());
                 hide(&handle);
             }
@@ -464,6 +487,14 @@ pub fn hide_panel(app: AppHandle) {
     if esc_hides(mode(&app), busy) {
         hide(&app);
     }
+}
+
+/// Whether there is a tray icon to open the window from, so onboarding's
+/// close button can say where the app goes.
+#[tauri::command]
+#[specta::specta]
+pub fn has_tray_icon(app: AppHandle) -> bool {
+    tray_available(&app)
 }
 
 /// The window's own close button (it has no frame): hides it to the tray,
@@ -642,6 +673,37 @@ mod tests {
     fn a_normal_window_stays_when_it_loses_focus() {
         assert_eq!(blur(WindowMode::Window, ms(5_000)), Blur::Stay);
         assert_eq!(blur(WindowMode::Window, ms(100)), Blur::Stay);
+    }
+
+    #[test]
+    fn a_blur_check_hides_only_the_show_it_was_for() {
+        let then = Instant::now();
+        let later = then + Duration::from_millis(300);
+        let away = BlurCheck {
+            visible: true,
+            focused: false,
+            ours_in_front: false,
+        };
+        assert!(blur_hides(Some(then), Some(then), away));
+        // Shown again while the check waited: that show is left alone.
+        assert!(!blur_hides(Some(then), Some(later), away));
+        // Hidden, refocused, or one of our own dialogs in front: it stays.
+        for stays in [
+            BlurCheck {
+                visible: false,
+                ..away
+            },
+            BlurCheck {
+                focused: true,
+                ..away
+            },
+            BlurCheck {
+                ours_in_front: true,
+                ..away
+            },
+        ] {
+            assert!(!blur_hides(Some(then), Some(then), stays));
+        }
     }
 
     #[test]

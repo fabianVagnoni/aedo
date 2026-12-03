@@ -113,6 +113,9 @@
       "continue": "Продовжити",
       "close": "Close",
       "closeHint": "Local Voice keeps running in the tray, by the clock.",
+      "closeHintMac": "Local Voice keeps running in the menu bar.",
+      "closeHintLinux": "Local Voice keeps running in the system tray.",
+      "closeHintNoTray": "Minimizes the window. Local Voice keeps running.",
       "progress": "Крок {{step}} з {{count}}"
     },
     "welcome": {

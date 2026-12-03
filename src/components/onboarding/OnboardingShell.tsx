@@ -1,8 +1,10 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { commands } from "@/bindings";
 import { Tooltip } from "../ui/Tooltip";
+import { useOsType } from "@/hooks/useOsType";
+import { closeHintKey } from "./closeHint";
 
 interface OnboardingShellProps {
   /** Where this screen is in the flow; no dashes on a standalone screen. */
@@ -194,12 +196,17 @@ export const ScreenSub: React.FC<{
 /**
  * Local Voice: the window has no frame, so this is its close button. It
  * hides the window to the tray (minimizes it without one); the tip says
- * where the app went.
+ * where the app went, as this system names it.
  */
 const CloseButton: React.FC = () => {
   const { t } = useTranslation();
+  const os = useOsType();
+  const [tray, setTray] = useState(true);
+  useEffect(() => {
+    commands.hasTrayIcon().then(setTray).catch(console.error);
+  }, []);
   return (
-    <Tooltip text={t("onboarding.shell.closeHint")} placement="below">
+    <Tooltip text={t(closeHintKey(os, tray))} placement="below">
       <button
         type="button"
         onClick={() => commands.dismissWindow().catch(console.error)}

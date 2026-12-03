@@ -113,6 +113,9 @@
       "continue": "Continuar",
       "close": "Cerrar",
       "closeHint": "Local Voice sigue funcionando en la bandeja, junto al reloj.",
+      "closeHintMac": "Local Voice sigue funcionando en la barra de menús.",
+      "closeHintLinux": "Local Voice sigue funcionando en la bandeja del sistema.",
+      "closeHintNoTray": "Minimiza la ventana. Local Voice sigue funcionando.",
       "progress": "Paso {{step}} de {{count}}"
     },
     "welcome": {
