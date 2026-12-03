@@ -31,6 +31,13 @@ pub const RESPAWN_INTERVAL: Duration = Duration::from_secs(2);
 /// Loading reads and rewrites the 326 MB graph, compiles the GPU shaders
 /// and warms up two voices: about 3 s here. A slow disk is slow, not hung.
 const LOAD_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long a cancelled synthesis may run on before its worker is killed.
+/// A chunk on the GPU takes at most about 1.6 s (40 words), so a stop
+/// almost never kills the worker; killing it would make the next read pay
+/// about 2.7 s to load a new one.
+pub const CANCEL_GRACE: Duration = Duration::from_secs(2);
+/// How often a call waiting for its reply checks for a cancel.
+const CANCEL_POLL: Duration = Duration::from_millis(50);
 /// How long a worker gets to exit after its stdin closes before it's killed.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 /// Worker stderr lines kept for crash reports.
@@ -50,10 +57,10 @@ pub fn respawn_delay(last_spawn: Option<Instant>, now: Instant) -> Duration {
     })
 }
 
-/// How long a synthesis may take before its worker counts as hung: far
-/// more than the CPU fallback needs (about 20 ms per character).
+/// How long a synthesis may take before its worker counts as hung: more
+/// than twice what the CPU fallback needs (about 20 ms per character).
 fn synthesis_deadline(text: &str) -> Duration {
-    Duration::from_secs(20) + Duration::from_millis(100) * text.chars().count() as u32
+    Duration::from_secs(5) + Duration::from_millis(50) * text.chars().count() as u32
 }
 
 /// When the worker crashed on the GPU.
@@ -78,6 +85,9 @@ enum Failure {
     Died(String),
     /// It did not answer in time and was killed.
     Hung(Duration),
+    /// Its call was cancelled and it did not finish within the grace
+    /// period, so it was killed. Not the GPU's fault.
+    Cancelled,
 }
 
 impl fmt::Display for Failure {
@@ -85,6 +95,7 @@ impl fmt::Display for Failure {
         match self {
             Self::Died(why) => write!(f, "the worker died ({why})"),
             Self::Hung(after) => write!(f, "the worker did not answer within {after:?}"),
+            Self::Cancelled => write!(f, "the call was cancelled"),
         }
     }
 }
@@ -104,6 +115,7 @@ pub struct Supervisor {
     gpu_disabled: bool,
     gpu_crashes: GpuCrashes,
     last_spawn: Option<Instant>,
+    cancel_grace: Duration,
 }
 
 impl Supervisor {
@@ -115,6 +127,7 @@ impl Supervisor {
             gpu_disabled: false,
             gpu_crashes: GpuCrashes::default(),
             last_spawn: None,
+            cancel_grace: CANCEL_GRACE,
         }
     }
 
@@ -125,6 +138,12 @@ impl Supervisor {
 
     pub fn worker_pid(&self) -> Option<u32> {
         self.worker.as_ref().map(|w| w.pid)
+    }
+
+    /// Whether the current worker has exited (and is not yet replaced).
+    #[cfg(test)]
+    pub fn worker_exited(&self) -> bool {
+        self.worker.as_ref().is_some_and(|w| w.exited().is_some())
     }
 
     /// Starts and loads a worker unless one is running.
@@ -146,7 +165,7 @@ impl Supervisor {
             prefer_gpu,
             cpu_threads: self.options.cpu_threads,
         };
-        match worker.call(&request, LOAD_TIMEOUT) {
+        match worker.call(&request, LOAD_TIMEOUT, &|| false, Duration::ZERO) {
             Ok((
                 Response::Loaded {
                     on_gpu,
@@ -179,30 +198,69 @@ impl Supervisor {
         }
     }
 
+    /// Synthesizes `text`. `cancelled` is polled while the worker works:
+    /// once it returns `true` the call ends with [`TtsError::Cancelled`],
+    /// when the worker answers (its audio is dropped) or, if that takes
+    /// longer than [`CANCEL_GRACE`], by killing the worker.
     pub fn synthesize(
         &mut self,
         text: &str,
         voice: &str,
         speed: f32,
+        cancelled: &dyn Fn() -> bool,
     ) -> Result<Vec<f32>, TtsError> {
+        self.reap_idle_death();
         self.ensure_worker()?;
+        if cancelled() {
+            return Err(TtsError::Cancelled);
+        }
+        let grace = self.cancel_grace;
         let worker = self.worker.as_mut().expect("ensured");
         let request = Request::Synthesize {
             text: text.to_owned(),
             voice: voice.to_owned(),
             speed,
         };
-        match worker.call(&request, synthesis_deadline(text)) {
+        match worker.call(&request, synthesis_deadline(text), cancelled, grace) {
+            // Finished within the grace: drop the audio, keep the worker.
+            Ok(_) if cancelled() => Err(TtsError::Cancelled),
             Ok((Response::Audio, samples)) => Ok(samples),
             Ok((Response::Error(e), _)) => Err(TtsError::Synthesis(e)),
             Ok((other, _)) => Err(TtsError::Synthesis(format!("unexpected reply {other:?}"))),
             Err(failure) => {
                 let on_gpu = worker.loaded.on_gpu;
                 self.worker = None;
-                self.worker_lost(on_gpu, "synthesizing");
-                Err(TtsError::WorkerCrashed(failure.to_string()))
+                Err(self.lose_worker(failure, on_gpu, "synthesizing"))
             }
         }
+    }
+
+    /// Drops a worker that exited since its last call (a driver reset, say),
+    /// so the call starts a new one instead of failing. It counts as a
+    /// crash like any other.
+    fn reap_idle_death(&mut self) {
+        let Some(worker) = &self.worker else { return };
+        let Some(status) = worker.exited() else {
+            return;
+        };
+        error!(
+            "Read-aloud worker (pid {}) died while idle: {status}. Its last output:\n{}",
+            worker.pid,
+            worker.tail().join("\n")
+        );
+        let on_gpu = worker.loaded.on_gpu;
+        self.worker = None;
+        self.worker_lost(on_gpu, "idle");
+    }
+
+    /// Accounts for a worker that is gone and gives the call's error. A
+    /// worker killed for a cancel is no crash.
+    fn lose_worker(&mut self, failure: Failure, on_gpu: bool, during: &str) -> TtsError {
+        if let Failure::Cancelled = failure {
+            return TtsError::Cancelled;
+        }
+        self.worker_lost(on_gpu, during);
+        TtsError::WorkerCrashed(failure.to_string())
     }
 
     /// Counts a lost worker against the GPU if it was using it.
@@ -262,7 +320,13 @@ impl Worker {
         let mut command = Command::new(worker_exe()?);
         command
             .arg(WORKER_FLAG)
-            .env(LOG_LEVEL_ENV, log::max_level().as_str())
+            .env(LOG_LEVEL_ENV, log::max_level().as_str());
+        Self::spawn_command(command)
+    }
+
+    /// Starts `command` as a worker (the tests start stand-ins this way).
+    fn spawn_command(mut command: Command) -> io::Result<Self> {
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -342,12 +406,17 @@ impl Worker {
         Ok(worker)
     }
 
-    /// Sends one request and waits up to `deadline` for its reply. Hitting
-    /// the deadline kills the worker; after any failure the handle is dead.
+    /// Sends one request and waits up to `deadline` for its reply, or for
+    /// `grace` once `cancelled` returns `true` (checked every
+    /// [`CANCEL_POLL`]). Running out of either kills the worker; after any
+    /// failure the handle is dead. A reply is returned even if the call was
+    /// cancelled meanwhile.
     fn call(
         &mut self,
         request: &Request,
         deadline: Duration,
+        cancelled: &dyn Fn() -> bool,
+        grace: Duration,
     ) -> Result<(Response, Vec<f32>), Failure> {
         let sent = match self.stdin.as_mut() {
             Some(stdin) => write_message(stdin, request, None).is_ok(),
@@ -356,18 +425,40 @@ impl Worker {
         if !sent {
             return Err(self.died());
         }
-        match self.replies.recv_timeout(deadline) {
-            Ok(reply) => Ok(reply),
-            Err(mpsc::RecvTimeoutError::Timeout) => {
+        let hung_at = Instant::now() + deadline;
+        let mut cancel_kill_at: Option<Instant> = None;
+        loop {
+            let now = Instant::now();
+            if cancel_kill_at.is_none() && cancelled() {
+                cancel_kill_at = Some(now + grace);
+            }
+            let kill_at = cancel_kill_at.map_or(hung_at, |at| at.min(hung_at));
+            if now >= kill_at {
                 let _ = lock(&self.child).kill();
+                if cancel_kill_at.is_some_and(|at| at < hung_at) {
+                    info!(
+                        "Read-aloud worker (pid {}) was still busy {grace:?} after a cancel; killed it",
+                        self.pid
+                    );
+                    return Err(Failure::Cancelled);
+                }
                 error!(
                     "Read-aloud worker (pid {}) did not answer within {deadline:?}; killed it. Its last output:\n{}",
                     self.pid,
                     self.tail().join("\n")
                 );
-                Err(Failure::Hung(deadline))
+                return Err(Failure::Hung(deadline));
             }
-            Err(mpsc::RecvTimeoutError::Disconnected) => Err(self.died()),
+            let wait = if cancel_kill_at.is_some() {
+                kill_at - now
+            } else {
+                (kill_at - now).min(CANCEL_POLL)
+            };
+            match self.replies.recv_timeout(wait) {
+                Ok(reply) => return Ok(reply),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(self.died()),
+            }
         }
     }
 
@@ -391,6 +482,20 @@ impl Worker {
             tail.join("\n")
         );
         Failure::Died(status)
+    }
+
+    /// How the worker exited, if it has.
+    fn exited(&self) -> Option<String> {
+        match lock(&self.child).try_wait() {
+            Ok(status) => status.map(|s| s.to_string()),
+            Err(e) => {
+                warn!(
+                    "Could not check the read-aloud worker (pid {}): {e}",
+                    self.pid
+                );
+                None
+            }
+        }
     }
 
     fn tail(&self) -> Vec<String> {
@@ -497,10 +602,174 @@ mod tests {
 
     #[test]
     fn a_long_text_gets_a_longer_deadline() {
-        assert_eq!(synthesis_deadline(""), Duration::from_secs(20));
+        assert_eq!(synthesis_deadline(""), Duration::from_secs(5));
         assert_eq!(
             synthesis_deadline(&"a".repeat(100)),
-            Duration::from_secs(30)
+            Duration::from_secs(10)
         );
+    }
+
+    fn supervisor() -> Supervisor {
+        let none = PathBuf::new();
+        let files = Files {
+            runtime: none.clone(),
+            model: none.clone(),
+            voices: none.clone(),
+            espeak: none.clone(),
+            espeak_data_root: none,
+        };
+        Supervisor::new(files, LoadOptions::default())
+    }
+
+    /// A stand-in worker: `cmd /C <script>`, "loaded" on the GPU or not.
+    #[cfg(windows)]
+    fn stand_in(script: &str, on_gpu: bool) -> Worker {
+        let mut command = Command::new("cmd");
+        command.args(["/C", script]);
+        let mut worker = Worker::spawn_command(command).expect("start cmd");
+        worker.loaded.on_gpu = on_gpu;
+        worker
+    }
+
+    /// Reads the request and never answers, like a worker stuck on the GPU.
+    #[cfg(windows)]
+    const SILENT: &str = "ping -n 30 127.0.0.1 >NUL";
+
+    #[test]
+    fn a_cancel_never_counts_against_the_gpu() {
+        let mut supervisor = supervisor();
+        for _ in 0..GPU_CRASH_LIMIT {
+            let error = supervisor.lose_worker(Failure::Cancelled, true, "synthesizing");
+            assert!(matches!(error, TtsError::Cancelled), "{error:?}");
+        }
+        assert!(
+            !supervisor.gpu_disabled,
+            "two cancels moved read aloud to the CPU"
+        );
+
+        for _ in 0..GPU_CRASH_LIMIT {
+            let error = supervisor.lose_worker(Failure::Died("1".into()), true, "synthesizing");
+            assert!(matches!(error, TtsError::WorkerCrashed(_)), "{error:?}");
+        }
+        assert!(supervisor.gpu_disabled, "two real crashes keep the GPU");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_cancelled_call_kills_a_silent_worker_after_the_grace() {
+        let mut worker = stand_in(SILENT, true);
+        let request = Request::Synthesize {
+            text: "Hello.".into(),
+            voice: "af_heart".into(),
+            speed: 1.0,
+        };
+        let started = Instant::now();
+        let cancel_at = Duration::from_millis(100);
+        let grace = Duration::from_millis(300);
+        let result = worker.call(
+            &request,
+            Duration::from_secs(5),
+            &|| started.elapsed() >= cancel_at,
+            grace,
+        );
+        let took = started.elapsed();
+        assert!(matches!(result, Err(Failure::Cancelled)), "{result:?}");
+        assert!(
+            took >= cancel_at + grace && took < cancel_at + grace + Duration::from_millis(300),
+            "took {took:?}"
+        );
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while worker.exited().is_none() {
+            assert!(
+                Instant::now() < deadline,
+                "the cancelled worker was not killed"
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_silent_worker_is_hung_at_the_deadline() {
+        let mut worker = stand_in(SILENT, true);
+        let request = Request::Synthesize {
+            text: "Hello.".into(),
+            voice: "af_heart".into(),
+            speed: 1.0,
+        };
+        let started = Instant::now();
+        let result = worker.call(
+            &request,
+            Duration::from_millis(300),
+            &|| false,
+            Duration::from_millis(100),
+        );
+        assert!(matches!(result, Err(Failure::Hung(_))), "{result:?}");
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn cancelled_synthesis_keeps_the_gpu() {
+        let mut supervisor = supervisor();
+        supervisor.cancel_grace = Duration::from_millis(200);
+        for _ in 0..GPU_CRASH_LIMIT {
+            supervisor.worker = Some(stand_in(SILENT, true));
+            let started = Instant::now();
+            let result = supervisor.synthesize("Hello.", "af_heart", 1.0, &|| {
+                started.elapsed() >= Duration::from_millis(100)
+            });
+            assert!(matches!(result, Err(TtsError::Cancelled)), "{result:?}");
+            assert!(
+                started.elapsed() < Duration::from_secs(1),
+                "{:?}",
+                started.elapsed()
+            );
+            assert!(supervisor.worker.is_none(), "kept a killed worker");
+        }
+        assert!(!supervisor.gpu_disabled);
+        assert!(
+            supervisor.gpu_crashes.0.is_empty(),
+            "{:?}",
+            supervisor.gpu_crashes
+        );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_cancel_before_the_request_sends_nothing() {
+        let mut supervisor = supervisor();
+        supervisor.worker = Some(stand_in(SILENT, true));
+        let started = Instant::now();
+        let result = supervisor.synthesize("Hello.", "af_heart", 1.0, &|| true);
+        assert!(matches!(result, Err(TtsError::Cancelled)), "{result:?}");
+        assert!(started.elapsed() < Duration::from_millis(100));
+        assert!(supervisor.worker.is_some(), "an unused worker was dropped");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_worker_that_died_while_idle_counts_as_a_gpu_crash() {
+        let mut supervisor = supervisor();
+        let worker = stand_in("exit 3", true);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while worker.exited().is_none() {
+            assert!(Instant::now() < deadline, "cmd /C exit 3 did not exit");
+            thread::sleep(Duration::from_millis(20));
+        }
+        supervisor.worker = Some(worker);
+        supervisor.reap_idle_death();
+        assert!(supervisor.worker.is_none(), "kept a dead worker");
+        assert_eq!(supervisor.gpu_crashes.0.len(), 1);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_live_idle_worker_is_kept() {
+        let mut supervisor = supervisor();
+        supervisor.worker = Some(stand_in(SILENT, true));
+        supervisor.reap_idle_death();
+        assert!(supervisor.worker.is_some());
+        assert!(supervisor.gpu_crashes.0.is_empty());
     }
 }

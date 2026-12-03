@@ -6,7 +6,7 @@ use super::{espeak, ASSETS, ESPEAK, KOKORO_MODEL, KOKORO_VOICES, ONNX_RUNTIME};
 use crate::assets::{self, AssetState};
 use std::fmt;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use tauri::AppHandle;
 use tts_rs::engines::kokoro::{Device, KokoroFiles, LoadOptions};
@@ -25,6 +25,8 @@ pub enum TtsError {
     /// The worker process died or hung (a GPU driver fault, say). The next
     /// call starts a new one.
     WorkerCrashed(String),
+    /// [`TtsEngine::cancel`] ended the call. Not a failure.
+    Cancelled,
 }
 
 impl fmt::Display for TtsError {
@@ -35,6 +37,7 @@ impl fmt::Display for TtsError {
             Self::Busy(e) => write!(f, "could not load the speech engine yet: {e}"),
             Self::Synthesis(e) => write!(f, "could not synthesize speech: {e}"),
             Self::WorkerCrashed(e) => write!(f, "the speech engine stopped unexpectedly: {e}"),
+            Self::Cancelled => write!(f, "the speech was cancelled"),
         }
     }
 }
@@ -56,6 +59,9 @@ impl From<espeak::UnpackError> for TtsError {
 /// first request. Dropping the engine stops the worker.
 pub struct TtsEngine {
     supervisor: Mutex<Supervisor>,
+    /// Bumped by [`Self::cancel`]; a call started under an older value is
+    /// cancelled. Outside the mutex, which a running call holds.
+    cancels: AtomicU64,
     on_gpu: AtomicBool,
     graph_rewritten: AtomicBool,
 }
@@ -102,6 +108,7 @@ impl TtsEngine {
         };
         Ok(Self {
             supervisor: Mutex::new(supervisor),
+            cancels: AtomicU64::new(0),
             on_gpu: AtomicBool::new(loaded.on_gpu),
             graph_rewritten: AtomicBool::new(loaded.graph_rewritten),
         })
@@ -126,17 +133,30 @@ impl TtsEngine {
     /// Speaks `text` with `voice` (`af_heart`, `ef_dora`, ...) at `speed`
     /// (1.0 is normal). Returns mono samples at [`super::SAMPLE_RATE`].
     /// Blocks for the synthesis; one request runs at a time. If the worker
-    /// died, this returns [`TtsError::WorkerCrashed`] and the next call
-    /// starts a new one (and waits for it to load).
+    /// died while working, this returns [`TtsError::WorkerCrashed`] and the
+    /// next call starts a new one (and waits for it to load); one that died
+    /// while idle is replaced within the call. [`Self::cancel`] makes it
+    /// return [`TtsError::Cancelled`].
     pub fn synthesize(&self, text: &str, voice: &str, speed: f32) -> Result<Vec<f32>, TtsError> {
+        let started_under = self.cancels.load(Ordering::SeqCst);
+        let cancelled = || self.cancels.load(Ordering::SeqCst) != started_under;
         let mut supervisor = self.supervisor.lock().unwrap_or_else(|e| e.into_inner());
-        let result = supervisor.synthesize(text, voice, speed);
+        let result = supervisor.synthesize(text, voice, speed, &cancelled);
         if let Some(loaded) = supervisor.loaded() {
             self.on_gpu.store(loaded.on_gpu, Ordering::Relaxed);
             self.graph_rewritten
                 .store(loaded.graph_rewritten, Ordering::Relaxed);
         }
         result
+    }
+
+    /// Cancels every synthesis running or waiting now; later ones are not
+    /// affected. Returns at once. A cancelled call returns
+    /// [`TtsError::Cancelled`] when the worker finishes the chunk (its audio
+    /// is dropped), or within [`super::supervisor::CANCEL_GRACE`] by killing
+    /// the worker, which is then replaced without counting as a crash.
+    pub fn cancel(&self) {
+        self.cancels.fetch_add(1, Ordering::SeqCst);
     }
 
     /// The worker process, if one is running.
@@ -146,6 +166,14 @@ impl TtsEngine {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .worker_pid()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn worker_exited(&self) -> bool {
+        self.supervisor
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .worker_exited()
     }
 }
 
@@ -278,18 +306,23 @@ mod tests {
         }
     }
 
+    /// Kills the idle worker from outside and waits until its process has
+    /// ended (`taskkill` returns before that).
+    fn kill_while_idle(engine: &TtsEngine) {
+        kill_externally(engine.worker_pid().expect("a worker"));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !engine.worker_exited() {
+            assert!(Instant::now() < deadline, "the killed worker never exited");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     #[test]
     #[ignore = "needs the TTS assets and the built app (docs/benchmarks/tts.md)"]
-    fn a_killed_worker_fails_one_call_and_the_next_respawns_it() {
+    fn a_worker_killed_while_idle_is_replaced_within_the_call() {
         let engine = engine();
         let pid = engine.worker_pid().expect("a worker");
-        kill_externally(pid);
-
-        let crashed = engine.synthesize("Hello world.", "af_heart", 1.0);
-        assert!(
-            matches!(crashed, Err(TtsError::WorkerCrashed(_))),
-            "{crashed:?}"
-        );
+        kill_while_idle(&engine);
 
         let samples = engine.synthesize("Hello world.", "af_heart", 1.0).unwrap();
         assert_speech(&samples);
@@ -304,13 +337,8 @@ mod tests {
         let engine = engine();
         assert_eq!(engine.device(), Device::Gpu);
         for _ in 0..2 {
-            kill_externally(engine.worker_pid().expect("a worker"));
-            let crashed = engine.synthesize("Hola.", "ef_dora", 1.0);
-            assert!(
-                matches!(crashed, Err(TtsError::WorkerCrashed(_))),
-                "{crashed:?}"
-            );
-            // Respawns (the second one on the CPU).
+            kill_while_idle(&engine);
+            // Respawns within the call (the second one on the CPU).
             assert_speech(
                 &engine
                     .synthesize("Hola, ¿cómo estás?", "ef_dora", 1.0)
@@ -318,6 +346,79 @@ mod tests {
             );
         }
         assert_eq!(engine.device(), Device::Cpu);
+    }
+
+    /// About 120 words: several seconds on the GPU, longer than the grace.
+    const LONG: &str = "The read aloud feature speaks the selected text with a local voice model. \
+        It splits the text into short chunks so that the first words play almost at once, \
+        and it synthesizes the next chunk while the current one plays. When the reader presses \
+        the shortcut again, the audio stops at once and the pending synthesis is cancelled. \
+        A chunk that is nearly done is allowed to finish and its audio is dropped, because \
+        killing the worker would make the next read wait for a new one to load. A chunk that \
+        runs on for longer than the grace period is ended by killing the worker, and that is \
+        not counted as a crash of the graphics card, so the voice keeps running on the GPU.";
+
+    /// Runs `text` on another thread, cancels it after `after`, and returns
+    /// the call's result and how long it took to return after the cancel.
+    fn cancel_after(
+        engine: &TtsEngine,
+        text: &str,
+        after: Duration,
+    ) -> (Result<Vec<f32>, TtsError>, Duration) {
+        std::thread::scope(|s| {
+            let call = s.spawn(|| engine.synthesize(text, "af_heart", 1.0));
+            std::thread::sleep(after);
+            let cancelled = Instant::now();
+            engine.cancel();
+            let result = call.join().unwrap();
+            (result, cancelled.elapsed())
+        })
+    }
+
+    #[test]
+    #[ignore = "needs the TTS assets and the built app (docs/benchmarks/tts.md)"]
+    fn cancelling_long_syntheses_ends_them_and_keeps_the_gpu() {
+        let engine = engine();
+        assert_eq!(engine.device(), Device::Gpu);
+        for _ in 0..GPU_CRASH_LIMIT {
+            let pid = engine.worker_pid();
+            let (result, returned_after) = cancel_after(&engine, LONG, Duration::from_millis(300));
+            assert!(matches!(result, Err(TtsError::Cancelled)), "{result:?}");
+            assert!(
+                returned_after
+                    < super::super::supervisor::CANCEL_GRACE + Duration::from_millis(300),
+                "returned {returned_after:?} after the cancel"
+            );
+            // Too long for the grace: that worker was killed.
+            let _ = engine.synthesize("Hello.", "af_heart", 1.0).unwrap();
+            assert_ne!(engine.worker_pid(), pid, "the worker was not killed");
+        }
+        assert_eq!(
+            engine.device(),
+            Device::Gpu,
+            "two cancels moved it to the CPU"
+        );
+    }
+
+    #[test]
+    #[ignore = "needs the TTS assets and the built app (docs/benchmarks/tts.md)"]
+    fn a_cancelled_short_synthesis_finishes_and_keeps_its_worker() {
+        let engine = engine();
+        let pid = engine.worker_pid();
+        let (result, returned_after) = cancel_after(
+            &engine,
+            "This sentence has about twelve words and takes half a second.",
+            Duration::from_millis(100),
+        );
+        assert!(matches!(result, Err(TtsError::Cancelled)), "{result:?}");
+        assert!(
+            returned_after < Duration::from_secs(1),
+            "{returned_after:?}"
+        );
+        assert_eq!(engine.worker_pid(), pid, "a short chunk was killed");
+        // A cancel only ends calls already running.
+        engine.cancel();
+        assert_speech(&engine.synthesize("Hello world.", "af_heart", 1.0).unwrap());
     }
 
     #[test]
@@ -329,11 +430,6 @@ mod tests {
         assert!(
             !modules_of(pid).contains("ntdll.dll"),
             "worker {pid} outlived the app's exit"
-        );
-        let stopped = first.synthesize("Hello.", "af_heart", 1.0);
-        assert!(
-            matches!(stopped, Err(TtsError::WorkerCrashed(_))),
-            "{stopped:?}"
         );
         drop(first);
 
