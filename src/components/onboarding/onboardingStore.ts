@@ -12,6 +12,7 @@ export type OnboardingStep =
   | "model"
   | "demo"
   | "try"
+  | "read"
   | "done";
 
 export const STEP_ORDER: OnboardingStep[] = [
@@ -20,6 +21,7 @@ export const STEP_ORDER: OnboardingStep[] = [
   "model",
   "demo",
   "try",
+  "read",
   "done",
 ];
 
@@ -39,6 +41,8 @@ interface Persisted {
   welcomeBack: boolean;
   /** Which ways of using the shortcut they've done for real (Try it). */
   lessons: { hold: boolean; tap: boolean };
+  /** What they dictated into Try it's note; Try read reads it back. */
+  note: string;
   /** Set when All set's panel jumps back to a screen; continuing returns here. */
   returnTo: OnboardingStep | null;
   /** Start Handy at login: set on All set, saved when they finish. */
@@ -68,6 +72,7 @@ const fresh = (): Persisted => ({
   downloadId: null,
   welcomeBack: false,
   lessons: { hold: false, tap: false },
+  note: "",
   returnTo: null,
   atLogin: true,
 });
@@ -104,6 +109,7 @@ const load = (): Persisted => {
         (v) => v === null || STEP_ORDER.includes(v as OnboardingStep),
       ),
       atLogin: pick("atLogin", isBool),
+      note: pick("note", (v) => typeof v === "string"),
       lessons: pick(
         "lessons",
         (v) =>
@@ -129,6 +135,7 @@ const save = (state: OnboardingState) => {
     downloadId: state.downloadId,
     welcomeBack: state.welcomeBack,
     lessons: state.lessons,
+    note: state.note,
     returnTo: state.returnTo,
     atLogin: state.atLogin,
   };

@@ -196,6 +196,17 @@
       "skip": "Omitir",
       "seconds": "{{value}} s"
     },
+    "read": {
+      "title": "Ahora escúchalo en voz alta",
+      "selected": "Tu frase ya está seleccionada. Pulsa <keys/> para oírla.",
+      "select": "Selecciona un texto y pulsa <keys/>.",
+      "textLabel": "Texto para leer en voz alta",
+      "sample": "¡Hola! Así suena tu ordenador cuando te lee en voz alta.",
+      "downloading": "Preparando la voz",
+      "failed": "No se pudo descargar la voz.",
+      "retry": "Reintentar",
+      "heard": "¡Eso es! Selecciona texto en cualquier app y pulsa <keys/>."
+    },
     "done": {
       "title": "Todo listo",
       "subMac": "Handy ya está en la barra de menús. Mantén pulsado o toca <keys/> en cualquier app para hablar.",
@@ -769,6 +780,7 @@
           "model": "Modelo",
           "demo": "Demostración",
           "try": "Pruébalo",
+          "read": "Probar la lectura",
           "done": "Todo listo"
         }
       },

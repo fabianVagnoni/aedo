@@ -1,10 +1,11 @@
 /** Try it's state: recording events mapped to phase, hold vs tap, and each take's result. */
 import { useEffect, useRef, useState } from "react";
-import { commands, events } from "@/bindings";
+import { events } from "@/bindings";
 import { useSettings } from "@/hooks/useSettings";
 import { useShortcutCapture } from "@/hooks/useShortcutCapture";
 import type { OSType } from "@/lib/utils/keyboard";
 import { useOnboardingStore } from "./onboardingStore";
+import { useShortcutsOn } from "./useShortcutsOn";
 import { isTooSlow } from "@/lib/models/catalog";
 
 type Mode = "hold" | "tap";
@@ -92,12 +93,7 @@ export const useTryEngine = ({ os }: { os: OSType }) => {
 
   /* ---------- Handy's input ---------- */
 
-  // Normally done on Permissions; repeated in case that screen was skipped.
-  useEffect(() => {
-    if (preview) return;
-    commands.initializeEnigo().catch(console.error);
-    commands.initializeShortcuts().catch(console.error);
-  }, [preview]);
+  useShortcutsOn(preview);
 
   /* ---------- takes ---------- */
 

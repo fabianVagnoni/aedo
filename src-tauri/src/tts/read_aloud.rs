@@ -264,6 +264,14 @@ fn percent(done: u64, total: u64) -> u64 {
     (done.min(total) * 100).checked_div(total).unwrap_or(0)
 }
 
+/// A read began: sent as `read-aloud-started` once its session is set up,
+/// so onboarding's Try read knows the shortcut worked.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, tauri_specta::Event)]
+pub struct ReadAloudStarted {
+    /// Characters in the text being read.
+    pub chars: u32,
+}
+
 /// One read: the player and the output stream it plays through, which must
 /// live as long as the read.
 struct Session {
@@ -581,6 +589,7 @@ fn start(
         }
     };
     let speed = crate::settings::get_settings(app).read_aloud_speed();
+    let chars = u32::try_from(text.chars().count()).unwrap_or(u32::MAX);
     let id = state.next_id.fetch_add(1, Ordering::SeqCst);
     // This read is the source's next success: clear before it can fail, so
     // any notice from now on is about it.
@@ -611,6 +620,9 @@ fn start(
         crate::shortcut::set_cancel_for_reading(app, true);
         read
     };
+    if let Err(e) = (ReadAloudStarted { chars }).emit(app) {
+        debug!("[read-aloud] could not send the start: {e}");
+    }
 
     let app = app.clone();
     let spawned = thread::Builder::new()

@@ -833,6 +833,7 @@ pub fn run(cli_args: CliArgs) {
             notices::dismiss_overlay_notice,
             tts::read_aloud::stop_read_aloud,
             tts::read_aloud::start_voice_assets_download,
+            selection::set_own_selection,
         ])
         .events(collect_events![
             managers::history::HistoryUpdatePayload,
@@ -843,6 +844,7 @@ pub fn run(cli_args: CliArgs) {
             actions::TranscriptionCompleteEvent,
             notices::NoticesChanged,
             tts::read_aloud::VoiceAssetsProgress,
+            tts::read_aloud::ReadAloudStarted,
         ]);
 
     #[cfg(debug_assertions)] // <- Only export on non-release builds

@@ -196,6 +196,17 @@
       "skip": "건너뛰기",
       "seconds": "{{value}}초"
     },
+    "read": {
+      "title": "Now hear it read aloud",
+      "selected": "Your sentence is selected. Press <keys/> to hear it.",
+      "select": "Select some text, then press <keys/>.",
+      "textLabel": "Text to read aloud",
+      "sample": "Hello! This is how your computer sounds when it reads to you.",
+      "downloading": "Getting the voice ready",
+      "failed": "The voice didn't download.",
+      "retry": "Try again",
+      "heard": "That's it! Select text in any app and press <keys/>."
+    },
     "done": {
       "title": "준비 완료!",
       "subMac": "이제 Handy가 메뉴 막대에 있습니다. 어떤 앱에서든 <keys/>를 누르거나 탭해서 말하세요.",
@@ -769,6 +780,7 @@
           "model": "모델",
           "demo": "데모",
           "try": "체험",
+          "read": "Try read aloud",
           "done": "준비 완료"
         }
       },

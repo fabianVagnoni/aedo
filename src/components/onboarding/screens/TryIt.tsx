@@ -151,8 +151,10 @@ const LineKeys: React.FC<{
 interface TryItProps {
   progress: { index: number; count: number };
   os: OSType;
-  /** Open directly on All set. */
+  /** Open on All set (a separate mount from Try it's). */
   finished: boolean;
+  /** All set, just arrived from Try read: the glove flies into the tray. */
+  arriving?: boolean;
   model: CatalogModel | undefined;
   /** The model is on disk. */
   ready: boolean;
@@ -163,7 +165,8 @@ interface TryItProps {
   /** Edit from All set's panel, then return here. */
   onEdit: (to: "welcome" | "model") => void;
   onBack: () => void;
-  onArrive: () => void;
+  /** Try it is done (or skipped): on to Try read. */
+  onNext: () => void;
   onUnfinish: () => void;
   onDone: () => void;
 }
@@ -173,20 +176,21 @@ export const TryIt: React.FC<TryItProps> = ({
   progress,
   os,
   finished,
+  arriving = false,
   model,
   ready,
   download,
   onChangeModel,
   onEdit,
   onBack,
-  onArrive,
+  onNext,
   onUnfinish,
   onDone,
 }) => {
   const { t, i18n } = useTranslation();
   const e = useTryEngine({ os });
   const anyDone = e.lessons.hold || e.lessons.tap;
-  const { languages, atLogin, set } = useOnboardingStore();
+  const { languages, atLogin, note, set } = useOnboardingStore();
   const { refreshAudioDevices } = useSettings();
 
   // The mic list isn't loaded until onboarding ends; load it for the picker.
@@ -207,8 +211,10 @@ export const TryIt: React.FC<TryItProps> = ({
   /* ---------- the move into All set ---------- */
 
   // Owned here once mounted: `finished` only says where a fresh mount opens.
-  const [stage, setStage] = useState<Stage>(finished ? "set" : "try");
-  const [how, setHow] = useState<How>("five");
+  const [stage, setStage] = useState<Stage>(
+    !finished ? "try" : arriving && !prefersReducedMotion() ? "fly" : "set",
+  );
+  const [how, setHow] = useState<How>(arriving ? "auto" : "five");
   // Only after the flight, not on a relaunch.
   const [caught, setCaught] = useState(false);
   // Fade the title only after a swap; on arrival Demo's transition carries it.
@@ -223,8 +229,7 @@ export const TryIt: React.FC<TryItProps> = ({
     setHow(by);
     setSwapped(true);
     if (prefersReducedMotion()) {
-      setStage("set");
-      onArrive();
+      onNext();
       return;
     }
     setStage(by === "auto" ? "windup" : "five");
@@ -241,8 +246,8 @@ export const TryIt: React.FC<TryItProps> = ({
   useEffect(() => {
     if (stage !== "windup" && stage !== "five") return;
     const next = setTimeout(
-      () => setStage(stage === "windup" ? "five" : "fly"),
-      // Take off on the slap; its settle plays during the flight.
+      // After the slap, on to Try read; All set flies in when it opens.
+      () => (stage === "windup" ? setStage("five") : onNext()),
       stage === "windup" ? WINDUP_MS : how === "skip" ? 220 : 260,
     );
     return () => clearTimeout(next);
@@ -251,7 +256,6 @@ export const TryIt: React.FC<TryItProps> = ({
   // Fly the glove into the tray icon: straight up on macOS, else a hop down.
   useLayoutEffect(() => {
     if (stage !== "fly") return;
-    onArrive();
     const el = glove.current;
     const from = el?.getBoundingClientRect();
     const to = tray.current?.getBoundingClientRect();
@@ -603,6 +607,9 @@ export const TryIt: React.FC<TryItProps> = ({
               <textarea
                 ref={e.field}
                 className="try-note-page"
+                // Kept for Try read, which reads it back.
+                defaultValue={note}
+                onInput={(ev) => set({ note: ev.currentTarget.value })}
                 placeholder={t("onboarding.try.placeholder")}
                 aria-label={t("onboarding.try.noteLabel")}
                 spellCheck={false}

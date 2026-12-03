@@ -196,6 +196,17 @@
       "skip": "Пропустить",
       "seconds": "{{value}} с"
     },
+    "read": {
+      "title": "Now hear it read aloud",
+      "selected": "Your sentence is selected. Press <keys/> to hear it.",
+      "select": "Select some text, then press <keys/>.",
+      "textLabel": "Text to read aloud",
+      "sample": "Hello! This is how your computer sounds when it reads to you.",
+      "downloading": "Getting the voice ready",
+      "failed": "The voice didn't download.",
+      "retry": "Try again",
+      "heard": "That's it! Select text in any app and press <keys/>."
+    },
     "done": {
       "title": "Всё готово",
       "subMac": "Handy теперь в строке меню. Удерживайте или нажимайте <keys/> в любом приложении, чтобы говорить.",
@@ -769,6 +780,7 @@
           "model": "Модель",
           "demo": "Демо",
           "try": "Попробуйте",
+          "read": "Try read aloud",
           "done": "Всё готово"
         }
       },

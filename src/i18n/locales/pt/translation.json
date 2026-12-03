@@ -196,6 +196,17 @@
       "skip": "Pular",
       "seconds": "{{value}} s"
     },
+    "read": {
+      "title": "Now hear it read aloud",
+      "selected": "Your sentence is selected. Press <keys/> to hear it.",
+      "select": "Select some text, then press <keys/>.",
+      "textLabel": "Text to read aloud",
+      "sample": "Hello! This is how your computer sounds when it reads to you.",
+      "downloading": "Getting the voice ready",
+      "failed": "The voice didn't download.",
+      "retry": "Try again",
+      "heard": "That's it! Select text in any app and press <keys/>."
+    },
     "done": {
       "title": "Tudo pronto",
       "subMac": "O Handy agora está na barra de menus. Mantenha pressionado ou toque em <keys/> em qualquer app para falar.",
@@ -769,6 +780,7 @@
           "model": "Modelo",
           "demo": "Demonstração",
           "try": "Experimente",
+          "read": "Try read aloud",
           "done": "Tudo pronto"
         }
       },

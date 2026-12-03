@@ -196,6 +196,17 @@
       "skip": "Spring over",
       "seconds": "{{value}} sek."
     },
+    "read": {
+      "title": "Now hear it read aloud",
+      "selected": "Your sentence is selected. Press <keys/> to hear it.",
+      "select": "Select some text, then press <keys/>.",
+      "textLabel": "Text to read aloud",
+      "sample": "Hello! This is how your computer sounds when it reads to you.",
+      "downloading": "Getting the voice ready",
+      "failed": "The voice didn't download.",
+      "retry": "Try again",
+      "heard": "That's it! Select text in any app and press <keys/>."
+    },
     "done": {
       "title": "Så er du klar",
       "subMac": "Handy ligger nu i din menulinje. Hold eller tryk på <keys/> i en vilkårlig app for at tale.",
@@ -769,6 +780,7 @@
           "model": "Model",
           "demo": "Demo",
           "try": "Prøv det",
+          "read": "Try read aloud",
           "done": "Klar"
         }
       },

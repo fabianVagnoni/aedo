@@ -1077,6 +1077,13 @@ async stopReadAloud() : Promise<void> {
  */
 async startVoiceAssetsDownload() : Promise<VoiceAssetsProgress> {
     return await TAURI_INVOKE("start_voice_assets_download");
+},
+/**
+ * Onboarding's Try read: the frontend reports the selection in its text
+ * box, or `None` once it's gone (blurred, or the screen left).
+ */
+async setOwnSelection(text: string | null) : Promise<void> {
+    await TAURI_INVOKE("set_own_selection", { text });
 }
 }
 
@@ -1086,6 +1093,7 @@ async startVoiceAssetsDownload() : Promise<VoiceAssetsProgress> {
 export const events = __makeEvents__<{
 historyUpdatePayload: HistoryUpdatePayload,
 noticesChanged: NoticesChanged,
+readAloudStarted: ReadAloudStarted,
 recordingStateEvent: RecordingStateEvent,
 streamPhaseEvent: StreamPhaseEvent,
 streamTextEvent: StreamTextEvent,
@@ -1095,6 +1103,7 @@ voiceAssetsProgress: VoiceAssetsProgress
 }>({
 historyUpdatePayload: "history-update-payload",
 noticesChanged: "notices-changed",
+readAloudStarted: "read-aloud-started",
 recordingStateEvent: "recording-state-event",
 streamPhaseEvent: "stream-phase-event",
 streamTextEvent: "stream-text-event",
@@ -1427,6 +1436,15 @@ export type PostProcessApiFormat =
  */
 "anthropic"
 export type PostProcessProvider = { id: string; label: string; base_url: string; allow_base_url_edit?: boolean; models_endpoint?: string | null; supports_structured_output?: boolean; api_format?: PostProcessApiFormat }
+/**
+ * A read began: sent as `read-aloud-started` once its session is set up,
+ * so onboarding's Try read knows the shortcut worked.
+ */
+export type ReadAloudStarted = { 
+/**
+ * Characters in the text being read.
+ */
+chars: number }
 /**
  * Recording phase events for windows that follow along (onboarding's Try it).
  */

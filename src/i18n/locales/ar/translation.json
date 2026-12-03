@@ -196,6 +196,17 @@
       "skip": "تخطي",
       "seconds": "{{value}} ث"
     },
+    "read": {
+      "title": "Now hear it read aloud",
+      "selected": "Your sentence is selected. Press <keys/> to hear it.",
+      "select": "Select some text, then press <keys/>.",
+      "textLabel": "Text to read aloud",
+      "sample": "Hello! This is how your computer sounds when it reads to you.",
+      "downloading": "Getting the voice ready",
+      "failed": "The voice didn't download.",
+      "retry": "Try again",
+      "heard": "That's it! Select text in any app and press <keys/>."
+    },
     "done": {
       "title": "كل شيء جاهز",
       "subMac": "Handy الآن في شريط القوائم. اضغط مطوّلًا أو انقر على <keys/> في أي تطبيق لتتحدث.",
@@ -769,6 +780,7 @@
           "model": "النموذج",
           "demo": "عرض توضيحي",
           "try": "جرّبه",
+          "read": "Try read aloud",
           "done": "اكتمل الإعداد"
         }
       },

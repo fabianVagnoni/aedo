@@ -30,4 +30,44 @@ assert.equal(
   picksFor(["en"], () => true)[0]?.model.id,
 );
 
+/* ---------- the steps ---------- */
+
+// The store reads the saved progress (and the system's languages) on import.
+const saved = new Map<string, string>();
+Object.assign(globalThis, {
+  window: globalThis,
+  localStorage: {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value),
+    removeItem: (key: string) => saved.delete(key),
+  },
+});
+const { STEP_ORDER } = await import("./onboardingStore");
+
+// Read aloud is tried right after dictation.
+assert.equal(STEP_ORDER[STEP_ORDER.indexOf("try") + 1], "read");
+assert.equal(STEP_ORDER[STEP_ORDER.length - 1], "done");
+
+/* ---------- what Try read reads ---------- */
+
+const { sentenceToRead } = await import("./readSentence");
+const fallback = "Hello! This is the voice.";
+assert.equal(sentenceToRead("", fallback), fallback);
+assert.equal(sentenceToRead("  \n ", fallback), fallback);
+assert.equal(sentenceToRead("  Hello there.  ", fallback), "Hello there.");
+// Both takes, on one line.
+assert.equal(
+  sentenceToRead("First take.\n\nSecond take.", fallback),
+  "First take. Second take.",
+);
+// A long note: whole sentences from its end, within the limit.
+const long = Array.from({ length: 30 }, (_, i) => `Sentence ${i}.`).join(" ");
+const kept = sentenceToRead(long, fallback);
+assert.ok(kept.length <= 200, `${kept.length} chars`);
+assert.ok(kept.startsWith("Sentence "), kept);
+assert.ok(kept.endsWith("Sentence 29."), kept);
+// One sentence too long to keep whole is cut at a word.
+const run = "word ".repeat(80).trim();
+const cut = sentenceToRead(run, fallback);
+assert.ok(cut.length <= 200 && cut.endsWith("word"), cut);
 console.log("onboarding tests passed");

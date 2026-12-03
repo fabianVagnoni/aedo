@@ -196,6 +196,17 @@
       "skip": "跳过",
       "seconds": "{{value}} 秒"
     },
+    "read": {
+      "title": "Now hear it read aloud",
+      "selected": "Your sentence is selected. Press <keys/> to hear it.",
+      "select": "Select some text, then press <keys/>.",
+      "textLabel": "Text to read aloud",
+      "sample": "Hello! This is how your computer sounds when it reads to you.",
+      "downloading": "Getting the voice ready",
+      "failed": "The voice didn't download.",
+      "retry": "Try again",
+      "heard": "That's it! Select text in any app and press <keys/>."
+    },
     "done": {
       "title": "一切就绪",
       "subMac": "Handy 现在位于菜单栏中。在任何应用里按住或轻按 <keys/> 即可说话。",
@@ -769,6 +780,7 @@
           "model": "模型",
           "demo": "演示",
           "try": "试一试",
+          "read": "Try read aloud",
           "done": "完成"
         }
       },

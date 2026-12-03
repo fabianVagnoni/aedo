@@ -196,6 +196,17 @@
       "skip": "Atla",
       "seconds": "{{value}} sn"
     },
+    "read": {
+      "title": "Now hear it read aloud",
+      "selected": "Your sentence is selected. Press <keys/> to hear it.",
+      "select": "Select some text, then press <keys/>.",
+      "textLabel": "Text to read aloud",
+      "sample": "Hello! This is how your computer sounds when it reads to you.",
+      "downloading": "Getting the voice ready",
+      "failed": "The voice didn't download.",
+      "retry": "Try again",
+      "heard": "That's it! Select text in any app and press <keys/>."
+    },
     "done": {
       "title": "Hazırsınız",
       "subMac": "Handy artık menü çubuğunuzda. Konuşmak için herhangi bir uygulamada <keys/> tuşlarını basılı tutun veya dokunun.",
@@ -769,6 +780,7 @@
           "model": "Model",
           "demo": "Demo",
           "try": "Deneyin",
+          "read": "Try read aloud",
           "done": "Hazır"
         }
       },

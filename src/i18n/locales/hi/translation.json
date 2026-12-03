@@ -196,6 +196,17 @@
       "skip": "छोड़ें",
       "seconds": "{{value}} सेकंड"
     },
+    "read": {
+      "title": "Now hear it read aloud",
+      "selected": "Your sentence is selected. Press <keys/> to hear it.",
+      "select": "Select some text, then press <keys/>.",
+      "textLabel": "Text to read aloud",
+      "sample": "Hello! This is how your computer sounds when it reads to you.",
+      "downloading": "Getting the voice ready",
+      "failed": "The voice didn't download.",
+      "retry": "Try again",
+      "heard": "That's it! Select text in any app and press <keys/>."
+    },
     "done": {
       "title": "सब तैयार है",
       "subMac": "Handy अब आपके मेन्यू बार में है. बोलने के लिए किसी भी ऐप में <keys/> दबाए रखें या टैप करें.",
@@ -769,6 +780,7 @@
           "model": "मॉडल",
           "demo": "डेमो",
           "try": "आज़माएं",
+          "read": "Try read aloud",
           "done": "सब तैयार"
         }
       },

@@ -16,6 +16,7 @@ import { Permissions } from "./screens/Permissions";
 import { Model } from "./screens/Model";
 import { Demo } from "./screens/Demo";
 import { TryIt } from "./screens/TryIt";
+import { TryRead } from "./screens/TryRead";
 import { useOsType } from "@/hooks/useOsType";
 import { DownloadStatus } from "./DownloadStatus";
 import { useOnboardingModels } from "./useOnboardingModels";
@@ -113,6 +114,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
   // Demo and Try it teach hold and tap, which only hold_or_toggle supports;
   // settings migrated from push_to_talk may still be Toggle or PushToTalk.
+  // All set opens with a flight into the tray when Try read leads to it.
+  const arriving = useRef(false);
   const activationSet = useRef(false);
   const activation = settings?.shortcut_activation;
   useEffect(() => {
@@ -141,18 +144,27 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     };
   }, [preview]);
 
-  if (!permissions.checked) return null;
+  // Settings too: whether Try read is a step depends on them.
+  if (!permissions.checked || !settings) return null;
 
+  // Read aloud is Windows only, and needs its shortcut.
+  const readAloud =
+    preview ||
+    (osType === "windows" && !!settings?.bindings?.read_aloud?.current_binding);
   const steps = STEP_ORDER.filter(
-    (s) => s !== "permissions" || permissions.needed || store.welcomeBack,
+    (s) =>
+      (s !== "permissions" || permissions.needed || store.welcomeBack) &&
+      (s !== "read" || readAloud),
   );
   const step = steps.includes(store.step) ? store.step : steps[0];
   const progress = { index: steps.indexOf(step), count: steps.length };
   // Reaching returnTo ends the detour.
-  const go = (to: OnboardingStep) =>
+  const go = (to: OnboardingStep) => {
+    arriving.current = step === "read" && to === "done";
     store.set(
       to === store.returnTo ? { step: to, returnTo: null } : { step: to },
     );
+  };
   /** Next screen, or back to All set after a detour from its panel. */
   const onward = () => (store.returnTo ? go(store.returnTo) : next());
   const next = () => {
@@ -246,15 +258,25 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           onContinue={() => moveScreens("in", next)}
         />
       );
-    // Same element for both steps, so Try it stays mounted into All set.
+    case "read":
+      return (
+        <TryRead
+          progress={progress}
+          os={osType}
+          onBack={back}
+          onContinue={next}
+        />
+      );
+    // A mount each: Try read comes between them.
     case "try":
     case "done":
       return (
         <TryIt
-          key="try"
+          key={step}
           progress={progress}
           os={osType}
           finished={step === "done"}
+          arriving={arriving.current}
           // Falls back to the selected model in a preview.
           model={
             downloaded ?? models.catalogFor(settings?.selected_model ?? "")
@@ -264,8 +286,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           onChangeModel={() => go("model")}
           onEdit={(to) => store.set({ step: to, returnTo: "done" })}
           onBack={() => moveScreens("out", back)}
-          onArrive={() => go("done")}
-          onUnfinish={() => go("try")}
+          onNext={next}
+          onUnfinish={back}
           onDone={finish}
         />
       );

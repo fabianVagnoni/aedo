@@ -198,9 +198,41 @@ fn copies_line_without_selection(exe_name: &str) -> bool {
         .any(|editor| editor.eq_ignore_ascii_case(exe_name))
 }
 
+/// The text selected in our own window, as the frontend reports it
+/// ([`set_own_selection`]): onboarding's Try read.
+static OWN_SELECTION: Mutex<Option<String>> = Mutex::new(None);
+
+/// Onboarding's Try read: the frontend reports the selection in its text
+/// box, or `None` once it's gone (blurred, or the screen left).
+#[tauri::command]
+#[specta::specta]
+pub fn set_own_selection(text: Option<String>) {
+    *OWN_SELECTION.lock().unwrap_or_else(|e| e.into_inner()) = text;
+}
+
+/// With our own window in front, the selection the frontend reported, so
+/// the capture never sends Ctrl+C to ourselves; `None` means capture as in
+/// any app.
+fn own_selection(foreground_is_ours: bool, reported: Option<&str>) -> Option<Selection> {
+    match reported {
+        Some(text) if foreground_is_ours && !text.trim().is_empty() => {
+            Some(Selection::Text(text.to_string()))
+        }
+        _ => None,
+    }
+}
+
 /// Reads the current selection in the foreground app. Logs the method used
 /// and the time it took, never the text.
 pub fn capture_selection(app: &AppHandle) -> Selection {
+    let reported = OWN_SELECTION
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    if let Some(own) = own_selection(foreground_is_ours(), reported.as_deref()) {
+        info!("[selection] reported by our own window");
+        return own;
+    }
     let capture = capture(app);
     log_capture(&capture);
     capture.selection
@@ -259,6 +291,17 @@ fn capture(app: &AppHandle) -> Capture {
         },
         send_copy,
     )
+}
+
+/// Whether the foreground window is one of ours.
+#[cfg(windows)]
+fn foreground_is_ours() -> bool {
+    windows_desktop::foreground_pid() == Some(std::process::id())
+}
+
+#[cfg(not(windows))]
+fn foreground_is_ours() -> bool {
+    false
 }
 
 #[cfg(not(windows))]
@@ -399,6 +442,20 @@ mod windows_desktop {
         }
     }
 
+    /// The process that owns the foreground window.
+    pub(super) fn foreground_pid() -> Option<u32> {
+        // SAFETY: plain Win32 queries on a window handle.
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.is_invalid() {
+                return None;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            (pid != 0).then_some(pid)
+        }
+    }
+
     unsafe fn exe_name(hwnd: HWND) -> Option<String> {
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
@@ -426,6 +483,21 @@ mod tests {
     use super::*;
     use probe::tests::{user_content, FakeClipboard};
     use std::cell::Cell;
+
+    /// Onboarding's Try read: the text selected in our own window is read
+    /// as the frontend reported it, with no Ctrl+C sent to ourselves.
+    #[test]
+    fn our_own_window_reads_the_selection_the_frontend_reported() {
+        assert_eq!(
+            own_selection(true, Some("Hello there.")),
+            Some(Selection::Text("Hello there.".into()))
+        );
+        // Nothing (or only blanks) reported: captured as in any app.
+        assert_eq!(own_selection(true, Some("  \n")), None);
+        assert_eq!(own_selection(true, None), None);
+        // Another app in front: never our text.
+        assert_eq!(own_selection(false, Some("Hello there.")), None);
+    }
 
     #[test]
     fn terminal_windows_are_recognized_by_class_or_exe() {
