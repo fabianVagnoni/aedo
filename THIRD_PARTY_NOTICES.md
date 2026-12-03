@@ -21,3 +21,11 @@ are in [docs/benchmarks/cleanup.md](docs/benchmarks/cleanup.md).
 - File: `Qwen3-4B-Instruct-2507-Q4_K_M.gguf`
   (<https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf>)
 - The model is downloaded on demand to the user's app data folder and is not redistributed in the installer.
+
+## tts-rs (vendored Rust crate, `src-tauri/crates/tts-rs/`)
+
+- Source: Parrot (<https://github.com/rishiskhare/parrot>), directory `src-tauri/crates/tts-rs`, commit
+  `c972eb5fcfea7a135cea396d37e1898f6f9a82ce`; itself derived from transcribe-rs by CJ Pais
+- License: MIT, Copyright (c) 2025 Ilya Stupakov, Copyright (c) 2026 Rishi Khare (text in
+  `src-tauri/crates/tts-rs/LICENSE`)
+- Vendored as-is in one commit; our changes are in the commits after it.
