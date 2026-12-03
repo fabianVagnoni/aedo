@@ -105,8 +105,6 @@
       "waiting": "Warten",
       "turnOnMac": "Aktiviere Local Voice in den Systemeinstellungen und komm dann hierher zurück.",
       "turnOnWindows": "Aktiviere den Mikrofonzugriff in den Windows-Einstellungen und komm dann hierher zurück.",
-      "hintBoth": "Erlaube beides, um fortzufahren",
-      "hintMicrophone": "Erlaube das Mikrofon, um fortzufahren",
       "welcomeBack": "Willkommen zurück. Es geht dort weiter, wo du aufgehört hast.",
       "relaunch": "Tastenkürzel reagiert danach nicht? <relaunch>Local Voice neu starten</relaunch> und du landest direkt wieder hier."
     },
@@ -216,8 +214,8 @@
     },
     "read": {
       "title": "Now hear it read aloud",
-      "selected": "Your sentence is selected. Press <keys/> to hear it.",
-      "select": "Select some text, then press <keys/>.",
+      "selected": "Your sentence is selected. To hear it, press:",
+      "select": "Select some text, then press:",
       "textLabel": "Text to read aloud",
       "sample": "Hello! This is how your computer sounds when it reads to you.",
       "downloading": "Getting the voice ready",
@@ -228,7 +226,7 @@
     "done": {
       "title": "Alles bereit",
       "subMac": "Local Voice ist jetzt in deiner Menüleiste. Halte <keys/> gedrückt oder tippe darauf, um in jeder App zu sprechen.",
-      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
+      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Local Voice icon by the clock.",
       "hint": "Du kannst das später in den Einstellungen ändern",
       "atLogin": "Local Voice beim Anmelden starten",
       "finish": "Fertig",
@@ -367,6 +365,7 @@
         "none": "Keine Tastenkürzel konfiguriert",
         "notFound": "Tastenkürzel nicht gefunden",
         "notSet": "Nicht festgelegt",
+        "clickToChange": "Click to change",
         "pressKeys": "Tasten drücken...",
         "bindings": {
           "transcribe": {
@@ -432,7 +431,7 @@
       "advancedDetail": "Everything else: models, history, sounds, output",
       "microphone": "Recording",
       "keepMicReady": "Keep microphone ready",
-      "keepMicReadyTradeOff": "Starts faster; Windows shows the microphone as in use.",
+      "keepMicReadyTradeOff": "Starts faster; the mic shows as in use",
       "shortcuts": "Shortcuts",
       "dictation": "Dictation",
       "readAloud": "Read aloud",

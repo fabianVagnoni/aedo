@@ -105,8 +105,6 @@
       "waiting": "En espera",
       "turnOnMac": "Activeu el Local Voice a Configuració del Sistema i torneu aquí.",
       "turnOnWindows": "Activeu l'accés al micròfon a Configuració de Windows i torneu aquí.",
-      "hintBoth": "Permeteu-los tots dos per continuar",
-      "hintMicrophone": "Permeteu el micròfon per continuar",
       "welcomeBack": "Us donem la benvinguda de nou. Continuem on ho havíeu deixat.",
       "relaunch": "La drecera no respon després d'això? <relaunch>Reinicieu el Local Voice</relaunch> i tornareu a aparèixer just aquí."
     },
@@ -216,8 +214,8 @@
     },
     "read": {
       "title": "Now hear it read aloud",
-      "selected": "Your sentence is selected. Press <keys/> to hear it.",
-      "select": "Select some text, then press <keys/>.",
+      "selected": "Your sentence is selected. To hear it, press:",
+      "select": "Select some text, then press:",
       "textLabel": "Text to read aloud",
       "sample": "Hello! This is how your computer sounds when it reads to you.",
       "downloading": "Getting the voice ready",
@@ -228,7 +226,7 @@
     "done": {
       "title": "Tot a punt",
       "subMac": "El Local Voice ja és a la barra de menús. Manteniu premut o premeu <keys/> a qualsevol aplicació per parlar.",
-      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
+      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Local Voice icon by the clock.",
       "hint": "Podeu canviar-ho més tard a la configuració",
       "atLogin": "Inicia el Local Voice quan entri a la sessió",
       "finish": "Fet",
@@ -367,6 +365,7 @@
         "none": "No hi ha cap drecera configurada",
         "notFound": "No s'ha trobat la drecera",
         "notSet": "Sense definir",
+        "clickToChange": "Click to change",
         "pressKeys": "Premeu les tecles...",
         "bindings": {
           "transcribe": {
@@ -432,7 +431,7 @@
       "advancedDetail": "Everything else: models, history, sounds, output",
       "microphone": "Recording",
       "keepMicReady": "Keep microphone ready",
-      "keepMicReadyTradeOff": "Starts faster; Windows shows the microphone as in use.",
+      "keepMicReadyTradeOff": "Starts faster; the mic shows as in use",
       "shortcuts": "Shortcuts",
       "dictation": "Dictation",
       "readAloud": "Read aloud",

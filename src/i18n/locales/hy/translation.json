@@ -105,8 +105,6 @@
       "waiting": "Սպասում է",
       "turnOnMac": "Միացրեք Local Voice-ն Համակարգի կարգավորումներում, ապա վերադարձեք այստեղ։",
       "turnOnWindows": "Միացրեք խոսափողից օգտվելու թույլտվությունը Windows-ի Կարգավորումներում, ապա վերադարձեք այստեղ։",
-      "hintBoth": "Տվեք երկու թույլտվությունն էլ՝ շարունակելու համար",
-      "hintMicrophone": "Թույլ տվեք օգտագործել խոսափողը՝ շարունակելու համար",
       "welcomeBack": "Բարի վերադարձ։ Շարունակում ենք այնտեղից, որտեղ կանգ էիք առել։",
       "relaunch": "Դրանից հետո դյուրանցումը չի՞ արձագանքում։ <relaunch>Վերագործարկեք Local Voice-ն</relaunch>, և կվերադառնաք հենց այստեղ։"
     },
@@ -216,8 +214,8 @@
     },
     "read": {
       "title": "Now hear it read aloud",
-      "selected": "Your sentence is selected. Press <keys/> to hear it.",
-      "select": "Select some text, then press <keys/>.",
+      "selected": "Your sentence is selected. To hear it, press:",
+      "select": "Select some text, then press:",
       "textLabel": "Text to read aloud",
       "sample": "Hello! This is how your computer sounds when it reads to you.",
       "downloading": "Getting the voice ready",
@@ -228,7 +226,7 @@
     "done": {
       "title": "Ամեն ինչ պատրաստ է",
       "subMac": "Local Voice-ն այժմ ձեր ընտրացանկի գոտում է։ Խոսելու համար ցանկացած հավելվածում սեղմած պահեք կամ սեղմեք <keys/>։",
-      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
+      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Local Voice icon by the clock.",
       "hint": "Սրանք կարող եք հետագայում փոխել Կարգավորումներում",
       "atLogin": "Գործարկել Local Voice-ն մուտք գործելիս",
       "finish": "Պատրաստ է",
@@ -367,6 +365,7 @@
         "none": "Դյուրանցումներ սահմանված չեն",
         "notFound": "Դյուրանցումը չի գտնվել",
         "notSet": "Սահմանված չէ",
+        "clickToChange": "Click to change",
         "pressKeys": "Սեղմեք ստեղները…",
         "bindings": {
           "transcribe": {
@@ -432,7 +431,7 @@
       "advancedDetail": "Everything else: models, history, sounds, output",
       "microphone": "Recording",
       "keepMicReady": "Keep microphone ready",
-      "keepMicReadyTradeOff": "Starts faster; Windows shows the microphone as in use.",
+      "keepMicReadyTradeOff": "Starts faster; the mic shows as in use",
       "shortcuts": "Shortcuts",
       "dictation": "Dictation",
       "readAloud": "Read aloud",

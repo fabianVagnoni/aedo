@@ -78,9 +78,7 @@ export const TryRead: React.FC<TryReadProps> = ({
     };
   }, []);
 
-  const keycaps = (
-    <Keycaps binding={keys} osType={os} size="line" className="mx-[2px]" />
-  );
+  const keycaps = <Keycaps binding={keys} osType={os} size="line" />;
   const ready = voice.progress?.state === "ready";
 
   let status: React.ReactNode = null;
@@ -149,24 +147,29 @@ export const TryRead: React.FC<TryReadProps> = ({
         )
       }
     >
+      {/* At the top and left-aligned, like Try it; the keys on a line of
+          their own. */}
       <ScreenMain
+        layout="top"
+        align="stretch"
+        className="pt-[2px] text-start"
         header={
           <ScreenHeader
             title={t("onboarding.read.title")}
             sub={
-              <Trans
-                i18nKey={
+              <>
+                {t(
                   selected
                     ? "onboarding.read.selected"
-                    : "onboarding.read.select"
-                }
-                components={{ keys: keycaps }}
-              />
+                    : "onboarding.read.select",
+                )}
+                <span className="mt-[8px] flex">{keycaps}</span>
+              </>
             }
           />
         }
       >
-        <div className="flex w-full max-w-[340px] flex-col gap-[14px]">
+        <div className="flex w-full flex-col gap-[14px]">
           <textarea
             ref={box}
             defaultValue={sentence}
@@ -182,7 +185,7 @@ export const TryRead: React.FC<TryReadProps> = ({
           />
           <div
             role="status"
-            className="flex min-h-[40px] items-center justify-center gap-[10px] text-small"
+            className="flex min-h-[40px] items-center gap-[10px] text-small"
           >
             {status}
           </div>

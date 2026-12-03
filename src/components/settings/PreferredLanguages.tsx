@@ -12,6 +12,8 @@ import { languageList } from "../../lib/constants/languages";
 interface PreferredLanguagesProps {
   descriptionMode?: "inline" | "tooltip";
   grouped?: boolean;
+  /** Stacked: the chips get the row's full width, under the title. */
+  layout?: "horizontal" | "stacked";
 }
 
 type Picker = ReturnType<typeof useLanguagePicker>;
@@ -209,6 +211,7 @@ const LanguageMenu: React.FC<{
 export const PreferredLanguages: React.FC<PreferredLanguagesProps> = ({
   descriptionMode = "tooltip",
   grouped = false,
+  layout = "horizontal",
 }) => {
   const { t, i18n } = useTranslation();
   const { getSetting, updateSetting } = useSettings();
@@ -280,6 +283,7 @@ export const PreferredLanguages: React.FC<PreferredLanguagesProps> = ({
         description={t("settings.general.preferredLanguages.description")}
         descriptionMode={descriptionMode}
         grouped={grouped}
+        layout={layout}
         grow
       >
         <div
@@ -299,7 +303,7 @@ export const PreferredLanguages: React.FC<PreferredLanguagesProps> = ({
         >
           <div
             ref={boxRef}
-            className="relative flex min-w-0 flex-1 items-center justify-end gap-1 overflow-hidden"
+            className={`relative flex min-w-0 flex-1 items-center gap-1 overflow-hidden ${layout === "stacked" ? "justify-start" : "justify-end"}`}
           >
             {/* Every chip, unseen, to measure how many fit. */}
             <div

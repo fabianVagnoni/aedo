@@ -2,21 +2,21 @@
   "tray": {
     "settings": "Settings...",
     "checkUpdates": "Check for Updates...",
-    "copyLastTranscript": "Copy Last Transcript",
-    "unloadModel": "Unload Model",
+    "copyLastTranscript": "Copy last transcript",
+    "unloadModel": "Unload model",
     "model": "Model",
     "quit": "Quit",
     "cancel": "Cancel",
     "secureInputWarning": "⚠ Shortcuts blocked by Secure Input",
     "language": "Language",
     "autoLanguage": "Auto",
-    "otherLanguages": "Other Languages"
+    "otherLanguages": "Other languages"
   },
   "sidebar": {
     "general": "General",
     "models": "Models",
     "advanced": "Advanced",
-    "postProcessing": "Post Process",
+    "postProcessing": "Post process",
     "history": "History",
     "debug": "Debug",
     "about": "About"
@@ -105,8 +105,6 @@
       "waiting": "Waiting",
       "turnOnMac": "Turn on Local Voice in System Settings, then come back here.",
       "turnOnWindows": "Turn on microphone access in Windows Settings, then come back here.",
-      "hintBoth": "Allow both to continue",
-      "hintMicrophone": "Allow the microphone to continue",
       "welcomeBack": "Welcome back. Picking up where you left off.",
       "relaunch": "Shortcut not responding after this? <relaunch>Relaunch Local Voice</relaunch> and you'll land right back here."
     },
@@ -216,8 +214,8 @@
     },
     "read": {
       "title": "Now hear it read aloud",
-      "selected": "Your sentence is selected. Press <keys/> to hear it.",
-      "select": "Select some text, then press <keys/>.",
+      "selected": "Your sentence is selected. To hear it, press:",
+      "select": "Select some text, then press:",
       "textLabel": "Text to read aloud",
       "sample": "Hello! This is how your computer sounds when it reads to you.",
       "downloading": "Getting the voice ready",
@@ -227,8 +225,8 @@
     },
     "done": {
       "title": "You're all set",
-      "subMac": "Local Voice is in your menu bar now. Hold or tap <keys/> in any app to talk.",
-      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
+      "subMac": "Local Voice is in your menu bar now. Hold <keys/> and talk, or tap it to talk hands-free; tap again to stop.",
+      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Local Voice icon by the clock.",
       "hint": "You can change these later in Settings",
       "atLogin": "Start Local Voice when I log in",
       "finish": "Done",
@@ -341,12 +339,12 @@
     "verifyingGeneric": "Verifying...",
     "downloading": "Downloading {{percentage}}%",
     "downloadingMultiple": "Downloading {{count}} models...",
-    "modelReady": "Model Ready",
+    "modelReady": "Model ready",
     "loading": "Loading {{modelName}}...",
     "loadingGeneric": "Loading...",
-    "modelError": "Model Error",
-    "modelUnloaded": "Model Unloaded",
-    "noModelDownloadRequired": "No Model - Download Required",
+    "modelError": "Model error",
+    "modelUnloaded": "Model unloaded",
+    "noModelDownloadRequired": "No model - download required",
     "downloadSpeed": "{{speed}} MB/s",
     "lockedWhileTranscribing": "You can switch models once History finishes transcribing."
   },
@@ -357,33 +355,34 @@
     "general": {
       "title": "General",
       "cleanup": {
-        "title": "Clean Up My Dictation",
-        "description": "Removes filler words and fixes punctuation with a local model on your NVIDIA GPU before pasting. Nothing leaves your computer."
+        "title": "Clean up my dictation",
+        "description": "Removes filler words, fixes punctuation"
       },
       "shortcut": {
-        "title": "Local Voice Shortcuts",
+        "title": "Local Voice shortcuts",
         "description": "Configure keyboard shortcuts to trigger speech-to-text recording",
         "loading": "Loading shortcuts...",
         "none": "No shortcuts configured",
         "notFound": "Shortcut not found",
         "notSet": "Not set",
+        "clickToChange": "Click to change",
         "pressKeys": "Press keys...",
         "bindings": {
           "transcribe": {
-            "name": "Dictation Shortcut",
-            "description": "The keyboard shortcut to record and transcribe your voice."
+            "name": "Dictation shortcut",
+            "description": "Press it in any app to dictate"
           },
           "cancel": {
-            "name": "Cancel Shortcut",
+            "name": "Cancel shortcut",
             "description": "The keyboard shortcut to cancel the current recording."
           },
           "transcribe_with_post_process": {
-            "name": "Post-Processing Hotkey",
+            "name": "Post-processing hotkey",
             "description": "Optional: A dedicated hotkey that always applies AI post-processing to your transcription."
           },
           "read_aloud": {
-            "name": "Read Aloud Shortcut",
-            "description": "Tap to read the selected text aloud; tap again to stop."
+            "name": "Read aloud shortcut",
+            "description": "Reads selected text; tap again to stop"
           }
         },
         "errors": {
@@ -407,13 +406,13 @@
         "stopDetectorDownload": "Stop downloading the language detector"
       },
       "preferredLanguages": {
-        "title": "Preferred Languages",
-        "description": "The languages you speak. Local Voice uses them to recommend models.",
+        "title": "Preferred languages",
+        "description": "The languages you speak",
         "noMatch": "No language matches “{{query}}”",
         "weak": "No model recognizes {{languages}} well yet."
       },
       "shortcutActivation": {
-        "title": "Shortcut Behavior",
+        "title": "Shortcut behavior",
         "description": "Choose how the transcribe shortcut starts and stops recording.",
         "options": {
           "holdOrToggle": "Auto",
@@ -432,7 +431,7 @@
       "advancedDetail": "Everything else: models, history, sounds, output",
       "microphone": "Recording",
       "keepMicReady": "Keep microphone ready",
-      "keepMicReadyTradeOff": "Starts faster; Windows shows the microphone as in use.",
+      "keepMicReadyTradeOff": "Starts faster; the mic shows as in use",
       "shortcuts": "Shortcuts",
       "dictation": "Dictation",
       "readAloud": "Read aloud",
@@ -491,22 +490,22 @@
       "title": "Sound",
       "microphone": {
         "title": "Microphone",
-        "description": "Select your preferred microphone device",
+        "description": "The microphone dictation listens to",
         "placeholder": "Select microphone...",
         "loading": "Loading..."
       },
       "channel": {
-        "title": "Input Channel",
+        "title": "Input channel",
         "description": "Select which input channel to record from. Use this if your audio interface has multiple inputs.",
         "average": "Average all channels",
         "channel": "Channel {{n}}"
       },
       "audioFeedback": {
-        "label": "Audio Feedback",
+        "label": "Audio feedback",
         "description": "Play sound when recording starts and stops"
       },
       "outputDevice": {
-        "title": "Output Device",
+        "title": "Output device",
         "description": "Select your preferred audio output device for feedback sounds",
         "placeholder": "Select output device...",
         "loading": "Loading..."
@@ -525,20 +524,20 @@
         "experimental": "Experimental"
       },
       "experimentalToggle": {
-        "label": "Experimental Features",
+        "label": "Experimental features",
         "description": "Enable experimental features that are still in development."
       },
       "lazyStreamClose": {
-        "label": "Keep Mic Open Between Transcriptions",
+        "label": "Keep mic open between transcriptions",
         "description": "Keeps the microphone stream open for 30 seconds after recording stops, reducing latency for back-to-back transcriptions. May degrade Bluetooth audio quality while active."
       },
       "airpodsMode": {
-        "label": "AirPods Mode",
+        "label": "AirPods mode",
         "description": "Automatically switches AirPods to the Mac for transcription when an iPhone is playing audio. Without this, recordings can come back silent."
       },
       "acceleration": {
         "transcribe": {
-          "title": "Hardware Acceleration",
+          "title": "Hardware acceleration",
           "description": "Choose the hardware used for transcription. Auto uses the GPU when available and falls back to the CPU."
         },
         "gpuDevice": {
@@ -546,15 +545,15 @@
         }
       },
       "startHidden": {
-        "label": "Start Hidden",
+        "label": "Start hidden",
         "description": "Launch to system tray without opening the window."
       },
       "autostart": {
-        "label": "Launch on Startup",
+        "label": "Launch on startup",
         "description": "Automatically start Local Voice when you log in to your computer."
       },
       "showTrayIcon": {
-        "label": "Show Tray Icon",
+        "label": "Show tray icon",
         "description": "Display the Local Voice icon in the system tray."
       },
       "overlay": {
@@ -568,7 +567,7 @@
           }
         },
         "position": {
-          "title": "Overlay Position",
+          "title": "Overlay position",
           "description": "Where the overlay appears on screen during recording and transcription.",
           "options": {
             "bottom": "Bottom",
@@ -577,7 +576,7 @@
         }
       },
       "pasteMethod": {
-        "title": "Paste Method",
+        "title": "Paste method",
         "description": "Choose how text is inserted. Direct: simulates typing via system input. None: skips paste, only updates history/clipboard.",
         "options": {
           "clipboard": "Clipboard ({{modifier}}+V)",
@@ -585,27 +584,27 @@
           "clipboardShiftInsert": "Clipboard (Shift+Insert)",
           "direct": "Direct",
           "none": "None",
-          "externalScript": "External Script"
+          "externalScript": "External script"
         },
         "externalScriptPlaceholder": "/path/to/your/script.sh"
       },
       "typingTool": {
-        "title": "Typing Tool",
+        "title": "Typing tool",
         "description": "Choose which Linux typing tool to use for Direct paste method. Auto will automatically detect and use the best available tool for your system.",
         "options": {
-          "auto": "Auto (Recommended)"
+          "auto": "Auto (recommended)"
         }
       },
       "clipboardHandling": {
-        "title": "Clipboard Handling",
+        "title": "Clipboard handling",
         "description": "Don't Modify Clipboard preserves your current clipboard contents after transcription. Copy to Clipboard leaves the transcription result in your clipboard after pasting.",
         "options": {
-          "dontModify": "Don't Modify Clipboard",
-          "copyToClipboard": "Copy to Clipboard"
+          "dontModify": "Don't modify clipboard",
+          "copyToClipboard": "Copy to clipboard"
         }
       },
       "autoSubmit": {
-        "title": "Auto Submit",
+        "title": "Auto submit",
         "description": "Automatically send the selected key combination after text insertion. Cmd+Enter applies on macOS, while Windows/Linux use Super+Enter.",
         "options": {
           "off": "Off",
@@ -620,7 +619,7 @@
         "description": "Automatically translate speech from other languages to English during transcription."
       },
       "modelUnload": {
-        "title": "Unload Model",
+        "title": "Unload model",
         "description": "Automatically free GPU/CPU memory when the model hasn't been used for the specified time",
         "options": {
           "never": "Never",
@@ -630,11 +629,11 @@
           "min10": "After 10 minutes",
           "min15": "After 15 minutes",
           "hour1": "After 1 hour",
-          "sec15": "After 15 seconds (Debug)"
+          "sec15": "After 15 seconds (debug)"
         }
       },
       "customWords": {
-        "title": "Custom Words",
+        "title": "Custom words",
         "description": "Help supported models recognize names and specialized terms. Fuzzy correction is currently limited to words using A–Z and numbers.",
         "placeholder": "Add a word",
         "add": "Add",
@@ -642,21 +641,21 @@
         "duplicate": "\"{{word}}\" already exists"
       },
       "voiceActivityDetection": {
-        "title": "Voice Activity Detection",
+        "title": "Voice activity detection",
         "description": "Filter silence from recordings. Streaming-capable models use a longer VAD tail; disabling VAD records raw audio."
       },
       "longFormChunking": {
-        "title": "Long Audio Chunking",
+        "title": "Long audio chunking",
         "description": "Splits long recordings at pauses before transcribing, which typically improves transcription performance. Transcribed files and long re-transcriptions are always split."
       },
       "languageDetection": {
-        "title": "Limit Auto to My Languages",
+        "title": "Limit auto to my languages",
         "description": "Auto only picks from your preferred languages, using a small language detector. Turn this on if Auto keeps choosing a language you don't speak",
         "downloadHint": "Turning this on downloads a small language detector",
         "downloadingHint": "Downloading the language detector. Turn this off to cancel"
       },
       "vadBackend": {
-        "title": "Voice Activity Backend",
+        "title": "Voice activity backend",
         "description": "Choose the detector used to filter silence. Earshot is experimental; switch back to Silero if speech is clipped or noise is retained.",
         "options": {
           "silero": "Silero",
@@ -664,14 +663,14 @@
         }
       },
       "fillerWordRemoval": {
-        "title": "Remove Filler Words",
+        "title": "Remove filler words",
         "description": "Removes common hesitation words from transcriptions. Turn off to keep them."
       },
       "chineseScript": {
-        "title": "Chinese Script",
+        "title": "Chinese script",
         "description": "Writes Mandarin and Cantonese transcriptions in Simplified characters, or in Traditional characters as written in Taiwan or Hong Kong. Other languages are left unchanged.",
         "options": {
-          "asTranscribed": "As Transcribed",
+          "asTranscribed": "As transcribed",
           "simplified": "Simplified",
           "traditionalTw": "Traditional (Taiwan)",
           "traditionalHk": "Traditional (Hong Kong)"
@@ -689,10 +688,10 @@
           "description": "Select an OpenAI-compatible or Anthropic-compatible provider."
         },
         "apiFormat": {
-          "title": "API Format",
+          "title": "API format",
           "description": "Request format expected by your custom endpoint.",
           "options": {
-            "openai": "OpenAI Compatible (Chat Completions)",
+            "openai": "OpenAI compatible (Chat Completions)",
             "anthropic": "Anthropic Messages"
           }
         },
@@ -706,7 +705,7 @@
           "placeholderAnthropic": "https://api.anthropic.com/v1"
         },
         "apiKey": {
-          "title": "API Key",
+          "title": "API key",
           "description": "API key for the selected provider.",
           "placeholder": "sk-..."
         },
@@ -722,20 +721,20 @@
       "prompts": {
         "title": "Prompt",
         "selectedPrompt": {
-          "title": "Selected Prompt",
+          "title": "Selected prompt",
           "description": "Select a template for refining transcriptions or create a new one. Use ${output} inside the prompt text to reference the captured transcript."
         },
         "noPrompts": "No prompts available",
         "selectPrompt": "Select a prompt",
-        "createNew": "Create New Prompt",
-        "promptLabel": "Prompt Label",
+        "createNew": "Create new prompt",
+        "promptLabel": "Prompt label",
         "promptLabelPlaceholder": "Enter prompt name",
-        "promptInstructions": "Prompt Instructions",
+        "promptInstructions": "Prompt instructions",
         "promptInstructionsPlaceholder": "Write the instructions to run after transcription. Example: Improve grammar and clarity for the following text: ${output}",
         "promptTip": "Tip: Use <code>${output}</code> to insert the transcribed text in your prompt.",
-        "updatePrompt": "Update Prompt",
-        "deletePrompt": "Delete Prompt",
-        "createPrompt": "Create Prompt",
+        "updatePrompt": "Update prompt",
+        "deletePrompt": "Delete prompt",
+        "createPrompt": "Create prompt",
         "cancel": "Cancel",
         "selectToEdit": "Select a prompt above to view and edit its details.",
         "createFirst": "Click 'Create New Prompt' above to create your first post-processing prompt."
@@ -743,7 +742,7 @@
     },
     "history": {
       "title": "History",
-      "openFolder": "Open Recordings Folder",
+      "openFolder": "Open recordings folder",
       "loading": "Loading history...",
       "empty": "No transcriptions yet. Start recording to build your history!",
       "copyToClipboard": "Copy transcription to clipboard",
@@ -757,7 +756,7 @@
       "transcribing": "Transcribing...",
       "transcriptionFailed": "Transcription failed. You can re-transcribe using the retry icon.",
       "notTranscribed": "Not transcribed. You can transcribe it using the retry icon.",
-      "transcribeFile": "Transcribe File",
+      "transcribeFile": "Transcribe file",
       "mediaFiles": "Audio and video",
       "fileUnsupported": "Couldn't read audio from {{name}}.",
       "transcribeFailed": "Transcription failed. Please try again.",
@@ -772,15 +771,15 @@
     "debug": {
       "title": "Debug",
       "logDirectory": {
-        "title": "Log Directory",
+        "title": "Log directory",
         "description": "Location where log files are stored"
       },
       "logLevel": {
-        "title": "Log Level",
+        "title": "Log level",
         "description": "Set the verbosity of logging"
       },
       "liveLogs": {
-        "title": "Live Logs",
+        "title": "Live logs",
         "description": "Stream application logs in real time to diagnose issues without opening the log file. Only logs emitted while this panel is open are shown; respects the Log Level setting above.",
         "live": "Live",
         "paused": "Paused",
@@ -791,19 +790,19 @@
         "empty": "Waiting for logs… Entries appear here as the app emits them."
       },
       "updateChecks": {
-        "label": "Check for Updates",
+        "label": "Check for updates",
         "description": "Automatically check for new versions of Local Voice",
         "lockedDescription": "Disabled by system configuration (HANDY_DISABLE_UPDATER)"
       },
       "whatsNewPreview": {
-        "title": "Preview What's New",
+        "title": "Preview what's new",
         "description": "Open the latest bundled release note without marking it as seen",
         "button": "Preview"
       },
       "onboardingPreview": {
-        "title": "Preview Onboarding",
+        "title": "Preview onboarding",
         "description": "Preview onboarding screens without changing permissions, models, or completion state",
-        "exitButton": "Exit Preview",
+        "exitButton": "Exit preview",
         "choose": "Choose a screen",
         "screens": {
           "welcome": "Welcome",
@@ -814,30 +813,30 @@
         }
       },
       "onboardingRun": {
-        "title": "Run Onboarding",
+        "title": "Run onboarding",
         "description": "Go through onboarding for real from the start: it asks for permissions, downloads models and saves your choices",
         "button": "Start"
       },
       "modelMigration": {
-        "title": "Model Migration",
+        "title": "Model migration",
         "description": "Open the old-format model update screen for real: it downloads replacements, switches models and deletes old files",
         "button": "Open"
       },
       "soundTheme": {
-        "label": "Sound Theme",
+        "label": "Sound theme",
         "description": "Choose a sound theme for recording start and stop feedback"
       },
       "wordCorrectionThreshold": {
-        "title": "Word Correction Threshold",
+        "title": "Word correction threshold",
         "description": "Sensitivity for custom word corrections"
       },
       "historyLimit": {
-        "title": "History Limit",
+        "title": "History limit",
         "description": "Maximum number of history entries to keep",
         "entries": "entries"
       },
       "recordingRetention": {
-        "title": "Auto-Delete Recordings",
+        "title": "Auto-delete recordings",
         "description": "Automatically delete old recordings to save space",
         "never": "Never",
         "preserveLimit": "Keep latest {{count}}",
@@ -847,56 +846,56 @@
         "placeholder": "Select retention period..."
       },
       "alwaysOnMicrophone": {
-        "label": "Always-On Microphone",
+        "label": "Always-on microphone",
         "description": "Keep microphone active for faster response"
       },
       "clamshellMicrophone": {
-        "title": "Clamshell Microphone",
+        "title": "Clamshell microphone",
         "description": "Microphone to use when laptop lid is closed"
       },
       "postProcessingToggle": {
-        "label": "Post Processing",
+        "label": "Post processing",
         "description": "Enable AI-powered text refinement after transcription"
       },
       "muteWhileRecording": {
-        "label": "Mute While Recording",
+        "label": "Mute while recording",
         "description": "Mute system audio during recording"
       },
       "appendTrailingSpace": {
-        "label": "Append Trailing Space",
+        "label": "Append trailing space",
         "description": "Add a space after pasted transcription"
       },
       "keyboardImplementation": {
-        "title": "Keyboard Implementation",
+        "title": "Keyboard implementation",
         "description": "Choose the keyboard shortcut backend.",
         "bindingsReset": "Keyboard shortcuts were incompatible and reset to defaults"
       },
       "pasteDelay": {
-        "title": "Paste Delay (Before)",
+        "title": "Paste delay (before)",
         "description": "Delay (in milliseconds) after copying text, before sending the paste keystroke. Increase if nothing gets pasted."
       },
       "pasteDelayAfter": {
-        "title": "Paste Delay (After)",
+        "title": "Paste delay (after)",
         "description": "Delay (in milliseconds) after the paste keystroke, before restoring your previous clipboard. Increase if your old clipboard content is being pasted instead of the transcription."
       },
       "holdThreshold": {
-        "title": "Hold Threshold",
+        "title": "Hold threshold",
         "description": "Auto mode only: how long (in milliseconds) the shortcut must be held before it counts as a hold instead of a tap. Lower if short holds keep leaving recording on; raise if deliberate taps get treated as holds."
       },
       "reliablePaste": {
-        "title": "Reliable Paste (Beta)",
+        "title": "Reliable paste (beta)",
         "description": "Restore the clipboard only after the target app actually reads the transcription, instead of after a fixed delay. Intended to fix old clipboard content being pasted under system load. Requires a clipboard paste method; macOS and Windows only."
       },
       "recordingBuffer": {
-        "title": "Extra Recording Buffer",
+        "title": "Extra recording buffer",
         "description": "Extra time (in milliseconds) to keep recording after you release the key, to capture trailing audio. 0 = no extra buffer."
       },
       "languageDetectionWindow": {
-        "title": "Language Detection Audio",
+        "title": "Language detection audio",
         "description": "Seconds of speech the language detector hears. Longer is more accurate but slower."
       },
       "keyboardDiagnostic": {
-        "title": "Keyboard Diagnostic",
+        "title": "Keyboard diagnostic",
         "description": "Checks whether keyboard events reach Local Voice. Only event counts are recorded — never which keys you press.",
         "run": "Run 10s diagnostic",
         "running": "Listening… press your shortcut a few times (e.g. Option+Space)",
@@ -923,20 +922,20 @@
         "description": "Current version of Local Voice"
       },
       "whatsNewUpdates": {
-        "label": "Show What's New",
+        "label": "Show what's new",
         "description": "Show release notes after Local Voice updates"
       },
       "appDataDirectory": {
-        "title": "App Data Directory",
+        "title": "App data directory",
         "description": "Location where Local Voice stores its data"
       },
       "sourceCode": {
-        "title": "Source Code",
+        "title": "Source code",
         "description": "View source code and contribute",
         "button": "View on GitHub"
       },
       "supportDevelopment": {
-        "title": "Support Development",
+        "title": "Support development",
         "description": "Help us continue building Handy",
         "button": "Donate"
       },
@@ -954,7 +953,7 @@
     "checkingUpdates": "Checking for updates...",
     "updateAvailableShort": "Update available",
     "upToDate": "Up to date",
-    "updateCheckingDisabled": "Update Checking Disabled",
+    "updateCheckingDisabled": "Update checking disabled",
     "downloading": "Downloading... {{progress}}%",
     "installing": "Installing...",
     "preparing": "Preparing...",
@@ -963,7 +962,7 @@
     "portableUpdateMessage": "Portable installs cannot be updated automatically. Download the installer for your system below, run it, and install to the same folder — your Data/ folder (settings, models, recordings) is kept in place.",
     "portableUpdateButton": "Download installer",
     "portableUpdateBrowseMessage": "Portable installs cannot be updated automatically. Download the latest version for your system from GitHub Releases and install it to the same folder — your Data/ folder (settings, models, recordings) is kept in place.",
-    "portableUpdateBrowseButton": "Open GitHub Releases"
+    "portableUpdateBrowseButton": "Open GitHub releases"
   },
   "whatsNew": {
     "title": "New in Local Voice v{{version}}"
@@ -981,57 +980,57 @@
   },
   "errors": {
     "loadDirectory": "Error loading directory: {{error}}",
-    "micPermissionDeniedTitle": "Microphone Access Denied",
+    "micPermissionDeniedTitle": "Microphone access denied",
     "micPermissionDenied": {
       "generic": "Microphone access was denied by the operating system. Please grant microphone permission in your system settings.",
       "windows": "Enable microphone access in Settings → Privacy & security → Microphone (including desktop app access).",
       "macos": "Grant microphone access in System Settings → Privacy & Security → Microphone.",
       "linux": "Grant microphone access in your system's sound or privacy settings."
     },
-    "noInputDeviceTitle": "No Microphone Found",
+    "noInputDeviceTitle": "No microphone found",
     "noInputDevice": "No audio input device was detected. Please connect a microphone or headset and try again.",
-    "microphoneSilentTitle": "Microphone Is Silent",
+    "microphoneSilentTitle": "Microphone is silent",
     "microphoneSilent": "Your microphone sent only silence. Check that it isn't muted, or choose a different microphone in Settings.",
-    "recordingFailedTitle": "Failed to Start Recording",
+    "recordingFailedTitle": "Failed to start recording",
     "modelLoadFailed": "Local Voice couldn't load this model. Try again or choose a different one.",
-    "modelLoadFailedTitle": "Failed to Load Model",
+    "modelLoadFailedTitle": "Failed to load model",
     "noModelSelected": "Download or select a model in Settings > Models.",
-    "noModelSelectedTitle": "No Model Selected",
+    "noModelSelectedTitle": "No model selected",
     "modelDownloadFailed": "Download failed",
-    "pasteFailedTitle": "Failed to Paste Text",
+    "pasteFailedTitle": "Failed to paste text",
     "pasteFailed": "Text could not be pasted into the active application.",
-    "pasteBlockedElevatedTitle": "Can't Paste into Admin Apps",
+    "pasteBlockedElevatedTitle": "Can't paste into admin apps",
     "pasteBlockedElevated": "The active application is running as administrator, so Local Voice can't paste into it. You can copy the transcript from History.",
-    "postProcessFailedTitle": "Pasted Without Post-Processing",
+    "postProcessFailedTitle": "Pasted without post-processing",
     "postProcessFailed": "Post Process didn't finish, so the transcript was pasted as is.",
-    "filePostProcessFailedTitle": "Transcribed Without Post-Processing",
+    "filePostProcessFailedTitle": "Transcribed without post-processing",
     "filePostProcessFailed": "Post Process didn't finish, so the transcript was saved as is.",
-    "cleanupDownloadFailedTitle": "Cleanup Download Failed",
+    "cleanupDownloadFailedTitle": "Cleanup download failed",
     "cleanupDownloadFailed": "The cleanup model couldn't be downloaded, so dictation is pasted without cleanup. It will try again next time.",
-    "cleanupStartFailedTitle": "Cleanup Didn't Start",
+    "cleanupStartFailedTitle": "Cleanup didn't start",
     "cleanupStartFailed": "The local cleanup engine didn't start, so dictation is pasted without cleanup. It will try again next time.",
-    "cleanupSkippedTitle": "Cleanup Skipped",
+    "cleanupSkippedTitle": "Cleanup skipped",
     "cleanupSkipped": "The transcript was pasted without cleanup.",
-    "cleanupDownloadingTitle": "Downloading Cleanup Model",
+    "cleanupDownloadingTitle": "Downloading cleanup model",
     "cleanupDownloading": "Downloading {{size}} in the background. Until it finishes, dictation is pasted without cleanup.",
     "cleanupDownloadingUnknownSize": "Downloading in the background. Until it finishes, dictation is pasted without cleanup.",
-    "readAloudStoppedTitle": "Read Aloud Stopped Unexpectedly",
+    "readAloudStoppedTitle": "Read aloud stopped unexpectedly",
     "readAloudStopped": "The voice engine stopped while reading. Use the shortcut again to read the text from the start.",
-    "readAloudOnCpuTitle": "Read Aloud Runs on the CPU",
+    "readAloudOnCpuTitle": "Read aloud runs on the CPU",
     "readAloudOnCpu": "Read aloud couldn't use the graphics card, so it runs on the processor and may take longer to start.",
-    "readAloudFailedTitle": "Read Aloud Failed",
+    "readAloudFailedTitle": "Read aloud failed",
     "readAloudFailed": "The voice engine couldn't read the text. Try again.",
-    "readAloudNoOutputTitle": "No Audio for Read Aloud",
+    "readAloudNoOutputTitle": "No audio for read aloud",
     "readAloudNoOutput": "Read aloud couldn't play through your speakers or headphones. Check the output device and try again.",
     "voiceDownloadingTitle": "Downloading Voice",
     "voiceDownloading": "Downloading {{size}} in the background. Read aloud works once it finishes.",
     "voiceDownloadingUnknownSize": "Downloading in the background. Read aloud works once it finishes.",
-    "voiceDownloadFailedTitle": "Voice Download Failed",
+    "voiceDownloadFailedTitle": "Voice download failed",
     "voiceDownloadFailed": "The read-aloud voice couldn't be downloaded. It will try again the next time you use read aloud.",
-    "modelDownloadingTitle": "Still Downloading",
+    "modelDownloadingTitle": "Still downloading",
     "modelDownloading": "Dictation works as soon as the download finishes.",
-    "fileTranscriptionFailedTitle": "File Transcription Failed",
-    "transcriptionFailedTitle": "Transcription Failed"
+    "fileTranscriptionFailedTitle": "File transcription failed",
+    "transcriptionFailedTitle": "Transcription failed"
   },
   "notices": {
     "errorOne": "{{n}} error",

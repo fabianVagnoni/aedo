@@ -105,8 +105,6 @@
       "waiting": "กำลังรอ",
       "turnOnMac": "เปิดใช้งาน Local Voice ในการตั้งค่าระบบ แล้วกลับมาที่นี่",
       "turnOnWindows": "เปิดสิทธิ์เข้าถึงไมโครโฟนในการตั้งค่า Windows แล้วกลับมาที่นี่",
-      "hintBoth": "อนุญาตทั้งสองอย่างเพื่อดำเนินการต่อ",
-      "hintMicrophone": "อนุญาตไมโครโฟนเพื่อดำเนินการต่อ",
       "welcomeBack": "ยินดีต้อนรับกลับมา ทำต่อจากที่ค้างไว้ได้เลย",
       "relaunch": "หลังจากนี้ปุ่มลัดยังไม่ทำงานใช่ไหม <relaunch>เปิด Local Voice ใหม่</relaunch> แล้วระบบจะพากลับมาที่หน้านี้"
     },
@@ -216,8 +214,8 @@
     },
     "read": {
       "title": "Now hear it read aloud",
-      "selected": "Your sentence is selected. Press <keys/> to hear it.",
-      "select": "Select some text, then press <keys/>.",
+      "selected": "Your sentence is selected. To hear it, press:",
+      "select": "Select some text, then press:",
       "textLabel": "Text to read aloud",
       "sample": "Hello! This is how your computer sounds when it reads to you.",
       "downloading": "Getting the voice ready",
@@ -228,7 +226,7 @@
     "done": {
       "title": "พร้อมใช้งานแล้ว",
       "subMac": "ตอนนี้ Local Voice อยู่ที่แถบเมนูแล้ว กดค้างหรือกดครั้งเดียวที่ <keys/> ในแอปไหนก็ได้เพื่อพูด",
-      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
+      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Local Voice icon by the clock.",
       "hint": "คุณเปลี่ยนค่าเหล่านี้ได้ภายหลังในการตั้งค่า",
       "atLogin": "เปิด Local Voice เมื่อเข้าสู่ระบบ",
       "finish": "เสร็จสิ้น",
@@ -367,6 +365,7 @@
         "none": "ยังไม่ได้ตั้งค่าปุ่มลัด",
         "notFound": "ไม่พบปุ่มลัด",
         "notSet": "ยังไม่ได้ตั้งค่า",
+        "clickToChange": "Click to change",
         "pressKeys": "กดปุ่ม...",
         "bindings": {
           "transcribe": {
@@ -432,7 +431,7 @@
       "advancedDetail": "Everything else: models, history, sounds, output",
       "microphone": "Recording",
       "keepMicReady": "Keep microphone ready",
-      "keepMicReadyTradeOff": "Starts faster; Windows shows the microphone as in use.",
+      "keepMicReadyTradeOff": "Starts faster; the mic shows as in use",
       "shortcuts": "Shortcuts",
       "dictation": "Dictation",
       "readAloud": "Read aloud",

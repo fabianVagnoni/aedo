@@ -105,8 +105,6 @@
       "waiting": "等待中",
       "turnOnMac": "請在「系統設定」中開啟 Local Voice，然後回到這裡。",
       "turnOnWindows": "請在「Windows 設定」中開啟麥克風存取權，然後回到這裡。",
-      "hintBoth": "請允許兩項權限以繼續",
-      "hintMicrophone": "請允許麥克風以繼續",
       "welcomeBack": "歡迎回來，我們從上次中斷的地方繼續。",
       "relaunch": "之後快捷鍵沒有反應嗎？<relaunch>重新啟動 Local Voice</relaunch>，就會直接回到這裡。"
     },
@@ -216,8 +214,8 @@
     },
     "read": {
       "title": "Now hear it read aloud",
-      "selected": "Your sentence is selected. Press <keys/> to hear it.",
-      "select": "Select some text, then press <keys/>.",
+      "selected": "Your sentence is selected. To hear it, press:",
+      "select": "Select some text, then press:",
       "textLabel": "Text to read aloud",
       "sample": "Hello! This is how your computer sounds when it reads to you.",
       "downloading": "Getting the voice ready",
@@ -228,7 +226,7 @@
     "done": {
       "title": "全部設定完成",
       "subMac": "Local Voice 現在位於選單列中。在任何應用程式中按住或輕按 <keys/> 即可開口說話。",
-      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
+      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Local Voice icon by the clock.",
       "hint": "之後可以隨時在「設定」中變更",
       "atLogin": "登入時啟動 Local Voice",
       "finish": "完成",
@@ -367,6 +365,7 @@
         "none": "未設定快捷鍵",
         "notFound": "未找到快捷鍵",
         "notSet": "未設定",
+        "clickToChange": "Click to change",
         "pressKeys": "請按鍵...",
         "bindings": {
           "transcribe": {
@@ -432,7 +431,7 @@
       "advancedDetail": "Everything else: models, history, sounds, output",
       "microphone": "Recording",
       "keepMicReady": "Keep microphone ready",
-      "keepMicReadyTradeOff": "Starts faster; Windows shows the microphone as in use.",
+      "keepMicReadyTradeOff": "Starts faster; the mic shows as in use",
       "shortcuts": "Shortcuts",
       "dictation": "Dictation",
       "readAloud": "Read aloud",

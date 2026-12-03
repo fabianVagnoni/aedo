@@ -120,15 +120,6 @@ export const Permissions: React.FC<PermissionsProps> = ({
     <OnboardingShell
       progress={progress}
       onBack={onBack}
-      hint={
-        permissions.allGranted
-          ? ""
-          : t(
-              isMac
-                ? "onboarding.permissions.hintBoth"
-                : "onboarding.permissions.hintMicrophone",
-            )
-      }
       primary={
         <Button
           variant="primary"
@@ -143,28 +134,32 @@ export const Permissions: React.FC<PermissionsProps> = ({
         </Button>
       }
     >
+      {/* At the top and left-aligned, like Try it. */}
       <ScreenMain
+        layout="top"
+        align="stretch"
+        className="pt-[2px] text-start"
         header={
-          <ScreenHeader
-            above={
-              welcomeBack && (
-                <div className="flex animate-rise items-center justify-center gap-[10px] text-small font-semibold text-moss">
-                  <DoneMark />
-                  {t("onboarding.permissions.welcomeBack")}
-                </div>
-              )
-            }
-            title={t(
-              isMac
-                ? "onboarding.permissions.titleMac"
-                : "onboarding.permissions.titleWindows",
+          <>
+            {welcomeBack && (
+              <div className="mb-[10px] flex animate-rise items-center gap-[10px] text-small font-semibold text-moss">
+                <DoneMark />
+                {t("onboarding.permissions.welcomeBack")}
+              </div>
             )}
-            sub={t(
-              isMac
-                ? "onboarding.permissions.subtitleMac"
-                : "onboarding.permissions.subtitleWindows",
-            )}
-          />
+            <ScreenHeader
+              title={t(
+                isMac
+                  ? "onboarding.permissions.titleMac"
+                  : "onboarding.permissions.titleWindows",
+              )}
+              sub={t(
+                isMac
+                  ? "onboarding.permissions.subtitleMac"
+                  : "onboarding.permissions.subtitleWindows",
+              )}
+            />
+          </>
         }
       >
         <div className="flex w-full flex-col rounded-panel border border-line-strong px-[14px] py-[2px] text-start">

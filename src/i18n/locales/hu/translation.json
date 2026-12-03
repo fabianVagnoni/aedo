@@ -105,8 +105,6 @@
       "waiting": "Várakozás",
       "turnOnMac": "Kapcsold be a Local Voice-ot a Rendszerbeállításokban, majd gyere vissza ide.",
       "turnOnWindows": "Kapcsold be a mikrofonhozzáférést a Windows beállításaiban, majd gyere vissza ide.",
-      "hintBoth": "A folytatáshoz engedélyezd mindkettőt",
-      "hintMicrophone": "A folytatáshoz engedélyezd a mikrofont",
       "welcomeBack": "Üdv újra! Ott folytatjuk, ahol abbahagytad.",
       "relaunch": "Ezután sem reagál a billentyűparancs? <relaunch>Indítsd újra a Local Voice-ot</relaunch>, és pontosan ide térsz vissza."
     },
@@ -216,8 +214,8 @@
     },
     "read": {
       "title": "Now hear it read aloud",
-      "selected": "Your sentence is selected. Press <keys/> to hear it.",
-      "select": "Select some text, then press <keys/>.",
+      "selected": "Your sentence is selected. To hear it, press:",
+      "select": "Select some text, then press:",
       "textLabel": "Text to read aloud",
       "sample": "Hello! This is how your computer sounds when it reads to you.",
       "downloading": "Getting the voice ready",
@@ -228,7 +226,7 @@
     "done": {
       "title": "Minden kész",
       "subMac": "A Local Voice mostantól a menüsorban van. Bármelyik alkalmazásban tartsd lenyomva vagy koppints: <keys/>, és beszélj.",
-      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
+      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Local Voice icon by the clock.",
       "hint": "Ezeket később módosíthatod a Beállításokban",
       "atLogin": "A Local Voice indítása bejelentkezéskor",
       "finish": "Kész",
@@ -367,6 +365,7 @@
         "none": "Nincs beállított billentyűparancs",
         "notFound": "A billentyűparancs nem található",
         "notSet": "Nincs beállítva",
+        "clickToChange": "Click to change",
         "pressKeys": "Nyomd meg a billentyűket...",
         "bindings": {
           "transcribe": {
@@ -432,7 +431,7 @@
       "advancedDetail": "Everything else: models, history, sounds, output",
       "microphone": "Recording",
       "keepMicReady": "Keep microphone ready",
-      "keepMicReadyTradeOff": "Starts faster; Windows shows the microphone as in use.",
+      "keepMicReadyTradeOff": "Starts faster; the mic shows as in use",
       "shortcuts": "Shortcuts",
       "dictation": "Dictation",
       "readAloud": "Read aloud",

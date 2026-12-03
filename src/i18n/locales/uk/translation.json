@@ -105,8 +105,6 @@
       "waiting": "Очікування",
       "turnOnMac": "Увімкніть Local Voice в Системних налаштуваннях і поверніться сюди.",
       "turnOnWindows": "Увімкніть доступ до мікрофона в Параметрах Windows і поверніться сюди.",
-      "hintBoth": "Дозвольте обидва, щоб продовжити",
-      "hintMicrophone": "Дозвольте мікрофон, щоб продовжити",
       "welcomeBack": "З поверненням. Продовжуємо з того місця, де ви зупинилися.",
       "relaunch": "Комбінація клавіш після цього не реагує? <relaunch>Перезапустіть Local Voice</relaunch>, і ви повернетеся просто сюди."
     },
@@ -216,8 +214,8 @@
     },
     "read": {
       "title": "Now hear it read aloud",
-      "selected": "Your sentence is selected. Press <keys/> to hear it.",
-      "select": "Select some text, then press <keys/>.",
+      "selected": "Your sentence is selected. To hear it, press:",
+      "select": "Select some text, then press:",
       "textLabel": "Text to read aloud",
       "sample": "Hello! This is how your computer sounds when it reads to you.",
       "downloading": "Getting the voice ready",
@@ -228,7 +226,7 @@
     "done": {
       "title": "Усе готово",
       "subMac": "Local Voice тепер у рядку меню. Утримуйте або натискайте <keys/> у будь-якій програмі, щоб говорити.",
-      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
+      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Local Voice icon by the clock.",
       "hint": "Ви можете змінити це пізніше в налаштуваннях",
       "atLogin": "Запускати Local Voice під час входу в систему",
       "finish": "Готово",
@@ -367,6 +365,7 @@
         "none": "Скорочення не налаштовані",
         "notFound": "Скорочення не знайдено",
         "notSet": "Не задано",
+        "clickToChange": "Click to change",
         "pressKeys": "Натисніть клавіші...",
         "bindings": {
           "transcribe": {
@@ -432,7 +431,7 @@
       "advancedDetail": "Everything else: models, history, sounds, output",
       "microphone": "Recording",
       "keepMicReady": "Keep microphone ready",
-      "keepMicReadyTradeOff": "Starts faster; Windows shows the microphone as in use.",
+      "keepMicReadyTradeOff": "Starts faster; the mic shows as in use",
       "shortcuts": "Shortcuts",
       "dictation": "Dictation",
       "readAloud": "Read aloud",

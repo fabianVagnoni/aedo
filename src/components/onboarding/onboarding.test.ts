@@ -96,9 +96,13 @@ saved.set(
   "handy.onboarding",
   JSON.stringify({ step: "demo", returnTo: "model" }),
 );
-const { STEP_ORDER, restoredStep, useOnboardingStore } = await import(
-  "./onboardingStore"
-);
+const {
+  STEP_ORDER,
+  restoredStep,
+  useOnboardingStore,
+  visibleSteps,
+  stepProgress,
+} = await import("./onboardingStore");
 
 assert.deepEqual(STEP_ORDER, ["welcome", "permissions", "try", "read", "done"]);
 // The model and demo screens are gone: Try it comes back instead.
@@ -114,6 +118,29 @@ assert.equal(restoredStep(3), null);
 // Read aloud is tried right after dictation.
 assert.equal(STEP_ORDER[STEP_ORDER.indexOf("try") + 1], "read");
 assert.equal(STEP_ORDER[STEP_ORDER.length - 1], "done");
+
+// The dashes: one per screen shown, the same count on each, a different
+// one lit on each. Permissions and Try read come and go together with
+// what the system needs.
+for (const permissions of [true, false])
+  for (const readAloud of [true, false]) {
+    const steps = visibleSteps(permissions, readAloud);
+    assert.equal(steps.includes("permissions"), permissions);
+    assert.equal(steps.includes("read"), readAloud);
+    const shown = steps.map((step) => stepProgress(steps, step));
+    assert.ok(shown.every((p) => p.count === steps.length));
+    assert.deepEqual(
+      shown.map((p) => p.index),
+      steps.map((_, i) => i),
+    );
+  }
+assert.deepEqual(visibleSteps(true, true), STEP_ORDER);
+// A step that isn't shown is shown as the first.
+assert.deepEqual(stepProgress(visibleSteps(false, true), "permissions"), {
+  step: "welcome",
+  index: 0,
+  count: 4,
+});
 
 /* ---------- what Try read reads ---------- */
 

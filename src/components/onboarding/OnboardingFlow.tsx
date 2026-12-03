@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { commands, type ChineseScript } from "@/bindings";
 import { useSettings } from "@/hooks/useSettings";
 import {
-  STEP_ORDER,
+  stepProgress,
+  visibleSteps,
   clearOnboardingProgress,
   useOnboardingStore,
   type OnboardingStep,
@@ -155,13 +156,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const readAloud =
     preview ||
     (osType === "windows" && !!settings?.bindings?.read_aloud?.current_binding);
-  const steps = STEP_ORDER.filter(
-    (s) =>
-      (s !== "permissions" || permissions.needed || store.welcomeBack) &&
-      (s !== "read" || readAloud),
+  const steps = visibleSteps(
+    permissions.needed || store.welcomeBack,
+    readAloud,
   );
-  const step = steps.includes(store.step) ? store.step : steps[0];
-  const progress = { index: steps.indexOf(step), count: steps.length };
+  const { step, ...progress } = stepProgress(steps, store.step);
   // Reaching returnTo ends the detour.
   const go = (to: OnboardingStep) => {
     store.set(

@@ -7,6 +7,7 @@ import { useSettings } from "../../hooks/useSettings";
 import { useOsType } from "../../hooks/useOsType";
 import { useShortcutCapture } from "../../hooks/useShortcutCapture";
 import { usePressAway } from "../../hooks/usePressAway";
+import { Keycaps } from "../shared/Keycaps";
 
 interface ShortcutInputProps {
   descriptionMode?: "inline" | "tooltip";
@@ -116,14 +117,23 @@ export const ShortcutInput: React.FC<ShortcutInputProps> = ({
               : t("settings.general.shortcut.pressKeys")}
           </div>
         ) : (
-          <div
-            className="px-2 py-1 text-sm font-semibold bg-wash border border-line-strong hover:bg-logo-primary/10 rounded-md cursor-pointer hover:border-logo-primary"
+          // Local Voice: keycaps, as Home shows them; click to record.
+          <button
+            type="button"
+            title={t("settings.general.shortcut.clickToChange")}
+            className="cursor-pointer rounded-md px-1 py-[3px] text-sm font-semibold hover:bg-wash focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary"
             onClick={start}
           >
-            {binding.current_binding
-              ? formatKeyCombination(binding.current_binding, osType)
-              : t("settings.general.shortcut.notSet")}
-          </div>
+            {binding.current_binding ? (
+              <Keycaps
+                binding={binding.current_binding}
+                osType={osType}
+                size="line"
+              />
+            ) : (
+              t("settings.general.shortcut.notSet")
+            )}
+          </button>
         )}
         <ResetButton
           ariaLabel={t("common.resetSetting", { setting: translatedName })}

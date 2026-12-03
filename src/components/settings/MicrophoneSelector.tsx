@@ -8,6 +8,8 @@ import { useSettings } from "../../hooks/useSettings";
 interface MicrophoneSelectorProps {
   descriptionMode?: "inline" | "tooltip";
   grouped?: boolean;
+  /** Stacked: the dropdown takes the row's full width, under its title. */
+  layout?: "horizontal" | "stacked";
 }
 
 /** The microphone list, as a dropdown: Settings' selector, and Try it's. */
@@ -16,7 +18,8 @@ export const MicrophoneDropdown: React.FC<{
   tone?: "brand" | "neutral";
   /** After a microphone is picked and saved. */
   onPicked?: () => void;
-}> = ({ placement, tone, onPicked }) => {
+  className?: string;
+}> = ({ placement, tone, onPicked, className }) => {
   const { t } = useTranslation();
   const {
     getSetting,
@@ -60,12 +63,13 @@ export const MicrophoneDropdown: React.FC<{
       onOpen={refreshAudioDevices}
       placement={placement}
       tone={tone}
+      className={className}
     />
   );
 };
 
 export const MicrophoneSelector: React.FC<MicrophoneSelectorProps> = React.memo(
-  ({ descriptionMode = "tooltip", grouped = false }) => {
+  ({ descriptionMode = "tooltip", grouped = false, layout }) => {
     const { t } = useTranslation();
     const { resetSetting, isUpdating, isLoading } = useSettings();
 
@@ -79,9 +83,12 @@ export const MicrophoneSelector: React.FC<MicrophoneSelectorProps> = React.memo(
         description={t("settings.sound.microphone.description")}
         descriptionMode={descriptionMode}
         grouped={grouped}
+        layout={layout}
       >
         <div className="flex items-center space-x-1">
-          <MicrophoneDropdown />
+          <MicrophoneDropdown
+            className={layout === "stacked" ? "min-w-0 flex-1" : undefined}
+          />
           <ResetButton
             ariaLabel={t("common.resetSetting", {
               setting: t("settings.sound.microphone.title"),

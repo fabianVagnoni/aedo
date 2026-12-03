@@ -11,7 +11,9 @@ import { PreferredLanguages } from "../settings/PreferredLanguages";
 import { CleanupToggle } from "../settings/CleanupToggle";
 
 /**
- * Settings' short page: what most people change. Everything else, as Handy
+ * Settings' short page: what most people change. Every row says what it
+ * does in a grey line under its title, as Home does, rather than behind an
+ * info icon. Everything else, as Handy
  * has it, is under Advanced.
  */
 export const GeneralPage: React.FC = () => {
@@ -23,7 +25,7 @@ export const GeneralPage: React.FC = () => {
   return (
     <div className="w-full space-y-5">
       <SettingsGroup title={t("settings.panel.microphone")}>
-        <MicrophoneSelector descriptionMode="tooltip" grouped />
+        <MicrophoneSelector descriptionMode="inline" layout="stacked" grouped />
         <ToggleSwitch
           checked={getSetting("always_on_microphone") ?? false}
           onChange={(on) => updateSetting("always_on_microphone", on)}
@@ -35,12 +37,22 @@ export const GeneralPage: React.FC = () => {
         />
       </SettingsGroup>
       <SettingsGroup title={t("settings.panel.shortcuts")}>
-        <ShortcutInput shortcutId="transcribe" grouped />
-        {windows && <ShortcutInput shortcutId="read_aloud" grouped />}
+        <ShortcutInput
+          shortcutId="transcribe"
+          descriptionMode="inline"
+          grouped
+        />
+        {windows && (
+          <ShortcutInput
+            shortcutId="read_aloud"
+            descriptionMode="inline"
+            grouped
+          />
+        )}
       </SettingsGroup>
       <SettingsGroup title={t("settings.panel.dictation")}>
-        <PreferredLanguages descriptionMode="tooltip" grouped />
-        <CleanupToggle descriptionMode="tooltip" grouped />
+        <PreferredLanguages descriptionMode="inline" layout="stacked" grouped />
+        <CleanupToggle descriptionMode="inline" grouped />
       </SettingsGroup>
       {windows && (
         <SettingsGroup title={t("settings.panel.readAloud")}>
@@ -52,6 +64,7 @@ export const GeneralPage: React.FC = () => {
             step={0.05}
             label={t("settings.panel.voiceSpeed")}
             description={t("settings.panel.voiceSpeedDescription")}
+            descriptionMode="inline"
             grouped
             formatValue={(value) =>
               t("settings.panel.voiceSpeedValue", {

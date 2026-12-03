@@ -22,6 +22,27 @@ export const STEP_ORDER: OnboardingStep[] = [
 ];
 
 /**
+ * The screens this run shows: Permissions only when the system needs one
+ * (checked once, at the start), Try read only where read aloud works.
+ */
+export const visibleSteps = (
+  permissions: boolean,
+  readAloud: boolean,
+): OnboardingStep[] =>
+  STEP_ORDER.filter(
+    (s) => (s !== "permissions" || permissions) && (s !== "read" || readAloud),
+  );
+
+/**
+ * The screen to show for `step` (the first, if this run doesn't show it)
+ * and its dash: same count on every screen, a different one lit on each.
+ */
+export const stepProgress = (steps: OnboardingStep[], step: OnboardingStep) => {
+  const shown = steps.includes(step) ? step : steps[0];
+  return { step: shown, index: steps.indexOf(shown), count: steps.length };
+};
+
+/**
  * A saved step, or null if it isn't one. First run's old Model and Demo
  * screens are gone: someone who quit there comes back to Try it.
  */

@@ -105,8 +105,6 @@
       "waiting": "En espera",
       "turnOnMac": "Activa Local Voice en Ajustes del Sistema y vuelve aquí.",
       "turnOnWindows": "Activa el acceso al micrófono en Configuración de Windows y vuelve aquí.",
-      "hintBoth": "Permite ambos para continuar",
-      "hintMicrophone": "Permite el micrófono para continuar",
       "welcomeBack": "Te damos la bienvenida de nuevo. Seguimos donde lo dejaste.",
       "relaunch": "¿El atajo no responde después de esto? <relaunch>Reinicia Local Voice</relaunch> y volverás justo aquí."
     },
@@ -216,8 +214,8 @@
     },
     "read": {
       "title": "Ahora escúchalo en voz alta",
-      "selected": "Tu frase ya está seleccionada. Pulsa <keys/> para oírla.",
-      "select": "Selecciona un texto y pulsa <keys/>.",
+      "selected": "Tu frase ya está seleccionada. Para oírla, pulsa:",
+      "select": "Selecciona un texto y pulsa:",
       "textLabel": "Texto para leer en voz alta",
       "sample": "¡Hola! Así suena tu ordenador cuando te lee en voz alta.",
       "downloading": "Preparando la voz",
@@ -227,8 +225,8 @@
     },
     "done": {
       "title": "Todo listo",
-      "subMac": "Local Voice ya está en la barra de menús. Mantén pulsado o toca <keys/> en cualquier app para hablar.",
-      "subPanel": "Mantén o toca <keys/> en cualquier app para hablar. Este panel se abre desde el icono de Local Voice junto al reloj.",
+      "subMac": "Local Voice ya está en la barra de menús. Mantén pulsado <keys/> y habla, o tócalo para hablar sin manos; tócalo otra vez para parar.",
+      "subPanel": "Mantén pulsado <keys/> y habla, o tócalo para hablar sin manos. Este panel se abre desde el icono de Local Voice junto al reloj.",
       "hint": "Puedes cambiar esto más tarde en Configuración",
       "atLogin": "Iniciar Local Voice al iniciar sesión",
       "finish": "Listo",
@@ -358,7 +356,7 @@
       "title": "General",
       "cleanup": {
         "title": "Limpiar mi dictado",
-        "description": "Elimina muletillas y corrige la puntuación con un modelo local en tu GPU NVIDIA antes de pegar. Nada sale de tu equipo."
+        "description": "Quita muletillas y corrige la puntuación"
       },
       "shortcut": {
         "title": "Atajos de Local Voice",
@@ -367,11 +365,12 @@
         "none": "No hay atajos configurados",
         "notFound": "Atajo no encontrado",
         "notSet": "Sin asignar",
+        "clickToChange": "Haz clic para cambiarlo",
         "pressKeys": "Presiona teclas...",
         "bindings": {
           "transcribe": {
             "name": "Atajo de dictado",
-            "description": "El atajo de teclado para grabar y transcribir tu voz."
+            "description": "Púlsalo en cualquier app para dictar"
           },
           "cancel": {
             "name": "Atajo de cancelar",
@@ -383,7 +382,7 @@
           },
           "read_aloud": {
             "name": "Atajo de lectura en voz alta",
-            "description": "Púlsalo para leer en voz alta el texto seleccionado; vuelve a pulsarlo para parar."
+            "description": "Lee lo seleccionado; otra vez para parar"
           }
         },
         "errors": {
@@ -408,7 +407,7 @@
       },
       "preferredLanguages": {
         "title": "Idiomas preferidos",
-        "description": "Los idiomas que hablas. Local Voice los usa para recomendar modelos.",
+        "description": "Los idiomas que hablas",
         "noMatch": "Ningún idioma coincide con «{{query}}»",
         "weak": "Ningún modelo reconoce bien {{languages}} todavía."
       },
@@ -432,7 +431,7 @@
       "advancedDetail": "Todo lo demás: modelos, historial, sonidos, salida",
       "microphone": "Grabación",
       "keepMicReady": "Mantener el micrófono listo",
-      "keepMicReadyTradeOff": "Empieza más rápido; Windows muestra el micrófono en uso.",
+      "keepMicReadyTradeOff": "Empieza antes; el micro aparece en uso",
       "shortcuts": "Atajos",
       "dictation": "Dictado",
       "readAloud": "Lectura en voz alta",
@@ -491,7 +490,7 @@
       "title": "Sonido",
       "microphone": {
         "title": "Micrófono",
-        "description": "Selecciona tu dispositivo de micrófono preferido",
+        "description": "El micrófono que escucha el dictado",
         "placeholder": "Seleccionar micrófono...",
         "loading": "Cargando..."
       },
@@ -630,7 +629,7 @@
           "min10": "Después de 10 minutos",
           "min15": "Después de 15 minutos",
           "hour1": "Después de 1 hora",
-          "sec15": "Después de 15 segundos (Depuración)"
+          "sec15": "Después de 15 segundos (depuración)"
         }
       },
       "customWords": {
@@ -650,7 +649,7 @@
         "description": "Divide las grabaciones largas en las pausas antes de transcribirlas, lo que normalmente mejora el rendimiento de la transcripción. Los archivos transcritos y las re-transcripciones largas siempre se dividen."
       },
       "languageDetection": {
-        "title": "Limitar Automático a mis idiomas",
+        "title": "Limitar automático a mis idiomas",
         "description": "Automático solo elige entre tus idiomas preferidos, usando un pequeño detector de idioma. Actívalo si Automático sigue eligiendo un idioma que no hablas",
         "downloadHint": "Al activarlo se descarga un pequeño detector de idioma",
         "downloadingHint": "Descargando el detector de idioma. Desactívalo para cancelar"
@@ -884,7 +883,7 @@
         "description": "Solo en el modo Automático: cuánto tiempo (en milisegundos) debe mantenerse pulsado el atajo para contar como mantener en lugar de un toque. Redúcelo si la grabación sigue activa tras pulsaciones cortas; auméntalo si los toques deliberados se interpretan como mantener."
       },
       "reliablePaste": {
-        "title": "Pegado fiable (Beta)",
+        "title": "Pegado fiable (beta)",
         "description": "Restaura el portapapeles solo después de que la aplicación de destino lea realmente la transcripción, en lugar de tras un retraso fijo. Pensado para corregir que se pegue el contenido antiguo del portapapeles cuando el sistema está cargado. Requiere un método de pegado por portapapeles; solo macOS y Windows."
       },
       "recordingBuffer": {
@@ -963,7 +962,7 @@
     "portableUpdateMessage": "Las instalaciones portátiles no se pueden actualizar automáticamente. Descarga abajo el instalador para tu sistema, ejecútalo e instálalo en la misma carpeta: tu carpeta Data/ (ajustes, modelos, grabaciones) se conserva.",
     "portableUpdateButton": "Descargar instalador",
     "portableUpdateBrowseMessage": "Las instalaciones portátiles no se pueden actualizar automáticamente. Descarga la versión más reciente para tu sistema desde GitHub Releases e instálala en la misma carpeta: tu carpeta Data/ (ajustes, modelos, grabaciones) se conserva.",
-    "portableUpdateBrowseButton": "Abrir GitHub Releases"
+    "portableUpdateBrowseButton": "Abrir GitHub releases"
   },
   "whatsNew": {
     "title": "Nuevo en Local Voice v{{version}}"

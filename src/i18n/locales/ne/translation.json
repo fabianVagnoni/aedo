@@ -105,8 +105,6 @@
       "waiting": "प्रतीक्षामा",
       "turnOnMac": "System Settings मा Local Voice अन गर्नुहोस्, अनि यहाँ फर्कनुहोस्।",
       "turnOnWindows": "Windows Settings मा माइक्रोफोन पहुँच अन गर्नुहोस्, अनि यहाँ फर्कनुहोस्।",
-      "hintBoth": "जारी राख्न दुवैलाई अनुमति दिनुहोस्",
-      "hintMicrophone": "जारी राख्न माइक्रोफोनलाई अनुमति दिनुहोस्",
       "welcomeBack": "फेरि स्वागत छ। जहाँ छोड्नुभएको थियो, त्यहीँबाट सुरु गरौँ।",
       "relaunch": "यसपछि सर्टकटले काम गरेन? <relaunch>Local Voice फेरि सुरु गर्नुहोस्</relaunch> र तपाईं ठ्याक्कै यहीँ फर्कनुहुनेछ।"
     },
@@ -216,8 +214,8 @@
     },
     "read": {
       "title": "Now hear it read aloud",
-      "selected": "Your sentence is selected. Press <keys/> to hear it.",
-      "select": "Select some text, then press <keys/>.",
+      "selected": "Your sentence is selected. To hear it, press:",
+      "select": "Select some text, then press:",
       "textLabel": "Text to read aloud",
       "sample": "Hello! This is how your computer sounds when it reads to you.",
       "downloading": "Getting the voice ready",
@@ -228,7 +226,7 @@
     "done": {
       "title": "सबै तयार छ",
       "subMac": "Local Voice अब तपाईंको मेनु बारमा छ। जुनसुकै एपमा बोल्न <keys/> थिचिराख्नुहोस् वा थिच्नुहोस्।",
-      "subPanel": "Hold or tap <keys/> in any app to talk. This panel opens from the Local Voice icon by the clock.",
+      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Local Voice icon by the clock.",
       "hint": "यी कुरा पछि सेटिङमा परिवर्तन गर्न सकिन्छ",
       "atLogin": "लग इन गर्दा Local Voice सुरु गर्नुहोस्",
       "finish": "सम्पन्न",
@@ -367,6 +365,7 @@
         "none": "कुनै सर्टकट सेट गरिएको छैन",
         "notFound": "सर्टकट भेटिएन",
         "notSet": "सेट गरिएको छैन",
+        "clickToChange": "Click to change",
         "pressKeys": "किहरू थिच्नुहोस्...",
         "bindings": {
           "transcribe": {
@@ -432,7 +431,7 @@
       "advancedDetail": "Everything else: models, history, sounds, output",
       "microphone": "Recording",
       "keepMicReady": "Keep microphone ready",
-      "keepMicReadyTradeOff": "Starts faster; Windows shows the microphone as in use.",
+      "keepMicReadyTradeOff": "Starts faster; the mic shows as in use",
       "shortcuts": "Shortcuts",
       "dictation": "Dictation",
       "readAloud": "Read aloud",
