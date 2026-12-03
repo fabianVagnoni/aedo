@@ -177,8 +177,18 @@ struct Node {
     inputs: Vec<String>,
     outputs: Vec<String>,
     op_type: String,
-    /// `ints` attributes by name (enough to check a Transpose's `perm`).
+    /// Integer attributes by name, `int` ones as one-element lists (enough
+    /// for a Transpose's `perm` and an STFT's `onesided`).
     ints: Vec<(String, Vec<i64>)>,
+}
+
+impl Node {
+    fn ints(&self, name: &str) -> Option<&[i64]> {
+        self.ints
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_slice())
+    }
 }
 
 fn parse_node(buf: &[u8]) -> Result<Node, PatchError> {
@@ -194,6 +204,7 @@ fn parse_node(buf: &[u8]) -> Result<Node, PatchError> {
                 for a in fields(f.payload)? {
                     match (a.num, a.wire) {
                         (ATTR_NAME, LEN) => name = a.str()?.to_string(),
+                        (ATTR_I, VARINT) => ints.push(a.varint()? as i64),
                         (ATTR_INTS, VARINT) => ints.push(a.varint()? as i64),
                         (ATTR_INTS, LEN) => {
                             let mut pos = 0;
@@ -400,14 +411,32 @@ pub fn patch_stft(model: &[u8]) -> Result<Vec<u8>, PatchError> {
     if n_fft < 2 || length.first().copied() != Some(n_fft as f64) || hop < 1 {
         return err("unexpected STFT parameters");
     }
+    // The filters compute the one-sided spectrum (ONNX's default).
+    if stft.ints("onesided").is_some_and(|v| v != [1]) {
+        return err("STFT is not onesided");
+    }
 
     // signal = Reshape(x, [batch, samples]) of the 3-D padded audio `x`
-    // ([batch, 1, samples]); the Conv takes `x` directly.
+    // ([batch, 1, samples]); the Conv takes `x` directly, so check that it
+    // is that: a Pad's output, flattened to two dimensions.
     let Some((reshape_at, reshape)) = producer(signal).filter(|(_, n)| n.op_type == "Reshape")
     else {
         return err("STFT signal is not a Reshape");
     };
-    let audio = reshape.inputs[0].clone();
+    let [audio, target] = reshape.inputs.as_slice() else {
+        return err("Reshape without a shape");
+    };
+    let two_dims = match initializers.get(target) {
+        Some(dims) => dims.len() == 2,
+        None => producer(target).is_some_and(|(_, n)| n.op_type == "Concat" && n.inputs.len() == 2),
+    };
+    if !two_dims {
+        return err("the STFT's Reshape does not flatten to [batch, samples]");
+    }
+    if producer(audio).is_none_or(|(_, n)| n.op_type != "Pad") {
+        return err("the STFT's Reshape does not read the padded audio (a Pad)");
+    }
+    let audio = audio.clone();
     let reshape_only_feeds_stft = consumers(signal).len() == 1;
 
     // STFT gives [batch, frames, bins, 2]; the graph transposes it to
@@ -416,12 +445,7 @@ pub fn patch_stft(model: &[u8]) -> Result<Vec<u8>, PatchError> {
     let [(transpose_at, transpose)] = stft_users.as_slice() else {
         return err("STFT output has more than one consumer");
     };
-    let perm = transpose
-        .ints
-        .iter()
-        .find(|(k, _)| k == "perm")
-        .map(|(_, v)| v.as_slice());
-    if transpose.op_type != "Transpose" || perm != Some(&[0, 2, 1, 3][..]) {
+    if transpose.op_type != "Transpose" || transpose.ints("perm") != Some(&[0, 2, 1, 3][..]) {
         return err("STFT is not followed by Transpose(perm 0,2,1,3)");
     }
     let out = transpose.outputs[0].clone();
@@ -501,51 +525,92 @@ mod tests {
             .collect()
     }
 
-    /// A graph shaped like Kokoro's generator: Reshape -> STFT -> Transpose.
-    fn tiny_model() -> Vec<u8> {
+    /// Samples of the tiny model's input `x` (`[1, 1, SAMPLES]`).
+    const SAMPLES: i64 = 200;
+
+    /// What [`tiny`] builds: Kokoro's generator by default.
+    struct Tiny {
+        onesided: i64,
+        /// The Reshape's target shape (Kokoro flattens to `[batch, samples]`).
+        shape: &'static [i64],
+        /// Whether the Reshape reads a `Pad` of `x` (as in Kokoro) or `x`.
+        padded: bool,
+    }
+
+    const KOKORO_LIKE: Tiny = Tiny {
+        onesided: 1,
+        shape: &[1, -1],
+        padded: true,
+    };
+
+    /// A `ValueInfoProto`: a float tensor, with its shape if given.
+    fn float_value(name: &str, dims: Option<&[i64]>) -> Vec<u8> {
+        let mut tensor_type = Vec::new();
+        put_int(&mut tensor_type, 1, FLOAT); // elem_type
+        if let Some(dims) = dims {
+            let mut shape = Vec::new();
+            for &d in dims {
+                let mut dim = Vec::new();
+                put_int(&mut dim, 1, d); // dim_value
+                put_len(&mut shape, 1, &dim);
+            }
+            put_len(&mut tensor_type, 2, &shape);
+        }
+        let mut type_proto = Vec::new();
+        put_len(&mut type_proto, 1, &tensor_type); // tensor_type
+        let mut v = Vec::new();
+        put_len(&mut v, 1, name.as_bytes());
+        put_len(&mut v, 2, &type_proto);
+        v
+    }
+
+    /// A runnable graph shaped like Kokoro's generator:
+    /// `x [1, 1, samples] -> Pad -> Reshape [1, samples'] -> STFT ->
+    /// Transpose(0, 2, 1, 3) -> y [1, bins, frames, 2]`.
+    fn tiny(t: &Tiny) -> Vec<u8> {
+        let signal = if t.padded { "xp" } else { "x" };
         let mut g = Vec::new();
-        put_len(
-            &mut g,
-            GRAPH_NODE,
-            &node("Reshape", "r", &["x", "shape"], &["sig"], &[]),
+        if t.padded {
+            let pad = node("Pad", "p", &["x", "pads"], &["xp"], &[]);
+            put_len(&mut g, GRAPH_NODE, &pad);
+        }
+        let reshape = node("Reshape", "r", &[signal, "shape"], &["sig"], &[]);
+        put_len(&mut g, GRAPH_NODE, &reshape);
+        let stft = node(
+            "STFT",
+            "s",
+            &["sig", "step", "win", "len"],
+            &["spec"],
+            &[Attr::Int("onesided", t.onesided)],
         );
-        put_len(
-            &mut g,
-            GRAPH_NODE,
-            &node(
-                "STFT",
-                "s",
-                &["sig", "step", "win", "len"],
-                &["spec"],
-                &[Attr::Int("onesided", 1)],
-            ),
-        );
-        put_len(
-            &mut g,
-            GRAPH_NODE,
-            &node(
-                "Transpose",
-                "t",
-                &["spec"],
-                &["y"],
-                &[Attr::Ints("perm", &[0, 2, 1, 3])],
-            ),
-        );
+        put_len(&mut g, GRAPH_NODE, &stft);
+        let perm = Attr::Ints("perm", &[0, 2, 1, 3]);
+        put_len(&mut g, GRAPH_NODE, &node("Transpose", "t", &["spec"], &["y"], &[perm]));
+        put_len(&mut g, 2, b"tiny"); // name
         let win: Vec<f32> = hann(20).iter().map(|&v| v as f32).collect();
-        put_len(&mut g, GRAPH_INITIALIZER, &i64_tensor("step", &[5]));
+        put_len(&mut g, GRAPH_INITIALIZER, &i64_tensor("pads", &[0, 0, 10, 0, 0, 10]));
+        put_len(&mut g, GRAPH_INITIALIZER, &i64_tensor("shape", t.shape));
+        // frame_step and frame_length are scalars.
+        let scalar = |name: &str, v: i64| tensor(name, &[], INT64, &v.to_le_bytes());
+        put_len(&mut g, GRAPH_INITIALIZER, &scalar("step", 5));
         put_len(&mut g, GRAPH_INITIALIZER, &f32_tensor("win", &[20], &win));
-        put_len(&mut g, GRAPH_INITIALIZER, &i64_tensor("len", &[20]));
+        put_len(&mut g, GRAPH_INITIALIZER, &scalar("len", 20));
         // Kokoro also has small INT32 constants, which the rewrite skips.
-        put_len(
-            &mut g,
-            GRAPH_INITIALIZER,
-            &tensor("i32", &[1], 6, &[7, 0, 0, 0]),
-        );
+        put_len(&mut g, GRAPH_INITIALIZER, &tensor("i32", &[1], 6, &[7, 0, 0, 0]));
+        put_len(&mut g, 11, &float_value("x", Some(&[1, 1, SAMPLES]))); // input
+        put_len(&mut g, 12, &float_value("y", None)); // output
+        let mut opset = Vec::new();
+        put_len(&mut opset, 1, b""); // domain: the default ONNX domain
+        put_int(&mut opset, 2, 20); // version, as in Kokoro
         let mut m = Vec::new();
-        put_int(&mut m, 1, 9); // ir_version
+        put_int(&mut m, 1, 9); // ir_version, as in Kokoro
         put_len(&mut m, MODEL_GRAPH, &g);
-        put_len(&mut m, 14, b"opset placeholder"); // copied verbatim
+        put_len(&mut m, 8, &opset); // opset_import
         m
+    }
+
+    fn tiny_model() -> Vec<u8> {
+        tiny(&KOKORO_LIKE)
     }
 
     #[test]
@@ -570,13 +635,11 @@ mod tests {
 
     #[test]
     fn rewrites_stft_into_conv_and_keeps_other_fields() {
-        let patched = patch_stft(&tiny_model()).unwrap();
+        let original = tiny_model();
+        let patched = patch_stft(&original).unwrap();
         let top = fields(&patched).unwrap();
-        assert_eq!(
-            top.iter().map(|f| f.num).collect::<Vec<_>>(),
-            vec![1, 7, 14]
-        );
-        assert_eq!(top[2].payload, b"opset placeholder");
+        assert_eq!(top.iter().map(|f| f.num).collect::<Vec<_>>(), vec![1, 7, 8]);
+        assert_eq!(top[2].raw, fields(&original).unwrap()[2].raw, "opset_import kept");
 
         let graph = fields(top[1].payload).unwrap();
         let ops: Vec<String> = graph
@@ -584,7 +647,7 @@ mod tests {
             .filter(|f| f.num == GRAPH_NODE)
             .map(|f| parse_node(f.payload).unwrap().op_type)
             .collect();
-        assert_eq!(ops, ["Conv", "Reshape", "Transpose"]);
+        assert_eq!(ops, ["Pad", "Conv", "Reshape", "Transpose"]);
         let last =
             parse_node(graph.iter().rfind(|f| f.num == GRAPH_NODE).unwrap().payload).unwrap();
         assert_eq!(
@@ -592,10 +655,10 @@ mod tests {
             ["y"],
             "the graph's consumers still find their input"
         );
-        let conv = parse_node(graph[0].payload).unwrap();
+        let conv = parse_node(graph[1].payload).unwrap();
         assert_eq!(
-            conv.inputs[0], "x",
-            "the Conv reads the 3-D audio, not the reshaped signal"
+            conv.inputs[0], "xp",
+            "the Conv reads the padded 3-D audio, not the reshaped signal"
         );
 
         let tensors: Vec<(String, Vec<f64>)> = graph
@@ -646,6 +709,93 @@ mod tests {
         // DC and Nyquist rows have exactly zero imaginary filters.
         assert!(w[bins * 20..(bins + 1) * 20].iter().all(|&v| v == 0.0));
         assert!(w[(2 * bins - 1) * 20..].iter().all(|&v| v == 0.0));
+    }
+
+    #[test]
+    fn refuses_a_two_sided_stft() {
+        let model = tiny(&Tiny {
+            onesided: 0,
+            ..KOKORO_LIKE
+        });
+        let e = patch_stft(&model).unwrap_err().to_string();
+        assert!(e.contains("onesided"), "{e}");
+    }
+
+    #[test]
+    fn refuses_a_reshape_that_does_not_flatten_to_batch_and_samples() {
+        let model = tiny(&Tiny {
+            shape: &[1, -1, 1],
+            ..KOKORO_LIKE
+        });
+        let e = patch_stft(&model).unwrap_err().to_string();
+        assert!(e.contains("Reshape"), "{e}");
+    }
+
+    #[test]
+    fn refuses_a_signal_that_is_not_the_padded_audio() {
+        let model = tiny(&Tiny {
+            padded: false,
+            ..KOKORO_LIKE
+        });
+        let e = patch_stft(&model).unwrap_err().to_string();
+        assert!(e.contains("Pad"), "{e}");
+    }
+
+    /// Runs the tiny model and its rewrite on ONNX Runtime's CPU provider
+    /// and compares the spectra, except the imaginary part of the DC and
+    /// Nyquist bins (0 plus the phase bias in the rewrite, rounding noise in
+    /// ONNX Runtime's STFT). `onnxruntime.dll` from `TTS_RS_ONNXRUNTIME`,
+    /// else the copy the app's tests use under `.bench/tts-assets`.
+    #[test]
+    #[ignore = "needs onnxruntime.dll (docs/benchmarks/tts.md)"]
+    fn the_rewrite_computes_what_onnx_runtime_stft_computes() {
+        use ort::session::Session;
+        use ort::value::TensorRef;
+        let dll = std::env::var_os("TTS_RS_ONNXRUNTIME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
+                    "../../../.bench/tts-assets/tts/onnxruntime-webgpu-1.27.0/onnxruntime/capi/onnxruntime.dll",
+                )
+            });
+        let env = super::super::model::environment(&dll).unwrap();
+        let x: Vec<f32> = (0..SAMPLES)
+            .map(|i| ((i * 37 % 101) as f32 - 50.0) / 50.0 + (i as f32 * 0.3).sin())
+            .collect();
+        let run = |model: &[u8]| {
+            let mut s = Session::builder(env)
+                .unwrap()
+                .commit_from_memory(model)
+                .unwrap();
+            let input = TensorRef::from_array_view(([1usize, 1, SAMPLES as usize], &x[..])).unwrap();
+            let out = s.run(ort::inputs!["x" => input]).unwrap();
+            let (shape, y) = out[0].try_extract_tensor::<f32>().unwrap();
+            (shape.to_vec(), y.to_vec())
+        };
+        let (shape, want) = run(&tiny_model());
+        let (patched_shape, got) = run(&patch_stft(&tiny_model()).unwrap());
+        assert_eq!(shape, patched_shape);
+        let (bins, frames) = (shape[1] as usize, shape[2] as usize);
+        assert_eq!((bins, frames), (11, (SAMPLES as usize + 20 - 20) / 5 + 1));
+        let mut compared = 0;
+        for k in 0..bins {
+            for t in 0..frames {
+                for c in 0..2 {
+                    if c == 1 && (k == 0 || k == bins - 1) {
+                        continue;
+                    }
+                    let i = (k * frames + t) * 2 + c;
+                    assert!(
+                        (want[i] - got[i]).abs() < 1e-4,
+                        "bin {k} frame {t} part {c}: {} vs {}",
+                        want[i],
+                        got[i]
+                    );
+                    compared += 1;
+                }
+            }
+        }
+        assert_eq!(compared, bins * frames * 2 - 2 * frames);
     }
 
     #[test]

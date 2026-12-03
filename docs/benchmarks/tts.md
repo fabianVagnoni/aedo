@@ -305,8 +305,9 @@ warm-up included.
   NVIDIA, or AMD or Intel with at least 2 GiB dedicated, and only when the shader compiler DLLs are
   present. Otherwise Kokoro runs on the CPU fallback.
 - The first Rust run showed 320 ms for 5 words: the rewrite had failed on an INT32 constant and the
-  engine had fallen back to the original graph, as designed, but silently. Fixed, with an on-device
-  test that the pinned model is rewritten (`the_pinned_model_gets_its_stft_rewritten`). The rewritten
+  engine had fallen back to the original graph, as designed, but with only a warning. Fixed, with an
+  on-device test that the pinned model is rewritten (`the_pinned_model_gets_its_stft_rewritten`); the
+  fallback is now logged as an error and reported by `TtsEngine::graph_rewritten()`. The rewritten
   graph from Rust runs as fast as the Python-rewritten one (244 ms, 5 words).
 - Session options do not matter on WebGPU: 1 or default intra-op threads, spinning on or off, all
   give 244 ms for 5 words.
@@ -315,6 +316,13 @@ warm-up included.
   exists for machines without a usable GPU, and it leaves half the cores to the user while it reads;
   the default uses all physical cores for each sentence. Worth revisiting if the fallback is ever the
   main path.
+- **Unexplained: Spanish 5 words on the CPU fallback** take 662 ms against 355 ms for English, though
+  the Spanish sentence is shorter (1.98 s of audio against 2.15 s). It reproduces (663 ms in a
+  second run), costs CPU time rather than waiting (2.1 s against 1.5 s of CPU time), shows also with
+  default threads (426 against 292 ms) and with kokoro-onnx's own token ids in a bare `ort` run (590
+  against 455 ms), but not on the GPU (250 ms each) nor in Python's ONNX Runtime 1.32 CPU package
+  (320 against 361 ms). So it is something in the CPU kernels of the 1.27 WebGPU build for that input
+  size, not in our phonemizer; not investigated further, since the CPU is only the fallback.
 - A 12-word first chunk is still about 0.5 s on the GPU, so the read-aloud action should start with a
   short first chunk (5 words: 250 ms) and synthesize the rest while it plays.
 

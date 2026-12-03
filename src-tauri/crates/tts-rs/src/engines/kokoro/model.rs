@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use ort::environment::Environment;
 use ort::ep;
@@ -97,24 +97,31 @@ impl Default for LoadOptions {
 }
 
 /// ONNX Runtime is loaded once per process; later calls reuse it whatever
-/// path they pass.
-fn environment(runtime: &Path) -> Result<&'static Environment, KokoroError> {
-    static ENV: OnceLock<Result<Environment, String>> = OnceLock::new();
-    ENV.get_or_init(|| {
-        let builder = ort::init_from(runtime).map_err(|e| format!("{}: {e}", runtime.display()))?;
-        builder
-            .with_name("local-voice-tts")
-            .build()
-            .map_err(|e| e.to_string())
-    })
-    .as_ref()
-    .map_err(|e| KokoroError::Runtime(e.clone()))
+/// path they pass. A failure is not kept: the next call tries again (the
+/// runtime may have been downloaded or repaired since).
+pub(crate) fn environment(runtime: &Path) -> Result<&'static Environment, KokoroError> {
+    static ENV: OnceLock<Environment> = OnceLock::new();
+    static INIT: Mutex<()> = Mutex::new(());
+    if let Some(env) = ENV.get() {
+        return Ok(env);
+    }
+    let _init = INIT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(env) = ENV.get() {
+        return Ok(env);
+    }
+    let env = ort::init_from(runtime)
+        .map_err(|e| KokoroError::Runtime(format!("{}: {e}", runtime.display())))?
+        .with_name("local-voice-tts")
+        .build()
+        .map_err(|e| KokoroError::Runtime(e.to_string()))?;
+    Ok(ENV.get_or_init(|| env))
 }
 
 /// Internal Kokoro ONNX model state.
 pub struct KokoroModel {
     session: Session,
     device: Device,
+    graph_rewritten: bool,
     voice_store: VoiceStore,
     vocab: HashMap<char, i64>,
 }
@@ -124,11 +131,12 @@ impl KokoroModel {
         let env = environment(&files.runtime)?;
         log::info!("Loading Kokoro model from {}", files.model.display());
         let original = std::fs::read(&files.model)?;
-        let graph = match onnx_patch::patch_stft(&original) {
-            Ok(patched) => patched,
+        let (graph, graph_rewritten) = match onnx_patch::patch_stft(&original) {
+            Ok(patched) => (patched, true),
             Err(e) => {
-                log::warn!("{e}; keeping the original graph");
-                original
+                // Still correct, but the STFT then runs on the CPU (slow).
+                log::error!("{e}; keeping the original graph");
+                (original, false)
             }
         };
 
@@ -168,6 +176,7 @@ impl KokoroModel {
         Ok(Self {
             session,
             device,
+            graph_rewritten,
             voice_store: VoiceStore::load(&files.voices)?,
             vocab: super::vocab::hardcoded_vocab(),
         })
@@ -175,6 +184,12 @@ impl KokoroModel {
 
     pub fn device(&self) -> Device {
         self.device
+    }
+
+    /// Whether the session runs the rewritten graph (`STFT` as `Conv`); if
+    /// not, the rewrite failed and the `STFT` runs on the CPU.
+    pub fn graph_rewritten(&self) -> bool {
+        self.graph_rewritten
     }
 
     /// Synthesize audio from text using the given voice and speed.
@@ -360,5 +375,6 @@ mod tests {
         let model = KokoroModel::load(&files, &LoadOptions::default()).unwrap();
 
         assert_eq!(model.device(), Device::Cpu);
+        assert!(model.graph_rewritten());
     }
 }

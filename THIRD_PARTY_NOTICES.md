@@ -46,9 +46,11 @@ hashes and sizes are in [docs/benchmarks/cleanup.md](docs/benchmarks/cleanup.md)
 - License: MIT, Copyright (c) Microsoft Corporation (`onnxruntime/LICENSE` in the wheel); bundled
   components, including Dawn (BSD 3-Clause, The Dawn & Tint Authors), are listed in the wheel's
   `onnxruntime/ThirdPartyNotices.txt`
-- The wheel also carries Microsoft's DirectX Shader Compiler (`dxcompiler.dll`, `dxil.dll`), which
-  Dawn loads on Direct3D 12, under the terms of its release
-  (<https://github.com/microsoft/DirectXShaderCompiler>)
+- The wheel also carries Microsoft's DirectX Shader Compiler, which Dawn loads on Direct3D 12
+  (<https://github.com/microsoft/DirectXShaderCompiler>):
+  - `dxcompiler.dll`: University of Illinois/NCSA Open Source License (LLVM-derived)
+  - `dxil.dll`: Microsoft proprietary (the DXIL signing library), under Microsoft's own license
+    terms; downloaded from PyPI with the wheel, not redistributed by Local Voice
 - Downloaded on demand to the user's app data folder; not redistributed in the installer.
 
 ## espeak-ng (phonemes for read-aloud)

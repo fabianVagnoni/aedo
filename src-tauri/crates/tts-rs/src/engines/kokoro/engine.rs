@@ -34,6 +34,12 @@ impl KokoroEngine {
         self.model.device()
     }
 
+    /// Whether the graph's `STFT` was rewritten as a `Conv` (see
+    /// [`super::onnx_patch`]); `false` means it runs on the CPU, slowly.
+    pub fn graph_rewritten(&self) -> bool {
+        self.model.graph_rewritten()
+    }
+
     /// Synthesizes `text` with `voice` (e.g. `af_heart`, `ef_dora`) at
     /// `speed` (1.0 is normal). Returns mono samples at
     /// [`super::model::SAMPLE_RATE`].
