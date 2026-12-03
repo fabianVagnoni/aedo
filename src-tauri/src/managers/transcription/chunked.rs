@@ -124,6 +124,11 @@ impl<'a> ChunkedDecode<'a> {
         }
         let chunks = self.chunker.push(pcm);
         self.decode(chunks);
+        // Local Voice: the audio after the last cut, as tentative text.
+        if let (Some(preview), None) = (&mut self.preview, &self.failure) {
+            let tail = self.chunker.pending();
+            preview.tick(self.tm, self.mark, &self.setup, &self.model_id, tail);
+        }
     }
 
     /// Decodes what is left. Every chunk's transcript in order and the setup
