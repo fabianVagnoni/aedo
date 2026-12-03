@@ -966,9 +966,10 @@
     "cleanupStartFailedTitle": "清理未啟動",
     "cleanupStartFailed": "本機清理引擎未啟動，因此聽寫內容未經清理直接貼上。下次會再試一次。",
     "cleanupSkippedTitle": "已略過清理",
-    "cleanupSkipped": "清理未能及時完成或結果看起來不對，因此按原樣貼上了轉錄文字。",
+    "cleanupSkipped": "轉寫內容未經清理直接貼上。",
     "cleanupDownloadingTitle": "正在下載清理模型",
     "cleanupDownloading": "正在背景下載 {{size}}。下載完成前，聽寫內容將不經清理直接貼上。",
+    "cleanupDownloadingUnknownSize": "正在背景下載。下載完成前，聽寫內容將不經清理直接貼上。",
     "fileTranscriptionFailedTitle": "檔案轉錄失敗",
     "transcriptionFailedTitle": "轉錄失敗"
   },

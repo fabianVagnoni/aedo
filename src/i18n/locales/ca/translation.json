@@ -966,9 +966,10 @@
     "cleanupStartFailedTitle": "La neteja no s'ha iniciat",
     "cleanupStartFailed": "El motor de neteja local no s'ha iniciat, així que el dictat s'enganxa sense netejar. Es tornarà a provar la propera vegada.",
     "cleanupSkippedTitle": "Neteja omesa",
-    "cleanupSkipped": "La neteja no ha acabat a temps o el resultat no semblava correcte, així que la transcripció s'ha enganxat tal com era.",
+    "cleanupSkipped": "La transcripció s'ha enganxat sense netejar.",
     "cleanupDownloadingTitle": "S'està baixant el model de neteja",
     "cleanupDownloading": "S'estan baixant {{size}} en segon pla. Fins que acabi, el dictat s'enganxa sense netejar.",
+    "cleanupDownloadingUnknownSize": "S'està baixant en segon pla. Fins que acabi, el dictat s'enganxa sense netejar.",
     "fileTranscriptionFailedTitle": "La transcripció del fitxer ha fallat",
     "transcriptionFailedTitle": "La transcripció ha fallat"
   },

@@ -966,9 +966,10 @@
     "cleanupStartFailedTitle": "A tisztítás nem indult el",
     "cleanupStartFailed": "A helyi tisztító motor nem indult el, ezért a diktálás tisztítás nélkül kerül beillesztésre. Legközelebb újra megpróbálja.",
     "cleanupSkippedTitle": "Tisztítás kihagyva",
-    "cleanupSkipped": "A tisztítás nem készült el időben, vagy az eredménye nem tűnt helyesnek, ezért az átirat változatlanul lett beillesztve.",
+    "cleanupSkipped": "Az átirat tisztítás nélkül lett beillesztve.",
     "cleanupDownloadingTitle": "A tisztító modell letöltése",
     "cleanupDownloading": "{{size}} letöltése a háttérben. Amíg be nem fejeződik, a diktálás tisztítás nélkül kerül beillesztésre.",
+    "cleanupDownloadingUnknownSize": "Letöltés a háttérben. Amíg be nem fejeződik, a diktálás tisztítás nélkül kerül beillesztésre.",
     "fileTranscriptionFailedTitle": "A fájl átírása sikertelen",
     "transcriptionFailedTitle": "Az átírás sikertelen"
   },

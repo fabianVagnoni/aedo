@@ -966,9 +966,10 @@
     "cleanupStartFailedTitle": "Dọn dẹp không khởi động",
     "cleanupStartFailed": "Công cụ dọn dẹp cục bộ không khởi động, nên văn bản đọc chính tả được dán mà không dọn dẹp. Sẽ thử lại vào lần sau.",
     "cleanupSkippedTitle": "Đã bỏ qua dọn dẹp",
-    "cleanupSkipped": "Việc dọn dẹp không xong kịp hoặc kết quả có vẻ không đúng, nên bản chép lời được dán nguyên văn.",
+    "cleanupSkipped": "Bản chép lời đã được dán mà không dọn dẹp.",
     "cleanupDownloadingTitle": "Đang tải mô hình dọn dẹp",
     "cleanupDownloading": "Đang tải {{size}} ở chế độ nền. Cho đến khi xong, văn bản đọc chính tả được dán mà không dọn dẹp.",
+    "cleanupDownloadingUnknownSize": "Đang tải ở chế độ nền. Cho đến khi xong, văn bản đọc chính tả được dán mà không dọn dẹp.",
     "fileTranscriptionFailedTitle": "Phiên âm tệp thất bại",
     "transcriptionFailedTitle": "Phiên âm thất bại"
   },

@@ -966,9 +966,10 @@
     "cleanupStartFailedTitle": "Oprydning startede ikke",
     "cleanupStartFailed": "Den lokale oprydningsmotor startede ikke, så dikteringen indsættes uden oprydning. Der prøves igen næste gang.",
     "cleanupSkippedTitle": "Oprydning sprunget over",
-    "cleanupSkipped": "Oprydningen blev ikke færdig i tide, eller resultatet så forkert ud, så transskriptionen blev indsat, som den var.",
+    "cleanupSkipped": "Transskriptionen blev indsat uden oprydning.",
     "cleanupDownloadingTitle": "Downloader oprydningsmodel",
     "cleanupDownloading": "Downloader {{size}} i baggrunden. Indtil det er færdigt, indsættes dikteringen uden oprydning.",
+    "cleanupDownloadingUnknownSize": "Downloader i baggrunden. Indtil det er færdigt, indsættes dikteringen uden oprydning.",
     "fileTranscriptionFailedTitle": "Transskription af fil mislykkedes",
     "transcriptionFailedTitle": "Transskription mislykkedes"
   },

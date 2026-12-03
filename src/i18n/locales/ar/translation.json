@@ -966,9 +966,10 @@
     "cleanupStartFailedTitle": "لم يبدأ التنظيف",
     "cleanupStartFailed": "لم يبدأ محرك التنظيف المحلي، لذا يُلصق الإملاء دون تنظيف. ستتم إعادة المحاولة في المرة القادمة.",
     "cleanupSkippedTitle": "تم تخطي التنظيف",
-    "cleanupSkipped": "لم يكتمل التنظيف في الوقت المناسب أو بدت نتيجته غير صحيحة، لذا لُصق النص كما هو.",
+    "cleanupSkipped": "لُصق النص المنسوخ دون تنظيف.",
     "cleanupDownloadingTitle": "جارٍ تنزيل نموذج التنظيف",
     "cleanupDownloading": "جارٍ تنزيل {{size}} في الخلفية. حتى ينتهي، يُلصق الإملاء دون تنظيف.",
+    "cleanupDownloadingUnknownSize": "جارٍ التنزيل في الخلفية. حتى ينتهي، يُلصق الإملاء دون تنظيف.",
     "fileTranscriptionFailedTitle": "فشل التفريغ النصي للملف",
     "transcriptionFailedTitle": "فشل التفريغ النصي"
   },

@@ -966,9 +966,10 @@
     "cleanupStartFailedTitle": "सफाई सुरु भएन",
     "cleanupStartFailed": "स्थानीय सफाई इन्जिन सुरु भएन, त्यसैले डिक्टेसन सफाई बिना टाँसिन्छ। अर्को पटक फेरि प्रयास गरिनेछ।",
     "cleanupSkippedTitle": "सफाई छोडियो",
-    "cleanupSkipped": "सफाई समयमै सकिएन वा नतिजा ठीक देखिएन, त्यसैले ट्रान्सक्रिप्ट जस्ताको तस्तै टाँसियो।",
+    "cleanupSkipped": "ट्रान्सक्रिप्ट सफाई बिना टाँसियो।",
     "cleanupDownloadingTitle": "सफाई मोडेल डाउनलोड हुँदैछ",
     "cleanupDownloading": "पृष्ठभूमिमा {{size}} डाउनलोड हुँदैछ। यो नसकिँदासम्म डिक्टेसन सफाई बिना टाँसिन्छ।",
+    "cleanupDownloadingUnknownSize": "पृष्ठभूमिमा डाउनलोड हुँदैछ। यो नसकिँदासम्म डिक्टेसन सफाई बिना टाँसिन्छ।",
     "fileTranscriptionFailedTitle": "फाइल ट्रान्सक्रिप्सन गर्न सकिएन",
     "transcriptionFailedTitle": "ट्रान्सक्रिप्सन गर्न सकिएन"
   },

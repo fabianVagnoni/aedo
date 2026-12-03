@@ -73,13 +73,18 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
     title: "errors.cleanupSkippedTitle",
     explanation: (t) => t("errors.cleanupSkipped"),
   },
-  // The detail is the download's size in bytes.
+  // The detail is the download's size in bytes; without one the sentence
+  // leaves the size out.
   CleanupDownloading: {
     title: "errors.cleanupDownloadingTitle",
-    explanation: (t, detail) =>
-      t("errors.cleanupDownloading", {
-        size: formatModelSize(Number(detail) / BYTES_PER_MB),
-      }),
+    explanation: (t, detail) => {
+      const bytes = Number(detail);
+      return detail && bytes > 0
+        ? t("errors.cleanupDownloading", {
+            size: formatModelSize(bytes / BYTES_PER_MB),
+          })
+        : t("errors.cleanupDownloadingUnknownSize");
+    },
     detailInExplanation: true,
   },
 };

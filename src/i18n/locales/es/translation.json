@@ -966,9 +966,10 @@
     "cleanupStartFailedTitle": "La limpieza no se inició",
     "cleanupStartFailed": "El motor de limpieza local no se inició, así que el dictado se pega sin limpiar. Se volverá a intentar la próxima vez.",
     "cleanupSkippedTitle": "Limpieza omitida",
-    "cleanupSkipped": "La limpieza no terminó a tiempo o el resultado no parecía correcto, así que la transcripción se pegó tal cual.",
+    "cleanupSkipped": "La transcripción se pegó sin limpiar.",
     "cleanupDownloadingTitle": "Descargando el modelo de limpieza",
     "cleanupDownloading": "Descargando {{size}} en segundo plano. Hasta que termine, el dictado se pega sin limpiar.",
+    "cleanupDownloadingUnknownSize": "Descargando en segundo plano. Hasta que termine, el dictado se pega sin limpiar.",
     "fileTranscriptionFailedTitle": "Error al transcribir el archivo",
     "transcriptionFailedTitle": "Error de transcripción"
   },

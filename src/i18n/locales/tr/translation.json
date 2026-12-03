@@ -966,9 +966,10 @@
     "cleanupStartFailedTitle": "Temizleme Başlamadı",
     "cleanupStartFailed": "Yerel temizleme motoru başlamadı, bu yüzden dikte temizlenmeden yapıştırılıyor. Bir dahaki sefere yeniden denenecek.",
     "cleanupSkippedTitle": "Temizleme Atlandı",
-    "cleanupSkipped": "Temizleme zamanında bitmedi ya da sonucu doğru görünmedi, bu yüzden metin olduğu gibi yapıştırıldı.",
+    "cleanupSkipped": "Döküm temizlenmeden yapıştırıldı.",
     "cleanupDownloadingTitle": "Temizleme Modeli İndiriliyor",
     "cleanupDownloading": "Arka planda {{size}} indiriliyor. Bitene kadar dikte temizlenmeden yapıştırılır.",
+    "cleanupDownloadingUnknownSize": "Arka planda indiriliyor. Bitene kadar dikte temizlenmeden yapıştırılır.",
     "fileTranscriptionFailedTitle": "Dosya transkripsiyonu başarısız oldu",
     "transcriptionFailedTitle": "Transkripsiyon başarısız oldu"
   },

@@ -966,9 +966,10 @@
     "cleanupStartFailedTitle": "Le nettoyage n'a pas démarré",
     "cleanupStartFailed": "Le moteur de nettoyage local n'a pas démarré, la dictée est donc collée sans nettoyage. Une nouvelle tentative aura lieu la prochaine fois.",
     "cleanupSkippedTitle": "Nettoyage ignoré",
-    "cleanupSkipped": "Le nettoyage n'a pas abouti à temps ou son résultat semblait incorrect, la transcription a donc été collée telle quelle.",
+    "cleanupSkipped": "La transcription a été collée sans nettoyage.",
     "cleanupDownloadingTitle": "Téléchargement du modèle de nettoyage",
     "cleanupDownloading": "Téléchargement de {{size}} en arrière-plan. En attendant, la dictée est collée sans nettoyage.",
+    "cleanupDownloadingUnknownSize": "Téléchargement en arrière-plan. En attendant, la dictée est collée sans nettoyage.",
     "fileTranscriptionFailedTitle": "Échec de la transcription du fichier",
     "transcriptionFailedTitle": "Échec de la transcription"
   },

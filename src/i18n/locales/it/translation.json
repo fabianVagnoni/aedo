@@ -966,9 +966,10 @@
     "cleanupStartFailedTitle": "La pulizia non è partita",
     "cleanupStartFailed": "Il motore di pulizia locale non è partito, quindi la dettatura viene incollata senza pulizia. Verrà ritentato la prossima volta.",
     "cleanupSkippedTitle": "Pulizia saltata",
-    "cleanupSkipped": "La pulizia non è terminata in tempo o il risultato non sembrava corretto, quindi la trascrizione è stata incollata così com'era.",
+    "cleanupSkipped": "La trascrizione è stata incollata senza pulizia.",
     "cleanupDownloadingTitle": "Download del modello di pulizia",
     "cleanupDownloading": "Download di {{size}} in background. Finché non termina, la dettatura viene incollata senza pulizia.",
+    "cleanupDownloadingUnknownSize": "Download in background. Finché non termina, la dettatura viene incollata senza pulizia.",
     "fileTranscriptionFailedTitle": "Trascrizione del file non riuscita",
     "transcriptionFailedTitle": "Trascrizione non riuscita"
   },

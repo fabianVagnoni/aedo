@@ -27,20 +27,22 @@ use tauri::{AppHandle, Manager};
 pub const CLEANUP_WAIT: Duration = Duration::from_secs(3);
 /// The part that grows with the transcript: about 1.5 times the slowest
 /// measured rate, 5.2 ms per character (a 1,194-character transcript took
-/// 6.2 s; a 590-character one 1.7 s; the fixtures, 26 to 77 characters, 81
-/// to 273 ms).
+/// 6.2 s while the GPU was busy; 1,400-character ones 3.1 to 3.5 s; the
+/// fixtures, 26 to 77 characters, 78 to 285 ms).
 pub const CLEANUP_PER_CHAR: Duration = Duration::from_millis(8);
 
 /// Longer transcripts are pasted as they are, without a notice: cleaning one
-/// would hold the paste for seconds (and its reply must fit the server's
-/// 400-token output limit, `server::server_args`). 600 characters is about
-/// 45 s of speech and 3 s of cleanup.
-pub const MAX_CLEANUP_CHARS: usize = 600;
+/// would hold the paste for many seconds, and its reply must fit the
+/// server's output limit (`--n-predict`, `server::server_args`). 1,500
+/// characters is about two minutes of speech and 3 to 5 s of cleanup on the
+/// RTX 5070 laptop.
+pub const MAX_CLEANUP_CHARS: usize = 1500;
 
 /// The most the cleanup pass may add between release and paste for a
 /// transcript of `chars` characters: waiting for a server still starting
 /// plus the request. Past it, the transcript is pasted as it is. At most
-/// 7.8 s (600 characters); a warm server answers in about 140 ms.
+/// 15 s (1,500 characters, about two minutes of speech); a warm server
+/// answers a short dictation in about 140 ms.
 pub fn cleanup_timeout(chars: usize) -> Duration {
     CLEANUP_WAIT + CLEANUP_PER_CHAR * chars.min(MAX_CLEANUP_CHARS) as u32
 }
@@ -531,10 +533,8 @@ mod tests {
     fn the_deadline_covers_a_cold_start_and_grows_with_the_transcript() {
         assert_eq!(cleanup_timeout(0), Duration::from_secs(3));
         assert_eq!(cleanup_timeout(100), Duration::from_millis(3800));
-        assert_eq!(
-            cleanup_timeout(MAX_CLEANUP_CHARS),
-            Duration::from_millis(7800)
-        );
+        assert_eq!(MAX_CLEANUP_CHARS, 1500);
+        assert_eq!(cleanup_timeout(MAX_CLEANUP_CHARS), Duration::from_secs(15));
         assert_eq!(cleanup_timeout(10_000), cleanup_timeout(MAX_CLEANUP_CHARS));
     }
 
@@ -648,44 +648,90 @@ mod tests {
             times[times.len() - 1]
         );
 
-        // The longest transcript cleanup takes.
-        let mut long = String::new();
-        for (_, raw) in fixtures.iter().cycle() {
-            if long.chars().count() + raw.chars().count() + 1 > MAX_CLEANUP_CHARS {
-                break;
+        // Transcripts near the length limit, one per language (written for
+        // this check: repeating the fixtures would read as repetitions to
+        // remove): their replies must fit the server's output limit
+        // (`--n-predict`) and pass the guard.
+        let long_transcripts = [
+            (
+                "en",
+                concat!(
+                "um so I wanted to give everyone a quick update on where we are with the ",
+                "migration project because I know there have been a lot of questions about it so ",
+                "basically the the database part is done we moved all the customer records over ",
+                "last weekend and uh the checks came back clean except for a few accounts in the ",
+                "old billing system those ones had duplicate addresses and we're going to fix ",
+                "them by hand this week the next step is the API layer and that's where things ",
+                "get a bit more complicated because we have three different teams depending on it ",
+                "I talked to Maria yesterday and she said her team can start testing on Monday if ",
+                "we give them access to the staging environment by Friday so I think we should we ",
+                "should prioritize that and get the credentials sorted out before anything else ",
+                "uh the other thing is the budget we're about ten percent over what we planned ",
+                "mostly because of the extra contractor hours in October I don't think it's a big ",
+                "problem but I want to flag it now so nobody is surprised at the end of the ",
+                "quarter if anyone has ideas on where we can save a bit please send them to me by ",
+                "email and finally the launch date I know marketing wants the fifteenth but ",
+                "honestly I think the twenty second is more realistic given everything that's ",
+                "left let's talk about it in the meeting on Thursday and make a decision then ",
+                "okay I think that's everything from me thanks everyone and let me know if you ",
+                "have any questions",
+            ),
+            ),
+            (
+                "es",
+                concat!(
+                "eh bueno quería contarles cómo vamos con la mudanza de la oficina porque varias ",
+                "personas me preguntaron esta semana o sea lo primero es que ya firmamos el ",
+                "contrato del nuevo local y nos dan las llaves el primero del mes que viene el el ",
+                "problema es que la empresa de mudanzas solo tiene disponible el sábado catorce ",
+                "así que vamos a tener que organizar todo para ese día este les pido que cada uno ",
+                "empaque sus cosas personales antes del viernes y que pongan su nombre en todas ",
+                "las cajas los equipos de informática los va a llevar Javier con su equipo porque ",
+                "hay que desconectar los servidores con cuidado eh también hablé con el dueño del ",
+                "edificio y dice que el internet va a estar funcionando desde el lunes pero yo no ",
+                "estoy tan seguro por si acaso vamos a dejar que la gente trabaje desde casa el ",
+                "lunes y el martes hasta que confirmemos que todo anda bien otra cosa importante ",
+                "es el estacionamiento hay solo veinte lugares así que vamos a hacer un sorteo la ",
+                "semana que viene los que no consigan lugar pueden usar el garaje de la esquina y ",
+                "la empresa paga la mitad ah y me olvidaba las plantas de la recepción las vamos ",
+                "a llevar nosotros en el auto de Marcos y por último el presupuesto de la mudanza ",
+                "quedó un poco más alto de lo que pensábamos pero Laura ya lo aprobó o sea que ",
+                "por ese lado no hay problema bueno creo que eso es todo si tienen dudas me ",
+                "escriben o me llaman cuando quieran gracias",
+            ),
+            ),
+        ];
+        for (lang, long) in long_transcripts {
+            assert!(long.chars().count() <= MAX_CLEANUP_CHARS);
+            let session = engine.running_session().expect("the server is up");
+            let timed = Instant::now();
+            let result = clean_with(
+                std::future::ready(Prepared::Expected(Ok(session))),
+                long,
+                "qwen3-4b-instruct-2507",
+                Duration::from_secs(60),
+            )
+            .await;
+            println!(
+                "{lang} {}-char transcript: {} ms (deadline {} ms), {}",
+                long.chars().count(),
+                timed.elapsed().as_millis(),
+                cleanup_timeout(long.chars().count()).as_millis(),
+                match &result {
+                    DictationCleanup::Cleaned(text) =>
+                        format!("accepted, {} chars", text.chars().count()),
+                    other => format!("{other:?}"),
+                }
+            );
+            let log = std::fs::read_to_string(&log_path).unwrap();
+            for line in log
+                .lines()
+                .filter(|l| l.contains("eval time"))
+                .rev()
+                .take(2)
+            {
+                println!("log: {}", line.trim());
             }
-            long.push_str(raw);
-            long.push(' ');
-        }
-        let session = engine.running_session().expect("the server is up");
-        let timed = Instant::now();
-        let result = clean_with(
-            std::future::ready(Prepared::Expected(Ok(session))),
-            long.trim(),
-            "qwen3-4b-instruct-2507",
-            Duration::from_secs(60),
-        )
-        .await;
-        println!(
-            "{}-char transcript: {} ms (deadline {} ms), {}",
-            long.trim().chars().count(),
-            timed.elapsed().as_millis(),
-            cleanup_timeout(long.trim().chars().count()).as_millis(),
-            match &result {
-                DictationCleanup::Cleaned(text) =>
-                    format!("accepted, {} chars", text.chars().count()),
-                other => format!("{other:?}"),
-            }
-        );
-
-        let log = std::fs::read_to_string(&log_path).unwrap();
-        for line in log
-            .lines()
-            .filter(|l| l.contains("eval time"))
-            .rev()
-            .take(2)
-        {
-            println!("log: {}", line.trim());
         }
         engine.stop();
         assert_eq!(cleaned, 30, "every fixture cleaned");
