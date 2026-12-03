@@ -103,6 +103,21 @@ pub(super) fn coalesce_feeds(rx: &Receiver<StreamCmd>) -> impl Iterator<Item = S
 /// Called with `(committed, tentative)`.
 pub(super) type PreviewSink = Box<dyn FnMut(&str, &str) + Send>;
 
+/// `sink`, shown only while `open` holds: the recording is still going.
+/// A tail decode is never cancelled, so one still running when the
+/// recording is cancelled finishes after it, maybe once the next recording
+/// owns the overlay.
+pub(super) fn while_open(
+    open: impl Fn() -> bool + Send + 'static,
+    mut sink: PreviewSink,
+) -> PreviewSink {
+    Box::new(move |committed, tentative| {
+        if open() {
+            sink(committed, tentative);
+        }
+    })
+}
+
 /// The text a chunked decode shows while recording.
 ///
 /// Below 45 s nothing is cut into chunks, so the tail would be the whole
@@ -614,6 +629,27 @@ mod tests {
         );
         // The tail starts at the chunk's cut again.
         assert_eq!(step(&mut preview, 2 * SECOND, None), Some(2 * SECOND));
+    }
+
+    /// A tail decode still running when the recording is cancelled must not
+    /// show its text in the next recording's overlay.
+    #[test]
+    fn a_closed_session_shows_nothing() {
+        let shown: Shown = Arc::default();
+        let open = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let (sink, flag) = (Arc::clone(&shown), Arc::clone(&open));
+        let mut preview = ChunkPreview::new(while_open(
+            move || flag.load(std::sync::atomic::Ordering::Relaxed),
+            Box::new(move |committed, tentative| {
+                sink.lock()
+                    .unwrap()
+                    .push((committed.to_string(), tentative.to_string()));
+            }),
+        ));
+        preview.commit("Before.");
+        open.store(false, std::sync::atomic::Ordering::Relaxed);
+        preview.commit("After.");
+        assert_eq!(*shown.lock().unwrap(), vec![pair("Before.", "")]);
     }
 
     #[test]
