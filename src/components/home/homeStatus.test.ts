@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { homeStatus } from "./homeStatus";
+import { homeStatus, shortcutsWork } from "./homeStatus";
 
 const ready = { kind: "ready" } as const;
 const MB = 1024 * 1024;
@@ -80,5 +80,25 @@ assert.deepEqual(
   ),
   { kind: "problem", problem: "voiceFailed" },
 );
+
+// Home's shortcut rows: each looks usable only once its download is on
+// disk, so Home doesn't invite a try that can't work yet.
+const downloading = { kind: "downloading", downloaded: 1, total: 2 } as const;
+assert.deepEqual(shortcutsWork(ready, ready), { dictate: true, read: true });
+assert.deepEqual(shortcutsWork(downloading, ready), {
+  dictate: false,
+  read: true,
+});
+assert.deepEqual(shortcutsWork({ kind: "missing" }, downloading), {
+  dictate: false,
+  read: false,
+});
+for (const voice of [{ kind: "unknown" }, { kind: "failed" }] as const)
+  assert.deepEqual(shortcutsWork(ready, voice), { dictate: true, read: false });
+// No voice (off Windows, no read shortcut): there's no read row to dim.
+assert.deepEqual(shortcutsWork(ready, { kind: "none" }), {
+  dictate: true,
+  read: true,
+});
 
 console.log("homeStatus: ok");

@@ -40,9 +40,10 @@
     "retry": "Reintentar",
     "hold": "Mantén <keys/> para dictar",
     "tap": "Toca <keys/> para leer en voz alta",
-    "tapSub": "Lee el texto que tengas seleccionado.",
+    "tapSub": "Lee el texto seleccionado. Toca otra vez para parar.",
     "tryLabel": "Pruébalo aquí",
-    "tryPlaceholder": "Haz clic aquí, mantén las teclas y habla."
+    "tryPlaceholder": "Haz clic aquí, mantén las teclas y habla.",
+    "tryWaiting": "Podrás probarlo en un momento."
   },
   "onboarding": {
     "customModelDescription": "Sin soporte oficial",
@@ -113,6 +114,7 @@
       "continue": "Continuar",
       "close": "Cerrar",
       "closeHint": "Local Voice sigue funcionando en la bandeja, junto al reloj.",
+      "closeHintUnknown": "Local Voice sigue funcionando.",
       "closeHintMac": "Local Voice sigue funcionando en la barra de menús.",
       "closeHintLinux": "Local Voice sigue funcionando en la bandeja del sistema.",
       "closeHintNoTray": "Minimiza la ventana. Local Voice sigue funcionando.",

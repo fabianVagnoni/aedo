@@ -23,7 +23,8 @@ type Say =
   | {
       shape: "outcome" | "problem" | "waiting";
       id: string;
-      line: string;
+      /** None when the sub says it all (a stopped download and its Retry). */
+      line: string | null;
       sub: React.ReactNode;
     };
 
@@ -81,8 +82,9 @@ interface TryItProps {
   finished: boolean;
   /** The model is on disk. */
   ready: boolean;
-  /** The model is still downloading (or stopped): dictation can't type yet. */
-  waiting: boolean;
+  /** The model is still downloading, or its download stopped: dictation
+   * can't type yet. */
+  waiting: "downloading" | "failed" | null;
   /** Download status, in the footer (and All set's card) until ready. */
   download: React.ReactNode;
   /** Edit from All set's card, then return here. */
@@ -260,13 +262,18 @@ export const TryIt: React.FC<TryItProps> = ({
       };
     // Local Voice: before the model is on disk the shortcut can't type
     // yet, so the card says so and shows the download instead of the keys.
+    // Stopped, the download's own line and Retry stand alone.
     if (waiting)
       return {
-        shape: "waiting",
-        id: "waiting",
-        line: t("onboarding.try.waiting"),
+        shape: waiting === "failed" ? "problem" : "waiting",
+        id: waiting,
+        line: waiting === "failed" ? null : t("onboarding.try.waiting"),
         // The download's own lines: "Getting dictation ready", how much.
-        sub: <div className="try-wait-progress">{download}</div>,
+        sub: (
+          <div className={waiting === "failed" ? "" : "try-wait-progress"}>
+            {download}
+          </div>
+        ),
       };
     return instruction(
       e.todo === "hold" ? "onboarding.try.hold" : "onboarding.try.tapNext",
@@ -372,9 +379,11 @@ export const TryIt: React.FC<TryItProps> = ({
             className="try-say"
             data-dim={(e.phase === "typing" && !e.waiting) || undefined}
           >
-            <p key={`line:${say.id}`} className="try-say-main">
-              {say.line}
-            </p>
+            {say.line && (
+              <p key={`line:${say.id}`} className="try-say-main">
+                {say.line}
+              </p>
+            )}
             {say.shape !== "instruction" && (
               <div key={`sub:${say.id}`} className="try-say-sub">
                 {say.sub}

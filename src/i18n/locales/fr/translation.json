@@ -40,9 +40,10 @@
     "retry": "Try again",
     "hold": "Hold <keys/> to dictate",
     "tap": "Tap <keys/> to read aloud",
-    "tapSub": "Reads the text you've selected.",
+    "tapSub": "Reads selected text. Tap again to stop.",
     "tryLabel": "Try it here",
-    "tryPlaceholder": "Click here, then hold the keys and talk."
+    "tryPlaceholder": "Click here, then hold the keys and talk.",
+    "tryWaiting": "You can try it in a moment."
   },
   "onboarding": {
     "customModelDescription": "Non officiellement pris en charge",
@@ -113,6 +114,7 @@
       "continue": "Continuer",
       "close": "Close",
       "closeHint": "Local Voice keeps running in the tray, by the clock.",
+      "closeHintUnknown": "Local Voice keeps running.",
       "closeHintMac": "Local Voice keeps running in the menu bar.",
       "closeHintLinux": "Local Voice keeps running in the system tray.",
       "closeHintNoTray": "Minimizes the window. Local Voice keeps running.",

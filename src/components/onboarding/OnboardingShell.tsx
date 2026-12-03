@@ -201,7 +201,8 @@ export const ScreenSub: React.FC<{
 const CloseButton: React.FC = () => {
   const { t } = useTranslation();
   const os = useOsType();
-  const [tray, setTray] = useState(true);
+  // Unknown until the app answers; the tip stays general till then.
+  const [tray, setTray] = useState<boolean | null>(null);
   useEffect(() => {
     commands.hasTrayIcon().then(setTray).catch(console.error);
   }, []);

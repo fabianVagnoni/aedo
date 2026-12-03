@@ -15,6 +15,7 @@ import { LocalVoiceWordmark } from "../icons/LocalVoiceMark";
 import { PanelPage } from "../panel/PanelPage";
 import {
   homeStatus,
+  shortcutsWork,
   type HomeStatus,
   type ModelPart,
   type VoicePart,
@@ -114,8 +115,15 @@ export const Home: React.FC<HomeProps> = ({ onSettings, onModels, footer }) => {
         : p.state === "downloading"
           ? { kind: "downloading", downloaded: p.downloaded, total: p.total }
           : { kind: p.state };
-  const status =
-    model && homeStatus(steady("model", model), steady("voice", voicePart));
+  const modelNow = model && steady("model", model);
+  const voiceNow = steady("voice", voicePart);
+  const status = modelNow && homeStatus(modelNow, voiceNow);
+  // Rows that can't work yet are dimmed, so Home doesn't invite a try early
+  // (not before the model list loads, which would only flash).
+  const works = modelNow
+    ? shortcutsWork(modelNow, voiceNow)
+    : { dictate: true, read: true };
+  const waiting = "opacity-50 transition-opacity";
   const download = useModelDownload(getSetting("spoken_languages") ?? []);
 
   // The box reports its selection, so read aloud can read from this window.
@@ -167,14 +175,16 @@ export const Home: React.FC<HomeProps> = ({ onSettings, onModels, footer }) => {
         )}
       </div>
       <div className="flex flex-col divide-y divide-line rounded-lg border border-line">
-        <p className="m-0 px-[14px] py-[12px] text-[15px] leading-[30px]">
+        <p
+          className={`m-0 px-[14px] py-[12px] text-[15px] leading-[30px] ${works.dictate ? "" : waiting}`}
+        >
           <Trans
             i18nKey="home.hold"
             components={{ keys: keycaps(dictateKeys) }}
           />
         </p>
         {readKeys && (
-          <div className="px-[14px] py-[8px]">
+          <div className={`px-[14px] py-[8px] ${works.read ? "" : waiting}`}>
             <p className="m-0 pt-[4px] text-[15px] leading-[30px]">
               <Trans
                 i18nKey="home.tap"
@@ -191,7 +201,9 @@ export const Home: React.FC<HomeProps> = ({ onSettings, onModels, footer }) => {
         </span>
         <textarea
           ref={box}
-          placeholder={t("home.tryPlaceholder")}
+          placeholder={t(
+            works.dictate ? "home.tryPlaceholder" : "home.tryWaiting",
+          )}
           spellCheck={false}
           onSelect={report}
           onKeyUp={report}

@@ -152,7 +152,10 @@ assert.equal(closeHintKey("macos", true), "onboarding.shell.closeHintMac");
 assert.equal(closeHintKey("linux", true), "onboarding.shell.closeHintLinux");
 for (const os of ["windows", "macos", "linux"] as const)
   assert.equal(closeHintKey(os, false), "onboarding.shell.closeHintNoTray");
-for (const tray of [true, false])
+// Until the app says whether there's a tray: a tip true either way.
+for (const os of ["windows", "macos", "linux"] as const)
+  assert.equal(closeHintKey(os, null), "onboarding.shell.closeHintUnknown");
+for (const tray of [true, false, null])
   assert.ok(
     en.onboarding.shell[
       closeHintKey("windows", tray).split(".")[2] as "closeHint"

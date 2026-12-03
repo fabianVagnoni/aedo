@@ -71,3 +71,16 @@ export const homeStatus = (model: ModelPart, voice: VoicePart): HomeStatus => {
     percent: Math.min(99, Math.floor((downloaded / total) * 100)),
   };
 };
+
+/**
+ * Whether each of Home's shortcut rows works yet: dictation once the model
+ * is on disk, read aloud once the voice is (or when there is no voice, and
+ * so no row). Rows that don't work yet are shown dimmed.
+ */
+export const shortcutsWork = (
+  model: ModelPart,
+  voice: VoicePart,
+): { dictate: boolean; read: boolean } => ({
+  dictate: model.kind === "ready",
+  read: voice.kind === "ready" || voice.kind === "none",
+});

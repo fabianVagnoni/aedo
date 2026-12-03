@@ -247,12 +247,21 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           finished={step === "done"}
           ready={modelReady}
           // A known download still to finish: Try it's card waits for it.
-          waiting={!!downloaded && !modelReady}
+          waiting={
+            !downloaded || modelReady
+              ? null
+              : downloadNow.state === "failed"
+                ? "failed"
+                : "downloading"
+          }
           download={
             <div className="flex min-w-0 items-center gap-[12px]">
               <DownloadStatus models={models} model={downloaded} plain />
               {downloadNow.state === "failed" && downloaded && (
-                <TextLink onClick={() => startModel(downloaded.id)}>
+                <TextLink
+                  className="shrink-0 whitespace-nowrap"
+                  onClick={() => startModel(downloaded.id)}
+                >
                   {t("onboarding.download.retryDownload")}
                 </TextLink>
               )}
