@@ -6,8 +6,8 @@
 //! [`MAX_AHEAD`] chunks synthesized but not yet heard, appending each to one
 //! rodio [`Player`], so the chunks play back to back. Each chunk fades in and
 //! out over [`EDGE_FADE`]. [`ReadAloud::stop`] fades out what is playing
-//! within [`STOP_FADE`], drops the queued chunks and cancels the synthesis
-//! in flight ([`Synth::cancel`]) without waiting for it.
+//! within [`STOP_FADE`], drops the queued chunks and cancels this read's
+//! synthesis in flight without waiting for it.
 
 use super::{pick_voice, split_for_speech, TtsEngine, SAMPLE_RATE};
 use rodio::{ChannelCount, Player, SampleRate, Source};
@@ -19,22 +19,27 @@ use std::time::Duration;
 
 /// Text to speech, one chunk at a time.
 pub trait Synth: Send + Sync {
-    /// Mono samples at [`SAMPLE_RATE`] for `text`.
-    fn synth(&self, text: &str, voice: &str, speed: f32) -> Result<Vec<f32>, String>;
-
-    /// Ends the calls to [`Self::synth`] running now early, if it can; their
-    /// results are dropped. Must not block.
-    fn cancel(&self) {}
+    /// Mono samples at [`SAMPLE_RATE`] for `text`. May end early, with any
+    /// error, once `cancelled` returns `true`; the result is dropped then.
+    fn synth(
+        &self,
+        text: &str,
+        voice: &str,
+        speed: f32,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<f32>, String>;
 }
 
 impl Synth for TtsEngine {
-    fn synth(&self, text: &str, voice: &str, speed: f32) -> Result<Vec<f32>, String> {
-        self.synthesize(text, voice, speed)
+    fn synth(
+        &self,
+        text: &str,
+        voice: &str,
+        speed: f32,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<f32>, String> {
+        self.synthesize_cancellable(text, voice, speed, cancelled)
             .map_err(|e| e.to_string())
-    }
-
-    fn cancel(&self) {
-        TtsEngine::cancel(self);
     }
 }
 
@@ -65,7 +70,8 @@ struct Shared {
     sink: Player,
     synth: Arc<dyn Synth>,
     /// Set once by [`ReadAloud::stop`]. Each chunk checks it at every
-    /// sample, so one appended just as the stop came never sounds.
+    /// sample, so one appended just as the stop came never sounds, and the
+    /// synthesis in flight polls it.
     stopped: Arc<AtomicBool>,
     progress: Arc<Progress>,
 }
@@ -123,7 +129,6 @@ impl ReadAloud {
         if shared.stopped.swap(true, Ordering::SeqCst) {
             return;
         }
-        shared.synth.cancel();
         // Wakes the synth thread if it waits for room, and `wait`.
         shared.progress.update(|_| {});
     }
@@ -187,7 +192,7 @@ impl Shared {
             if !self.wait_for_room() {
                 return;
             }
-            let result = self.synth.synth(chunk, voice, speed);
+            let result = self.synth.synth(chunk, voice, speed, &|| self.stopped());
             if self.stopped() {
                 return;
             }
@@ -340,12 +345,15 @@ mod tests {
         /// Calls started minus chunks heard, at each call.
         ahead: Mutex<Vec<usize>>,
         first_call: Mutex<Option<Instant>>,
-        cancels: AtomicUsize,
+        /// A call saw its read stopped.
+        saw_stop: AtomicBool,
         /// This call (1-based) fails.
         fail_on: Option<usize>,
         /// This call (1-based) blocks until `release`.
         block_on: Option<usize>,
         release: (Mutex<bool>, Condvar),
+        /// How long each call works, ending early if cancelled.
+        call_time: Option<Duration>,
     }
 
     impl FakeSynth {
@@ -360,7 +368,13 @@ mod tests {
     }
 
     impl Synth for FakeSynth {
-        fn synth(&self, _text: &str, _voice: &str, _speed: f32) -> Result<Vec<f32>, String> {
+        fn synth(
+            &self,
+            _text: &str,
+            _voice: &str,
+            _speed: f32,
+            cancelled: &dyn Fn() -> bool,
+        ) -> Result<Vec<f32>, String> {
             lock(&self.first_call).get_or_insert_with(Instant::now);
             let call = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
             let heard = self.heard.load(Ordering::SeqCst);
@@ -371,14 +385,28 @@ mod tests {
             if self.block_on == Some(call) {
                 let mut released = lock(&self.release.0);
                 while !*released {
-                    released = self.release.1.wait(released).unwrap();
+                    if cancelled() {
+                        self.saw_stop.store(true, Ordering::SeqCst);
+                    }
+                    released = self
+                        .release
+                        .1
+                        .wait_timeout(released, Duration::from_millis(2))
+                        .unwrap()
+                        .0;
+                }
+            }
+            if let Some(call_time) = self.call_time {
+                let started = Instant::now();
+                while started.elapsed() < call_time {
+                    if cancelled() {
+                        self.saw_stop.store(true, Ordering::SeqCst);
+                        return Err("the speech was cancelled".into());
+                    }
+                    thread::sleep(Duration::from_millis(2));
                 }
             }
             Ok(vec![TONE; SAMPLE_RATE as usize])
-        }
-
-        fn cancel(&self) {
-            self.cancels.fetch_add(1, Ordering::SeqCst);
         }
     }
 
@@ -530,7 +558,6 @@ mod tests {
         );
         assert!(!read.is_playing());
         let calls = synth.calls();
-        assert_eq!(synth.cancels.load(Ordering::SeqCst), 1);
 
         thread::sleep(Duration::from_millis(400));
         let last_sound = lock(&sink.last_sound).expect("speech was heard");
@@ -561,8 +588,12 @@ mod tests {
             "stop blocked"
         );
         assert!(!read.is_playing());
-        assert_eq!(synth.cancels.load(Ordering::SeqCst), 1, "not cancelled");
         assert_eq!(read.wait(), Ok(()));
+        wait_until(
+            "the blocked synthesis sees the stop",
+            Duration::from_secs(1),
+            || synth.saw_stop.load(Ordering::SeqCst),
+        );
 
         thread::sleep(Duration::from_millis(100)); // the stop fade plays out
         let heard = sink.heard();
@@ -615,6 +646,24 @@ mod tests {
         assert_eq!(sink.heard(), 2);
         thread::sleep(Duration::from_millis(100));
         assert_eq!(synth.calls(), 3, "synthesized after the failure");
+    }
+
+    #[test]
+    fn dropping_a_finished_read_leaves_the_next_one_alone() {
+        let synth = Arc::new(FakeSynth {
+            call_time: Some(Duration::from_millis(100)),
+            ..FakeSynth::default()
+        });
+        let (first, _first_sink) = start(&synth, sentence(5), FAST);
+        assert_eq!(first.wait(), Ok(()));
+
+        let (next, _next_sink) = start(&synth, text_of_chunks(3), FAST);
+        wait_until("the next read synthesizes", Duration::from_secs(2), || {
+            synth.calls() == 2
+        });
+        drop(first);
+        assert_eq!(next.wait(), Ok(()));
+        assert_eq!(synth.calls(), 4);
     }
 
     #[test]

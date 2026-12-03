@@ -6,7 +6,7 @@ use super::{espeak, ASSETS, ESPEAK, KOKORO_MODEL, KOKORO_VOICES, ONNX_RUNTIME};
 use crate::assets::{self, AssetState};
 use std::fmt;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::AppHandle;
 use tts_rs::engines::kokoro::{Device, KokoroFiles, LoadOptions};
@@ -25,7 +25,8 @@ pub enum TtsError {
     /// The worker process died or hung (a GPU driver fault, say). The next
     /// call starts a new one.
     WorkerCrashed(String),
-    /// [`TtsEngine::cancel`] ended the call. Not a failure.
+    /// The caller cancelled the call
+    /// ([`TtsEngine::synthesize_cancellable`]). Not a failure.
     Cancelled,
 }
 
@@ -59,9 +60,6 @@ impl From<espeak::UnpackError> for TtsError {
 /// first request. Dropping the engine stops the worker.
 pub struct TtsEngine {
     supervisor: Mutex<Supervisor>,
-    /// Bumped by [`Self::cancel`]; a call started under an older value is
-    /// cancelled. Outside the mutex, which a running call holds.
-    cancels: AtomicU64,
     on_gpu: AtomicBool,
     graph_rewritten: AtomicBool,
 }
@@ -108,7 +106,6 @@ impl TtsEngine {
         };
         Ok(Self {
             supervisor: Mutex::new(supervisor),
-            cancels: AtomicU64::new(0),
             on_gpu: AtomicBool::new(loaded.on_gpu),
             graph_rewritten: AtomicBool::new(loaded.graph_rewritten),
         })
@@ -135,28 +132,32 @@ impl TtsEngine {
     /// Blocks for the synthesis; one request runs at a time. If the worker
     /// died while working, this returns [`TtsError::WorkerCrashed`] and the
     /// next call starts a new one (and waits for it to load); one that died
-    /// while idle is replaced within the call. [`Self::cancel`] makes it
-    /// return [`TtsError::Cancelled`].
+    /// while idle is replaced within the call.
     pub fn synthesize(&self, text: &str, voice: &str, speed: f32) -> Result<Vec<f32>, TtsError> {
-        let started_under = self.cancels.load(Ordering::SeqCst);
-        let cancelled = || self.cancels.load(Ordering::SeqCst) != started_under;
+        self.synthesize_cancellable(text, voice, speed, &|| false)
+    }
+
+    /// [`Self::synthesize`], ended early with [`TtsError::Cancelled`] once
+    /// `cancelled` returns `true` (polled while waiting for the worker, also
+    /// for a call queued behind another): when the worker finishes the chunk
+    /// (its audio is dropped), or within [`super::supervisor::CANCEL_GRACE`]
+    /// by killing the worker, which is then replaced without counting as a
+    /// crash. Only this call is affected.
+    pub fn synthesize_cancellable(
+        &self,
+        text: &str,
+        voice: &str,
+        speed: f32,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<f32>, TtsError> {
         let mut supervisor = self.supervisor.lock().unwrap_or_else(|e| e.into_inner());
-        let result = supervisor.synthesize(text, voice, speed, &cancelled);
+        let result = supervisor.synthesize(text, voice, speed, cancelled);
         if let Some(loaded) = supervisor.loaded() {
             self.on_gpu.store(loaded.on_gpu, Ordering::Relaxed);
             self.graph_rewritten
                 .store(loaded.graph_rewritten, Ordering::Relaxed);
         }
         result
-    }
-
-    /// Cancels every synthesis running or waiting now; later ones are not
-    /// affected. Returns at once. A cancelled call returns
-    /// [`TtsError::Cancelled`] when the worker finishes the chunk (its audio
-    /// is dropped), or within [`super::supervisor::CANCEL_GRACE`] by killing
-    /// the worker, which is then replaced without counting as a crash.
-    pub fn cancel(&self) {
-        self.cancels.fetch_add(1, Ordering::SeqCst);
     }
 
     /// The worker process, if one is running.
@@ -365,11 +366,15 @@ pub(super) mod tests {
         text: &str,
         after: Duration,
     ) -> (Result<Vec<f32>, TtsError>, Duration) {
+        let flag = AtomicBool::new(false);
         std::thread::scope(|s| {
-            let call = s.spawn(|| engine.synthesize(text, "af_heart", 1.0));
+            let call = s.spawn(|| {
+                engine
+                    .synthesize_cancellable(text, "af_heart", 1.0, &|| flag.load(Ordering::SeqCst))
+            });
             std::thread::sleep(after);
             let cancelled = Instant::now();
-            engine.cancel();
+            flag.store(true, Ordering::SeqCst);
             let result = call.join().unwrap();
             (result, cancelled.elapsed())
         })
@@ -416,9 +421,31 @@ pub(super) mod tests {
             "{returned_after:?}"
         );
         assert_eq!(engine.worker_pid(), pid, "a short chunk was killed");
-        // A cancel only ends calls already running.
-        engine.cancel();
-        assert_speech(&engine.synthesize("Hello world.", "af_heart", 1.0).unwrap());
+    }
+
+    /// Two reads share the engine: stopping one must not end the other's
+    /// call, which waits for the worker meanwhile.
+    #[test]
+    #[ignore = "needs the TTS assets and the built app (docs/benchmarks/tts.md)"]
+    fn a_cancel_ends_only_its_own_call() {
+        let engine = engine();
+        let stopped = AtomicBool::new(false);
+        std::thread::scope(|s| {
+            let first = s.spawn(|| {
+                engine.synthesize_cancellable(LONG, "af_heart", 1.0, &|| {
+                    stopped.load(Ordering::SeqCst)
+                })
+            });
+            std::thread::sleep(Duration::from_millis(100));
+            let second = s.spawn(|| {
+                engine.synthesize_cancellable("Hello world.", "af_heart", 1.0, &|| false)
+            });
+            std::thread::sleep(Duration::from_millis(200));
+            stopped.store(true, Ordering::SeqCst);
+            let first = first.join().unwrap();
+            assert!(matches!(first, Err(TtsError::Cancelled)), "{first:?}");
+            assert_speech(&second.join().unwrap().expect("the other call"));
+        });
     }
 
     #[test]
