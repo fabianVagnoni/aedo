@@ -13,6 +13,7 @@ use crate::language_detection::{
     IdentifyError, LanguageDecision, LanguageDetector, LanguageSource, Plan,
 };
 use crate::managers::audio::{create_smoothed_detector, AudioRecordingManager};
+use crate::managers::gpu_pick;
 use crate::managers::model::ModelManager;
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 use crate::overlay;
@@ -610,8 +611,15 @@ impl TranscriptionManager {
                     Some(key) => (Backend::Auto, DeviceSelector::Key(key)),
                     // Without a valid exact device, backend selection
                     // handles the retired generic GPU state and host
-                    // CPU guard.
-                    None => (select_transcribe_backend(accelerator), DeviceSelector::Auto),
+                    // CPU guard. Local Voice: Auto prefers the discrete GPU.
+                    None => match gpu_pick::auto_device_key(
+                        accelerator,
+                        transcribe_gpu_disabled_for_host(),
+                        || self.engine.devices(),
+                    ) {
+                        Some(key) => (Backend::Auto, DeviceSelector::Key(key)),
+                        None => (select_transcribe_backend(accelerator), DeviceSelector::Auto),
+                    },
                 }
             }
         };
