@@ -126,7 +126,13 @@
       "retryDownload": "重試下載",
       "cardProgress": "已下載 {{percent}}%，{{done}} / {{total}}",
       "timeLeft": "還需 {{time}}",
-      "speedLeft": "{{speed}}，還需 {{time}}"
+      "speedLeft": "{{speed}}，還需 {{time}}",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "選擇語音模型",
@@ -151,22 +157,14 @@
       "hint": "會在您完成設定的同時下載"
     },
     "demo": {
-      "title": "一個快捷鍵，在任何應用程式中開口說話",
-      "hold": "<0>點一下想輸入文字的地方。</0><1>按住快捷鍵並開始說話。</1><2>放開後，文字就會出現。</2>",
-      "tap": "<0>點一下想輸入文字的地方。</0><1>輕按快捷鍵並開始說話。</1><2>再按一次，文字就會出現。</2>",
       "apps": {
-        "messages": "訊息",
         "notes": "備忘錄"
       },
-      "chat": "你今晚還會來嗎？",
       "noteTitle": "週末計畫",
-      "screenLabel": "一台筆記型電腦：有人點進應用程式、按下快捷鍵並開始說話，文字就出現在剛才點選的位置。",
       "change": "變更",
-      "yourShortcut": "您的快捷鍵是",
       "pressKeys": "請按下新的按鍵",
       "addKey": "再加上一個按鍵",
-      "cancel": "取消",
-      "tryIt": "親自試試看"
+      "cancel": "取消"
     },
     "try": {
       "title": "來試試看吧！",
@@ -185,7 +183,6 @@
       "doneTapNext": "現在試試邊說話邊按住。",
       "giveFive": "你學會了！擊個掌吧",
       "highFive": "擊掌",
-      "slowLine": "{{name}} 在這台電腦上花了 {{wait}}。<faster>試試更快的模型</faster>",
       "nothingTyped": "嗯，什麼都沒有輸入進去。",
       "nothingTypedSub": "請先點一下備忘錄，再試一次。",
       "silent": "我什麼都沒聽到。",
@@ -193,8 +190,7 @@
       "noWords": "我沒聽清楚任何字詞。",
       "noWordsSub": "再試一次，這次請說完整的一句話。",
       "finish": "完成",
-      "skip": "略過",
-      "seconds": "{{value}} 秒"
+      "skip": "略過"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "已就緒",
         "languages": "語言",
-        "model": "語音模型",
         "shortcut": "快捷鍵",
-        "changeLanguages": "變更語言，{{languages}}",
-        "changeModel": "變更語音模型，{{model}}"
+        "readAloud": "Read aloud",
+        "changeLanguages": "變更語言，{{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "歡迎",
           "permissions": "權限",
-          "model": "模型",
-          "demo": "示範",
           "try": "試用",
           "read": "Try read aloud",
           "done": "設定完成"

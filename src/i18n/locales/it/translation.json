@@ -126,7 +126,13 @@
       "retryDownload": "Riprova il download",
       "cardProgress": "Download {{percent}}%, {{done}} di {{total}}",
       "timeLeft": "ancora {{time}}",
-      "speedLeft": "{{speed}}, ancora {{time}}"
+      "speedLeft": "{{speed}}, ancora {{time}}",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "Scegli un modello vocale",
@@ -151,22 +157,14 @@
       "hint": "Si scarica mentre completi la configurazione"
     },
     "demo": {
-      "title": "Parla in qualsiasi app, con una sola scorciatoia",
-      "hold": "<0>Clicca dove scriveresti.</0> <1>Tieni premuta la scorciatoia e parla.</1> <2>Rilascia e le tue parole appaiono.</2>",
-      "tap": "<0>Clicca dove scriveresti.</0> <1>Tocca la scorciatoia e parla.</1> <2>Tocca di nuovo e le tue parole appaiono.</2>",
       "apps": {
-        "messages": "Messaggi",
         "notes": "Note"
       },
-      "chat": "Vieni ancora stasera?",
       "noteTitle": "Programmi per il weekend",
-      "screenLabel": "Un portatile: qualcuno clicca in un'app, preme la scorciatoia e parla, e le parole appaiono dove ha cliccato.",
       "change": "Cambia",
-      "yourShortcut": "La tua scorciatoia è",
       "pressKeys": "Premi i nuovi tasti",
       "addKey": "Ora aggiungi un tasto",
-      "cancel": "Annulla",
-      "tryIt": "Provalo tu stesso"
+      "cancel": "Annulla"
     },
     "try": {
       "title": "Provaci!",
@@ -185,7 +183,6 @@
       "doneTapNext": "Ora prova a tenerli premuti mentre parli.",
       "giveFive": "Ce l'hai fatta! Batti il cinque",
       "highFive": "Batti il cinque",
-      "slowLine": "{{name}} ha impiegato {{wait}} su questo computer. <faster>Prova un modello più veloce</faster>",
       "nothingTyped": "Hmm, non è arrivato niente.",
       "nothingTypedSub": "Clicca prima dentro la nota, poi riprova.",
       "silent": "Non ho sentito niente.",
@@ -193,8 +190,7 @@
       "noWords": "Non ho colto nessuna parola.",
       "noWordsSub": "Riprova e di' una frase intera.",
       "finish": "Fine",
-      "skip": "Salta",
-      "seconds": "{{value}} s"
+      "skip": "Salta"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "Pronto",
         "languages": "Lingue",
-        "model": "Modello vocale",
         "shortcut": "Scorciatoia",
-        "changeLanguages": "Cambia lingue, {{languages}}",
-        "changeModel": "Cambia modello vocale, {{model}}"
+        "readAloud": "Read aloud",
+        "changeLanguages": "Cambia lingue, {{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "Benvenuto",
           "permissions": "Permessi",
-          "model": "Modello",
-          "demo": "Demo",
           "try": "Provalo",
           "read": "Try read aloud",
           "done": "Tutto pronto"

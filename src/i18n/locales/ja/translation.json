@@ -126,7 +126,13 @@
       "retryDownload": "ダウンロードを再試行",
       "cardProgress": "ダウンロード中 {{percent}}%、{{done}} / {{total}}",
       "timeLeft": "残り {{time}}",
-      "speedLeft": "{{speed}}、残り {{time}}"
+      "speedLeft": "{{speed}}、残り {{time}}",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "音声モデルを選ぶ",
@@ -151,22 +157,14 @@
       "hint": "セットアップを進めている間にダウンロードします"
     },
     "demo": {
-      "title": "ショートカット1つで、どのアプリでも話して入力",
-      "hold": "<0>入力したい場所をクリック。</0> <1>ショートカットを押したまま話す。</1> <2>離すと、言葉が表示されます。</2>",
-      "tap": "<0>入力したい場所をクリック。</0> <1>ショートカットをタップして話す。</1> <2>もう一度タップすると、言葉が表示されます。</2>",
       "apps": {
-        "messages": "メッセージ",
         "notes": "メモ"
       },
-      "chat": "今夜まだ来られる?",
       "noteTitle": "週末の予定",
-      "screenLabel": "ノートパソコンの画面: アプリをクリックしてショートカットを押して話すと、クリックした場所に言葉が表示されます。",
       "change": "変更",
-      "yourShortcut": "あなたのショートカット:",
       "pressKeys": "新しいキーを押してください",
       "addKey": "続けてキーを追加してください",
-      "cancel": "キャンセル",
-      "tryIt": "実際に試してみる"
+      "cancel": "キャンセル"
     },
     "try": {
       "title": "さっそく試してみよう!",
@@ -185,7 +183,6 @@
       "doneTapNext": "今度は、押したまま話してみましょう。",
       "giveFive": "できた! ハイタッチ!",
       "highFive": "ハイタッチ",
-      "slowLine": "このコンピューターでは {{name}} に {{wait}} かかりました。<faster>より高速なモデルを試す</faster>",
       "nothingTyped": "あれ、何も入力されませんでした。",
       "nothingTypedSub": "まずメモをクリックしてから、もう一度試してください。",
       "silent": "何も聞こえませんでした。",
@@ -193,8 +190,7 @@
       "noWords": "言葉を聞き取れませんでした。",
       "noWordsSub": "もう一度、文章でしっかり話してみてください。",
       "finish": "完了",
-      "skip": "スキップ",
-      "seconds": "{{value}}秒"
+      "skip": "スキップ"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "準備完了",
         "languages": "言語",
-        "model": "音声モデル",
         "shortcut": "ショートカット",
-        "changeLanguages": "言語を変更、{{languages}}",
-        "changeModel": "音声モデルを変更、{{model}}"
+        "readAloud": "Read aloud",
+        "changeLanguages": "言語を変更、{{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "ようこそ",
           "permissions": "権限",
-          "model": "モデル",
-          "demo": "デモ",
           "try": "お試し",
           "read": "Try read aloud",
           "done": "準備完了"

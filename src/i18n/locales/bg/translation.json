@@ -126,7 +126,13 @@
       "retryDownload": "Опитай отново",
       "cardProgress": "Изтегляне {{percent}}%, {{done}} от {{total}}",
       "timeLeft": "остава {{time}}",
-      "speedLeft": "{{speed}}, остава {{time}}"
+      "speedLeft": "{{speed}}, остава {{time}}",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "Изберете модел за реч",
@@ -151,22 +157,14 @@
       "hint": "Изтегля се, докато завършвате настройката"
     },
     "demo": {
-      "title": "Говорете във всяко приложение с един бърз клавиш",
-      "hold": "<0>Кликнете там, където бихте писали.</0> <1>Задръжте бързия клавиш и говорете.</1> <2>Пуснете го и думите ви се появяват.</2>",
-      "tap": "<0>Кликнете там, където бихте писали.</0> <1>Натиснете бързия клавиш и говорете.</1> <2>Натиснете отново и думите ви се появяват.</2>",
       "apps": {
-        "messages": "Съобщения",
         "notes": "Бележки"
       },
-      "chat": "Още ли идваш довечера?",
       "noteTitle": "Планове за уикенда",
-      "screenLabel": "Лаптоп: някой кликва в приложение, натиска бързия клавиш и говори, а думите се появяват там, където е кликнал.",
       "change": "Промени",
-      "yourShortcut": "Вашият бърз клавиш е",
       "pressKeys": "Натиснете новите клавиши",
       "addKey": "Сега добавете клавиш",
-      "cancel": "Отказ",
-      "tryIt": "Опитайте сами"
+      "cancel": "Отказ"
     },
     "try": {
       "title": "Пробвайте!",
@@ -185,7 +183,6 @@
       "doneTapNext": "Сега опитайте да ги задържите, докато говорите.",
       "giveFive": "Успяхте! Дай пет",
       "highFive": "Дай пет",
-      "slowLine": "{{name}} се нуждае от {{wait}} на този компютър. <faster>Опитайте по-бърз модел</faster>",
       "nothingTyped": "Хм, нищо не се появи.",
       "nothingTypedSub": "Първо кликнете в бележката, после опитайте отново.",
       "silent": "Не чух нищо.",
@@ -193,8 +190,7 @@
       "noWords": "Не долових думи.",
       "noWordsSub": "Опитайте отново и кажете цяло изречение.",
       "finish": "Готово",
-      "skip": "Пропусни",
-      "seconds": "{{value}} с"
+      "skip": "Пропусни"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "Готов",
         "languages": "Езици",
-        "model": "Модел за реч",
         "shortcut": "Бърз клавиш",
-        "changeLanguages": "Промяна на езиците, {{languages}}",
-        "changeModel": "Промяна на модела за реч, {{model}}"
+        "readAloud": "Read aloud",
+        "changeLanguages": "Промяна на езиците, {{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "Добре дошли",
           "permissions": "Разрешения",
-          "model": "Модел",
-          "demo": "Демо",
           "try": "Опитайте",
           "read": "Try read aloud",
           "done": "Готово"

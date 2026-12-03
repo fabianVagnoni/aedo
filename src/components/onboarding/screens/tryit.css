@@ -31,21 +31,6 @@
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-text) 9%, transparent);
 }
 
-/* The slow-take hint; its height is always kept so the screen never jumps. */
-.try-after {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 22px;
-  margin-top: 8px;
-  font-size: var(--text-small);
-  color: var(--color-ink-3);
-}
-.try-after > * {
-  animation: try-say-fade 220ms ease;
-}
-
 /* ---------- the window: Demo's, bigger ---------- */
 /* Wallpaper on every side, below the menu bar or above the taskbar. */
 .try-notes {
@@ -654,7 +639,6 @@ button.try-panel-row:focus-visible {
   }
   .try-say-main,
   .try-say-sub,
-  .try-after > *,
   .try-tip,
   .try-glove .try-pose,
   .try-swap,

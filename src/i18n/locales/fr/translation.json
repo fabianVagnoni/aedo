@@ -126,7 +126,13 @@
       "retryDownload": "Réessayer le téléchargement",
       "cardProgress": "Téléchargement {{percent}} %, {{done}} sur {{total}}",
       "timeLeft": "{{time}} restantes",
-      "speedLeft": "{{speed}}, {{time}} restantes"
+      "speedLeft": "{{speed}}, {{time}} restantes",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "Choisissez un modèle vocal",
@@ -151,22 +157,14 @@
       "hint": "Se télécharge pendant que vous terminez la configuration"
     },
     "demo": {
-      "title": "Parlez dans n'importe quelle app, avec un seul raccourci",
-      "hold": "<0>Cliquez là où vous voulez écrire.</0> <1>Maintenez votre raccourci et parlez.</1> <2>Relâchez, et vos mots apparaissent.</2>",
-      "tap": "<0>Cliquez là où vous voulez écrire.</0> <1>Appuyez sur votre raccourci et parlez.</1> <2>Appuyez à nouveau, et vos mots apparaissent.</2>",
       "apps": {
-        "messages": "Messages",
         "notes": "Notes"
       },
-      "chat": "Tu viens toujours ce soir ?",
       "noteTitle": "Projets du week-end",
-      "screenLabel": "Un ordinateur portable : quelqu'un clique dans une app, appuie sur le raccourci et parle, puis les mots apparaissent là où il a cliqué.",
       "change": "Modifier",
-      "yourShortcut": "Votre raccourci est",
       "pressKeys": "Appuyez sur les nouvelles touches",
       "addKey": "Ajoutez maintenant une touche",
-      "cancel": "Annuler",
-      "tryIt": "Essayez vous-même"
+      "cancel": "Annuler"
     },
     "try": {
       "title": "À vous de jouer !",
@@ -185,7 +183,6 @@
       "doneTapNext": "Essayez maintenant de les maintenir enfoncées pendant que vous parlez.",
       "giveFive": "Bien joué ! Tope là",
       "highFive": "Tope là",
-      "slowLine": "{{name}} a mis {{wait}} sur cet ordinateur. <faster>Essayer un modèle plus rapide</faster>",
       "nothingTyped": "Hmm, rien n'est arrivé.",
       "nothingTypedSub": "Cliquez d'abord dans la note, puis réessayez.",
       "silent": "Je n'ai rien entendu.",
@@ -193,8 +190,7 @@
       "noWords": "Je n'ai saisi aucun mot.",
       "noWordsSub": "Réessayez, en disant une phrase entière.",
       "finish": "Terminer",
-      "skip": "Passer",
-      "seconds": "{{value}} s"
+      "skip": "Passer"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "Prêt",
         "languages": "Langues",
-        "model": "Modèle vocal",
         "shortcut": "Raccourci",
-        "changeLanguages": "Modifier les langues, {{languages}}",
-        "changeModel": "Modifier le modèle vocal, {{model}}"
+        "readAloud": "Read aloud",
+        "changeLanguages": "Modifier les langues, {{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "Bienvenue",
           "permissions": "Autorisations",
-          "model": "Modèle",
-          "demo": "Démo",
           "try": "Essai",
           "read": "Try read aloud",
           "done": "Tout est prêt"

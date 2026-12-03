@@ -126,7 +126,13 @@
       "retryDownload": "Reintentar descarga",
       "cardProgress": "Descargando {{percent}} %, {{done}} de {{total}}",
       "timeLeft": "faltan {{time}}",
-      "speedLeft": "{{speed}}, faltan {{time}}"
+      "speedLeft": "{{speed}}, faltan {{time}}",
+      "plain": {
+        "downloading": "Preparando el dictado",
+        "checking": "Comprobando la descarga",
+        "stopped": "La descarga se detuvo",
+        "ready": "El dictado está listo"
+      }
     },
     "model": {
       "title": "Elige un modelo de voz",
@@ -151,22 +157,14 @@
       "hint": "Se descarga mientras terminas la configuración"
     },
     "demo": {
-      "title": "Habla en cualquier app, con un solo atajo",
-      "hold": "<0>Haz clic donde escribirías.</0> <1>Mantén pulsado tu atajo y habla.</1> <2>Suéltalo y tus palabras aparecen.</2>",
-      "tap": "<0>Haz clic donde escribirías.</0> <1>Toca tu atajo y habla.</1> <2>Tócalo de nuevo y tus palabras aparecen.</2>",
       "apps": {
-        "messages": "Mensajes",
         "notes": "Notas"
       },
-      "chat": "¿Todavía vienes esta noche?",
       "noteTitle": "Planes del fin de semana",
-      "screenLabel": "Una laptop: alguien hace clic en una app, pulsa el atajo y habla, y las palabras aparecen donde hizo clic.",
       "change": "Cambiar",
-      "yourShortcut": "Tu atajo es",
       "pressKeys": "Pulsa las teclas nuevas",
       "addKey": "Ahora añade una tecla",
-      "cancel": "Cancelar",
-      "tryIt": "Pruébalo tú"
+      "cancel": "Cancelar"
     },
     "try": {
       "title": "¡Pruébalo!",
@@ -185,7 +183,6 @@
       "doneTapNext": "Ahora prueba a mantenerlas pulsadas mientras hablas.",
       "giveFive": "¡Lo lograste! Choca esos cinco",
       "highFive": "Choca esos cinco",
-      "slowLine": "{{name}} tardó {{wait}} en este equipo. <faster>Prueba un modelo más rápido</faster>",
       "nothingTyped": "Mmm, no llegó nada.",
       "nothingTypedSub": "Haz clic primero en la nota y vuelve a intentarlo.",
       "silent": "No oí nada.",
@@ -193,8 +190,7 @@
       "noWords": "No capté ninguna palabra.",
       "noWordsSub": "Inténtalo de nuevo y di una frase completa.",
       "finish": "Terminar",
-      "skip": "Omitir",
-      "seconds": "{{value}} s"
+      "skip": "Omitir"
     },
     "read": {
       "title": "Ahora escúchalo en voz alta",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "Listo",
         "languages": "Idiomas",
-        "model": "Modelo de voz",
-        "shortcut": "Atajo",
-        "changeLanguages": "Cambiar idiomas, {{languages}}",
-        "changeModel": "Cambiar modelo de voz, {{model}}"
+        "shortcut": "Dictado",
+        "readAloud": "Leer en voz alta",
+        "changeLanguages": "Cambiar idiomas, {{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "Bienvenida",
           "permissions": "Permisos",
-          "model": "Modelo",
-          "demo": "Demostración",
           "try": "Pruébalo",
           "read": "Probar la lectura",
           "done": "Todo listo"

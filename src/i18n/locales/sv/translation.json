@@ -126,7 +126,13 @@
       "retryDownload": "Försök ladda ner igen",
       "cardProgress": "Laddar ner {{percent}} %, {{done}} av {{total}}",
       "timeLeft": "{{time}} kvar",
-      "speedLeft": "{{speed}}, {{time}} kvar"
+      "speedLeft": "{{speed}}, {{time}} kvar",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "Välj en talmodell",
@@ -151,22 +157,14 @@
       "hint": "Laddas ner medan du slutför installationen"
     },
     "demo": {
-      "title": "Tala i vilken app som helst, med en enda genväg",
-      "hold": "<0>Klicka där du vill skriva.</0> <1>Håll in genvägen och tala.</1> <2>Släpp, så dyker orden upp.</2>",
-      "tap": "<0>Klicka där du vill skriva.</0> <1>Tryck på genvägen och tala.</1> <2>Tryck igen, så dyker orden upp.</2>",
       "apps": {
-        "messages": "Meddelanden",
         "notes": "Anteckningar"
       },
-      "chat": "Kommer du fortfarande i kväll?",
       "noteTitle": "Helgplaner",
-      "screenLabel": "En bärbar dator: någon klickar i en app, trycker på genvägen och talar, och orden dyker upp där hen klickade.",
       "change": "Ändra",
-      "yourShortcut": "Din genväg är",
       "pressKeys": "Tryck de nya tangenterna",
       "addKey": "Lägg nu till en tangent",
-      "cancel": "Avbryt",
-      "tryIt": "Prova själv"
+      "cancel": "Avbryt"
     },
     "try": {
       "title": "Testa nu!",
@@ -185,7 +183,6 @@
       "doneTapNext": "Prova nu att hålla in dem medan du talar.",
       "giveFive": "Du klarade det! Ge mig en femma",
       "highFive": "Femman",
-      "slowLine": "{{name}} tog {{wait}} på den här datorn. <faster>Prova en snabbare modell</faster>",
       "nothingTyped": "Hmm, ingenting dök upp.",
       "nothingTypedSub": "Klicka i anteckningen först och försök sedan igen.",
       "silent": "Jag hörde ingenting.",
@@ -193,8 +190,7 @@
       "noWords": "Jag uppfattade inga ord.",
       "noWordsSub": "Försök igen och säg en hel mening.",
       "finish": "Slutför",
-      "skip": "Hoppa över",
-      "seconds": "{{value}} s"
+      "skip": "Hoppa över"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "Redo",
         "languages": "Språk",
-        "model": "Talmodell",
         "shortcut": "Genväg",
-        "changeLanguages": "Ändra språk, {{languages}}",
-        "changeModel": "Ändra talmodell, {{model}}"
+        "readAloud": "Read aloud",
+        "changeLanguages": "Ändra språk, {{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "Välkommen",
           "permissions": "Behörigheter",
-          "model": "Modell",
-          "demo": "Demo",
           "try": "Testa",
           "read": "Try read aloud",
           "done": "Klart"

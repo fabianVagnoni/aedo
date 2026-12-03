@@ -126,7 +126,13 @@
       "retryDownload": "Ponów pobieranie",
       "cardProgress": "Pobieranie {{percent}}%, {{done}} z {{total}}",
       "timeLeft": "zostało {{time}}",
-      "speedLeft": "{{speed}}, zostało {{time}}"
+      "speedLeft": "{{speed}}, zostało {{time}}",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "Wybierz model mowy",
@@ -151,22 +157,14 @@
       "hint": "Pobiera się, gdy kończysz konfigurację"
     },
     "demo": {
-      "title": "Mów w dowolnej aplikacji, jednym skrótem",
-      "hold": "<0>Kliknij tam, gdzie chcesz pisać.</0> <1>Przytrzymaj skrót i mów.</1> <2>Puść, a Twoje słowa się pojawią.</2>",
-      "tap": "<0>Kliknij tam, gdzie chcesz pisać.</0> <1>Naciśnij skrót i mów.</1> <2>Naciśnij ponownie, a Twoje słowa się pojawią.</2>",
       "apps": {
-        "messages": "Wiadomości",
         "notes": "Notatki"
       },
-      "chat": "Przyjdziesz dziś wieczorem?",
       "noteTitle": "Plany na weekend",
-      "screenLabel": "Laptop: ktoś klika w aplikację, naciska skrót i mówi, a słowa pojawiają się tam, gdzie kliknął.",
       "change": "Zmień",
-      "yourShortcut": "Twój skrót to",
       "pressKeys": "Naciśnij nowe klawisze",
       "addKey": "Teraz dodaj klawisz",
-      "cancel": "Anuluj",
-      "tryIt": "Wypróbuj sam"
+      "cancel": "Anuluj"
     },
     "try": {
       "title": "Spróbuj!",
@@ -185,7 +183,6 @@
       "doneTapNext": "Teraz spróbuj przytrzymać je podczas mówienia.",
       "giveFive": "Udało się! Przybij piątkę",
       "highFive": "Piątka",
-      "slowLine": "{{name}} potrzebował na tym komputerze: {{wait}}. <faster>Wypróbuj szybszy model</faster>",
       "nothingTyped": "Hmm, nic się nie pojawiło.",
       "nothingTypedSub": "Najpierw kliknij w notatkę, a potem spróbuj jeszcze raz.",
       "silent": "Nic nie usłyszałem.",
@@ -193,8 +190,7 @@
       "noWords": "Nie wychwyciłem żadnych słów.",
       "noWordsSub": "Spróbuj jeszcze raz i powiedz całe zdanie.",
       "finish": "Zakończ",
-      "skip": "Pomiń",
-      "seconds": "{{value}} s"
+      "skip": "Pomiń"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "Gotowe",
         "languages": "Języki",
-        "model": "Model mowy",
         "shortcut": "Skrót",
-        "changeLanguages": "Zmień języki, {{languages}}",
-        "changeModel": "Zmień model mowy, {{model}}"
+        "readAloud": "Read aloud",
+        "changeLanguages": "Zmień języki, {{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "Powitanie",
           "permissions": "Uprawnienia",
-          "model": "Model",
-          "demo": "Demo",
           "try": "Wypróbuj",
           "read": "Try read aloud",
           "done": "Gotowe"

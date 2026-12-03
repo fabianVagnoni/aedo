@@ -14,12 +14,13 @@ import TrayIcon from "../icons/TrayIcon";
 interface TrayPanelProps {
   os: OSType;
   languages: string[];
-  modelName: string;
   /** The model is on disk. */
   ready: boolean;
   /** Shown while not ready. */
   download: React.ReactNode;
   shortcut: string;
+  /** The read-aloud shortcut, shown when there is one (Windows). */
+  readKeys?: string;
   keysDown: boolean;
   capture: {
     capturing: boolean;
@@ -30,7 +31,6 @@ interface TrayPanelProps {
   atLogin: boolean;
   onAtLogin: (on: boolean) => void;
   onChangeLanguages: () => void;
-  onChangeModel: () => void;
   /** Where the tail meets the icon, from the panel's inline-end edge. */
   tailAt: number;
   style?: React.CSSProperties;
@@ -62,16 +62,15 @@ const Chevron = () => (
 export const TrayPanel: React.FC<TrayPanelProps> = ({
   os,
   languages,
-  modelName,
   ready,
   download,
   shortcut,
+  readKeys,
   keysDown,
   capture,
   atLogin,
   onAtLogin,
   onChangeLanguages,
-  onChangeModel,
   tailAt,
   style,
 }) => {
@@ -122,22 +121,6 @@ export const TrayPanel: React.FC<TrayPanelProps> = ({
         <span className="try-panel-value">{languagesText}</span>
         <Chevron />
       </button>
-      <button
-        type="button"
-        className="try-panel-row"
-        aria-label={t("onboarding.done.panel.changeModel", {
-          model: modelName,
-        })}
-        onClick={onChangeModel}
-      >
-        <span className="try-panel-label">
-          {t("onboarding.done.panel.model")}
-        </span>
-        <span className="try-panel-value" title={modelName}>
-          {modelName}
-        </span>
-        <Chevron />
-      </button>
       <div
         ref={keysRow}
         className="try-panel-keys"
@@ -181,6 +164,16 @@ export const TrayPanel: React.FC<TrayPanelProps> = ({
           </span>
         </button>
       </div>
+      {readKeys && (
+        <div className="try-panel-row">
+          <span className="try-panel-label">
+            {t("onboarding.done.panel.readAloud")}
+          </span>
+          <span className="try-panel-keybox">
+            <Keycaps binding={readKeys} osType={os} size="line" />
+          </span>
+        </div>
+      )}
       <hr className="try-panel-rule" />
       <div className="try-panel-row is-switch">
         {/* Switch draws its own <label>; the words toggle it too. */}

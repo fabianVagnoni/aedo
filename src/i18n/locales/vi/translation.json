@@ -126,7 +126,13 @@
       "retryDownload": "Thử tải lại",
       "cardProgress": "Đang tải xuống {{percent}}%, {{done}} / {{total}}",
       "timeLeft": "còn {{time}}",
-      "speedLeft": "{{speed}}, còn {{time}}"
+      "speedLeft": "{{speed}}, còn {{time}}",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "Chọn mô hình giọng nói",
@@ -151,22 +157,14 @@
       "hint": "Tải xuống trong lúc bạn hoàn tất thiết lập"
     },
     "demo": {
-      "title": "Nói trong mọi ứng dụng, chỉ với một phím tắt",
-      "hold": "<0>Nhấp vào nơi bạn muốn gõ.</0> <1>Giữ phím tắt và nói.</1> <2>Thả ra, và lời bạn nói sẽ hiện lên.</2>",
-      "tap": "<0>Nhấp vào nơi bạn muốn gõ.</0> <1>Nhấn phím tắt và nói.</1> <2>Nhấn lại, và lời bạn nói sẽ hiện lên.</2>",
       "apps": {
-        "messages": "Tin nhắn",
         "notes": "Ghi chú"
       },
-      "chat": "Tối nay bạn vẫn đến chứ?",
       "noteTitle": "Kế hoạch cuối tuần",
-      "screenLabel": "Một chiếc laptop: ai đó nhấp vào một ứng dụng, nhấn phím tắt và nói, rồi chữ hiện ra ở nơi họ đã nhấp.",
       "change": "Thay đổi",
-      "yourShortcut": "Phím tắt của bạn là",
       "pressKeys": "Nhấn các phím mới",
       "addKey": "Giờ thêm một phím",
-      "cancel": "Hủy",
-      "tryIt": "Tự thử xem"
+      "cancel": "Hủy"
     },
     "try": {
       "title": "Thử xem nào!",
@@ -185,7 +183,6 @@
       "doneTapNext": "Giờ thử giữ phím trong lúc nói nhé.",
       "giveFive": "Bạn làm được rồi! Đập tay nào",
       "highFive": "Đập tay",
-      "slowLine": "{{name}} mất {{wait}} trên máy tính này. <faster>Thử mô hình nhanh hơn</faster>",
       "nothingTyped": "Ơ, chẳng có gì hiện ra cả.",
       "nothingTypedSub": "Hãy nhấp vào ghi chú trước, rồi thử lại.",
       "silent": "Mình không nghe thấy gì cả.",
@@ -193,8 +190,7 @@
       "noWords": "Mình không bắt được từ nào.",
       "noWordsSub": "Thử lại nhé, và nói cả một câu.",
       "finish": "Hoàn tất",
-      "skip": "Bỏ qua",
-      "seconds": "{{value}} giây"
+      "skip": "Bỏ qua"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "Sẵn sàng",
         "languages": "Ngôn ngữ",
-        "model": "Mô hình giọng nói",
         "shortcut": "Phím tắt",
-        "changeLanguages": "Đổi ngôn ngữ, {{languages}}",
-        "changeModel": "Đổi mô hình giọng nói, {{model}}"
+        "readAloud": "Read aloud",
+        "changeLanguages": "Đổi ngôn ngữ, {{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "Chào mừng",
           "permissions": "Quyền",
-          "model": "Mô hình",
-          "demo": "Demo",
           "try": "Thử xem",
           "read": "Try read aloud",
           "done": "Hoàn tất"

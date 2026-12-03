@@ -126,7 +126,13 @@
       "retryDownload": "Coba unduh lagi",
       "cardProgress": "Mengunduh {{percent}}%, {{done}} dari {{total}}",
       "timeLeft": "sisa {{time}}",
-      "speedLeft": "{{speed}}, sisa {{time}}"
+      "speedLeft": "{{speed}}, sisa {{time}}",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "Pilih model ucapan",
@@ -151,22 +157,14 @@
       "hint": "Diunduh selagi Anda menyelesaikan penyiapan"
     },
     "demo": {
-      "title": "Bicara di aplikasi apa pun, dengan satu pintasan",
-      "hold": "<0>Klik di tempat Anda ingin mengetik.</0> <1>Tahan pintasan Anda dan bicara.</1> <2>Lepaskan, dan kata-kata Anda muncul.</2>",
-      "tap": "<0>Klik di tempat Anda ingin mengetik.</0> <1>Ketuk pintasan Anda dan bicara.</1> <2>Ketuk lagi, dan kata-kata Anda muncul.</2>",
       "apps": {
-        "messages": "Pesan",
         "notes": "Catatan"
       },
-      "chat": "Kamu jadi datang malam ini?",
       "noteTitle": "Rencana akhir pekan",
-      "screenLabel": "Sebuah laptop: seseorang mengeklik sebuah aplikasi, menekan pintasan lalu berbicara, dan kata-katanya muncul di tempat yang diklik.",
       "change": "Ubah",
-      "yourShortcut": "Pintasan Anda adalah",
       "pressKeys": "Tekan tombol baru",
       "addKey": "Sekarang tambahkan satu tombol",
-      "cancel": "Batal",
-      "tryIt": "Coba sendiri"
+      "cancel": "Batal"
     },
     "try": {
       "title": "Coba sekarang!",
@@ -185,7 +183,6 @@
       "doneTapNext": "Sekarang coba tahan tombolnya sambil bicara.",
       "giveFive": "Berhasil! Tos dong",
       "highFive": "Tos",
-      "slowLine": "{{name}} butuh {{wait}} di komputer ini. <faster>Coba model yang lebih cepat</faster>",
       "nothingTyped": "Hmm, tidak ada yang masuk.",
       "nothingTypedSub": "Klik dulu ke dalam catatan, lalu coba lagi.",
       "silent": "Saya tidak mendengar apa-apa.",
@@ -193,8 +190,7 @@
       "noWords": "Saya tidak menangkap kata apa pun.",
       "noWordsSub": "Coba lagi, dan ucapkan satu kalimat utuh.",
       "finish": "Selesai",
-      "skip": "Lewati",
-      "seconds": "{{value}} dtk"
+      "skip": "Lewati"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "Siap",
         "languages": "Bahasa",
-        "model": "Model ucapan",
         "shortcut": "Pintasan",
-        "changeLanguages": "Ubah bahasa, {{languages}}",
-        "changeModel": "Ubah model ucapan, {{model}}"
+        "readAloud": "Read aloud",
+        "changeLanguages": "Ubah bahasa, {{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "Selamat datang",
           "permissions": "Izin",
-          "model": "Model",
-          "demo": "Demo",
           "try": "Coba",
           "read": "Try read aloud",
           "done": "Selesai"

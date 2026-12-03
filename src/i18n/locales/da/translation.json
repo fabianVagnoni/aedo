@@ -126,7 +126,13 @@
       "retryDownload": "Prøv download igen",
       "cardProgress": "Downloader {{percent}} %, {{done}} af {{total}}",
       "timeLeft": "{{time}} tilbage",
-      "speedLeft": "{{speed}}, {{time}} tilbage"
+      "speedLeft": "{{speed}}, {{time}} tilbage",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "Vælg en talemodel",
@@ -151,22 +157,14 @@
       "hint": "Downloader, mens du gør opsætningen færdig"
     },
     "demo": {
-      "title": "Tal i enhver app med én genvej",
-      "hold": "<0>Klik dér, hvor du vil skrive.</0> <1>Hold din genvej nede, og tal.</1> <2>Slip, og dine ord dukker op.</2>",
-      "tap": "<0>Klik dér, hvor du vil skrive.</0> <1>Tryk på din genvej, og tal.</1> <2>Tryk igen, og dine ord dukker op.</2>",
       "apps": {
-        "messages": "Beskeder",
         "notes": "Noter"
       },
-      "chat": "Kommer du stadig i aften?",
       "noteTitle": "Weekendplaner",
-      "screenLabel": "En bærbar computer: Nogen klikker ind i en app, trykker på genvejen og taler, og ordene dukker op, hvor der blev klikket.",
       "change": "Skift",
-      "yourShortcut": "Din genvej er",
       "pressKeys": "Tryk på de nye taster",
       "addKey": "Tilføj nu en tast",
-      "cancel": "Annuller",
-      "tryIt": "Prøv selv"
+      "cancel": "Annuller"
     },
     "try": {
       "title": "Giv det et forsøg!",
@@ -185,7 +183,6 @@
       "doneTapNext": "Prøv nu at holde dem nede, mens du taler.",
       "giveFive": "Du fik det til! Highfive",
       "highFive": "Highfive",
-      "slowLine": "{{name}} brugte {{wait}} på denne computer. <faster>Prøv en hurtigere model</faster>",
       "nothingTyped": "Hmm, der kom ikke noget.",
       "nothingTypedSub": "Klik først ind i noten, og prøv så igen.",
       "silent": "Jeg hørte ingenting.",
@@ -193,8 +190,7 @@
       "noWords": "Jeg fangede ingen ord.",
       "noWordsSub": "Prøv igen, og sig en hel sætning.",
       "finish": "Afslut",
-      "skip": "Spring over",
-      "seconds": "{{value}} sek."
+      "skip": "Spring over"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "Klar",
         "languages": "Sprog",
-        "model": "Talemodel",
         "shortcut": "Genvej",
-        "changeLanguages": "Skift sprog, {{languages}}",
-        "changeModel": "Skift talemodel, {{model}}"
+        "readAloud": "Read aloud",
+        "changeLanguages": "Skift sprog, {{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "Velkommen",
           "permissions": "Tilladelser",
-          "model": "Model",
-          "demo": "Demo",
           "try": "Prøv det",
           "read": "Try read aloud",
           "done": "Klar"

@@ -126,7 +126,13 @@
       "retryDownload": "Letöltés újrapróbálása",
       "cardProgress": "Letöltés: {{percent}}%, {{done}} / {{total}}",
       "timeLeft": "még {{time}}",
-      "speedLeft": "{{speed}}, még {{time}}"
+      "speedLeft": "{{speed}}, még {{time}}",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "Válassz beszédmodellt",
@@ -151,22 +157,14 @@
       "hint": "Letöltődik, amíg befejezed a beállítást"
     },
     "demo": {
-      "title": "Beszélj bármelyik alkalmazásban, egyetlen billentyűparanccsal",
-      "hold": "<0>Kattints oda, ahová gépelnél.</0> <1>Tartsd lenyomva a billentyűparancsot, és beszélj.</1> <2>Engedd el, és megjelennek a szavaid.</2>",
-      "tap": "<0>Kattints oda, ahová gépelnél.</0> <1>Koppints a billentyűparancsra, és beszélj.</1> <2>Koppints újra, és megjelennek a szavaid.</2>",
       "apps": {
-        "messages": "Üzenetek",
         "notes": "Jegyzetek"
       },
-      "chat": "Ma este még jössz?",
       "noteTitle": "Hétvégi tervek",
-      "screenLabel": "Egy laptop: valaki belekattint egy alkalmazásba, megnyomja a billentyűparancsot és beszél, a szavai pedig megjelennek ott, ahová kattintott.",
       "change": "Módosítás",
-      "yourShortcut": "A billentyűparancsod:",
       "pressKeys": "Nyomd meg az új billentyűket",
       "addKey": "Most adj hozzá még egy billentyűt",
-      "cancel": "Mégse",
-      "tryIt": "Próbáld ki magad"
+      "cancel": "Mégse"
     },
     "try": {
       "title": "Próbáld ki!",
@@ -185,7 +183,6 @@
       "doneTapNext": "Most próbáld nyomva tartani beszéd közben.",
       "giveFive": "Megy ez! Adj egy pacsit!",
       "highFive": "Pacsi!",
-      "slowLine": "{{name}} ezen a számítógépen {{wait}} alatt végzett. <faster>Próbálj gyorsabb modellt</faster>",
       "nothingTyped": "Hmm, nem jelent meg semmi.",
       "nothingTypedSub": "Előbb kattints a jegyzetbe, aztán próbáld újra.",
       "silent": "Nem hallottam semmit.",
@@ -193,8 +190,7 @@
       "noWords": "Nem értettem egy szót sem.",
       "noWordsSub": "Próbáld újra, és mondj egy egész mondatot.",
       "finish": "Befejezés",
-      "skip": "Kihagyás",
-      "seconds": "{{value}} mp"
+      "skip": "Kihagyás"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "Kész",
         "languages": "Nyelvek",
-        "model": "Beszédmodell",
         "shortcut": "Billentyűparancs",
-        "changeLanguages": "Nyelvek módosítása: {{languages}}",
-        "changeModel": "Beszédmodell módosítása: {{model}}"
+        "readAloud": "Read aloud",
+        "changeLanguages": "Nyelvek módosítása: {{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "Üdvözlés",
           "permissions": "Engedélyek",
-          "model": "Modell",
-          "demo": "Bemutató",
           "try": "Próbáld ki",
           "read": "Try read aloud",
           "done": "Minden kész"

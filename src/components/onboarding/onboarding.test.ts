@@ -42,7 +42,24 @@ Object.assign(globalThis, {
     removeItem: (key: string) => saved.delete(key),
   },
 });
-const { STEP_ORDER } = await import("./onboardingStore");
+// Someone who quit on a screen first run no longer has.
+saved.set(
+  "handy.onboarding",
+  JSON.stringify({ step: "demo", returnTo: "model" }),
+);
+const { STEP_ORDER, restoredStep, useOnboardingStore } = await import(
+  "./onboardingStore"
+);
+
+assert.deepEqual(STEP_ORDER, ["welcome", "permissions", "try", "read", "done"]);
+// The model and demo screens are gone: Try it comes back instead.
+assert.equal(useOnboardingStore.getState().step, "try");
+assert.equal(useOnboardingStore.getState().returnTo, "try");
+assert.equal(restoredStep("model"), "try");
+assert.equal(restoredStep("demo"), "try");
+for (const step of STEP_ORDER) assert.equal(restoredStep(step), step);
+assert.equal(restoredStep("bogus"), null);
+assert.equal(restoredStep(3), null);
 
 // Read aloud is tried right after dictation.
 assert.equal(STEP_ORDER[STEP_ORDER.indexOf("try") + 1], "read");

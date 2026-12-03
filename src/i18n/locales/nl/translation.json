@@ -126,7 +126,13 @@
       "retryDownload": "Download opnieuw proberen",
       "cardProgress": "{{percent}}% gedownload, {{done}} van {{total}}",
       "timeLeft": "nog {{time}}",
-      "speedLeft": "{{speed}}, nog {{time}}"
+      "speedLeft": "{{speed}}, nog {{time}}",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "Kies een spraakmodel",
@@ -151,22 +157,14 @@
       "hint": "Wordt gedownload terwijl je de installatie afrondt"
     },
     "demo": {
-      "title": "Praat in elke app, met één sneltoets",
-      "hold": "<0>Klik waar je wilt typen.</0> <1>Houd je sneltoets ingedrukt en praat.</1> <2>Laat los en je woorden verschijnen.</2>",
-      "tap": "<0>Klik waar je wilt typen.</0> <1>Tik op je sneltoets en praat.</1> <2>Tik nogmaals en je woorden verschijnen.</2>",
       "apps": {
-        "messages": "Berichten",
         "notes": "Notities"
       },
-      "chat": "Kom je vanavond nog?",
       "noteTitle": "Plannen voor het weekend",
-      "screenLabel": "Een laptop: iemand klikt in een app, drukt op de sneltoets en praat, en de woorden verschijnen waar is geklikt.",
       "change": "Wijzigen",
-      "yourShortcut": "Je sneltoets is",
       "pressKeys": "Druk op de nieuwe toetsen",
       "addKey": "Voeg nu een toets toe",
-      "cancel": "Annuleren",
-      "tryIt": "Probeer het zelf"
+      "cancel": "Annuleren"
     },
     "try": {
       "title": "Probeer het maar!",
@@ -185,7 +183,6 @@
       "doneTapNext": "Probeer ze nu ingedrukt te houden terwijl je praat.",
       "giveFive": "Gelukt! Geef me een high five",
       "highFive": "High five",
-      "slowLine": "{{name}} deed er {{wait}} over op deze computer. <faster>Probeer een sneller model</faster>",
       "nothingTyped": "Hm, er is niets aangekomen.",
       "nothingTypedSub": "Klik eerst in de notitie en probeer het dan opnieuw.",
       "silent": "Ik hoorde niets.",
@@ -193,8 +190,7 @@
       "noWords": "Ik verstond geen woorden.",
       "noWordsSub": "Probeer het opnieuw en zeg een hele zin.",
       "finish": "Afronden",
-      "skip": "Overslaan",
-      "seconds": "{{value}} s"
+      "skip": "Overslaan"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "Klaar",
         "languages": "Talen",
-        "model": "Spraakmodel",
         "shortcut": "Sneltoets",
-        "changeLanguages": "Talen wijzigen, {{languages}}",
-        "changeModel": "Spraakmodel wijzigen, {{model}}"
+        "readAloud": "Read aloud",
+        "changeLanguages": "Talen wijzigen, {{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "Welkom",
           "permissions": "Machtigingen",
-          "model": "Model",
-          "demo": "Demo",
           "try": "Proberen",
           "read": "Try read aloud",
           "done": "Klaar"

@@ -13,19 +13,16 @@ import type { ChineseScriptChoice } from "@/lib/utils/languageSuggestions";
 import { isChinese } from "@/lib/utils/languageSuggestions";
 import { Welcome } from "./screens/Welcome";
 import { Permissions } from "./screens/Permissions";
-import { Model } from "./screens/Model";
-import { Demo } from "./screens/Demo";
 import { TryIt } from "./screens/TryIt";
 import { TryRead } from "./screens/TryRead";
 import { useOsType } from "@/hooks/useOsType";
 import { DownloadStatus } from "./DownloadStatus";
 import { useOnboardingModels } from "./useOnboardingModels";
 import { useModelStore } from "@/stores/modelStore";
-import { moveScreens } from "./screenTransitions";
 import { downloadPick } from "./downloadPick";
 import { autoPick } from "./autoPick";
 import { modelMatchesLanguage } from "@handy-computer/models";
-import "./screenTransitions.css";
+import { TextLink } from "../ui/TextLink";
 
 interface OnboardingFlowProps {
   /** Debug preview: inert (no prompts, downloads or setting writes). */
@@ -49,7 +46,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   previewStep,
   onComplete,
 }) => {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const store = useOnboardingStore();
   const { settings, updateSetting } = useSettings();
   const permissions = usePermissions(preview);
@@ -57,6 +54,15 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const models = useOnboardingModels(store.languages);
   const currentModel = useModelStore((s) => s.currentModel);
   const selectModel = useModelStore((s) => s.selectModel);
+
+  // Before the effects that use it, and before any early return.
+  const startModel = (id: string) => {
+    if (!preview) downloadPick(models, id, store.downloadId);
+    store.set({
+      modelId: id,
+      downloadId: id,
+    });
+  };
 
   // Once models load, from the first screen: keep a selected model that's on
   // disk, else download the auto-picked one; or flag a download a quit cut
@@ -112,10 +118,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     selectModel,
   ]);
 
-  // Demo and Try it teach hold and tap, which only hold_or_toggle supports;
-  // settings migrated from push_to_talk may still be Toggle or PushToTalk.
   // All set opens with a flight into the tray when Try read leads to it.
   const arriving = useRef(false);
+
+  // Try it teaches hold and tap, which only hold_or_toggle supports;
+  // settings migrated from push_to_talk may still be Toggle or PushToTalk.
   const activationSet = useRef(false);
   const activation = settings?.shortcut_activation;
   useEffect(() => {
@@ -189,18 +196,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     if (!preview) clearOnboardingProgress();
   };
 
-  const chooseModel = (id: string) => {
-    startModel(id);
-    onward();
-  };
-
-  const startModel = (id: string) => {
-    if (!preview) downloadPick(models, id, store.downloadId);
-    store.set({
-      modelId: id,
-      downloadId: id,
-    });
-  };
   const downloadNow = preview
     ? ({ state: "ready" } as const)
     : models.downloadState(downloaded);
@@ -236,28 +231,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           onContinue={next}
         />
       );
-    case "model":
-      return (
-        <Model
-          progress={progress}
-          models={models}
-          onBack={store.returnTo ? () => go(store.returnTo!) : back}
-          onChoose={chooseModel}
-        />
-      );
-    case "demo":
-      return (
-        <Demo
-          progress={progress}
-          os={osType}
-          ready={modelReady}
-          downloadFailed={downloadNow.state === "failed"}
-          download={<DownloadStatus models={models} model={downloaded} />}
-          onRetry={() => downloaded && startModel(downloaded.id)}
-          onBack={back}
-          onContinue={() => moveScreens("in", next)}
-        />
-      );
     case "read":
       return (
         <TryRead
@@ -277,15 +250,19 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           os={osType}
           finished={step === "done"}
           arriving={arriving.current}
-          // Falls back to the selected model in a preview.
-          model={
-            downloaded ?? models.catalogFor(settings?.selected_model ?? "")
-          }
           ready={modelReady}
-          download={<DownloadStatus models={models} model={downloaded} />}
-          onChangeModel={() => go("model")}
+          download={
+            <div className="flex min-w-0 items-center gap-[12px]">
+              <DownloadStatus models={models} model={downloaded} plain />
+              {downloadNow.state === "failed" && downloaded && (
+                <TextLink onClick={() => startModel(downloaded.id)}>
+                  {t("onboarding.download.retryDownload")}
+                </TextLink>
+              )}
+            </div>
+          }
           onEdit={(to) => store.set({ step: to, returnTo: "done" })}
-          onBack={() => moveScreens("out", back)}
+          onBack={back}
           onNext={next}
           onUnfinish={back}
           onDone={finish}

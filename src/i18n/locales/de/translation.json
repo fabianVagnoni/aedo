@@ -126,7 +126,13 @@
       "retryDownload": "Download wiederholen",
       "cardProgress": "Lädt herunter: {{percent}} %, {{done}} von {{total}}",
       "timeLeft": "noch {{time}}",
-      "speedLeft": "{{speed}}, noch {{time}}"
+      "speedLeft": "{{speed}}, noch {{time}}",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "Sprachmodell wählen",
@@ -151,22 +157,14 @@
       "hint": "Wird heruntergeladen, während du die Einrichtung abschließt"
     },
     "demo": {
-      "title": "Sprich in jeder App, mit einem Tastenkürzel",
-      "hold": "<0>Klicke dorthin, wo du tippen würdest.</0> <1>Halte dein Tastenkürzel gedrückt und sprich.</1> <2>Lass los, und deine Worte erscheinen.</2>",
-      "tap": "<0>Klicke dorthin, wo du tippen würdest.</0> <1>Tippe auf dein Tastenkürzel und sprich.</1> <2>Tippe erneut, und deine Worte erscheinen.</2>",
       "apps": {
-        "messages": "Nachrichten",
         "notes": "Notizen"
       },
-      "chat": "Kommst du heute Abend noch?",
       "noteTitle": "Pläne fürs Wochenende",
-      "screenLabel": "Ein Laptop: Jemand klickt in eine App, drückt das Tastenkürzel und spricht, und die Worte erscheinen dort, wo geklickt wurde.",
       "change": "Ändern",
-      "yourShortcut": "Dein Tastenkürzel ist",
       "pressKeys": "Drücke die neuen Tasten",
       "addKey": "Füge jetzt eine Taste hinzu",
-      "cancel": "Abbrechen",
-      "tryIt": "Probier es selbst aus"
+      "cancel": "Abbrechen"
     },
     "try": {
       "title": "Probier es aus!",
@@ -185,7 +183,6 @@
       "doneTapNext": "Probier jetzt, sie beim Sprechen gedrückt zu halten.",
       "giveFive": "Geschafft! Gib mir fünf",
       "highFive": "High Five",
-      "slowLine": "{{name}} hat auf diesem Computer {{wait}} gebraucht. <faster>Probier ein schnelleres Modell</faster>",
       "nothingTyped": "Hmm, nichts angekommen.",
       "nothingTypedSub": "Klicke zuerst in die Notiz und versuche es dann erneut.",
       "silent": "Ich habe nichts gehört.",
@@ -193,8 +190,7 @@
       "noWords": "Ich habe keine Worte verstanden.",
       "noWordsSub": "Versuche es noch einmal und sag einen ganzen Satz.",
       "finish": "Fertig",
-      "skip": "Überspringen",
-      "seconds": "{{value}} s"
+      "skip": "Überspringen"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "Bereit",
         "languages": "Sprachen",
-        "model": "Sprachmodell",
         "shortcut": "Tastenkürzel",
-        "changeLanguages": "Sprachen ändern, {{languages}}",
-        "changeModel": "Sprachmodell ändern, {{model}}"
+        "readAloud": "Read aloud",
+        "changeLanguages": "Sprachen ändern, {{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "Willkommen",
           "permissions": "Berechtigungen",
-          "model": "Modell",
-          "demo": "Demo",
           "try": "Ausprobieren",
           "read": "Try read aloud",
           "done": "Alles bereit"

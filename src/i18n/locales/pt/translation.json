@@ -126,7 +126,13 @@
       "retryDownload": "Tentar o download novamente",
       "cardProgress": "Baixando {{percent}}%, {{done}} de {{total}}",
       "timeLeft": "faltam {{time}}",
-      "speedLeft": "{{speed}}, faltam {{time}}"
+      "speedLeft": "{{speed}}, faltam {{time}}",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "Escolha um modelo de fala",
@@ -151,22 +157,14 @@
       "hint": "Baixa enquanto você termina a configuração"
     },
     "demo": {
-      "title": "Fale em qualquer app, com um único atalho",
-      "hold": "<0>Clique onde você digitaria.</0> <1>Mantenha o atalho pressionado e fale.</1> <2>Solte, e suas palavras aparecem.</2>",
-      "tap": "<0>Clique onde você digitaria.</0> <1>Toque no atalho e fale.</1> <2>Toque de novo, e suas palavras aparecem.</2>",
       "apps": {
-        "messages": "Mensagens",
         "notes": "Notas"
       },
-      "chat": "Você ainda vem hoje à noite?",
       "noteTitle": "Planos do fim de semana",
-      "screenLabel": "Um laptop: alguém clica em um app, aperta o atalho e fala, e as palavras aparecem onde clicou.",
       "change": "Alterar",
-      "yourShortcut": "Seu atalho é",
       "pressKeys": "Pressione as novas teclas",
       "addKey": "Agora adicione uma tecla",
-      "cancel": "Cancelar",
-      "tryIt": "Experimente você mesmo"
+      "cancel": "Cancelar"
     },
     "try": {
       "title": "Experimente!",
@@ -185,7 +183,6 @@
       "doneTapNext": "Agora tente segurá-las enquanto fala.",
       "giveFive": "Mandou bem! Toca aqui",
       "highFive": "Toca aqui",
-      "slowLine": "{{name}} levou {{wait}} neste computador. <faster>Experimente um modelo mais rápido</faster>",
       "nothingTyped": "Hmm, nada foi digitado.",
       "nothingTypedSub": "Clique primeiro na nota e tente de novo.",
       "silent": "Não ouvi nada.",
@@ -193,8 +190,7 @@
       "noWords": "Não entendi nenhuma palavra.",
       "noWordsSub": "Tente de novo e diga uma frase inteira.",
       "finish": "Concluir",
-      "skip": "Pular",
-      "seconds": "{{value}} s"
+      "skip": "Pular"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "Pronto",
         "languages": "Idiomas",
-        "model": "Modelo de fala",
         "shortcut": "Atalho",
-        "changeLanguages": "Alterar idiomas, {{languages}}",
-        "changeModel": "Alterar modelo de fala, {{model}}"
+        "readAloud": "Read aloud",
+        "changeLanguages": "Alterar idiomas, {{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "Boas-vindas",
           "permissions": "Permissões",
-          "model": "Modelo",
-          "demo": "Demonstração",
           "try": "Experimente",
           "read": "Try read aloud",
           "done": "Tudo pronto"

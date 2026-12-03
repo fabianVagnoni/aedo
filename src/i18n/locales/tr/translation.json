@@ -126,7 +126,13 @@
       "retryDownload": "İndirmeyi yeniden dene",
       "cardProgress": "%{{percent}} indiriliyor, {{done}} / {{total}}",
       "timeLeft": "{{time}} kaldı",
-      "speedLeft": "{{speed}}, {{time}} kaldı"
+      "speedLeft": "{{speed}}, {{time}} kaldı",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "Bir konuşma modeli seçin",
@@ -151,22 +157,14 @@
       "hint": "Kurulumu bitirirken iner"
     },
     "demo": {
-      "title": "Tek kısayolla her uygulamada konuşun",
-      "hold": "<0>Yazacağınız yere tıklayın.</0> <1>Kısayolunuzu basılı tutup konuşun.</1> <2>Bırakın, sözcükleriniz belirsin.</2>",
-      "tap": "<0>Yazacağınız yere tıklayın.</0> <1>Kısayolunuza dokunup konuşun.</1> <2>Tekrar dokunun, sözcükleriniz belirsin.</2>",
       "apps": {
-        "messages": "Mesajlar",
         "notes": "Notlar"
       },
-      "chat": "Bu akşam hâlâ geliyor musun?",
       "noteTitle": "Hafta sonu planları",
-      "screenLabel": "Bir dizüstü bilgisayar: biri bir uygulamaya tıklıyor, kısayola basıp konuşuyor ve sözcükler tıkladığı yerde beliriyor.",
       "change": "Değiştir",
-      "yourShortcut": "Kısayolunuz",
       "pressKeys": "Yeni tuşlara basın",
       "addKey": "Şimdi bir tuş ekleyin",
-      "cancel": "İptal",
-      "tryIt": "Kendiniz deneyin"
+      "cancel": "İptal"
     },
     "try": {
       "title": "Bir deneyin!",
@@ -185,7 +183,6 @@
       "doneTapNext": "Şimdi konuşurken basılı tutmayı deneyin.",
       "giveFive": "Tamamdır! Çak bir beşlik",
       "highFive": "Çak bir beşlik",
-      "slowLine": "{{name}} bu bilgisayarda {{wait}} sürdü. <faster>Daha hızlı bir model deneyin</faster>",
       "nothingTyped": "Hmm, hiçbir şey yazılmadı.",
       "nothingTypedSub": "Önce nota tıklayın, sonra tekrar deneyin.",
       "silent": "Hiçbir şey duymadım.",
@@ -193,8 +190,7 @@
       "noWords": "Hiçbir sözcüğü anlayamadım.",
       "noWordsSub": "Tekrar deneyin ve tam bir cümle söyleyin.",
       "finish": "Bitir",
-      "skip": "Atla",
-      "seconds": "{{value}} sn"
+      "skip": "Atla"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "Hazır",
         "languages": "Diller",
-        "model": "Konuşma modeli",
         "shortcut": "Kısayol",
-        "changeLanguages": "Dilleri değiştir, {{languages}}",
-        "changeModel": "Konuşma modelini değiştir, {{model}}"
+        "readAloud": "Read aloud",
+        "changeLanguages": "Dilleri değiştir, {{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "Hoş geldiniz",
           "permissions": "İzinler",
-          "model": "Model",
-          "demo": "Demo",
           "try": "Deneyin",
           "read": "Try read aloud",
           "done": "Hazır"

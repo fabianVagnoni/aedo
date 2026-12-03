@@ -126,7 +126,13 @@
       "retryDownload": "डाउनलोड फिर से करें",
       "cardProgress": "{{percent}}% डाउनलोड हुआ, {{total}} में से {{done}}",
       "timeLeft": "{{time}} बाकी",
-      "speedLeft": "{{speed}}, {{time}} बाकी"
+      "speedLeft": "{{speed}}, {{time}} बाकी",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "स्पीच मॉडल चुनें",
@@ -151,22 +157,14 @@
       "hint": "आपके सेटअप पूरा करते समय डाउनलोड होता रहेगा"
     },
     "demo": {
-      "title": "किसी भी ऐप में बोलें, बस एक शॉर्टकट से",
-      "hold": "<0>जहां टाइप करना हो वहां क्लिक करें.</0> <1>अपना शॉर्टकट दबाए रखें और बोलें.</1> <2>छोड़ दें, और आपके शब्द आ जाएंगे.</2>",
-      "tap": "<0>जहां टाइप करना हो वहां क्लिक करें.</0> <1>अपना शॉर्टकट टैप करें और बोलें.</1> <2>फिर से टैप करें, और आपके शब्द आ जाएंगे.</2>",
       "apps": {
-        "messages": "संदेश",
         "notes": "नोट्स"
       },
-      "chat": "क्या तुम आज रात आ रहे हो?",
       "noteTitle": "वीकेंड की योजना",
-      "screenLabel": "एक लैपटॉप: कोई किसी ऐप में क्लिक करता है, शॉर्टकट दबाकर बोलता है, और शब्द वहीं आ जाते हैं जहां उसने क्लिक किया था.",
       "change": "बदलें",
-      "yourShortcut": "आपका शॉर्टकट है",
       "pressKeys": "नई कुंजियां दबाएं",
       "addKey": "अब एक कुंजी और जोड़ें",
-      "cancel": "रद्द करें",
-      "tryIt": "खुद आज़माएं"
+      "cancel": "रद्द करें"
     },
     "try": {
       "title": "ज़रा आज़माकर देखिए!",
@@ -185,7 +183,6 @@
       "doneTapNext": "अब बोलते समय इन्हें दबाए रखकर देखें.",
       "giveFive": "आपने कर दिखाया! हाई फ़ाइव दो",
       "highFive": "हाई फ़ाइव",
-      "slowLine": "इस कंप्यूटर पर {{name}} को {{wait}} लगे. <faster>कोई तेज़ मॉडल आज़माएं</faster>",
       "nothingTyped": "हम्म, कुछ टाइप नहीं हुआ.",
       "nothingTypedSub": "पहले नोट में क्लिक करें, फिर दोबारा कोशिश करें.",
       "silent": "मुझे कुछ सुनाई नहीं दिया.",
@@ -193,8 +190,7 @@
       "noWords": "मुझे कोई शब्द समझ नहीं आया.",
       "noWordsSub": "फिर से कोशिश करें, और पूरा वाक्य बोलें.",
       "finish": "समाप्त करें",
-      "skip": "छोड़ें",
-      "seconds": "{{value}} सेकंड"
+      "skip": "छोड़ें"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "तैयार",
         "languages": "भाषाएं",
-        "model": "स्पीच मॉडल",
         "shortcut": "शॉर्टकट",
-        "changeLanguages": "भाषाएं बदलें, {{languages}}",
-        "changeModel": "स्पीच मॉडल बदलें, {{model}}"
+        "readAloud": "Read aloud",
+        "changeLanguages": "भाषाएं बदलें, {{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "स्वागत",
           "permissions": "अनुमतियां",
-          "model": "मॉडल",
-          "demo": "डेमो",
           "try": "आज़माएं",
           "read": "Try read aloud",
           "done": "सब तैयार"

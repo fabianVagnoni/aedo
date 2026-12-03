@@ -126,7 +126,13 @@
       "retryDownload": "נסה להוריד שוב",
       "cardProgress": "מוריד {{percent}}%, {{done}} מתוך {{total}}",
       "timeLeft": "נותרו {{time}}",
-      "speedLeft": "{{speed}}, נותרו {{time}}"
+      "speedLeft": "{{speed}}, נותרו {{time}}",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "בחר מודל דיבור",
@@ -151,22 +157,14 @@
       "hint": "יורד בזמן שאתה מסיים את ההגדרה"
     },
     "demo": {
-      "title": "דבר בכל אפליקציה, עם קיצור מקשים אחד",
-      "hold": "<0>לחץ במקום שבו היית מקליד.</0> <1>החזק את קיצור המקשים ודבר.</1> <2>שחרר, והמילים שלך יופיעו.</2>",
-      "tap": "<0>לחץ במקום שבו היית מקליד.</0> <1>הקש על קיצור המקשים ודבר.</1> <2>הקש שוב, והמילים שלך יופיעו.</2>",
       "apps": {
-        "messages": "הודעות",
         "notes": "פתקים"
       },
-      "chat": "אתה עדיין בא הערב?",
       "noteTitle": "תוכניות לסוף השבוע",
-      "screenLabel": "מחשב נייד: מישהו לוחץ בתוך אפליקציה, מקיש על קיצור המקשים ומדבר, והמילים מופיעות במקום שבו לחץ.",
       "change": "שינוי",
-      "yourShortcut": "קיצור המקשים שלך הוא",
       "pressKeys": "לחץ על המקשים החדשים",
       "addKey": "עכשיו הוסף מקש",
-      "cancel": "ביטול",
-      "tryIt": "נסה בעצמך"
+      "cancel": "ביטול"
     },
     "try": {
       "title": "בוא ננסה!",
@@ -185,7 +183,6 @@
       "doneTapNext": "עכשיו נסה להחזיק אותם בזמן שאתה מדבר.",
       "giveFive": "הצלחת! תן כיף",
       "highFive": "כיף",
-      "slowLine": "{{name}} לקח {{wait}} במחשב הזה. <faster>נסה מודל מהיר יותר</faster>",
       "nothingTyped": "הממ, שום דבר לא נחת.",
       "nothingTypedSub": "לחץ קודם בתוך הפתק, ואז נסה שוב.",
       "silent": "לא שמעתי כלום.",
@@ -193,8 +190,7 @@
       "noWords": "לא קלטתי מילים.",
       "noWordsSub": "נסה שוב, ואמור משפט שלם.",
       "finish": "סיום",
-      "skip": "דלג",
-      "seconds": "{{value}} שנ׳"
+      "skip": "דלג"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "מוכן",
         "languages": "שפות",
-        "model": "מודל דיבור",
         "shortcut": "קיצור מקשים",
-        "changeLanguages": "שנה שפות, {{languages}}",
-        "changeModel": "שנה מודל דיבור, {{model}}"
+        "readAloud": "Read aloud",
+        "changeLanguages": "שנה שפות, {{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "ברוכים הבאים",
           "permissions": "הרשאות",
-          "model": "מודל",
-          "demo": "הדגמה",
           "try": "נסה",
           "read": "Try read aloud",
           "done": "הכול מוכן"

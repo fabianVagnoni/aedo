@@ -47,7 +47,9 @@ export const useDownloadWords = () => {
 export const DownloadStatus: React.FC<{
   models: ReturnType<typeof useOnboardingModels>;
   model: CatalogModel | undefined;
-}> = ({ models, model }) => {
+  /** Say "dictation" instead of the model's name (first run). */
+  plain?: boolean;
+}> = ({ models, model, plain = false }) => {
   const { t } = useTranslation();
   const words = useDownloadWords();
   const preview = useOnboardingStore((s) => s.preview);
@@ -63,6 +65,11 @@ export const DownloadStatus: React.FC<{
   if (!model || d.state === "none" || (d.state === "ready" && !loaded.current))
     return null;
   const name = model.name;
+  // First run names what it's for, not the model.
+  const line = (key: string, plainKey: string) =>
+    plain
+      ? t(`onboarding.download.plain.${plainKey}`)
+      : t(`onboarding.download.${key}`, { name });
 
   let icon: React.ReactNode;
   let one: string;
@@ -73,7 +80,7 @@ export const DownloadStatus: React.FC<{
       const { done, total } = words.sizes(d, models.infoFor(model)?.size_mb);
       const time = words.time(d.etaSeconds);
       icon = <ProgressRing value={d.progress} size={20} />;
-      one = t("onboarding.download.downloading", { name });
+      one = line("downloading", "downloading");
       two = time
         ? t("onboarding.download.progressLeft", { done, total, time })
         : t("onboarding.download.progress", { done, total });
@@ -81,7 +88,7 @@ export const DownloadStatus: React.FC<{
     }
     case "checking":
       icon = <ProgressRing value={1} size={20} />;
-      one = t("onboarding.download.checkingName", { name });
+      one = line("checkingName", "checking");
       two = t("onboarding.download.checkingDetail");
       break;
     case "failed":
@@ -93,13 +100,13 @@ export const DownloadStatus: React.FC<{
           !
         </span>
       );
-      one = t("onboarding.download.stopped", { name });
+      one = line("stopped", "stopped");
       two = t("onboarding.download.retryDetail");
       tone = "text-warning";
       break;
     default:
       icon = <DoneMark />;
-      one = t("onboarding.download.ready", { name });
+      one = line("ready", "ready");
       tone = "text-moss";
   }
 

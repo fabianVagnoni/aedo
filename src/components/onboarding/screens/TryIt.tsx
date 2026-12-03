@@ -20,7 +20,6 @@ import { useOnboardingStore } from "../onboardingStore";
 import { useTryEngine } from "../useTryEngine";
 import { MicrophoneDropdown } from "../../settings/MicrophoneSelector";
 import { useSettings } from "@/hooks/useSettings";
-import type { CatalogModel } from "@/lib/models/catalog";
 import "./tryit.css";
 
 type Mood = "point" | "listen" | "cheer" | "oops" | "ready" | "windup";
@@ -155,15 +154,12 @@ interface TryItProps {
   finished: boolean;
   /** All set, just arrived from Try read: the glove flies into the tray. */
   arriving?: boolean;
-  model: CatalogModel | undefined;
   /** The model is on disk. */
   ready: boolean;
   /** Download status, in the footer (and All set's panel) until ready. */
   download: React.ReactNode;
-  /** A take was too slow: go pick a faster model. */
-  onChangeModel: () => void;
   /** Edit from All set's panel, then return here. */
-  onEdit: (to: "welcome" | "model") => void;
+  onEdit: (to: "welcome") => void;
   onBack: () => void;
   /** Try it is done (or skipped): on to Try read. */
   onNext: () => void;
@@ -177,36 +173,29 @@ export const TryIt: React.FC<TryItProps> = ({
   os,
   finished,
   arriving = false,
-  model,
   ready,
   download,
-  onChangeModel,
   onEdit,
   onBack,
   onNext,
   onUnfinish,
   onDone,
 }) => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const e = useTryEngine({ os });
   const anyDone = e.lessons.hold || e.lessons.tap;
   const { languages, atLogin, note, set } = useOnboardingStore();
-  const { refreshAudioDevices } = useSettings();
+  const { refreshAudioDevices, getSetting } = useSettings();
+  const readKeys =
+    os === "windows"
+      ? (getSetting("bindings")?.read_aloud?.current_binding ?? "")
+      : "";
 
   // The mic list isn't loaded until onboarding ends; load it for the picker.
   const silent = e.result.kind === "silent";
   useEffect(() => {
     if (silent) refreshAudioDevices();
   }, [silent, refreshAudioDevices]);
-  const name = model?.name ?? "";
-
-  const seconds = (s: number) =>
-    t("onboarding.try.seconds", {
-      value: new Intl.NumberFormat(i18n.language, {
-        minimumFractionDigits: s < 10 ? 1 : 0,
-        maximumFractionDigits: s < 10 ? 1 : 0,
-      }).format(s),
-    });
 
   /* ---------- the move into All set ---------- */
 
@@ -217,7 +206,7 @@ export const TryIt: React.FC<TryItProps> = ({
   const [how, setHow] = useState<How>(arriving ? "auto" : "five");
   // Only after the flight, not on a relaunch.
   const [caught, setCaught] = useState(false);
-  // Fade the title only after a swap; on arrival Demo's transition carries it.
+  // Fade the title only after a swap, not on arrival.
   const [swapped, setSwapped] = useState(false);
   const [tail, setTail] = useState<number>();
   const screen = useRef<HTMLDivElement>(null);
@@ -708,37 +697,17 @@ export const TryIt: React.FC<TryItProps> = ({
             <TrayPanel
               os={os}
               languages={languages}
-              modelName={name}
               ready={ready}
               download={download}
               shortcut={e.shortcut}
+              readKeys={readKeys}
               keysDown={e.keysDown}
               capture={e.capture}
               atLogin={atLogin}
               onAtLogin={(on) => set({ atLogin: on })}
               onChangeLanguages={() => onEdit("welcome")}
-              onChangeModel={() => onEdit("model")}
               tailAt={tail}
             />
-          )}
-        </div>
-        {/* Always reserves its height so the screen doesn't jump. */}
-        <div className="try-after">
-          {e.slowWait != null && (
-            <span>
-              <Trans
-                i18nKey="onboarding.try.slowLine"
-                values={{ name, wait: seconds(e.slowWait) }}
-                // Not <link>: it's a void element in HTML.
-                components={{
-                  faster: (
-                    <TextLink
-                      onClick={after ? () => onEdit("model") : onChangeModel}
-                    />
-                  ),
-                }}
-              />
-            </span>
           )}
         </div>
       </div>

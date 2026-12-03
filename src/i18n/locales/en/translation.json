@@ -126,7 +126,13 @@
       "retryDownload": "Retry download",
       "cardProgress": "Downloading {{percent}}%, {{done}} of {{total}}",
       "timeLeft": "{{time}} left",
-      "speedLeft": "{{speed}}, {{time}} left"
+      "speedLeft": "{{speed}}, {{time}} left",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "Choose a speech model",
@@ -151,22 +157,14 @@
       "hint": "Downloads while you finish setup"
     },
     "demo": {
-      "title": "Talk in any app, with one shortcut",
-      "hold": "<0>Click where you’d type.</0> <1>Hold your shortcut and talk.</1> <2>Let go, and your words appear.</2>",
-      "tap": "<0>Click where you’d type.</0> <1>Tap your shortcut and talk.</1> <2>Tap again, and your words appear.</2>",
       "apps": {
-        "messages": "Messages",
         "notes": "Notes"
       },
-      "chat": "Are you still coming tonight?",
       "noteTitle": "Weekend plans",
-      "screenLabel": "A laptop: someone clicks into an app, presses the shortcut and talks, and the words appear where they clicked.",
       "change": "Change",
-      "yourShortcut": "Your shortcut is",
       "pressKeys": "Press the new keys",
       "addKey": "Now add a key",
-      "cancel": "Cancel",
-      "tryIt": "Try it yourself"
+      "cancel": "Cancel"
     },
     "try": {
       "title": "Give it a try!",
@@ -185,7 +183,6 @@
       "doneTapNext": "Now try holding them while you talk.",
       "giveFive": "You got it! Give me five",
       "highFive": "High five",
-      "slowLine": "{{name}} took {{wait}} on this computer. <faster>Try a faster model</faster>",
       "nothingTyped": "Hmm, nothing landed.",
       "nothingTypedSub": "Click into the note first, then try again.",
       "silent": "I didn't hear anything.",
@@ -193,8 +190,7 @@
       "noWords": "I didn't catch any words.",
       "noWordsSub": "Try again, and say a whole sentence.",
       "finish": "Finish",
-      "skip": "Skip",
-      "seconds": "{{value}}s"
+      "skip": "Skip"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "Ready",
         "languages": "Languages",
-        "model": "Speech model",
-        "shortcut": "Shortcut",
-        "changeLanguages": "Change languages, {{languages}}",
-        "changeModel": "Change speech model, {{model}}"
+        "shortcut": "Dictation",
+        "readAloud": "Read aloud",
+        "changeLanguages": "Change languages, {{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "Welcome",
           "permissions": "Permissions",
-          "model": "Model",
-          "demo": "Demo",
           "try": "Try it",
           "read": "Try read aloud",
           "done": "All set"

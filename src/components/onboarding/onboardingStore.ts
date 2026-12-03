@@ -9,8 +9,6 @@ import {
 export type OnboardingStep =
   | "welcome"
   | "permissions"
-  | "model"
-  | "demo"
   | "try"
   | "read"
   | "done";
@@ -18,12 +16,21 @@ export type OnboardingStep =
 export const STEP_ORDER: OnboardingStep[] = [
   "welcome",
   "permissions",
-  "model",
-  "demo",
   "try",
   "read",
   "done",
 ];
+
+/**
+ * A saved step, or null if it isn't one. First run's old Model and Demo
+ * screens are gone: someone who quit there comes back to Try it.
+ */
+export const restoredStep = (v: unknown): OnboardingStep | null =>
+  v === "model" || v === "demo"
+    ? "try"
+    : STEP_ORDER.includes(v as OnboardingStep)
+      ? (v as OnboardingStep)
+      : null;
 
 /** What the flow remembers between screens, and across a relaunch. */
 interface Persisted {
@@ -97,17 +104,14 @@ const load = (): Persisted => {
     const isId = (v: unknown) => v === null || typeof v === "string";
     const isBool = (v: unknown) => typeof v === "boolean";
     return {
-      step: pick("step", (v) => STEP_ORDER.includes(v as OnboardingStep)),
+      step: restoredStep(fields.step) ?? base.step,
       languages: pick("languages", isStringList),
       script: pick("script", (v) => CHINESE_SCRIPTS.some((c) => c.id === v)),
       modelId: pick("modelId", isId),
       extraModelId: pick("extraModelId", isId),
       downloadId: pick("downloadId", isId),
       welcomeBack: pick("welcomeBack", isBool),
-      returnTo: pick(
-        "returnTo",
-        (v) => v === null || STEP_ORDER.includes(v as OnboardingStep),
-      ),
+      returnTo: restoredStep(fields.returnTo),
       atLogin: pick("atLogin", isBool),
       note: pick("note", (v) => typeof v === "string"),
       lessons: pick(

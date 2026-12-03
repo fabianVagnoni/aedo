@@ -126,7 +126,13 @@
       "retryDownload": "Zkusit stáhnout znovu",
       "cardProgress": "Stahuje se {{percent}} %, {{done}} z {{total}}",
       "timeLeft": "zbývá {{time}}",
-      "speedLeft": "{{speed}}, zbývá {{time}}"
+      "speedLeft": "{{speed}}, zbývá {{time}}",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "Vyberte model řeči",
@@ -151,22 +157,14 @@
       "hint": "Stahuje se, zatímco dokončujete nastavení"
     },
     "demo": {
-      "title": "Mluvte v jakékoli aplikaci jedinou zkratkou",
-      "hold": "<0>Klikněte tam, kam byste psali.</0> <1>Podržte zkratku a mluvte.</1> <2>Pusťte ji a vaše slova se objeví.</2>",
-      "tap": "<0>Klikněte tam, kam byste psali.</0> <1>Klepněte na zkratku a mluvte.</1> <2>Klepněte znovu a vaše slova se objeví.</2>",
       "apps": {
-        "messages": "Zprávy",
         "notes": "Poznámky"
       },
-      "chat": "Přijdeš dneska večer?",
       "noteTitle": "Plány na víkend",
-      "screenLabel": "Notebook: někdo klikne do aplikace, stiskne zkratku a mluví a slova se objeví tam, kam kliknul.",
       "change": "Změnit",
-      "yourShortcut": "Vaše zkratka je",
       "pressKeys": "Stiskněte nové klávesy",
       "addKey": "Teď přidejte klávesu",
-      "cancel": "Zrušit",
-      "tryIt": "Vyzkoušejte si to"
+      "cancel": "Zrušit"
     },
     "try": {
       "title": "Zkuste to!",
@@ -185,7 +183,6 @@
       "doneTapNext": "Teď to zkuste s podržením, zatímco mluvíte.",
       "giveFive": "Povedlo se! Plácněte si",
       "highFive": "Plácnout si",
-      "slowLine": "{{name}} to na tomto počítači trvalo {{wait}}. <faster>Zkuste rychlejší model</faster>",
       "nothingTyped": "Hmm, nic se nenapsalo.",
       "nothingTypedSub": "Nejdřív klikněte do poznámky a zkuste to znovu.",
       "silent": "Nic jsem neslyšel.",
@@ -193,8 +190,7 @@
       "noWords": "Nezachytil jsem žádná slova.",
       "noWordsSub": "Zkuste to znovu a řekněte celou větu.",
       "finish": "Dokončit",
-      "skip": "Přeskočit",
-      "seconds": "{{value}} s"
+      "skip": "Přeskočit"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "Připraveno",
         "languages": "Jazyky",
-        "model": "Model řeči",
         "shortcut": "Zkratka",
-        "changeLanguages": "Změnit jazyky, {{languages}}",
-        "changeModel": "Změnit model řeči, {{model}}"
+        "readAloud": "Read aloud",
+        "changeLanguages": "Změnit jazyky, {{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "Vítejte",
           "permissions": "Oprávnění",
-          "model": "Model",
-          "demo": "Ukázka",
           "try": "Vyzkoušet",
           "read": "Try read aloud",
           "done": "Hotovo"

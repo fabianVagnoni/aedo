@@ -126,7 +126,13 @@
       "retryDownload": "ลองดาวน์โหลดใหม่",
       "cardProgress": "กำลังดาวน์โหลด {{percent}}%, {{done}} จาก {{total}}",
       "timeLeft": "เหลืออีก {{time}}",
-      "speedLeft": "{{speed}}, เหลืออีก {{time}}"
+      "speedLeft": "{{speed}}, เหลืออีก {{time}}",
+      "plain": {
+        "downloading": "Getting dictation ready",
+        "checking": "Checking the download",
+        "stopped": "The download stopped",
+        "ready": "Dictation is ready"
+      }
     },
     "model": {
       "title": "เลือกโมเดลรู้จำเสียง",
@@ -151,22 +157,14 @@
       "hint": "จะดาวน์โหลดต่อระหว่างที่คุณตั้งค่าให้เสร็จ"
     },
     "demo": {
-      "title": "พูดในแอปไหนก็ได้ด้วยปุ่มลัดเดียว",
-      "hold": "<0>คลิกตรงที่ต้องการพิมพ์</0> <1>กดปุ่มลัดค้างไว้แล้วพูด</1> <2>ปล่อยปุ่ม แล้วข้อความจะปรากฏขึ้นมา</2>",
-      "tap": "<0>คลิกตรงที่ต้องการพิมพ์</0> <1>กดปุ่มลัดครั้งเดียวแล้วพูด</1> <2>กดอีกครั้ง แล้วข้อความจะปรากฏขึ้นมา</2>",
       "apps": {
-        "messages": "ข้อความ",
         "notes": "โน้ต"
       },
-      "chat": "คืนนี้ยังมาอยู่ไหม",
       "noteTitle": "แผนวันหยุดสุดสัปดาห์",
-      "screenLabel": "ภาพแล็ปท็อป: มีคนคลิกเข้าไปในแอป กดปุ่มลัดแล้วพูด จากนั้นข้อความก็ปรากฏขึ้นตรงจุดที่คลิก",
       "change": "เปลี่ยน",
-      "yourShortcut": "ปุ่มลัดของคุณคือ",
       "pressKeys": "กดปุ่มใหม่ที่ต้องการ",
       "addKey": "เพิ่มอีกหนึ่งปุ่ม",
-      "cancel": "ยกเลิก",
-      "tryIt": "ลองด้วยตัวเอง"
+      "cancel": "ยกเลิก"
     },
     "try": {
       "title": "ลองใช้ดูเลย!",
@@ -185,7 +183,6 @@
       "doneTapNext": "ทีนี้ลองกดค้างไว้ระหว่างพูด",
       "giveFive": "ทำได้แล้ว! แปะมือหน่อย",
       "highFive": "แปะมือ",
-      "slowLine": "{{name}} ใช้เวลา {{wait}} บนเครื่องนี้ <faster>ลองใช้โมเดลที่เร็วขึ้น</faster>",
       "nothingTyped": "อืม ไม่มีข้อความขึ้นมาเลย",
       "nothingTypedSub": "คลิกเข้าไปในโน้ตก่อน แล้วลองอีกครั้ง",
       "silent": "ไม่ได้ยินเสียงอะไรเลย",
@@ -193,8 +190,7 @@
       "noWords": "จับคำพูดไม่ได้เลย",
       "noWordsSub": "ลองอีกครั้ง แล้วพูดทั้งประโยค",
       "finish": "เสร็จสิ้น",
-      "skip": "ข้าม",
-      "seconds": "{{value}} วินาที"
+      "skip": "ข้าม"
     },
     "read": {
       "title": "Now hear it read aloud",
@@ -219,10 +215,9 @@
         "name": "Handy",
         "ready": "พร้อมใช้งาน",
         "languages": "ภาษา",
-        "model": "โมเดลรู้จำเสียง",
         "shortcut": "ปุ่มลัด",
-        "changeLanguages": "เปลี่ยนภาษา, {{languages}}",
-        "changeModel": "เปลี่ยนโมเดลรู้จำเสียง, {{model}}"
+        "readAloud": "Read aloud",
+        "changeLanguages": "เปลี่ยนภาษา, {{languages}}"
       }
     },
     "linux": {
@@ -777,8 +772,6 @@
         "screens": {
           "welcome": "ยินดีต้อนรับ",
           "permissions": "สิทธิ์การใช้งาน",
-          "model": "โมเดล",
-          "demo": "สาธิต",
           "try": "ลองใช้งาน",
           "read": "Try read aloud",
           "done": "พร้อมใช้งานแล้ว"
