@@ -36,7 +36,68 @@ fn main() {
     // Must run after transcribe staging because that helper recreates transcribe-libs/.
     stage_vc_runtime_dlls();
 
-    tauri_build::build()
+    tauri_build::build();
+
+    mirror_resources_for_nested_build_layout();
+}
+
+/// Works around tauri-build 2.6.3 copying `resources/` to the wrong directory
+/// under Cargo's nested build-dir layout. Delete once tauri-build is fixed.
+///
+/// tauri-build finds the profile directory as `OUT_DIR/../../..`. The old
+/// layout (`target/debug/build/<pkg>-<hash>/out`) gives `target/debug`, which is
+/// where the app looks for `resources/` in dev. Cargo 1.100's layout
+/// (`target/debug/build/<pkg>/<hash>/out`) gives `target/debug/build` instead, so
+/// the app panics at startup on the missing tray icons. When that is the case,
+/// mirror the copy one level up. A no-op under the old layout.
+fn mirror_resources_for_nested_build_layout() {
+    let Some(out_dir) = std::env::var_os("OUT_DIR").map(std::path::PathBuf::from) else {
+        return;
+    };
+    let Some(tauri_target) = out_dir
+        .parent()
+        .and_then(|p| p.parent())
+        .and_then(|p| p.parent())
+    else {
+        return;
+    };
+    if tauri_target.file_name().and_then(|n| n.to_str()) != Some("build") {
+        return;
+    }
+    let Some(profile_dir) = tauri_target.parent() else {
+        return;
+    };
+    let src = tauri_target.join("resources");
+    if !src.is_dir() {
+        return;
+    }
+    if let Err(e) = copy_dir_if_newer(&src, &profile_dir.join("resources")) {
+        println!("cargo:warning=could not mirror resources to the profile directory: {e}");
+    }
+}
+
+/// Recursively copies files that are missing from `dst` or older than in `src`.
+fn copy_dir_if_newer(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir_if_newer(&from, &to)?;
+            continue;
+        }
+        let up_to_date = match (from.metadata().and_then(|m| m.modified()), to.metadata()) {
+            (Ok(src_time), Ok(dst_meta)) => dst_meta
+                .modified()
+                .map_or(false, |dst_time| dst_time >= src_time),
+            _ => false,
+        };
+        if !up_to_date {
+            std::fs::copy(&from, &to)?;
+        }
+    }
+    Ok(())
 }
 
 /// Link clang's compiler runtime, which provides `__isPlatformVersionAtLeast`.

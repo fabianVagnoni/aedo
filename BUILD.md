@@ -255,24 +255,10 @@ and `bun run tauri build` work normally.
 
 ### Windows `tauri dev` panics at startup in `lib.rs` (`Io(NotFound)` on the tray icon)
 
-With a recent Cargo (seen on 1.100) the app compiles but exits immediately:
-
-```
-thread 'main' panicked at src\lib.rs:261:14:
-called `Result::unwrap()` on an `Err` value: Io(Os { code: 3, kind: NotFound, ... })
-```
-
-Cargo's newer build layout nests build-script output one directory deeper
-(`target\debug\build\handy\<hash>\out`), so `tauri-build` copies `resources\`
-to `target\debug\build\resources` instead of `target\debug\resources`, where
-the app looks for its tray icons and VAD model. Copy them by hand after the
-first build (repeat if you change anything in `src-tauri\resources`):
-
-```powershell
-robocopy src-tauri\target\debug\build\resources src-tauri\target\debug\resources /E
-```
-
-Note: `robocopy` exits with 1 when it copies files; that is success.
+Seen with Cargo 1.100's nested build layout, where `tauri-build` 2.6.3 copies `resources/` one
+directory too high. `src-tauri/build.rs` now mirrors them to `target/<profile>/resources`
+(`mirror_resources_for_nested_build_layout`), so nothing is needed from you. Delete that function once
+`tauri-build` handles the layout.
 
 ### Windows `tauri build` fails at bundling with `program not found`
 
