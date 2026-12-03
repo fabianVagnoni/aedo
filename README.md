@@ -22,10 +22,15 @@ Both shortcuts can be changed in Settings.
    page.
 2. Run it. The installer isn't signed yet, so Windows SmartScreen says "Windows protected your PC". Click
    **More info**, then **Run anyway**.
-3. It installs for your user account only, so it doesn't ask for administrator rights. On the rare
-   Windows without Microsoft's WebView2 runtime, the installer downloads it from Microsoft first.
+3. Choose **Normal installation** (recommended): it installs for your user account with a Start menu
+   entry and an uninstaller, and doesn't ask for administrator rights. **Portable installation** puts
+   everything in one folder (on the Desktop unless you pick another) and keeps settings and downloads
+   in a `Data` folder next to the app, with no shortcuts or uninstaller; to remove it, delete the
+   folder.
+4. On the rare Windows without Microsoft's WebView2 runtime, the installer downloads it from Microsoft
+   first.
 
-To uninstall, use Windows Settings → Apps. Downloaded speech files stay in
+To uninstall a normal installation, use Windows Settings → Apps. Downloaded speech files stay in
 `%APPDATA%\com.localvoice.app`; delete that folder to remove them too.
 
 ## First run
@@ -54,10 +59,13 @@ download finishes.
 
 ## Hardware
 
-- Windows 10 or 11, 64-bit.
-- An NVIDIA graphics card, RTX 5060 or better recommended. Dictation and read aloud also work on other
-  graphics cards and fall back to the processor (CPU) if needed, more slowly. Dictation clean-up only
-  runs on a graphics card and is skipped otherwise.
+- Windows 11, 64-bit (tested). Windows 10, 64-bit, should work but is untested.
+- An NVIDIA graphics card, RTX 5060 or better, is required for the full experience: fast dictation,
+  clean-up and read aloud, all on the graphics card.
+- Without one, Local Voice still works, more slowly. Dictation runs on other graphics cards, AMD and
+  Intel included, or on the processor (CPU) when there is no usable one. Read aloud uses a dedicated
+  AMD or Intel card with at least 2 GB of memory, or falls back to the CPU. Dictation clean-up only
+  runs on a graphics card and is skipped otherwise, so dictation is typed as you said it.
 - About 4 GB of free disk space for the downloads.
 
 ## Settings
