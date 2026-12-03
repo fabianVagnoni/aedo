@@ -182,6 +182,15 @@ unnecessary, because process 2 shows no per-length cost and process 1's bump is 
 that is a weaker conclusion: if Task 5 sees unexplained latency on the first tail of a new length,
 check it with more processes before adding bucketing.
 
+Done in the engine worker (`engine_supervisor/warm_up.rs`): after answering a load, the worker decodes
+1 s of very quiet noise once with default run options and logs `stt warm-up: <ms> ms on <device>`. The
+`Loaded` reply is not delayed, and a request that arrives during the warm-up waits in the worker's input
+queue. It runs on every backend, CPU included (not measured there, cheap). One on-device check, debug
+build, loaded machine, RTX 5070: warm-up 3330 ms, then the first real decode of `en_med` (7.5 s of
+audio) 209 ms, after waiting 8 s so the warm-up had finished. A request sent immediately after the load
+still waits for the rest of the warm-up. The warm-up covers batch `session.run`; the stream path
+(`start_stream`) was not checked.
+
 ## Decision
 
 **Task 3 (prefer the discrete GPU under Auto): needed.** Auto did pick the RTX 5070 here, but by the

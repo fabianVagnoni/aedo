@@ -25,6 +25,7 @@
 
 mod protocol;
 mod supervisor;
+mod warm_up;
 mod worker;
 
 pub use protocol::{DeviceInfo, DeviceSelector, LoadedInfo};

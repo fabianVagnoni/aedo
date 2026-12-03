@@ -8,6 +8,7 @@
 use super::protocol::{
     read_message, write_message, DeviceInfo, DeviceSelector, LoadedInfo, Request, Response,
 };
+use super::warm_up::warm_up;
 use super::{CPU_ONLY_FLAG, LOG_LEVEL_ENV};
 use log::{debug, error, warn, LevelFilter, Log, Metadata, Record};
 use std::fs::File;
@@ -16,7 +17,8 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::thread;
 use transcribe_cpp::{
-    Backend, BackendMask, DeviceType, ErrorKind, Feature, Model, ModelOptions, Session, Stream,
+    Backend, BackendMask, DeviceType, ErrorKind, Feature, Model, ModelOptions, RunOptions, Session,
+    Stream,
 };
 
 /// Prefix on worker log lines so the parent can tell them apart from raw
@@ -83,6 +85,7 @@ pub fn run() -> i32 {
 
     while let Ok(Incoming { request, pcm }) = requests.recv() {
         let finished_run = matches!(request, Request::Run { .. });
+        let mut warm_up_after_reply = false;
         let response = match request {
             Request::Hello { list_devices } => match &init_error {
                 Some(message) => Response::Error(message.clone()),
@@ -107,6 +110,7 @@ pub fn run() -> i32 {
                     Ok(loaded) => {
                         let info = loaded.1.clone();
                         session = Some(loaded);
+                        warm_up_after_reply = true;
                         Response::Loaded(info)
                     }
                     Err(e) => Response::Error(e),
@@ -155,6 +159,15 @@ pub fn run() -> i32 {
         if finished_run {
             drop(pcm);
             crate::memory::trim_freed_memory();
+        }
+        // After the `Loaded` reply, so loading isn't delayed. A request that
+        // arrives meanwhile waits in the queue behind it.
+        if warm_up_after_reply {
+            if let Some((session, info)) = session.as_mut() {
+                warm_up(&info.device, |pcm| {
+                    session.run(pcm, &RunOptions::default()).map(drop)
+                });
+            }
         }
     }
     // Unreachable in practice: the reader exits the process on EOF.

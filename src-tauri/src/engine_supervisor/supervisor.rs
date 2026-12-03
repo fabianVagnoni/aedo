@@ -1564,7 +1564,11 @@ mod tests {
         LoadSpec {
             path: env_path("HANDY_TEST_MODEL"),
             backend: Backend::Auto,
-            device: DeviceSelector::Auto,
+            // Optionally pin the device (a `DeviceInfo::key`).
+            device: match std::env::var("HANDY_TEST_DEVICE_KEY") {
+                Ok(key) => DeviceSelector::Key(key),
+                Err(_) => DeviceSelector::Auto,
+            },
         }
     }
 
@@ -1631,6 +1635,45 @@ mod tests {
     fn long_pcm(secs: usize) -> Vec<f32> {
         let clip = test_pcm();
         clip.repeat((secs * 16_000).div_ceil(clip.len()))
+    }
+
+    /// The first real decode after a load no longer pays the one-off GPU
+    /// setup: the worker spends it on a warm-up (logged as `stt warm-up: ..`)
+    /// once it has answered the load. Waits for the warm-up, then times a decode.
+    #[test]
+    #[ignore]
+    fn first_decode_after_load_is_warm() {
+        struct Print;
+        impl log::Log for Print {
+            fn enabled(&self, _: &log::Metadata) -> bool {
+                true
+            }
+            fn log(&self, record: &log::Record) {
+                println!("[{}] {}", record.level(), record.args());
+            }
+            fn flush(&self) {}
+        }
+        static PRINT: Print = Print;
+        let _ = log::set_logger(&PRINT);
+        log::set_max_level(log::LevelFilter::Info);
+
+        set_fault(None, false);
+        let engine = EngineSupervisor::new(true);
+        let t = Instant::now();
+        engine.load(spec()).unwrap();
+        println!("load returned after {:?}", t.elapsed());
+        thread::sleep(Duration::from_secs(8));
+        let pcm = test_pcm();
+        let t = Instant::now();
+        let transcript = engine.transcribe(pcm, RunOptions::default()).unwrap();
+        let first = t.elapsed();
+        println!(
+            "first real decode {} ms on '{}': {}",
+            first.as_millis(),
+            engine.loaded().unwrap().device,
+            transcript.text
+        );
+        assert!(first < Duration::from_secs(2), "first decode still cold");
     }
 
     /// Never two workers: a reload or unload has fully stopped the old
