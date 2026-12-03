@@ -242,6 +242,9 @@ pub enum VoiceAssetsState {
     Downloading,
     Ready,
     Failed,
+    /// Read aloud can't be used here (not Windows, or no shortcut), so the
+    /// voice isn't fetched.
+    Unneeded,
 }
 
 /// The progress to report now: ready, the running download's `(done,
@@ -270,7 +273,7 @@ fn onboarding_download(
 ) -> (VoiceAssetsProgress, bool) {
     if !wanted {
         let none = VoiceAssetsProgress {
-            state: VoiceAssetsState::Failed,
+            state: VoiceAssetsState::Unneeded,
             downloaded: 0,
             total: 0,
         };
@@ -1314,10 +1317,11 @@ mod tests {
             downloaded,
             total,
         };
-        // Not Windows, or no shortcut: nothing starts.
+        // Not Windows, or no shortcut: nothing starts, and it isn't a
+        // failure (Home would offer a retry for it).
         assert_eq!(
             onboarding_download(false, false, None, 394),
-            (progress(VoiceAssetsState::Failed, 0, 0), false)
+            (progress(VoiceAssetsState::Unneeded, 0, 0), false)
         );
         // Missing, none running: starts now.
         assert_eq!(

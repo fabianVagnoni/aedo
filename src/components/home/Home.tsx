@@ -6,8 +6,11 @@ import { useSettings } from "@/hooks/useSettings";
 import { useOsType } from "@/hooks/useOsType";
 import { useVoiceDownload } from "@/hooks/useVoiceDownload";
 import { useModelStore } from "@/stores/modelStore";
+import { formatModelSize } from "@/lib/utils/format";
 import { Keycaps } from "../shared/Keycaps";
-import { TextLink } from "../ui/TextLink";
+import { Button } from "../ui/Button";
+import { useOnboardingModels } from "../onboarding/useOnboardingModels";
+import { autoPick } from "../onboarding/autoPick";
 import { LocalVoiceWordmark } from "../icons/LocalVoiceMark";
 import { PanelPage } from "../panel/PanelPage";
 import {
@@ -19,11 +22,46 @@ import {
 
 interface HomeProps {
   onSettings: () => void;
-  /** Where a missing speech model is chosen. */
+  /** Where a speech model is chosen when there's none to download. */
   onModels: () => void;
-  /** The page's foot; `withModel` is false while Home shows a download. */
-  footer: (withModel: boolean) => React.ReactNode;
+  /** The page's foot, left out while a problem shows. */
+  footer: React.ReactNode;
 }
+
+/**
+ * The speech model first run would download for these languages, and a way
+ * to start it: on disk, it becomes the selected model.
+ */
+const useModelDownload = (languages: string[]) => {
+  const models = useOnboardingModels(languages);
+  const id = autoPick(models, languages);
+  const model = models.offered.find((m) => m.id === id);
+  const info = model && models.infoFor(model);
+  const start = () => {
+    if (!info) return;
+    const store = useModelStore.getState();
+    store.downloadModel(info.id).then((ok) => {
+      if (ok && !useModelStore.getState().currentModel)
+        useModelStore.getState().selectModel(info.id);
+    });
+  };
+  return info ? { sizeMb: info.size_mb, start } : null;
+};
+
+/**
+ * Remembers the size of each download Home saw running, so once one
+ * finishes the status keeps counting its bytes (`homeStatus`).
+ */
+const useSteady = () => {
+  const sizes = useRef<Record<string, number>>({});
+  return <P extends ModelPart | VoicePart>(name: string, part: P): P => {
+    if (part.kind === "downloading" && part.total > 0)
+      sizes.current[name] = part.total;
+    if (part.kind === "ready" && sizes.current[name])
+      return { ...part, bytes: sizes.current[name] };
+    return part;
+  };
+};
 
 /** The speech model in use, from the model list. */
 const useModelPart = (): ModelPart | null => {
@@ -62,17 +100,23 @@ export const Home: React.FC<HomeProps> = ({ onSettings, onModels, footer }) => {
   const readKeys =
     os === "windows" ? (bindings?.read_aloud?.current_binding ?? "") : "";
 
-  const voice = useVoiceDownload(os !== "windows");
+  // Started once this session; after that only "Try again" retries it.
+  const voice = useVoiceDownload(!readKeys, { start: "once" });
+  const steady = useSteady();
   const model = useModelPart();
+  // No shortcut, or the backend says read aloud can't be used: no voice.
+  const p = voice.progress;
   const voicePart: VoicePart =
-    os !== "windows"
+    !readKeys || p?.state === "unneeded"
       ? { kind: "none" }
-      : !voice.progress
+      : !p
         ? { kind: "unknown" }
-        : voice.progress.state === "downloading"
-          ? { kind: "downloading", ...voice.progress }
-          : { kind: voice.progress.state };
-  const status = model && homeStatus(model, voicePart);
+        : p.state === "downloading"
+          ? { kind: "downloading", downloaded: p.downloaded, total: p.total }
+          : { kind: p.state };
+  const status =
+    model && homeStatus(steady("model", model), steady("voice", voicePart));
+  const download = useModelDownload(getSetting("spoken_languages") ?? []);
 
   // The box reports its selection, so read aloud can read from this window.
   const box = useRef<HTMLTextAreaElement>(null);
@@ -109,14 +153,14 @@ export const Home: React.FC<HomeProps> = ({ onSettings, onModels, footer }) => {
           <Settings size={19} />
         </button>
       }
-      // One progress at a time: the model's own is in the status line.
-      footer={footer(status?.kind !== "preparing")}
+      footer={status?.kind === "problem" ? null : footer}
       fill
     >
       <div className="px-[4px] pt-[2px]">
         {status && (
           <StatusLine
             status={status}
+            download={download}
             onModels={onModels}
             onRetry={voice.retry}
           />
@@ -165,9 +209,10 @@ export const Home: React.FC<HomeProps> = ({ onSettings, onModels, footer }) => {
 /** Ready, getting ready (with how far), or what's wrong and its one fix. */
 const StatusLine: React.FC<{
   status: HomeStatus;
+  download: ReturnType<typeof useModelDownload>;
   onModels: () => void;
   onRetry: () => void;
-}> = ({ status, onModels, onRetry }) => {
+}> = ({ status, download, onModels, onRetry }) => {
   const { t } = useTranslation();
   if (status.kind === "ready")
     return (
@@ -202,25 +247,44 @@ const StatusLine: React.FC<{
       </div>
     );
   const noModel = status.problem === "noModel";
+  // One primary button that fixes it: download the model first run would,
+  // retry the voice, or (with nothing to offer) choose a model.
+  const action = !noModel
+    ? { label: t("home.retry"), run: onRetry }
+    : download
+      ? {
+          label: t("home.download", {
+            size: formatModelSize(download.sizeMb),
+          }),
+          run: download.start,
+        }
+      : { label: t("home.chooseModel"), run: onModels };
   return (
-    <div role="status" className="flex flex-col gap-[4px]">
-      <p className="m-0 flex items-center gap-[8px] text-[15px] text-warning">
-        <span
-          aria-hidden="true"
-          className="grid size-[16px] shrink-0 place-items-center rounded-full bg-warning text-[11px] font-bold leading-none text-background"
-        >
-          !
-        </span>
-        <span className="font-semibold">
-          {t(noModel ? "home.noModel" : "home.voiceFailed")}
-        </span>
-      </p>
-      <p className="m-0 ps-[24px] text-sm text-ink-2">
-        {t(noModel ? "home.noModelSub" : "home.voiceFailedSub")}{" "}
-        <TextLink onClick={noModel ? onModels : onRetry}>
-          {t(noModel ? "home.chooseModel" : "home.retry")}
-        </TextLink>
-      </p>
+    <div role="status" className="flex flex-col items-start gap-[10px]">
+      <div>
+        <p className="m-0 flex items-center gap-[8px] text-[15px] text-warning">
+          <span
+            aria-hidden="true"
+            className="grid size-[16px] shrink-0 place-items-center rounded-full bg-warning text-[11px] font-bold leading-none text-background"
+          >
+            !
+          </span>
+          <span className="font-semibold">
+            {t(noModel ? "home.noModel" : "home.voiceFailed")}
+          </span>
+        </p>
+        <p className="m-0 ps-[24px] text-sm text-ink-2">
+          {t(noModel ? "home.noModelSub" : "home.voiceFailedSub")}
+        </p>
+      </div>
+      <Button
+        variant="primary"
+        size="md"
+        className="ms-[24px]"
+        onClick={action.run}
+      >
+        {action.label}
+      </Button>
     </div>
   );
 };

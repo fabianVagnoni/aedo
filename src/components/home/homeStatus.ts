@@ -5,15 +5,24 @@ interface Downloading {
   total: number;
 }
 
+/**
+ * On disk. `bytes` is the size of a download that finished while Home
+ * showed it, so the figure keeps counting it.
+ */
+interface Ready {
+  kind: "ready";
+  bytes?: number;
+}
+
 /** The speech model: on disk, coming, or none selected and none coming. */
-export type ModelPart = { kind: "ready" } | Downloading | { kind: "missing" };
+export type ModelPart = Ready | Downloading | { kind: "missing" };
 
 /**
  * The read-aloud voice (Windows only; `none` elsewhere). `unknown` until the
  * backend has answered.
  */
 export type VoicePart =
-  | { kind: "ready" }
+  | Ready
   | { kind: "none" }
   | { kind: "unknown" }
   | Downloading
@@ -38,13 +47,18 @@ export const homeStatus = (model: ModelPart, voice: VoicePart): HomeStatus => {
   if (parts.every((p) => p.kind === "ready" || p.kind === "none"))
     return { kind: "ready" };
 
-  const downloads = parts.filter(
-    (p): p is Downloading => p.kind === "downloading",
+  // A download that finished here counts as done, so the figure only grows.
+  const downloads = parts.flatMap((p): Downloading[] =>
+    p.kind === "downloading"
+      ? [p]
+      : p.kind === "ready" && p.bytes
+        ? [{ kind: "downloading", downloaded: p.bytes, total: p.bytes }]
+        : [],
   );
   const total = downloads.reduce((sum, p) => sum + p.total, 0);
   const sized =
     voice.kind !== "unknown" &&
-    downloads.length > 0 &&
+    parts.some((p) => p.kind === "downloading") &&
     downloads.every((p) => p.total > 0);
   if (!sized) return { kind: "preparing", percent: null };
   const downloaded = downloads.reduce(

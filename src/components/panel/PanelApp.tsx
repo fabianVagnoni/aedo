@@ -8,7 +8,6 @@ import { ErrorBoundary } from "../ErrorBoundary";
 import { FileDropOverlay } from "../FileDropOverlay";
 import { SECTIONS_CONFIG, type SidebarSection } from "../Sidebar";
 import { WhatsNewGate } from "../whats-new";
-import ModelSelector from "../model-selector";
 import NoticeChip from "../footer/NoticeChip";
 import TranscriptionStatus from "../footer/TranscriptionStatus";
 import type { OnboardingStep } from "../onboarding/onboardingStore";
@@ -78,9 +77,7 @@ export const PanelApp: React.FC<PanelAppProps> = (debug) => {
       <Home
         onSettings={() => open("settings")}
         onModels={() => open("models")}
-        footer={(withModel) => (
-          <PanelFooter onShowHistory={showHistory} withModel={withModel} />
-        )}
+        footer={<PanelFooter onShowHistory={showHistory} />}
       />
     );
   } else if (view === "settings") {
@@ -154,18 +151,15 @@ export const PanelApp: React.FC<PanelAppProps> = (debug) => {
   );
 };
 
-/** The landing page's foot: the model in use, background work, notices. */
-const PanelFooter: React.FC<{
-  onShowHistory: () => void;
-  withModel: boolean;
-}> = ({ onShowHistory, withModel }) => (
-  <div
-    className={`flex h-[36px] flex-none items-center justify-between gap-3 px-[12px] text-xs text-ink-2 ${withModel ? "border-t border-line" : ""}`}
-  >
-    <div className="flex min-w-0 items-center gap-3">
-      {withModel && <ModelSelector />}
-      <TranscriptionStatus onShowHistory={onShowHistory} />
-    </div>
+/**
+ * Home's foot: background transcriptions and kept notices, when there are
+ * any. Model choice lives in Advanced, Models.
+ */
+const PanelFooter: React.FC<{ onShowHistory: () => void }> = ({
+  onShowHistory,
+}) => (
+  <div className="flex flex-none items-center justify-between gap-3 border-t border-line px-[12px] py-[8px] text-xs text-ink-2 empty:hidden [&:not(:has(*))]:hidden">
+    <TranscriptionStatus onShowHistory={onShowHistory} />
     <NoticeChip />
   </div>
 );

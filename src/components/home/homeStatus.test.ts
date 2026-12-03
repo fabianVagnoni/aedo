@@ -34,6 +34,28 @@ assert.deepEqual(
   { kind: "preparing", percent: 99 },
 );
 
+// A download that finished keeps its bytes in the figure, so the voice
+// finishing first doesn't send it back down.
+assert.deepEqual(
+  homeStatus(
+    { kind: "downloading", downloaded: 320 * MB, total: 640 * MB },
+    { kind: "ready", bytes: 360 * MB },
+  ),
+  { kind: "preparing", percent: 68 },
+);
+assert.deepEqual(
+  homeStatus(
+    { kind: "ready", bytes: 640 * MB },
+    { kind: "downloading", downloaded: 0, total: 360 * MB },
+  ),
+  { kind: "preparing", percent: 64 },
+);
+// Both done: ready, whatever they weighed.
+assert.deepEqual(
+  homeStatus({ kind: "ready", bytes: 640 * MB }, { kind: "ready", bytes: 1 }),
+  { kind: "ready" },
+);
+
 // A download whose size isn't known yet: no number rather than a wrong one.
 assert.deepEqual(
   homeStatus({ kind: "downloading", downloaded: 0, total: 0 }, ready),

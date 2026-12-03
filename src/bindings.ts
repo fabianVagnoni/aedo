@@ -1638,7 +1638,12 @@ export type VadBackend = "silero" | "earshot"
  * returned by [`start_voice_assets_download`]. Sizes are in bytes.
  */
 export type VoiceAssetsProgress = { state: VoiceAssetsState; downloaded: number; total: number }
-export type VoiceAssetsState = "downloading" | "ready" | "failed"
+export type VoiceAssetsState = "downloading" | "ready" | "failed" | 
+/**
+ * Read aloud can't be used here (not Windows, or no shortcut), so the
+ * voice isn't fetched.
+ */
+"unneeded"
 export type WindowsMicrophonePermissionStatus = { supported: boolean; overall_access: PermissionAccess; device_access: PermissionAccess; app_access: PermissionAccess; desktop_app_access: PermissionAccess }
 
 /** tauri-specta globals **/
