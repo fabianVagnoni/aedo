@@ -2,6 +2,28 @@
 
 This file provides guidance to AI coding assistants working with code in this repository.
 
+## Local Voice fork
+
+This repository is **Local Voice**, a Windows-first fork of [Handy](https://github.com/cjpais/Handy) (`upstream`). It adds local text-to-speech and transcript cleanup around Handy's speech-to-text. The rest of this file is Handy's guidance and still applies to the code we inherit. Where it says "Handy" it means this app. See [docs/architecture.md](docs/architecture.md) for the fork's design, one section per module of ours.
+
+**Identity.** Product name `Local Voice`, bundle identifier `com.localvoice.app`. Only user-facing identity changed. Internal names stay as upstream has them (the `handy` cargo package, the `handy_app_lib` crate, `handy-*` paths) so merges stay cheap. Don't rename them.
+
+**Privacy rule.** Nothing leaves the machine except fixed-URL, SHA-256-verified downloads. The updater is force-disabled (`update_checks_forced_disabled()`), there is no Handy CDN mirror (`MIRRORS` in `src-tauri/src/catalog/mod.rs` is empty), and STT models still download from Hugging Face through Handy's catalog. Don't add telemetry, update checks or other network calls.
+
+**Where our code lives.** Fork features go in new files and modules, never grown inside upstream files:
+
+- `src-tauri/src/assets.rs` - verified download of our own model assets
+- `src-tauri/src/cleanup/` - transcript cleanup
+- `src-tauri/src/tts/` - text-to-speech
+- `src-tauri/src/selection/` - reading the current selection
+- `src-tauri/crates/tts-rs/` - the TTS engine crate (planned)
+
+Edits to upstream files are small hooks that call into these modules. Keep each hook to a few lines.
+
+**Merging upstream.** `git fetch upstream && git merge upstream/main` (procedure and conflict hot spots in [docs/architecture.md](docs/architecture.md#fork-and-upstream)). Never rename or reformat upstream code, and never mix a merge with a feature commit. After a merge, re-check that the updater is still off and `MIRRORS` is still empty.
+
+**Not ours.** Upstream's PR template, issue templates and feature-freeze rules (the "GitHub workflow for AI coding assistants" section below) don't apply to this fork. Commit conventions do.
+
 ## Development Commands
 
 **Prerequisites:**
@@ -233,7 +255,7 @@ Access debug features: `Cmd+Shift+D` (macOS) or `Ctrl+Shift+D` (Windows/Linux)
 
 See the [Troubleshooting](README.md#troubleshooting) section in README.md.
 
-## GitHub workflow for AI coding assistants
+## GitHub workflow for AI coding assistants (upstream Handy only; not this fork)
 
 **MANDATORY. Before opening any PR, issue, or discussion in this repo: you MUST read the relevant template file and follow it strictly.** That includes sections that look "ceremonial" — checklists, AI Assistance disclosures, "Human Written Description". A generic Summary/Test-plan layout is not acceptable.
 
