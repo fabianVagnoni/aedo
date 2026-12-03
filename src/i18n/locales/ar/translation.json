@@ -957,6 +957,10 @@
     "postProcessFailed": "لم تكتمل المعالجة اللاحقة، لذا لُصق النص المنسوخ كما هو.",
     "filePostProcessFailedTitle": "نُسخ بدون معالجة لاحقة",
     "filePostProcessFailed": "لم تكتمل المعالجة اللاحقة، لذا حُفظ النص المنسوخ كما هو.",
+    "cleanupDownloadFailedTitle": "فشل تنزيل التنظيف",
+    "cleanupDownloadFailed": "تعذّر تنزيل نموذج التنظيف، لذا يُلصق الإملاء دون تنظيف. ستتم إعادة المحاولة في المرة القادمة.",
+    "cleanupStartFailedTitle": "لم يبدأ التنظيف",
+    "cleanupStartFailed": "لم يبدأ محرك التنظيف المحلي، لذا يُلصق الإملاء دون تنظيف. ستتم إعادة المحاولة في المرة القادمة.",
     "fileTranscriptionFailedTitle": "فشل التفريغ النصي للملف",
     "transcriptionFailedTitle": "فشل التفريغ النصي"
   },

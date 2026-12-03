@@ -957,6 +957,10 @@
     "postProcessFailed": "Následné zpracování se nedokončilo, takže byl přepis vložen beze změn.",
     "filePostProcessFailedTitle": "Přepsáno bez následného zpracování",
     "filePostProcessFailed": "Následné zpracování se nedokončilo, takže byl přepis uložen beze změn.",
+    "cleanupDownloadFailedTitle": "Stažení pro čištění selhalo",
+    "cleanupDownloadFailed": "Model pro čištění se nepodařilo stáhnout, takže diktát se vkládá bez čištění. Příště se to zkusí znovu.",
+    "cleanupStartFailedTitle": "Čištění se nespustilo",
+    "cleanupStartFailed": "Místní modul pro čištění se nespustil, takže diktát se vkládá bez čištění. Příště se to zkusí znovu.",
     "fileTranscriptionFailedTitle": "Přepis souboru selhal",
     "transcriptionFailedTitle": "Přepis selhal"
   },

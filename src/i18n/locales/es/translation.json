@@ -957,6 +957,10 @@
     "postProcessFailed": "El post proceso no terminó, así que la transcripción se pegó tal cual.",
     "filePostProcessFailedTitle": "Transcrito sin post proceso",
     "filePostProcessFailed": "El post proceso no terminó, así que la transcripción se guardó tal cual.",
+    "cleanupDownloadFailedTitle": "Falló la descarga de limpieza",
+    "cleanupDownloadFailed": "No se pudo descargar el modelo de limpieza, así que el dictado se pega sin limpiar. Se volverá a intentar la próxima vez.",
+    "cleanupStartFailedTitle": "La limpieza no se inició",
+    "cleanupStartFailed": "El motor de limpieza local no se inició, así que el dictado se pega sin limpiar. Se volverá a intentar la próxima vez.",
     "fileTranscriptionFailedTitle": "Error al transcribir el archivo",
     "transcriptionFailedTitle": "Error de transcripción"
   },

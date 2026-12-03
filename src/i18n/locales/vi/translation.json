@@ -957,6 +957,10 @@
     "postProcessFailed": "Xử lý sau chưa hoàn tất nên bản chép lời được dán nguyên trạng.",
     "filePostProcessFailedTitle": "Đã chép lời không qua xử lý sau",
     "filePostProcessFailed": "Xử lý sau chưa hoàn tất nên bản chép lời được lưu nguyên trạng.",
+    "cleanupDownloadFailedTitle": "Tải mô hình dọn dẹp thất bại",
+    "cleanupDownloadFailed": "Không tải được mô hình dọn dẹp, nên văn bản đọc chính tả được dán mà không dọn dẹp. Sẽ thử lại vào lần sau.",
+    "cleanupStartFailedTitle": "Dọn dẹp không khởi động",
+    "cleanupStartFailed": "Công cụ dọn dẹp cục bộ không khởi động, nên văn bản đọc chính tả được dán mà không dọn dẹp. Sẽ thử lại vào lần sau.",
     "fileTranscriptionFailedTitle": "Phiên âm tệp thất bại",
     "transcriptionFailedTitle": "Phiên âm thất bại"
   },

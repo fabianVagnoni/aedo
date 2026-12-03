@@ -957,6 +957,10 @@
     "postProcessFailed": "Pascaproses tidak selesai, jadi transkrip ditempelkan apa adanya.",
     "filePostProcessFailedTitle": "Ditranskripsi Tanpa Pascaproses",
     "filePostProcessFailed": "Pascaproses tidak selesai, jadi transkrip disimpan apa adanya.",
+    "cleanupDownloadFailedTitle": "Unduhan Pembersihan Gagal",
+    "cleanupDownloadFailed": "Model pembersihan tidak dapat diunduh, jadi dikte ditempel tanpa dibersihkan. Akan dicoba lagi lain kali.",
+    "cleanupStartFailedTitle": "Pembersihan Tidak Dimulai",
+    "cleanupStartFailed": "Mesin pembersihan lokal tidak dimulai, jadi dikte ditempel tanpa dibersihkan. Akan dicoba lagi lain kali.",
     "fileTranscriptionFailedTitle": "Transkripsi File Gagal",
     "transcriptionFailedTitle": "Transkripsi Gagal"
   },

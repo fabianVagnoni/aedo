@@ -957,6 +957,10 @@
     "postProcessFailed": "Efterbehandlingen blev ikke færdig, så transskriptionen blev indsat, som den er.",
     "filePostProcessFailedTitle": "Transskriberet uden efterbehandling",
     "filePostProcessFailed": "Efterbehandlingen blev ikke færdig, så transskriptionen blev gemt, som den er.",
+    "cleanupDownloadFailedTitle": "Download til oprydning mislykkedes",
+    "cleanupDownloadFailed": "Oprydningsmodellen kunne ikke downloades, så dikteringen indsættes uden oprydning. Der prøves igen næste gang.",
+    "cleanupStartFailedTitle": "Oprydning startede ikke",
+    "cleanupStartFailed": "Den lokale oprydningsmotor startede ikke, så dikteringen indsættes uden oprydning. Der prøves igen næste gang.",
     "fileTranscriptionFailedTitle": "Transskription af fil mislykkedes",
     "transcriptionFailedTitle": "Transskription mislykkedes"
   },

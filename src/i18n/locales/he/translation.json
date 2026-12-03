@@ -957,6 +957,10 @@
     "postProcessFailed": "העיבוד המשלים לא הסתיים, ולכן התמלול הודבק כפי שהוא.",
     "filePostProcessFailedTitle": "תומלל ללא עיבוד משלים",
     "filePostProcessFailed": "העיבוד המשלים לא הסתיים, ולכן התמלול נשמר כפי שהוא.",
+    "cleanupDownloadFailedTitle": "הורדת הניקוי נכשלה",
+    "cleanupDownloadFailed": "לא ניתן היה להוריד את מודל הניקוי, ולכן ההכתבה מודבקת ללא ניקוי. ייעשה ניסיון נוסף בפעם הבאה.",
+    "cleanupStartFailedTitle": "הניקוי לא התחיל",
+    "cleanupStartFailed": "מנוע הניקוי המקומי לא התחיל, ולכן ההכתבה מודבקת ללא ניקוי. ייעשה ניסיון נוסף בפעם הבאה.",
     "fileTranscriptionFailedTitle": "תמלול הקובץ נכשל",
     "transcriptionFailedTitle": "התמלול נכשל"
   },

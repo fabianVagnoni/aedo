@@ -957,6 +957,10 @@
     "postProcessFailed": "Le post-traitement n'a pas abouti, la transcription a donc été collée telle quelle.",
     "filePostProcessFailedTitle": "Transcrit sans post-traitement",
     "filePostProcessFailed": "Le post-traitement n'a pas abouti, la transcription a donc été enregistrée telle quelle.",
+    "cleanupDownloadFailedTitle": "Échec du téléchargement du nettoyage",
+    "cleanupDownloadFailed": "Le modèle de nettoyage n'a pas pu être téléchargé, la dictée est donc collée sans nettoyage. Une nouvelle tentative aura lieu la prochaine fois.",
+    "cleanupStartFailedTitle": "Le nettoyage n'a pas démarré",
+    "cleanupStartFailed": "Le moteur de nettoyage local n'a pas démarré, la dictée est donc collée sans nettoyage. Une nouvelle tentative aura lieu la prochaine fois.",
     "fileTranscriptionFailedTitle": "Échec de la transcription du fichier",
     "transcriptionFailedTitle": "Échec de la transcription"
   },

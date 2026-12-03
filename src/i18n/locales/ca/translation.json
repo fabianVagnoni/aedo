@@ -957,6 +957,10 @@
     "postProcessFailed": "El postprocessament no ha acabat, així que la transcripció s'ha enganxat tal qual.",
     "filePostProcessFailedTitle": "Transcrit sense postprocessament",
     "filePostProcessFailed": "El postprocessament no ha acabat, així que la transcripció s'ha desat tal qual.",
+    "cleanupDownloadFailedTitle": "Ha fallat la baixada de neteja",
+    "cleanupDownloadFailed": "No s'ha pogut baixar el model de neteja, així que el dictat s'enganxa sense netejar. Es tornarà a provar la propera vegada.",
+    "cleanupStartFailedTitle": "La neteja no s'ha iniciat",
+    "cleanupStartFailed": "El motor de neteja local no s'ha iniciat, així que el dictat s'enganxa sense netejar. Es tornarà a provar la propera vegada.",
     "fileTranscriptionFailedTitle": "La transcripció del fitxer ha fallat",
     "transcriptionFailedTitle": "La transcripció ha fallat"
   },

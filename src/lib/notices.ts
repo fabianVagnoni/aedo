@@ -58,6 +58,14 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
     title: "errors.filePostProcessFailedTitle",
     explanation: (t) => t("errors.filePostProcessFailed"),
   },
+  CleanupDownloadFailed: {
+    title: "errors.cleanupDownloadFailedTitle",
+    explanation: (t) => t("errors.cleanupDownloadFailed"),
+  },
+  CleanupStartFailed: {
+    title: "errors.cleanupStartFailedTitle",
+    explanation: (t) => t("errors.cleanupStartFailed"),
+  },
 };
 
 export const noticeDisplay = (code: NoticeCode) => NOTICE_DISPLAY[code];

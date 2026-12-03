@@ -533,6 +533,9 @@ pub struct AppSettings {
     pub external_script_path: Option<String>,
     #[serde(default = "default_filler_word_removal_enabled")]
     pub filler_word_removal_enabled: bool,
+    /// Local Voice: clean up dictation with the local llama-server.
+    #[serde(default = "default_cleanup_enabled")]
+    pub cleanup_enabled: bool,
     #[serde(default)]
     pub custom_filler_words: Option<Vec<String>>,
     /// Fresh installs default from the OS locale; existing stores are migrated
@@ -724,12 +727,31 @@ fn default_show_tray_icon() -> bool {
     true
 }
 
+fn default_cleanup_enabled() -> bool {
+    true
+}
+
+/// Local Voice: the bundled llama-server (see `cleanup`).
+pub const LOCAL_BUILTIN_PROVIDER_ID: &str = "local_builtin";
+
 fn default_post_process_provider_id() -> String {
-    "openai".to_string()
+    LOCAL_BUILTIN_PROVIDER_ID.to_string()
 }
 
 fn default_post_process_providers() -> Vec<PostProcessProvider> {
     let mut providers = vec![
+        // Local Voice: base_url is filled in at runtime from
+        // `CleanupEngine::ensure_running`. Plain text output: the benchmark
+        // found JSON schema mode slower and flaky.
+        PostProcessProvider {
+            id: LOCAL_BUILTIN_PROVIDER_ID.to_string(),
+            label: "Local (built-in)".to_string(),
+            base_url: String::new(),
+            allow_base_url_edit: false,
+            models_endpoint: None,
+            supports_structured_output: false,
+            api_format: PostProcessApiFormat::OpenAi,
+        },
         PostProcessProvider {
             id: "openai".to_string(),
             label: "OpenAI".to_string(),
@@ -839,6 +861,11 @@ fn default_post_process_api_keys() -> SecretMap {
 fn default_model_for_provider(provider_id: &str) -> String {
     if provider_id == APPLE_INTELLIGENCE_PROVIDER_ID {
         return APPLE_INTELLIGENCE_DEFAULT_MODEL_ID.to_string();
+    }
+    // llama-server serves one model and ignores the name, but an empty one
+    // turns post-processing off.
+    if provider_id == LOCAL_BUILTIN_PROVIDER_ID {
+        return "qwen3-4b-instruct-2507".to_string();
     }
     String::new()
 }
@@ -1060,6 +1087,7 @@ pub fn get_default_settings() -> AppSettings {
         typing_tool: default_typing_tool(),
         external_script_path: None,
         filler_word_removal_enabled: default_filler_word_removal_enabled(),
+        cleanup_enabled: default_cleanup_enabled(),
         custom_filler_words: None,
         chinese_script: default_chinese_script(),
         transcribe_accelerator: TranscribeAcceleratorSetting::default(),
@@ -2121,6 +2149,38 @@ mod tests {
             settings.transcribe_gpu_device.as_deref(),
             Some("[\"vulkan\",\"id\",\"0000:01:00.0\"]")
         );
+    }
+
+    /// Local Voice: cleanup runs on the bundled llama-server by default, with
+    /// plain text output (the benchmark found JSON schema mode slower and
+    /// flaky). Its base URL is filled in at runtime.
+    #[test]
+    fn local_builtin_cleanup_is_the_default_provider() {
+        let settings = get_default_settings();
+        assert!(settings.cleanup_enabled);
+        assert_eq!(settings.post_process_provider_id, "local_builtin");
+
+        let provider = settings.post_process_provider("local_builtin").unwrap();
+        assert_eq!(provider.label, "Local (built-in)");
+        assert_eq!(provider.api_format, PostProcessApiFormat::OpenAi);
+        assert!(!provider.supports_structured_output);
+        assert!(!provider.allow_base_url_edit);
+        assert!(!settings.post_process_models["local_builtin"].is_empty());
+    }
+
+    #[test]
+    fn an_old_store_gains_cleanup_and_the_local_provider() {
+        let mut settings: AppSettings = serde_json::from_value(serde_json::json!({
+            "post_process_provider_id": "openai",
+            "post_process_providers": []
+        }))
+        .unwrap();
+        assert!(settings.cleanup_enabled);
+
+        assert!(ensure_post_process_defaults(&mut settings));
+        assert!(settings.post_process_provider("local_builtin").is_some());
+        // A provider the user picked is left alone.
+        assert_eq!(settings.post_process_provider_id, "openai");
     }
 
     #[test]

@@ -957,6 +957,10 @@
     "postProcessFailed": "De naverwerking is niet voltooid, dus de transcriptie is ongewijzigd geplakt.",
     "filePostProcessFailedTitle": "Getranscribeerd zonder naverwerking",
     "filePostProcessFailed": "De naverwerking is niet voltooid, dus de transcriptie is ongewijzigd opgeslagen.",
+    "cleanupDownloadFailedTitle": "Download voor opschonen mislukt",
+    "cleanupDownloadFailed": "Het opschoonmodel kon niet worden gedownload, dus het dictaat wordt zonder opschonen geplakt. De volgende keer wordt het opnieuw geprobeerd.",
+    "cleanupStartFailedTitle": "Opschonen niet gestart",
+    "cleanupStartFailed": "De lokale opschoonengine is niet gestart, dus het dictaat wordt zonder opschonen geplakt. De volgende keer wordt het opnieuw geprobeerd.",
     "fileTranscriptionFailedTitle": "Transcriptie van bestand mislukt",
     "transcriptionFailedTitle": "Transcriptie mislukt"
   },

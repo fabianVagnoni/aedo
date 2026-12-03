@@ -957,6 +957,10 @@
     "postProcessFailed": "후처리가 완료되지 않아 받아쓰기 결과를 그대로 붙여넣었습니다.",
     "filePostProcessFailedTitle": "후처리 없이 받아씀",
     "filePostProcessFailed": "후처리가 완료되지 않아 받아쓰기 결과를 그대로 저장했습니다.",
+    "cleanupDownloadFailedTitle": "정리 모델 다운로드 실패",
+    "cleanupDownloadFailed": "정리 모델을 다운로드할 수 없어 받아쓰기가 정리 없이 붙여넣어집니다. 다음에 다시 시도합니다.",
+    "cleanupStartFailedTitle": "정리가 시작되지 않음",
+    "cleanupStartFailed": "로컬 정리 엔진이 시작되지 않아 받아쓰기가 정리 없이 붙여넣어집니다. 다음에 다시 시도합니다.",
     "fileTranscriptionFailedTitle": "파일 음성 인식 실패",
     "transcriptionFailedTitle": "음성 인식 실패"
   },

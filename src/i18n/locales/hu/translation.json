@@ -957,6 +957,10 @@
     "postProcessFailed": "Az utófeldolgozás nem fejeződött be, ezért az eredeti átirat lett beillesztve.",
     "filePostProcessFailedTitle": "Átírva utófeldolgozás nélkül",
     "filePostProcessFailed": "Az utófeldolgozás nem fejeződött be, ezért az eredeti átirat lett mentve.",
+    "cleanupDownloadFailedTitle": "A tisztítás letöltése sikertelen",
+    "cleanupDownloadFailed": "A tisztító modellt nem sikerült letölteni, ezért a diktálás tisztítás nélkül kerül beillesztésre. Legközelebb újra megpróbálja.",
+    "cleanupStartFailedTitle": "A tisztítás nem indult el",
+    "cleanupStartFailed": "A helyi tisztító motor nem indult el, ezért a diktálás tisztítás nélkül kerül beillesztésre. Legközelebb újra megpróbálja.",
     "fileTranscriptionFailedTitle": "A fájl átírása sikertelen",
     "transcriptionFailedTitle": "Az átírás sikertelen"
   },

@@ -1936,6 +1936,21 @@ fn resolve_gpu_device(
     gpu_device.map(str::to_string)
 }
 
+/// Local Voice: the name of the GPU transcription loads on (the user's
+/// choice, or the discrete GPU under Auto), so cleanup can use the same one.
+pub fn transcription_gpu_name(tm: &TranscriptionManager) -> Option<String> {
+    let settings = get_settings(&tm.app_handle);
+    let accelerator = settings.transcribe_accelerator;
+    let key = resolve_gpu_device(accelerator, settings.transcribe_gpu_device.as_deref()).or_else(
+        || {
+            gpu_pick::auto_device_key(accelerator, transcribe_gpu_disabled_for_host(), || {
+                tm.engine.devices()
+            })
+        },
+    )?;
+    gpu_pick::device_name(&tm.engine.devices()?, &key)
+}
+
 #[derive(Serialize, Clone, Debug, Type)]
 pub struct GpuDeviceOption {
     pub id: String,

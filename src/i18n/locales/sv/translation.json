@@ -957,6 +957,10 @@
     "postProcessFailed": "Efterbearbetningen slutfördes inte, så transkriptionen klistrades in som den är.",
     "filePostProcessFailedTitle": "Transkriberat utan efterbearbetning",
     "filePostProcessFailed": "Efterbearbetningen slutfördes inte, så transkriptionen sparades som den är.",
+    "cleanupDownloadFailedTitle": "Nedladdning för rensning misslyckades",
+    "cleanupDownloadFailed": "Rensningsmodellen kunde inte laddas ned, så dikteringen klistras in utan rensning. Det görs ett nytt försök nästa gång.",
+    "cleanupStartFailedTitle": "Rensningen startade inte",
+    "cleanupStartFailed": "Den lokala rensningsmotorn startade inte, så dikteringen klistras in utan rensning. Det görs ett nytt försök nästa gång.",
     "fileTranscriptionFailedTitle": "Transkriptionen av filen misslyckades",
     "transcriptionFailedTitle": "Transkriptionen misslyckades"
   },

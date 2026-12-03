@@ -957,6 +957,10 @@
     "postProcessFailed": "Postproces nie został ukończony, więc transkrypcja została wklejona bez zmian.",
     "filePostProcessFailedTitle": "Przetranskrybowano bez postprocesu",
     "filePostProcessFailed": "Postproces nie został ukończony, więc transkrypcja została zapisana bez zmian.",
+    "cleanupDownloadFailedTitle": "Nie udało się pobrać modelu porządkowania",
+    "cleanupDownloadFailed": "Nie udało się pobrać modelu porządkowania, więc dyktowany tekst jest wklejany bez porządkowania. Następnym razem nastąpi ponowna próba.",
+    "cleanupStartFailedTitle": "Porządkowanie się nie uruchomiło",
+    "cleanupStartFailed": "Lokalny silnik porządkowania się nie uruchomił, więc dyktowany tekst jest wklejany bez porządkowania. Następnym razem nastąpi ponowna próba.",
     "fileTranscriptionFailedTitle": "Transkrypcja pliku nie powiodła się",
     "transcriptionFailedTitle": "Transkrypcja nie powiodła się"
   },

@@ -18,6 +18,15 @@ pub fn preferred_gpu_key(devices: &[DeviceInfo]) -> Option<String> {
         .map(|d| d.key.clone())
 }
 
+/// The label (e.g. "NVIDIA GeForce RTX 5070 Laptop GPU") of the device with
+/// `key`, if it is listed.
+pub fn device_name(devices: &[DeviceInfo], key: &str) -> Option<String> {
+    devices
+        .iter()
+        .find(|d| d.key == key)
+        .map(|d| d.label().to_string())
+}
+
 /// The device key to load on when the setting is `Auto`, or `None` to leave
 /// device selection to upstream. `devices` is only called when it is needed.
 pub fn auto_device_key(
@@ -58,6 +67,16 @@ mod tests {
 
     fn key_of(name: &str) -> String {
         format!(r#"["vulkan","id","0000:{name}"]"#)
+    }
+
+    #[test]
+    fn device_name_is_the_label_of_the_keyed_device() {
+        let devices = laptop().unwrap();
+        assert_eq!(
+            device_name(&devices, &key_of("RTX 5070")),
+            Some("RTX 5070".to_string())
+        );
+        assert_eq!(device_name(&devices, &key_of("gone")), None);
     }
 
     #[test]

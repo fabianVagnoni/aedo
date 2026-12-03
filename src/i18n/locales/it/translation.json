@@ -957,6 +957,10 @@
     "postProcessFailed": "La post-elaborazione non è terminata, quindi la trascrizione è stata incollata così com'è.",
     "filePostProcessFailedTitle": "Trascritto senza post-elaborazione",
     "filePostProcessFailed": "La post-elaborazione non è terminata, quindi la trascrizione è stata salvata così com'è.",
+    "cleanupDownloadFailedTitle": "Download della pulizia non riuscito",
+    "cleanupDownloadFailed": "Non è stato possibile scaricare il modello di pulizia, quindi la dettatura viene incollata senza pulizia. Verrà ritentato la prossima volta.",
+    "cleanupStartFailedTitle": "La pulizia non è partita",
+    "cleanupStartFailed": "Il motore di pulizia locale non è partito, quindi la dettatura viene incollata senza pulizia. Verrà ritentato la prossima volta.",
     "fileTranscriptionFailedTitle": "Trascrizione del file non riuscita",
     "transcriptionFailedTitle": "Trascrizione non riuscita"
   },

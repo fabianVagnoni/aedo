@@ -957,6 +957,10 @@
     "postProcessFailed": "后处理未完成，因此按原样粘贴转录内容。",
     "filePostProcessFailedTitle": "已转录，未经后处理",
     "filePostProcessFailed": "后处理未完成，因此按原样保存转录内容。",
+    "cleanupDownloadFailedTitle": "清理模型下载失败",
+    "cleanupDownloadFailed": "无法下载清理模型，因此听写内容未经清理直接粘贴。下次会重试。",
+    "cleanupStartFailedTitle": "清理未启动",
+    "cleanupStartFailed": "本地清理引擎未启动，因此听写内容未经清理直接粘贴。下次会重试。",
     "fileTranscriptionFailedTitle": "文件转录失败",
     "transcriptionFailedTitle": "转录失败"
   },

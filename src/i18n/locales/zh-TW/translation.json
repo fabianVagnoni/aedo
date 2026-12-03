@@ -957,6 +957,10 @@
     "postProcessFailed": "後處理未完成，因此按原樣貼上轉錄內容。",
     "filePostProcessFailedTitle": "已轉錄，未經後處理",
     "filePostProcessFailed": "後處理未完成，因此按原樣儲存轉錄內容。",
+    "cleanupDownloadFailedTitle": "清理模型下載失敗",
+    "cleanupDownloadFailed": "無法下載清理模型，因此聽寫內容未經清理直接貼上。下次會再試一次。",
+    "cleanupStartFailedTitle": "清理未啟動",
+    "cleanupStartFailed": "本機清理引擎未啟動，因此聽寫內容未經清理直接貼上。下次會再試一次。",
     "fileTranscriptionFailedTitle": "檔案轉錄失敗",
     "transcriptionFailedTitle": "轉錄失敗"
   },
