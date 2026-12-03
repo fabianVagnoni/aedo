@@ -14,6 +14,7 @@ This repository is **Local Voice**, a Windows-first fork of [Handy](https://gith
 
 - `src-tauri/src/assets.rs` - verified download of our own model assets
 - `src-tauri/src/cleanup/` - transcript cleanup
+- `src-tauri/src/helper_process.rs` - starting our helper processes: no console window, killed with the app
 - `src-tauri/src/tts/` - text-to-speech
 - `src-tauri/src/selection/` - reading the current selection
 - `src-tauri/crates/tts-rs/` - the TTS engine crate (planned)
