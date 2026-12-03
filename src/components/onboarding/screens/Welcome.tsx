@@ -1,14 +1,13 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../ui/Button";
 import { Radio } from "../../ui/Radio";
-import { Mascot } from "../../shared/Mascot";
 import {
   LanguageOptions,
   LanguageSearchField,
   useLanguagePicker,
 } from "../../shared/LanguagePicker";
-import HandyTextLogo from "../../icons/HandyTextLogo";
+import { LocalVoiceWordmark } from "../../icons/LocalVoiceMark";
 import { OnboardingShell, ScreenHeader } from "../OnboardingShell";
 import { AppLanguageMenu } from "../AppLanguageMenu";
 import { useOnboardingStore } from "../onboardingStore";
@@ -19,9 +18,6 @@ import { getSupportedLanguage } from "@/i18n";
 import { languageList } from "@/lib/constants/languages";
 import { useSettings } from "@/hooks/useSettings";
 import { welcomeTitleKey } from "../welcomeTitle";
-
-// The mascot waves on the first visit only.
-let waved = false;
 
 interface WelcomeProps {
   progress: { index: number; count: number };
@@ -52,9 +48,7 @@ export const Welcome: React.FC<WelcomeProps> = ({
       });
     },
   });
-  const [wave] = useState(() => !waved);
   useEffect(() => {
-    waved = true;
     const id = setTimeout(
       () => picker.inputRef.current?.focus({ preventScroll: true }),
       50,
@@ -100,10 +94,7 @@ export const Welcome: React.FC<WelcomeProps> = ({
       }
     >
       <div className="flex h-full min-h-0 flex-col items-center px-gutter pt-[6px] pb-[4px] text-center">
-        <div className="mb-[10px] inline-flex items-end gap-[8px] leading-none">
-          <Mascot size={54} animation={wave ? "wave" : null} />
-          <HandyTextLogo width={112} className="mb-[4px] block" />
-        </div>
+        <LocalVoiceWordmark size="lg" className="mb-[14px] leading-none" />
         <ScreenHeader
           title={t(welcomeTitleKey(readAloud))}
           sub={t("onboarding.welcome.subtitle")}
