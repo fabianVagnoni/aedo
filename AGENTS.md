@@ -8,7 +8,7 @@ This repository is **Local Voice**, a Windows-first fork of [Handy](https://gith
 
 **Identity.** Product name `Local Voice`, bundle identifier `com.localvoice.app`. Only user-facing identity changed. Internal names stay as upstream has them (the `handy` cargo package, the `handy_app_lib` crate, `handy-*` paths) so merges stay cheap. Don't rename them.
 
-**Privacy rule.** Nothing leaves the machine except fixed-URL, SHA-256-verified downloads. The updater is force-disabled (`update_checks_forced_disabled()`), there is no Handy CDN mirror (`MIRRORS` in `src-tauri/src/catalog/mod.rs` is empty), and STT models still download from Hugging Face through Handy's catalog. Don't add telemetry, update checks or other network calls.
+**Privacy rule.** Nothing leaves the machine except fixed-URL, SHA-256-verified downloads. The updater is force-disabled (`update_checks_forced_disabled()`), there is no Handy CDN: `MIRRORS` in `src-tauri/src/catalog/mod.rs` is empty, and the legacy Whisper entries seeded in `src-tauri/src/managers/model.rs` point at Hugging Face with their original SHA-256 (a test fails if `blob.handy.computer` returns). STT models download from Hugging Face, through Handy's catalog or those entries. Don't add telemetry, update checks or other network calls.
 
 **Where our code lives.** Fork features go in new files and modules, never grown inside upstream files:
 
@@ -20,7 +20,7 @@ This repository is **Local Voice**, a Windows-first fork of [Handy](https://gith
 
 Edits to upstream files are small hooks that call into these modules. Keep each hook to a few lines.
 
-**Merging upstream.** `git fetch upstream && git merge upstream/main` (procedure and conflict hot spots in [docs/architecture.md](docs/architecture.md#fork-and-upstream)). Never rename or reformat upstream code, and never mix a merge with a feature commit. After a merge, re-check that the updater is still off and `MIRRORS` is still empty.
+**Merging upstream.** `git fetch upstream && git merge upstream/main` (procedure and conflict hot spots in [docs/architecture.md](docs/architecture.md#fork-and-upstream)). Never rename or reformat upstream code, and never mix a merge with a feature commit. After a merge, re-check that the updater is still off, `MIRRORS` is still empty and no model URL points at `blob.handy.computer`.
 
 **Not ours.** Upstream's PR template, issue templates and feature-freeze rules (the "GitHub workflow for AI coding assistants" section below) don't apply to this fork. Commit conventions do.
 

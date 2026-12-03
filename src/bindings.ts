@@ -1310,7 +1310,7 @@ export type ModelLoadStatus = { is_loaded: boolean; current_model: string | null
  */
 export type ModelSource = 
 /**
- * Direct HTTP download from a URL (current blob.handy.computer hosting).
+ * Direct HTTP download from a URL (Hugging Face `resolve` links, SHA-256 verified).
  */
 { Url: { url: string; 
 /**

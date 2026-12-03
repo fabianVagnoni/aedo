@@ -862,11 +862,6 @@ pub fn copy_last_transcript(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn tray_tooltip_names_the_app_local_voice() {
-        assert!(super::tray_tooltip().starts_with("Local Voice v"));
-    }
-
     use super::{
         get_icon_path, language_menu, last_transcript_text, load_tray_icon, AppTheme, MenuInputs,
         TrayDesired, TrayIconState,
@@ -915,6 +910,11 @@ mod tests {
 
     fn entries(list: &[(String, String)]) -> Vec<&str> {
         list.iter().map(|(code, _)| code.as_str()).collect()
+    }
+
+    #[test]
+    fn tray_tooltip_names_the_app_local_voice() {
+        assert!(super::tray_tooltip().starts_with("Local Voice v"));
     }
 
     #[test]
