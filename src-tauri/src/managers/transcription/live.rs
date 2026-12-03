@@ -73,8 +73,10 @@ impl<'a> LiveSession<'a> {
                     model_id,
                     backend,
                 );
-                // Local Voice: preview in the Live overlay (spec §5.3).
+                // Local Voice: preview in the Live overlay (spec §5.3), which
+                // then stays open while the recording is transcribed.
                 if live_overlay {
+                    tm.stream_active.store(true, Ordering::Release);
                     let app = tm.app_handle.clone();
                     decode = decode.with_preview(Box::new(move |committed, tentative| {
                         emit_stream_text(&app, committed, tentative)
