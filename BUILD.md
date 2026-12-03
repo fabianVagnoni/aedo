@@ -35,6 +35,18 @@ This guide covers how to set up the development environment and build Handy from
 
   Open a new terminal afterward so `VULKAN_SDK` is set.
 
+- CMake: `winget install Kitware.CMake`, or use the copy that ships with the
+  Visual Studio Build Tools (the C++ CMake tools component). That copy is not
+  added to `PATH`; add its folder yourself:
+
+  ```powershell
+  $env:PATH = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;" + $env:PATH
+  ```
+
+- First build time: a cold `cargo test` or `bun run tauri dev` compiles the
+  whole dependency tree, including the native Vulkan backend, and took about 11
+  minutes on a 2026 laptop. Later runs rebuild only what changed (under a minute).
+
 > [!NOTE]
 > Windows' 260-character path limit used to break the native Vulkan build in
 > most checkouts. Since `transcribe-cpp` 0.1.3 the build works around it
@@ -240,6 +252,27 @@ Artifacts then land in `C:\h\release\...` instead of the repo's
 `src-tauri\target\`. Open a **new terminal** if you persisted the variable —
 it is only picked up by freshly started processes. Then `bun run tauri dev`
 and `bun run tauri build` work normally.
+
+### Windows `tauri dev` panics at startup in `lib.rs` (`Io(NotFound)` on the tray icon)
+
+With a recent Cargo (seen on 1.100) the app compiles but exits immediately:
+
+```
+thread 'main' panicked at src\lib.rs:261:14:
+called `Result::unwrap()` on an `Err` value: Io(Os { code: 3, kind: NotFound, ... })
+```
+
+Cargo's newer build layout nests build-script output one directory deeper
+(`target\debug\build\handy\<hash>\out`), so `tauri-build` copies `resources\`
+to `target\debug\build\resources` instead of `target\debug\resources`, where
+the app looks for its tray icons and VAD model. Copy them by hand after the
+first build (repeat if you change anything in `src-tauri\resources`):
+
+```powershell
+robocopy src-tauri\target\debug\build\resources src-tauri\target\debug\resources /E
+```
+
+Note: `robocopy` exits with 1 when it copies files; that is success.
 
 ### Windows `tauri build` fails at bundling with `program not found`
 
