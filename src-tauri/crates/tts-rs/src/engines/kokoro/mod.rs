@@ -12,6 +12,7 @@
 //! [`phonemizer::voice_lang`] for the other prefixes.
 
 pub mod engine;
+pub mod gpu;
 pub mod model;
 pub mod onnx_patch;
 pub mod phonemizer;

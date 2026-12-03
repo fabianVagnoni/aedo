@@ -299,7 +299,11 @@ warm-up included.
 | CPU, default threads | 292 / 426 | 939 / 799 | 830 to 1,188 | 748 to 1,060 | 4.4 to 6.8 s |
 
 - The GPU adapter is the NVIDIA one: the bench process's `GPU Engine` counter shows the 3D engine of
-  LUID 0x180ba (RTX 5070) at 90 % while it runs, and nothing on the Radeon.
+  LUID 0x180ba (RTX 5070) at 90 % while it runs, and nothing on the Radeon. The engine checks this
+  before using WebGPU: DXGI's high-performance order here is RTX 5070 (7.7 GiB dedicated), Radeon
+  860M (512 MiB), Microsoft Basic Render Driver; WebGPU is used only when the first hardware adapter is
+  NVIDIA, or AMD or Intel with at least 2 GiB dedicated, and only when the shader compiler DLLs are
+  present. Otherwise Kokoro runs on the CPU fallback.
 - The first Rust run showed 320 ms for 5 words: the rewrite had failed on an INT32 constant and the
   engine had fallen back to the original graph, as designed, but silently. Fixed, with an on-device
   test that the pinned model is rewritten (`the_pinned_model_gets_its_stft_rewritten`). The rewritten

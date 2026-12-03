@@ -8,9 +8,9 @@ use ort::session::builder::{GraphOptimizationLevel, SessionBuilder};
 use ort::session::Session;
 use ort::value::TensorRef;
 
-use super::onnx_patch;
 use super::phonemizer::{phonemize, voice_lang, Espeak};
 use super::voices::VoiceStore;
+use super::{gpu, onnx_patch};
 
 /// Maximum number of phoneme tokens per chunk (before padding).
 pub const MAX_PHONEME_LEN: usize = 510;
@@ -54,8 +54,8 @@ impl From<ort::Error<SessionBuilder>> for KokoroError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Device {
     /// ONNX Runtime's WebGPU execution provider (Direct3D 12 on Windows), on
-    /// the adapter Dawn picks as high-performance: the discrete GPU on a
-    /// laptop with two.
+    /// the adapter Dawn picks as high-performance, used only when that is a
+    /// discrete GPU and the shader compiler DLLs are present ([`gpu`]).
     Gpu,
     /// ONNX Runtime's CPU execution provider.
     Cpu,
@@ -133,10 +133,23 @@ impl KokoroModel {
         };
 
         let gpu = if options.prefer_gpu {
-            match build_session(env, &graph, Device::Gpu, options.cpu_threads) {
-                Ok(session) => Some(session),
-                Err(e) => {
-                    log::warn!("Kokoro on the GPU failed ({e}); using the CPU");
+            match gpu::webgpu_adapter(&files.runtime) {
+                Ok(adapter) => match build_session(env, &graph, Device::Gpu, options.cpu_threads) {
+                    Ok(session) => {
+                        log::info!("Kokoro uses WebGPU on {}", adapter.name);
+                        Some(session)
+                    }
+                    Err(e) => {
+                        log::warn!("Kokoro on the GPU failed ({e}); using the CPU");
+                        None
+                    }
+                },
+                Err(refusal @ gpu::Refusal::MissingDlls(_)) => {
+                    log::error!("Kokoro cannot use the GPU: {refusal}; using the CPU");
+                    None
+                }
+                Err(refusal) => {
+                    log::warn!("Kokoro does not use the GPU: {refusal}; using the CPU");
                     None
                 }
             }
@@ -310,4 +323,42 @@ fn append_with_crossfade(dst: &mut Vec<f32>, src: &[f32], crossfade_samples: usi
     }
 
     dst.extend_from_slice(&src[overlap..]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The app's test assets (docs/benchmarks/tts.md).
+    fn assets() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.bench/tts-assets/tts")
+    }
+
+    /// Without the shader compiler DLLs, WebGPU would abort the process;
+    /// the engine must take the CPU instead.
+    #[test]
+    #[ignore = "needs the TTS assets (docs/benchmarks/tts.md)"]
+    fn without_the_shader_compiler_dlls_the_model_runs_on_the_cpu() {
+        let capi = assets().join("onnxruntime-webgpu-1.27.0/onnxruntime/capi");
+        // Reused between runs: the copied DLL stays loaded until the test
+        // process ends, so it can't be removed here.
+        let bare = std::env::temp_dir().join("tts-rs-no-dxc");
+        std::fs::create_dir_all(&bare).unwrap();
+        for dll in ["onnxruntime.dll", "onnxruntime_providers_shared.dll"] {
+            if !bare.join(dll).is_file() {
+                std::fs::copy(capi.join(dll), bare.join(dll)).unwrap();
+            }
+        }
+        let files = KokoroFiles {
+            runtime: bare.join("onnxruntime.dll"),
+            model: assets().join("kokoro-v1.0.onnx"),
+            voices: assets().join("voices-v1.0.bin"),
+            espeak: PathBuf::new(),
+            espeak_data_root: PathBuf::new(),
+        };
+
+        let model = KokoroModel::load(&files, &LoadOptions::default()).unwrap();
+
+        assert_eq!(model.device(), Device::Cpu);
+    }
 }
