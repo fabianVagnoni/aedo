@@ -25,14 +25,10 @@ const WARM_UP_TIMEOUT: Duration = Duration::from_secs(30);
 /// every GPU, the integrated one included.
 ///
 /// Loopback is reachable by any local process and by web pages (llama-server
-/// allows every CORS origin), so each start gets a random `--api-key` and the
-/// `/slots` endpoint, which would show the last transcript, is off.
-pub fn server_args(
-    model: &Path,
-    port: u16,
-    vulkan_device: Option<u32>,
-    api_key: &str,
-) -> Vec<String> {
+/// allows every CORS origin), so each start gets a random API key (passed in
+/// the environment by [`server_command`], not here) and the `/slots`
+/// endpoint, which would show the last transcript, is off.
+pub fn server_args(model: &Path, port: u16, vulkan_device: Option<u32>) -> Vec<String> {
     let mut args: Vec<String> = [
         "-m",
         &model.to_string_lossy(),
@@ -51,8 +47,6 @@ pub fn server_args(
         "--reasoning",
         "off",
         "--no-slots",
-        "--api-key",
-        api_key,
     ]
     .iter()
     .map(|s| s.to_string())
@@ -64,22 +58,23 @@ pub fn server_args(
     args
 }
 
-/// A fresh key for `--api-key`: 16 random bytes as 32 lowercase hex chars.
+/// A fresh API key for one start: 16 random bytes as 32 lowercase hex chars.
 pub fn new_api_key() -> Result<String, String> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|e| format!("no randomness for the API key: {e}"))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// `args` for the log, with the API key replaced.
-fn redact_key(args: &[String]) -> String {
-    let mut shown = args.to_vec();
-    if let Some(i) = shown.iter().position(|a| a == "--api-key") {
-        if let Some(key) = shown.get_mut(i + 1) {
-            *key = "<redacted>".to_string();
-        }
-    }
-    shown.join(" ")
+/// The server's command: `args`, with the API key in `LLAMA_API_KEY` (b12927
+/// reads it like `--api-key`). Any local process can read another's command
+/// line, but not its environment.
+fn server_command(exe: &Path, args: &[String], api_key: &str) -> Command {
+    let mut command = Command::new(exe);
+    command
+        .args(args)
+        .env("LLAMA_API_KEY", api_key)
+        .current_dir(exe.parent().unwrap_or(Path::new(".")));
+    command
 }
 
 /// `(N, name)` for each `VulkanN` in the output of `llama-server
@@ -254,12 +249,12 @@ pub async fn start(
 
     let port = free_port().map_err(|e| StartFailure::new(format!("no free port: {e}"), None))?;
     let api_key = new_api_key().map_err(|e| StartFailure::new(e, None))?;
-    let args = server_args(model, port, device, &api_key);
+    let args = server_args(model, port, device);
     let mut running = spawn(&exe, &args, port, api_key, log_path)?;
     log::info!(
         "started llama-server (pid {}) on port {port}: {}",
         running.pid(),
-        redact_key(&args)
+        args.join(" ")
     );
 
     let client = http_client(HEALTH_POLL * 5)
@@ -364,13 +359,8 @@ fn spawn(
     let log_err = log
         .try_clone()
         .map_err(|e| StartFailure::new(format!("log handle: {e}"), None))?;
-    let mut command = Command::new(exe);
-    command
-        .args(args)
-        .current_dir(exe.parent().unwrap_or(Path::new(".")))
-        .stdin(Stdio::null())
-        .stdout(log)
-        .stderr(log_err);
+    let mut command = server_command(exe, args, &api_key);
+    command.stdin(Stdio::null()).stdout(log).stderr(log_err);
     hide_window(&mut command);
     let child = command.spawn().map_err(|e| {
         StartFailure::new(
@@ -539,11 +529,10 @@ mod tests {
     const LAPTOP_DEVICES: &str = "Available devices:\r\n  Vulkan0: AMD Radeon (TM) 860M Graphics (16394 MiB, 15574 MiB free)\r\n  Vulkan1: NVIDIA GeForce RTX 5070 Laptop GPU (7891 MiB, 7123 MiB free)\r\n";
 
     #[test]
-    fn server_args_pin_the_benchmarked_flags_the_key_and_the_device() {
+    fn server_args_pin_the_benchmarked_flags_and_the_device() {
         let model = Path::new(r"C:\data\cleanup\model.gguf");
-        let key = "0123456789abcdef0123456789abcdef";
         assert_eq!(
-            server_args(model, 51234, Some(1), key),
+            server_args(model, 51234, Some(1)),
             [
                 "-m",
                 r"C:\data\cleanup\model.gguf",
@@ -562,8 +551,6 @@ mod tests {
                 "--reasoning",
                 "off",
                 "--no-slots",
-                "--api-key",
-                "0123456789abcdef0123456789abcdef",
                 "--device",
                 "Vulkan1",
             ]
@@ -572,9 +559,9 @@ mod tests {
 
     #[test]
     fn server_args_without_a_device_leave_device_out() {
-        let args = server_args(Path::new("m.gguf"), 8080, None, "k");
+        let args = server_args(Path::new("m.gguf"), 8080, None);
         assert!(!args.iter().any(|a| a == "--device"), "{args:?}");
-        assert_eq!(args.len(), 19);
+        assert_eq!(args.len(), 17);
     }
 
     #[test]
@@ -585,12 +572,28 @@ mod tests {
         assert_ne!(a, b);
     }
 
+    /// Another process can read a command line, but not the environment.
     #[test]
-    fn the_logged_command_line_hides_the_key() {
-        let args = server_args(Path::new("m.gguf"), 8080, None, "secret0123");
-        let shown = redact_key(&args);
-        assert!(!shown.contains("secret0123"), "{shown}");
-        assert!(shown.contains("--api-key <redacted>"), "{shown}");
+    fn the_key_goes_through_the_environment_not_the_command_line() {
+        let key = "secret0123456789";
+        let args = server_args(Path::new("m.gguf"), 8080, Some(1));
+        let command = server_command(Path::new("llama-server.exe"), &args, key);
+        assert!(
+            !command
+                .get_args()
+                .any(|a| a.to_string_lossy().contains(key)),
+            "{:?}",
+            command.get_args().collect::<Vec<_>>()
+        );
+        assert!(!command.get_args().any(|a| a == "--api-key"));
+        let env: Vec<_> = command.get_envs().collect();
+        assert!(
+            env.contains(&(
+                std::ffi::OsStr::new("LLAMA_API_KEY"),
+                Some(std::ffi::OsStr::new(key))
+            )),
+            "{env:?}"
+        );
     }
 
     #[test]

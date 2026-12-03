@@ -96,8 +96,10 @@ struct Lease {
 
 impl Drop for Lease {
     fn drop(&mut self) {
-        self.shared.in_flight.fetch_sub(1, Ordering::SeqCst);
+        // Touch first: an idle check that sees no request in flight must
+        // also see this one's end as the last use, not an older one.
         self.shared.touch();
+        self.shared.in_flight.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
