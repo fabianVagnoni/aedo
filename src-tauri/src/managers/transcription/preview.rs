@@ -103,21 +103,6 @@ pub(super) fn coalesce_feeds(rx: &Receiver<StreamCmd>) -> impl Iterator<Item = S
 /// Called with `(committed, tentative)`.
 pub(super) type PreviewSink = Box<dyn FnMut(&str, &str) + Send>;
 
-/// `sink`, shown only while `open` holds: the recording is still going.
-/// A tail decode is never cancelled, so one still running when the
-/// recording is cancelled finishes after it, maybe once the next recording
-/// owns the overlay.
-pub(super) fn while_open(
-    open: impl Fn() -> bool + Send + 'static,
-    mut sink: PreviewSink,
-) -> PreviewSink {
-    Box::new(move |committed, tentative| {
-        if open() {
-            sink(committed, tentative);
-        }
-    })
-}
-
 /// The text a chunked decode shows while recording.
 ///
 /// Below 45 s nothing is cut into chunks, so the tail would be the whole
@@ -137,6 +122,8 @@ pub(super) struct ChunkPreview {
     /// The words of the last decode of the tail from `offset`.
     previous: Vec<Word>,
     sink: PreviewSink,
+    /// Whether the recording is still going; see [`while_open`](Self::while_open).
+    open: Box<dyn Fn() -> bool + Send>,
     clock: PreviewClock,
     /// What tail decodes run with before the first chunk resolves the
     /// decode's own setup.
@@ -151,9 +138,20 @@ impl ChunkPreview {
             offset: 0,
             previous: Vec::new(),
             sink,
+            open: Box::new(|| true),
             clock: PreviewClock::new(PREVIEW_INTERVAL),
             run_options: None,
         }
+    }
+
+    /// Decodes and shows text only while `open` holds: the recording is
+    /// still going. A tail decode started after the release would only delay
+    /// the final text. And one is never cancelled, so one still running when
+    /// the recording is cancelled finishes after it, maybe once the next
+    /// recording owns the overlay.
+    pub(super) fn while_open(mut self, open: impl Fn() -> bool + Send + 'static) -> Self {
+        self.open = Box::new(open);
+        self
     }
 
     /// A chunk was decoded: its text is settled, in place of what the
@@ -208,7 +206,9 @@ impl ChunkPreview {
         decode: impl FnOnce(Vec<f32>, &mut Option<RunOptions>) -> Option<Transcript>,
     ) {
         let tail = &pending[self.offset.min(pending.len())..];
-        if tail.len() < MIN_TAIL_SAMPLES || !self.clock.due(now) {
+        // Once the recording is released, a decode would only delay the
+        // final text.
+        if tail.len() < MIN_TAIL_SAMPLES || !(self.open)() || !self.clock.due(now) {
             return;
         }
         let decoded = decode(tail.to_vec(), &mut self.run_options);
@@ -259,7 +259,9 @@ impl ChunkPreview {
     fn show(&mut self, tentative: &str) {
         let shown = [self.committed.as_slice(), self.settled.as_slice()].concat();
         let (committed, tentative) = assemble(&shown, tentative);
-        (self.sink)(&committed, &tentative);
+        if (self.open)() {
+            (self.sink)(&committed, &tentative);
+        }
     }
 }
 
@@ -662,18 +664,30 @@ mod tests {
         let shown: Shown = Arc::default();
         let open = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let (sink, flag) = (Arc::clone(&shown), Arc::clone(&open));
-        let mut preview = ChunkPreview::new(while_open(
-            move || flag.load(std::sync::atomic::Ordering::Relaxed),
-            Box::new(move |committed, tentative| {
-                sink.lock()
-                    .unwrap()
-                    .push((committed.to_string(), tentative.to_string()));
-            }),
-        ));
+        let mut preview = ChunkPreview::new(Box::new(move |committed, tentative| {
+            sink.lock()
+                .unwrap()
+                .push((committed.to_string(), tentative.to_string()));
+        }))
+        .while_open(move || flag.load(std::sync::atomic::Ordering::Relaxed));
         preview.commit("Before.");
         open.store(false, std::sync::atomic::Ordering::Relaxed);
         preview.commit("After.");
         assert_eq!(*shown.lock().unwrap(), vec![pair("Before.", "")]);
+    }
+
+    /// A release closes the recording before it is queued: a tick after it
+    /// starts no decode, so the release never waits behind one.
+    #[test]
+    fn a_tick_after_release_decodes_nothing() {
+        let open = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let flag = Arc::clone(&open);
+        let (preview, _) = recording();
+        let mut preview =
+            preview.while_open(move || flag.load(std::sync::atomic::Ordering::Relaxed));
+        assert_eq!(step(&mut preview, SECOND, None), Some(SECOND));
+        open.store(false, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(step(&mut preview, 2 * SECOND, None), None);
     }
 
     #[test]
@@ -707,9 +721,9 @@ mod tests {
 
     /// On-device (spec §5.8): WAVs fed at real-time pace in 30 ms frames,
     /// over a channel to a worker loop as the recorder feeds the live worker
-    /// (merged by [`coalesce_feeds`]), through the chunker and
-    /// [`ChunkPreview::step`] on the real engine, on the discrete GPU as Auto
-    /// picks it. Prints every emit, the refresh intervals, and release (the
+    /// (merged by [`coalesce_feeds`], the route closed at release), through
+    /// the chunker and [`ChunkPreview::step`] on the real engine, on the
+    /// discrete GPU as Auto picks it. Prints every emit, the refresh intervals, and release (the
     /// last frame) to final text. The chunk glue mirrors `ChunkedDecode`,
     /// which needs the app; decodes use default run options. Run `n` starts
     /// with `(n - 1) * 50` ms of silence, so the release lands at a different
@@ -787,10 +801,16 @@ mod tests {
         for run in 1..=runs {
             let shown: Arc<Mutex<Vec<(Instant, String, String)>>> = Arc::default();
             let sink = Arc::clone(&shown);
-            let mut preview = ChunkPreview::new(Box::new(move |committed, tentative| {
+            // The stream route: a release closes it before queueing the
+            // finalize, as `finalize_live` does.
+            let route = Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let open = Arc::clone(&route);
+            let preview = ChunkPreview::new(Box::new(move |committed, tentative| {
                 let emit = (Instant::now(), committed.to_string(), tentative.to_string());
                 sink.lock().unwrap().push(emit);
             }));
+            let mut preview =
+                preview.while_open(move || open.load(std::sync::atomic::Ordering::Acquire));
             let mut chunker = Chunker::new(Box::new(|| anyhow::bail!("no VAD in this test")));
             let mark = engine.cancel_mark();
             let decode = |pcm: Vec<f32>| engine.transcribe_since(mark, pcm, RunOptions::default());
@@ -810,6 +830,7 @@ mod tests {
                     tx.send(StreamCmd::Feed(frame.to_vec())).unwrap();
                 }
                 *release.lock().unwrap() = Some(Instant::now());
+                route.store(false, std::sync::atomic::Ordering::Release);
                 let (reply, _) = mpsc::channel();
                 tx.send(StreamCmd::Finalize { reply, samples: 0 }).unwrap();
             });

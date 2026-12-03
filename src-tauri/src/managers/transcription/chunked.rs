@@ -6,7 +6,7 @@ use std::time::Instant;
 use log::info;
 use transcribe_cpp::Transcript;
 
-use super::preview::{ChunkPreview, PreviewSink};
+use super::preview::ChunkPreview;
 use super::{RunSetup, TranscriptionManager};
 use crate::audio_toolkit::chunking::Chunker;
 use crate::engine_supervisor::{CancelMark, EngineError, LoadedInfo};
@@ -81,9 +81,9 @@ impl<'a> ChunkedDecode<'a> {
         }
     }
 
-    /// Shows each chunk's text in `sink` as it is decoded.
-    pub(super) fn with_preview(mut self, sink: PreviewSink) -> Self {
-        self.preview = Some(ChunkPreview::new(sink));
+    /// Shows each chunk's text in `preview` as it is decoded.
+    pub(super) fn with_preview(mut self, preview: ChunkPreview) -> Self {
+        self.preview = Some(preview);
         self
     }
 

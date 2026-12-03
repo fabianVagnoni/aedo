@@ -252,8 +252,8 @@ Task 5's preview for Parakeet v3 (`src-tauri/src/managers/transcription/preview.
 on the RTX 5070 (`Vulkan1`, picked as the app's Auto picks it). Spec targets: preview refresh at most
 about 600 ms, release to text at most 250 ms p50 for 5 to 10 s utterances.
 
-**Result: refresh p50 509 to 544 ms (max 617 to 700 ms) at 8, 25 and 40 s. Release to final text, before
-paste: 116 ms p50 for an 8 s utterance (max 172 ms), 339 ms at 25 s, 545 ms at 40 s. Tail decodes stay
+**Result: refresh p50 500 to 544 ms (max 603 to 700 ms) at 8, 25 and 40 s. Release to final text, before
+paste: 128 ms p50 for an 8 s utterance (max 218 ms), 339 ms at 25 s, 545 ms at 40 s. Tail decodes stay
 at 87 to 126 ms p50 (max 288 ms) whatever the length, because the preview tail is capped. At release the
 remaining cost is the decode of the whole recording, which the final text needs.**
 
@@ -265,7 +265,9 @@ own cut, used for display only (LocalAgreement-2). Once the tail after the cut p
 a pause of at least 200 ms between two words that two decodes in a row agree on. The text before the cut
 is shown as settled (solid). Later decodes start at the cut, and their text is shown as tentative
 (dimmed). With no pause by 12 s, the tail keeps only its last 8 s. The next decode starts 400 ms after
-the last one finished, and audio frames queued behind a decode are fed as one. The final text is always
+the last one finished, and audio frames queued behind a decode are fed as one. No decode starts once the
+recording is released: the release closes the stream route before it queues the finalize, and the tick
+checks the route. The final text is always
 the decode of the whole recording at release (upstream's `ChunkedDecode::finish`).
 
 ### Method
@@ -300,13 +302,13 @@ Times in ms, 10 runs per input. "Release wait" is how long the release waited fo
 
 | Input | Audio (s) | Refresh p50 / p90 / max | Tail decode p50 / max | Longest tail (s) | Release wait p50 / max | Final decode p50 / max | Release to final text p50 / max |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| en_med | 7.51 | 509 / 558 / 617 | 87 / 211 | 7.7 | 0 / 24 | 116 / 152 | **116** / 172 |
+| en_med | 7.51 | 500 / 565 / 603 | 83 / 192 | 7.6 | 0 / 0 | 128 / 218 | **128** / 218 |
 | en_long | 24.63 | 541 / 606 / 686 | 121 / 277 | 12.6 | 11 / 176 | 238 / 438 | **339** / 533 |
 | 40 s | 40.26 | 544 / 607 / 700 | 126 / 288 | 12.6 | 0 / 64 | 545 / 652 | **545** / 652 |
 
 Release to final text per run:
 
-- `en_med`: 152 97 96 94 172 101 116 149 153 111
+- `en_med`: 101 97 94 128 146 103 148 218 106 153
 - `en_long`: 249 229 298 533 339 225 438 235 417 359
 - 40 s: 631 551 540 601 545 390 455 391 389 652
 
@@ -317,8 +319,11 @@ Release to final text per run:
   idle machine. The cap holds the tail between 8 and 12.6 s, and every decode still starts from all the
   audio received so far.
 - **Release wait.** A release that lands during a tail decode waits for it. That decode is now at most
-  one capped tail, 24 to 176 ms here.
-- **Release to text.** Within the 250 ms target for an 8 s utterance (116 ms p50). For longer
+  one capped tail, up to 176 ms here (`en_long`). A release that lands between ticks no longer starts
+  one. The `en_med` row was re-measured after that change: no run waited, against one run waiting 24 ms
+  in the pass before it (release to text then p50 116 ms, max 172 ms). The rest of that row's spread is
+  the final decode itself (94 to 218 ms).
+- **Release to text.** Within the 250 ms target for an 8 s utterance (128 ms p50). For longer
   dictations it is the final decode of the whole recording: about 240 ms at 25 s and 545 ms at 40 s
   (roughly 13 ms per second of audio). The preview does not shorten that decode, because the final text
   never uses it.

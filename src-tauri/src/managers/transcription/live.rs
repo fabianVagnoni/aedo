@@ -9,7 +9,7 @@ use transcribe_cpp::StreamOptions;
 
 use super::chunked::{ChunkSetup, ChunkedDecode, PendingSetup};
 use super::policy::LiveDecode;
-use super::preview::while_open;
+use super::preview::ChunkPreview;
 use super::{
     emit_stream_text, join_chunks, lock_perf, PreviewScript, RunOutcome, RunSetup,
     StreamFinalizeReply, StreamPerf, TranscriptionManager,
@@ -79,14 +79,13 @@ impl<'a> LiveSession<'a> {
                 if live_overlay {
                     tm.stream_active.store(true, Ordering::Release);
                     let (app, router) = (tm.app_handle.clone(), tm.stream_router());
-                    decode = decode.with_preview(while_open(
-                        // Closed by a release or a cancel; no other
-                        // recording opens it while this worker runs.
-                        move || router.is_open(),
-                        Box::new(move |committed, tentative| {
-                            emit_stream_text(&app, committed, tentative)
-                        }),
-                    ));
+                    let preview = ChunkPreview::new(Box::new(move |committed, tentative| {
+                        emit_stream_text(&app, committed, tentative)
+                    }));
+                    // A release or a cancel closes the route before it is
+                    // queued; no other recording opens it while this worker
+                    // runs.
+                    decode = decode.with_preview(preview.while_open(move || router.is_open()));
                 }
                 LiveDecoder::Chunked(Box::new(decode))
             }
