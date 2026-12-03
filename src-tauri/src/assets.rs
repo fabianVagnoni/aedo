@@ -5,7 +5,7 @@
 //! transport Handy's model downloader already has, which checks size and
 //! SHA-256 before it reports success. Only then is the file renamed to `dest`
 //! (or, for a zip, extracted into a temp directory that is renamed to `dest`)
-//! and a `<dest>.verified` marker written. [`state`] reads that marker, so it
+//! and a `<dest>.verified` marker written. An old `dest` stays until then. [`state`] reads that marker, so it
 //! is cheap and never hashes a multi-GB file.
 //!
 //! This module only returns errors. The caller that knows what the asset is
@@ -71,11 +71,25 @@ fn sibling(dest: &Path, ext: &str) -> PathBuf {
 }
 
 fn remove_any(path: &Path) {
-    if path.is_dir() {
-        let _ = fs::remove_dir_all(path);
+    let _ = remove_path(path);
+}
+
+/// Removes a file or directory tree. Already gone is fine.
+fn remove_path(path: &Path) -> std::io::Result<()> {
+    let removed = if path.is_dir() {
+        fs::remove_dir_all(path)
     } else {
-        let _ = fs::remove_file(path);
+        fs::remove_file(path)
+    };
+    match removed {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
     }
+}
+
+pub(crate) fn invalidate_in(base: &Path, asset: &Asset) -> Result<(), String> {
+    let marker = sibling(&base.join(asset.dest), "verified");
+    remove_path(&marker).map_err(|e| format!("remove {}: {e}", marker.display()))
 }
 
 /// Makes sure `asset` is on disk and verified, downloading it if not, and
@@ -87,6 +101,14 @@ pub async fn ensure(
     on_progress: impl Fn(u64, u64) + Send,
 ) -> Result<PathBuf, String> {
     ensure_in(&data_dir(app)?, asset, on_progress).await
+}
+
+/// Drops the asset's marker, so the next [`ensure`] downloads and verifies
+/// it again. For a caller that found the bytes unusable: a sidecar that
+/// won't spawn, a model that won't load. The old bytes stay until their
+/// replacement verifies.
+pub fn invalidate(app: &AppHandle, asset: &Asset) -> Result<(), String> {
+    invalidate_in(&data_dir(app)?, asset)
 }
 
 /// The asset's state without touching the network or hashing anything.
@@ -170,9 +192,10 @@ async fn fetch(
 ) -> Result<PathBuf, String> {
     let part = sibling(dest, "part");
     // Whatever is at `dest` is unverified or stale (a changed pin, a crash
-    // between rename and marker): drop it before anything can read it.
-    remove_any(dest);
-    remove_any(&sibling(dest, "verified"));
+    // between rename and marker, an `invalidate`). It stays until its
+    // replacement verifies, so a failed download costs nothing that worked.
+    let marker = sibling(dest, "verified");
+    remove_path(&marker).map_err(|e| format!("remove {}: {e}", marker.display()))?;
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
     }
@@ -210,9 +233,17 @@ async fn fetch(
     Ok(dest.to_path_buf())
 }
 
-/// Moves verified bytes into place. `dest` appears only complete, by rename,
-/// and the marker goes in last.
+/// Moves verified bytes into place. The old `dest` is removed only now, just
+/// before the rename; `dest` appears only complete, and the marker goes in last.
 fn finalize(part: &Path, dest: &Path, unzip: bool, sha256: &str) -> Result<(), String> {
+    let remove_old = || {
+        remove_path(dest).map_err(|e| {
+            format!(
+                "could not remove the old {} to replace it (is it in use?): {e}",
+                dest.display()
+            )
+        })
+    };
     if unzip {
         let tmp = sibling(dest, "extracting");
         remove_any(&tmp);
@@ -223,8 +254,14 @@ fn finalize(part: &Path, dest: &Path, unzip: bool, sha256: &str) -> Result<(), S
             remove_any(&tmp);
             return Err(e);
         }
+        if let Err(e) = remove_old() {
+            remove_any(&tmp);
+            return Err(e);
+        }
         fs::rename(&tmp, dest).map_err(|e| format!("move into {}: {e}", dest.display()))?;
     } else {
+        // On failure the verified `.part` stays; the next attempt reuses it.
+        remove_old()?;
         fs::rename(part, dest).map_err(|e| format!("move into {}: {e}", dest.display()))?;
     }
     fs::write(sibling(dest, "verified"), sha256)
@@ -542,6 +579,88 @@ mod tests {
             body
         );
         assert_eq!(srv.requests.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn failed_replacement_keeps_the_old_file() {
+        let base = TempDir::new().unwrap();
+        let body = payload(30_000);
+        let srv = serve(body.clone(), None).await;
+        // A stale copy (say, an older pin) sits at dest without a valid marker.
+        std::fs::write(base.path().join("old.gguf"), b"old bytes").unwrap();
+        let a = asset("old.gguf", &srv, &body, Some("0".repeat(64)), false);
+
+        ensure_in(base.path(), &a, |_, _| {}).await.unwrap_err();
+
+        assert_eq!(
+            std::fs::read(base.path().join("old.gguf")).unwrap(),
+            b"old bytes"
+        );
+    }
+
+    #[tokio::test]
+    async fn verified_zip_replaces_a_stale_directory() {
+        let base = TempDir::new().unwrap();
+        let stale = base.path().join("server");
+        std::fs::create_dir(&stale).unwrap();
+        std::fs::write(stale.join("old.dll"), b"old").unwrap();
+        let zip = zip_of(&[("llama-server.exe", b"new exe")]);
+        let srv = serve(zip.clone(), None).await;
+        let a = asset("server", &srv, &zip, None, true);
+
+        let path = ensure_in(base.path(), &a, |_, _| {}).await.unwrap();
+
+        assert_eq!(
+            std::fs::read(path.join("llama-server.exe")).unwrap(),
+            b"new exe"
+        );
+        assert!(!path.join("old.dll").exists());
+    }
+
+    /// A file inside the old directory is open without delete sharing, as a
+    /// running `llama-server.exe` would be, so the old directory can't go.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn an_old_directory_that_cannot_be_removed_is_a_clear_error() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let base = TempDir::new().unwrap();
+        let stale = base.path().join("busy");
+        std::fs::create_dir(&stale).unwrap();
+        std::fs::write(stale.join("in-use.dll"), b"old").unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(stale.join("in-use.dll"))
+            .unwrap();
+        let zip = zip_of(&[("llama-server.exe", b"new exe")]);
+        let srv = serve(zip.clone(), None).await;
+        let a = asset("busy", &srv, &zip, None, true);
+
+        let err = ensure_in(base.path(), &a, |_, _| {}).await.unwrap_err();
+
+        assert!(err.contains("remove the old"), "{err}");
+        assert!(!base.path().join("busy.extracting").exists());
+        drop(held);
+    }
+
+    #[tokio::test]
+    async fn invalidate_makes_the_next_ensure_fetch_again() {
+        let base = TempDir::new().unwrap();
+        let body = payload(20_000);
+        let srv = serve(body.clone(), None).await;
+        let a = asset("bad-later.gguf", &srv, &body, None, false);
+        let path = ensure_in(base.path(), &a, |_, _| {}).await.unwrap();
+
+        invalidate_in(base.path(), &a).unwrap();
+
+        assert_eq!(state_in(base.path(), &a), AssetState::Missing);
+        assert!(path.exists(), "invalidate drops only the marker");
+        ensure_in(base.path(), &a, |_, _| {}).await.unwrap();
+        assert_eq!(srv.requests.lock().unwrap().len(), 2);
+        assert_eq!(state_in(base.path(), &a), AssetState::Ready(path));
+        // Nothing to drop is fine.
+        invalidate_in(base.path(), &a).unwrap();
+        invalidate_in(base.path(), &a).unwrap();
     }
 
     #[tokio::test]
