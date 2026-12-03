@@ -1,11 +1,16 @@
 //! Reading the text the user has selected in another app, for read aloud.
 //!
 //! [`capture_selection`] asks UI Automation for the focused element's
-//! selection (`uia`). The design and the per-app results are in
-//! `docs/architecture.md` ("Selection").
+//! selection (`uia`); outside terminals, when that gives nothing, it copies
+//! the selection with Ctrl+C and puts the user's clipboard back (`probe`).
+//! The design and the per-app results are in `docs/architecture.md`
+//! ("Selection").
 //!
-//! It blocks for up to about 100 ms, so call it off the main thread.
+//! It blocks for up to about 300 ms, so call it off the main thread.
 
+#![cfg_attr(not(windows), allow(dead_code))]
+
+mod probe;
 #[cfg(windows)]
 mod uia;
 
@@ -22,7 +27,7 @@ pub enum Selection {
     /// Nothing is selected.
     Empty,
     /// The selection can't be read here (a terminal UI Automation can't see
-    /// into, or no foreground window).
+    /// into, no foreground window, or the clipboard or keyboard failed).
     Unsupported,
 }
 
@@ -30,6 +35,7 @@ pub enum Selection {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
     Uia,
+    Probe,
     None,
 }
 
@@ -37,6 +43,7 @@ impl Method {
     pub fn as_str(self) -> &'static str {
         match self {
             Method::Uia => "uia",
+            Method::Probe => "probe",
             Method::None => "none",
         }
     }
@@ -108,8 +115,8 @@ pub fn is_terminal_window(class_name: &str, exe_name: &str) -> bool {
 
 /// Reads the current selection in the foreground app. Logs the method used
 /// and the time it took, never the text.
-pub fn capture_selection(_app: &AppHandle) -> Selection {
-    let capture = capture();
+pub fn capture_selection(app: &AppHandle) -> Selection {
+    let capture = capture(app);
     log_capture(&capture);
     capture.selection
 }
@@ -128,13 +135,33 @@ fn log_capture(capture: &Capture) {
     );
 }
 
+/// How long Ctrl stays down for the probe's Ctrl+C. Apps read it from the
+/// key's message, so a short hold is enough, and it delays the read.
 #[cfg(windows)]
-fn capture() -> Capture {
-    capture_with(&windows_desktop::WindowsDesktop)
+const COPY_HOLD_MS: u64 = 20;
+
+#[cfg(windows)]
+fn capture(app: &AppHandle) -> Capture {
+    use tauri::Manager;
+
+    let send_copy = || {
+        let input = app
+            .try_state::<crate::input::EnigoState>()
+            .ok_or("input is not initialized")?;
+        let mut enigo = input.0.lock().map_err(|_| "input state is poisoned")?;
+        crate::input::send_copy_ctrl_c(&mut enigo, COPY_HOLD_MS)
+    };
+    capture_with(
+        &windows_desktop::WindowsDesktop,
+        &mut probe::WinClipboard {
+            settle_paste: crate::paste_tx::windows::flush_pending,
+        },
+        send_copy,
+    )
 }
 
 #[cfg(not(windows))]
-fn capture() -> Capture {
+fn capture(_app: &AppHandle) -> Capture {
     Capture {
         selection: Selection::Unsupported,
         method: Method::None,
@@ -143,10 +170,15 @@ fn capture() -> Capture {
     }
 }
 
-/// The capture rules: UI Automation's text if it has some; otherwise nothing
-/// is selected, or the selection is unsupported in a terminal or without a
-/// foreground window.
-pub(crate) fn capture_with(desktop: &impl Desktop) -> Capture {
+/// The capture rules: UI Automation's text if it has some; otherwise the
+/// probe, except in a terminal or without a foreground window, where the
+/// selection is unsupported. `send_copy` sends Ctrl+C and is never called in
+/// a terminal.
+pub(crate) fn capture_with<C: probe::Clipboard>(
+    desktop: &impl Desktop,
+    clipboard: &mut C,
+    send_copy: impl FnOnce() -> Result<(), String>,
+) -> Capture {
     let started = Instant::now();
     let foreground = desktop.foreground();
     let exe_name = foreground
@@ -162,7 +194,10 @@ pub(crate) fn capture_with(desktop: &impl Desktop) -> Capture {
                 Some(window) if is_terminal_window(&window.class_name, &window.exe_name) => {
                     (Selection::Unsupported, Method::None)
                 }
-                Some(_) => (Selection::Empty, Method::None),
+                Some(_) => (
+                    probe::probe(clipboard, send_copy, probe::WAIT),
+                    Method::Probe,
+                ),
             }
         }
     };
@@ -243,6 +278,7 @@ mod windows_desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use probe::tests::{user_content, FakeClipboard};
     use std::cell::Cell;
 
     #[test]
@@ -313,41 +349,198 @@ mod tests {
         UiaResult::Nothing("nothing selected".to_string())
     }
 
+    /// Runs `capture_with` on a fake clipboard holding the user's content;
+    /// `copies` is what the app would copy on Ctrl+C. Returns the capture
+    /// and how many times Ctrl+C was sent.
+    fn capture_fake(desktop: &FakeDesktop, copies: Option<&str>) -> (Capture, FakeClipboard, u32) {
+        let mut clipboard = FakeClipboard::with_user_content();
+        let app = clipboard.0.clone();
+        let mut copy_calls = 0;
+        let capture = capture_with(desktop, &mut clipboard, || {
+            copy_calls += 1;
+            if let Some(text) = copies {
+                app.borrow_mut().copy(text);
+            }
+            Ok(())
+        });
+        (capture, clipboard, copy_calls)
+    }
+
     #[test]
-    fn ui_automation_text_is_the_selection() {
+    fn ui_automation_text_is_the_selection_without_a_probe() {
         for (class, exe) in [
             ("Notepad", "notepad.exe"),
             ("CASCADIA_HOSTING_WINDOW_CLASS", "WindowsTerminal.exe"),
         ] {
             let desktop = FakeDesktop::new(class, exe, UiaResult::Text("Hello there.".into()));
-            let capture = capture_with(&desktop);
+            let (capture, clipboard, copies) = capture_fake(&desktop, Some("other"));
             assert_eq!(capture.selection, Selection::Text("Hello there.".into()));
             assert_eq!(capture.method, Method::Uia);
             assert_eq!(capture.exe_name, exe);
+            assert_eq!(copies, 0);
+            assert_eq!(clipboard.0.borrow().snapshots, 0);
+        }
+    }
+
+    /// Review focus: Ctrl+C would interrupt the program running in a
+    /// terminal, so a terminal never gets one, and its clipboard is untouched.
+    #[test]
+    fn a_terminal_never_gets_ctrl_c_and_is_unsupported_without_ui_automation_text() {
+        for (class, exe) in [
+            ("ConsoleWindowClass", "cmd.exe"),
+            ("CASCADIA_HOSTING_WINDOW_CLASS", "WindowsTerminal.exe"),
+            ("PseudoConsoleWindow", ""),
+            ("mintty", "mintty.exe"),
+            ("org.wezfurlong.wezterm", "wezterm-gui.exe"),
+            ("Window Class", "alacritty.exe"),
+            ("ConsoleWindowClass", "pwsh.exe"),
+        ] {
+            let desktop = FakeDesktop::new(class, exe, nothing());
+            let (capture, clipboard, copies) = capture_fake(&desktop, Some("interrupted"));
+            assert_eq!(capture.selection, Selection::Unsupported, "{exe}");
+            assert_eq!(capture.method, Method::None, "{exe}");
+            assert_eq!(copies, 0, "{exe}");
+            let state = clipboard.0.borrow();
+            assert_eq!(state.snapshots, 0, "{exe}");
+            assert!(state.sentinels.is_empty(), "{exe}");
+            assert_eq!(state.contents, user_content(), "{exe}");
+            assert_eq!(desktop.uia_calls.get(), 1, "{exe}");
         }
     }
 
     #[test]
-    fn a_terminal_without_ui_automation_text_is_unsupported() {
-        let desktop = FakeDesktop::new("ConsoleWindowClass", "cmd.exe", nothing());
-        let capture = capture_with(&desktop);
-        assert_eq!(capture.selection, Selection::Unsupported);
-        assert_eq!(capture.method, Method::None);
-        assert_eq!(desktop.uia_calls.get(), 1);
-    }
-
-    #[test]
-    fn no_foreground_window_is_unsupported() {
+    fn no_foreground_window_is_unsupported_without_a_probe() {
         let mut desktop = FakeDesktop::new("", "", nothing());
         desktop.foreground = None;
-        assert_eq!(capture_with(&desktop).selection, Selection::Unsupported);
+        let (capture, _, copies) = capture_fake(&desktop, Some("words"));
+        assert_eq!(capture.selection, Selection::Unsupported);
+        assert_eq!(copies, 0);
     }
 
     #[test]
-    fn an_app_without_ui_automation_text_has_nothing_selected() {
+    fn an_app_without_ui_automation_text_is_probed() {
+        // VS Code is probed too, after an empty UIA result: Ctrl+C there
+        // copies, or does nothing unless its terminal panel has focus (an
+        // accepted risk, see docs/architecture.md).
+        for (class, exe) in [
+            ("Notepad", "notepad.exe"),
+            ("Chrome_WidgetWin_1", "Code.exe"),
+            ("Chrome_WidgetWin_1", ""),
+        ] {
+            let desktop = FakeDesktop::new(class, exe, nothing());
+            let (capture, clipboard, copies) = capture_fake(&desktop, Some("Probed words."));
+            assert_eq!(
+                capture.selection,
+                Selection::Text("Probed words.".into()),
+                "{exe}"
+            );
+            assert_eq!(capture.method, Method::Probe, "{exe}");
+            assert_eq!(copies, 1, "{exe}");
+            assert_eq!(clipboard.0.borrow().contents, user_content(), "{exe}");
+        }
+    }
+
+    #[test]
+    fn an_app_with_nothing_selected_is_empty_after_the_probe() {
         let desktop = FakeDesktop::new("Notepad", "notepad.exe", nothing());
-        let capture = capture_with(&desktop);
+        let (capture, clipboard, copies) = capture_fake(&desktop, None);
         assert_eq!(capture.selection, Selection::Empty);
-        assert_eq!(capture.method, Method::None);
+        assert_eq!(capture.method, Method::Probe);
+        assert_eq!(copies, 1);
+        assert_eq!(clipboard.0.borrow().contents, user_content());
+    }
+
+    /// The controller's on-device entry point: focus an app with text
+    /// selected (or not), then run
+    /// `cargo test --lib selection::tests::capture_on_device -- --ignored --nocapture`.
+    /// It waits `LOCAL_VOICE_SELECTION_DELAY_MS` (default 3000) so focus can
+    /// move, captures as read aloud does and prints the method, the time,
+    /// the selection, and whether the clipboard's formats and text are the
+    /// same before and after. With `LOCAL_VOICE_SELECTION_UIA_ONLY=1` it only
+    /// asks UI Automation: no Ctrl+C, no clipboard.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "on-device: reads the foreground app's selection and may send it Ctrl+C"]
+    fn capture_on_device() {
+        let delay = std::env::var("LOCAL_VOICE_SELECTION_DELAY_MS")
+            .ok()
+            .and_then(|ms| ms.parse().ok())
+            .unwrap_or(3000);
+        println!("capturing the foreground selection in {delay} ms");
+        std::thread::sleep(Duration::from_millis(delay));
+        println!("foreground: {:?}", windows_desktop::foreground_window());
+
+        if std::env::var_os("LOCAL_VOICE_SELECTION_UIA_ONLY").is_some() {
+            let started = Instant::now();
+            let result = uia::focused_selection(uia::TIMEOUT);
+            println!(
+                "method: uia only, elapsed: {:.1} ms, result: {result:?}",
+                started.elapsed().as_secs_f64() * 1000.0
+            );
+            return;
+        }
+
+        let before = clipboard_state();
+        let mut enigo = enigo::Enigo::new(&enigo::Settings::default()).expect("enigo");
+        let capture = capture_with(
+            &windows_desktop::WindowsDesktop,
+            &mut probe::WinClipboard {
+                settle_paste: || {},
+            },
+            || crate::input::send_copy_ctrl_c(&mut enigo, COPY_HOLD_MS),
+        );
+        let after = clipboard_state();
+        println!(
+            "method: {}, elapsed: {:.1} ms, selection: {:?}",
+            capture.method.as_str(),
+            capture.elapsed.as_secs_f64() * 1000.0,
+            capture.selection
+        );
+        println!(
+            "clipboard formats {:?} -> {:?}; text unchanged: {}",
+            before.0,
+            after.0,
+            before.1 == after.1
+        );
+        println!("clipboard unchanged: {}", before == after);
+    }
+
+    /// The clipboard's formats (sorted) and its text.
+    #[cfg(windows)]
+    fn clipboard_state() -> (Vec<u32>, Option<String>) {
+        use probe::Clipboard;
+        use windows::Win32::System::DataExchange::{
+            CloseClipboard, EnumClipboardFormats, OpenClipboard,
+        };
+        let mut formats = Vec::new();
+        for _ in 0..100 {
+            // SAFETY: opens, enumerates and closes the clipboard.
+            if unsafe { OpenClipboard(None) }.is_ok() {
+                let mut format = 0;
+                loop {
+                    format = unsafe { EnumClipboardFormats(format) };
+                    if format == 0 {
+                        break;
+                    }
+                    formats.push(format);
+                }
+                let _ = unsafe { CloseClipboard() };
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        formats.sort_unstable();
+        let mut text = Err(String::new());
+        for _ in 0..100 {
+            text = probe::WinClipboard {
+                settle_paste: || {},
+            }
+            .read_text();
+            if text.is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        (formats, text.ok().flatten())
     }
 }

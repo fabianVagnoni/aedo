@@ -63,12 +63,19 @@ struct SavedFormat {
     data: Vec<u8>,
 }
 
-pub(super) struct WinTxShared {
-    state: Mutex<TxState>,
-    text: String,
+/// The clipboard's contents as `snapshot_clipboard` saved them, for
+/// `restore_snapshot`. Also used by the read-aloud selection probe.
+#[derive(Default)]
+pub(crate) struct ClipboardSnapshot {
     snapshot: Mutex<Vec<SavedFormat>>,
     /// Copied HBITMAP (as raw usize), restored via SetClipboardData.
     saved_bitmap: Mutex<Option<usize>>,
+}
+
+pub(super) struct WinTxShared {
+    state: Mutex<TxState>,
+    text: String,
+    clip: ClipboardSnapshot,
     sequence: Mutex<u32>,
     app_handle: tauri::AppHandle,
     auto_submit: bool,
@@ -213,7 +220,7 @@ fn ensure_window_class(hinstance: HINSTANCE) {
 /// the snapshot below captures the user's original clipboard content. The
 /// previous worker observes `cancelled` on its next timer tick and tears down
 /// without restoring.
-fn flush_pending() {
+pub(crate) fn flush_pending() {
     let previous = match PENDING.lock() {
         Ok(mut slot) => slot.take(),
         Err(_) => None,
@@ -245,7 +252,7 @@ fn flush_pending() {
 /// managers record it and it survives this transaction's window going away.
 unsafe fn settle_clipboard(shared: &WinTxShared) {
     if !shared.preserve_transcript {
-        restore_snapshot(shared);
+        restore_snapshot(&shared.clip);
         return;
     }
     if OpenClipboard(None).is_err() {
@@ -259,10 +266,11 @@ unsafe fn settle_clipboard(shared: &WinTxShared) {
 }
 
 /// Restores the snapshotted clipboard contents. Safe to call from any thread.
-unsafe fn restore_snapshot(shared: &WinTxShared) {
+/// Returns false if the clipboard could not be opened.
+pub(crate) unsafe fn restore_snapshot(shared: &ClipboardSnapshot) -> bool {
     if OpenClipboard(None).is_err() {
         warn!("[reliable-paste] could not open clipboard to restore");
-        return;
+        return false;
     }
     let _ = EmptyClipboard();
     if let Ok(formats) = shared.snapshot.lock() {
@@ -293,9 +301,13 @@ unsafe fn restore_snapshot(shared: &WinTxShared) {
     }
     let _ = CloseClipboard();
     info!("[reliable-paste] restored previous clipboard");
+    true
 }
 
-unsafe fn snapshot_clipboard(hwnd: HWND, shared: &WinTxShared) -> Result<(), String> {
+pub(crate) unsafe fn snapshot_clipboard(
+    hwnd: HWND,
+    shared: &ClipboardSnapshot,
+) -> Result<(), String> {
     OpenClipboard(Some(hwnd)).map_err(|e| format!("OpenClipboard failed: {e}"))?;
     let mut formats = Vec::new();
     let mut format = 0u32;
@@ -369,7 +381,27 @@ unsafe fn publish(hwnd: HWND) -> Result<u32, String> {
 /// the legacy fallback snapshotting nothing.
 unsafe fn publish_formats() -> Result<(), String> {
     EmptyClipboard().map_err(|e| format!("EmptyClipboard failed: {e}"))?;
+    publish_history_exclusion();
 
+    // NULL handle = delayed rendering: we are only asked for the data (via
+    // WM_RENDERFORMAT) when a consumer actually reads it. SetClipboardData
+    // returns the handle it was given, so for delayed rendering success is
+    // also NULL and the windows crate reports it as an Err carrying
+    // GetLastError(). Only a nonzero thread error is a real failure, and the
+    // thread error must be cleared first so a stale value from an earlier
+    // call can't masquerade as one.
+    SetLastError(ERROR_SUCCESS);
+    if let Err(e) = SetClipboardData(CF_UNICODETEXT.0 as u32, None) {
+        if e.code().is_err() {
+            return Err(format!("SetClipboardData failed: {e}"));
+        }
+    }
+    Ok(())
+}
+
+/// Adds the clipboard history / cloud / monitoring opt-out markers to the
+/// clipboard, which must be open and already emptied by the caller.
+pub(crate) unsafe fn publish_history_exclusion() {
     for (name, value) in [
         ("ExcludeClipboardContentFromMonitorProcessing", 1u32),
         ("CanIncludeInClipboardHistory", 0u32),
@@ -393,21 +425,6 @@ unsafe fn publish_formats() -> Result<(), String> {
             }
         }
     }
-
-    // NULL handle = delayed rendering: we are only asked for the data (via
-    // WM_RENDERFORMAT) when a consumer actually reads it. SetClipboardData
-    // returns the handle it was given, so for delayed rendering success is
-    // also NULL and the windows crate reports it as an Err carrying
-    // GetLastError(). Only a nonzero thread error is a real failure, and the
-    // thread error must be cleared first so a stale value from an earlier
-    // call can't masquerade as one.
-    SetLastError(ERROR_SUCCESS);
-    if let Err(e) = SetClipboardData(CF_UNICODETEXT.0 as u32, None) {
-        if e.code().is_err() {
-            return Err(format!("SetClipboardData failed: {e}"));
-        }
-    }
-    Ok(())
 }
 
 fn on_timer(_hwnd: HWND, shared: &WinTxShared) {
@@ -532,14 +549,14 @@ fn pump_thread(shared: Arc<WinTxShared>, ready: Sender<Result<(), String>>) {
             Arc::into_raw(shared.clone()) as *const _ as isize,
         );
 
-        let published = match snapshot_clipboard(hwnd, &shared) {
+        let published = match snapshot_clipboard(hwnd, &shared.clip) {
             Ok(()) => match publish(hwnd) {
                 Ok(sequence) => Ok(sequence),
                 Err(e) => {
                     // publish may have emptied the clipboard before failing;
                     // put the snapshot back so the legacy fallback's own
                     // snapshot captures the user's clipboard, not an empty one.
-                    restore_snapshot(&shared);
+                    restore_snapshot(&shared.clip);
                     Err(e)
                 }
             },
@@ -583,8 +600,7 @@ pub(super) fn run(
     let shared = Arc::new(WinTxShared {
         state: Mutex::new(TxState::new()),
         text: text.to_string(),
-        snapshot: Mutex::new(Vec::new()),
-        saved_bitmap: Mutex::new(None),
+        clip: ClipboardSnapshot::default(),
         sequence: Mutex::new(0),
         app_handle: app_handle.clone(),
         auto_submit,

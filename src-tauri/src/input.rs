@@ -202,6 +202,48 @@ pub fn send_paste_ctrl_v(enigo: &mut Enigo, hold_ms: u64) -> Result<(), String> 
     Ok(())
 }
 
+/// Sends Ctrl+C to copy the selection, for the read-aloud selection probe
+/// (Windows only). Shift, Alt and Win keys still held from the shortcut are
+/// released after Ctrl goes down, so the target sees a plain Ctrl+C and the
+/// Alt or Win release can't open a menu or Start. Ctrl is always released.
+#[cfg(target_os = "windows")]
+pub fn send_copy_ctrl_c(enigo: &mut Enigo, hold_ms: u64) -> Result<(), String> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_RMENU, VK_RSHIFT, VK_RWIN,
+    };
+
+    enigo
+        .key(Key::Control, enigo::Direction::Press)
+        .map_err(|e| format!("Failed to press modifier key: {}", e))?;
+    let mut chord = || -> Result<(), String> {
+        for (vk, key) in [
+            (VK_LSHIFT, Key::LShift),
+            (VK_RSHIFT, Key::RShift),
+            (VK_LMENU, Key::LMenu),
+            (VK_RMENU, Key::RMenu),
+            (VK_LWIN, Key::LWin),
+            (VK_RWIN, Key::RWin),
+        ] {
+            // SAFETY: reads the key's state; no pointers involved.
+            if unsafe { GetAsyncKeyState(i32::from(vk.0)) } < 0 {
+                enigo
+                    .key(key, enigo::Direction::Release)
+                    .map_err(|e| format!("Failed to release {key:?}: {}", e))?;
+            }
+        }
+        enigo
+            .key(Key::Other(0x43), enigo::Direction::Click) // VK_C
+            .map_err(|e| format!("Failed to click C key: {}", e))?;
+        std::thread::sleep(std::time::Duration::from_millis(hold_ms));
+        Ok(())
+    };
+    let sent = chord();
+    let released = enigo
+        .key(Key::Control, enigo::Direction::Release)
+        .map_err(|e| format!("Failed to release modifier key: {}", e));
+    sent.and(released)
+}
+
 /// Sends a Ctrl+Shift+V paste command.
 /// This is commonly used in terminal applications on Linux to paste without formatting.
 /// Note: On Wayland, this may not work - callers should check for Wayland and use alternative methods.
