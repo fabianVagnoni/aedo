@@ -172,6 +172,13 @@ fn ships_unbound(id: &str) -> bool {
         .is_some_and(|b| b.default_binding.is_empty())
 }
 
+/// An empty binding is "unbound": nothing to register, and valid only for a
+/// shortcut that ships unbound. Any other empty one is invalid and falls
+/// through to validation, which resets it to its default.
+fn is_unbound(id: &str, binding: &str) -> bool {
+    binding.trim().is_empty() && ships_unbound(id)
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn change_binding(
@@ -182,7 +189,7 @@ pub fn change_binding(
     // Reject empty bindings — every shortcut should have a value, except
     // those that ship unbound (resetting one to its default clears it).
     let unbinding = binding.trim().is_empty();
-    if unbinding && !ships_unbound(&id) {
+    if unbinding && !is_unbound(&id, &binding) {
         return Err("Binding cannot be empty".to_string());
     }
 
@@ -238,12 +245,15 @@ pub fn change_binding(
     }
 
     // Validate the new shortcut for the current keyboard implementation
-    if let Err(e) = validate_shortcut_for_implementation(&binding, settings.keyboard_implementation)
-        .or_else(|e| if unbinding { Ok(()) } else { Err(e) })
-    {
-        warn!("change_binding validation error: {}", e);
-        restore_registration(&app, &binding_to_modify);
-        return Err(e);
+    // (clearing an unbound-by-default shortcut has nothing to validate)
+    if !unbinding {
+        if let Err(e) =
+            validate_shortcut_for_implementation(&binding, settings.keyboard_implementation)
+        {
+            warn!("change_binding validation error: {}", e);
+            restore_registration(&app, &binding_to_modify);
+            return Err(e);
+        }
     }
 
     // Create an updated binding
@@ -529,7 +539,7 @@ fn register_all_shortcuts_for_implementation(
             .unwrap_or_else(|| default_binding.clone());
 
         // An unbound shortcut is valid and has nothing to register.
-        if binding.current_binding.trim().is_empty() {
+        if is_unbound(id, &binding.current_binding) {
             continue;
         }
 
@@ -1571,6 +1581,16 @@ pub async fn get_available_accelerators(
 mod tests {
     use handy_keys::Hotkey;
     use tauri_plugin_global_shortcut::Shortcut;
+
+    #[test]
+    fn only_shortcuts_that_ship_unbound_may_be_empty() {
+        assert!(super::is_unbound("transcribe_with_post_process", ""));
+        assert!(super::is_unbound("transcribe_with_post_process", "  "));
+        assert!(!super::is_unbound("transcribe_with_post_process", "alt+x"));
+        // A stored empty `transcribe` is corrupt: it must self-heal.
+        assert!(!super::is_unbound("transcribe", ""));
+        assert!(!super::is_unbound("transcribe", "ctrl+super"));
+    }
 
     #[test]
     fn only_the_post_process_shortcut_ships_unbound() {
