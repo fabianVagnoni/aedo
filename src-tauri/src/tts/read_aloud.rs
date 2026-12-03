@@ -947,6 +947,23 @@ async fn download(app: &AppHandle, asked: bool) -> bool {
     }
 }
 
+/// Stores the speed asked for, within [`crate::settings::READ_ALOUD_SPEEDS`]
+/// (1.0 for a value that isn't a number), as the getter would read it.
+fn set_speed(settings: &mut crate::settings::AppSettings, speed: f32) {
+    settings.read_aloud_speed = speed;
+    settings.read_aloud_speed = settings.read_aloud_speed();
+}
+
+/// The voice speed slider. The next read uses it.
+#[tauri::command]
+#[specta::specta]
+pub fn change_read_aloud_speed_setting(app: AppHandle, speed: f32) -> Result<(), String> {
+    let mut settings = crate::settings::get_settings(&app);
+    set_speed(&mut settings, speed);
+    crate::settings::write_settings(&app, settings);
+    Ok(())
+}
+
 /// Onboarding's read-aloud screen: starts the voice download, or joins the
 /// one running (the app start's, say), and returns where it stands;
 /// `voice-assets-progress` follows it from there. Only where read aloud can
@@ -995,6 +1012,15 @@ async fn preload(app: &AppHandle) {
 mod tests {
     use super::*;
     use crate::notices::NoticeLevel;
+
+    #[test]
+    fn a_speed_from_the_slider_is_stored_within_range() {
+        for (asked, stored) in [(2.0, 1.5), (0.1, 0.8), (1.25, 1.25), (f32::NAN, 1.0)] {
+            let mut settings = crate::settings::get_default_settings();
+            set_speed(&mut settings, asked);
+            assert_eq!(settings.read_aloud_speed, stored, "{asked}");
+        }
+    }
 
     #[test]
     fn the_voice_is_wanted_only_on_windows_with_a_shortcut() {

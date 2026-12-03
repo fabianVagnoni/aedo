@@ -1080,6 +1080,17 @@ async startVoiceAssetsDownload() : Promise<VoiceAssetsProgress> {
     return await TAURI_INVOKE("start_voice_assets_download");
 },
 /**
+ * The voice speed slider. The next read uses it.
+ */
+async changeReadAloudSpeedSetting(speed: number) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_read_aloud_speed_setting", { speed }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Onboarding's Try read: the frontend reports the selection in its text
  * box, or `None` once it's gone (blurred, or the screen left).
  */

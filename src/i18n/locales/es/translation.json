@@ -424,6 +424,21 @@
         }
       }
     },
+    "panel": {
+      "generalDetail": "Micrófono, atajos, idiomas, velocidad de voz",
+      "advancedDetail": "Todo lo demás: modelos, historial, sonidos, salida",
+      "microphone": "Grabación",
+      "keepMicReady": "Mantener el micrófono listo",
+      "keepMicReadyTradeOff": "Empieza más rápido; Windows muestra el micrófono en uso.",
+      "shortcuts": "Atajos",
+      "dictation": "Dictado",
+      "readAloud": "Lectura en voz alta",
+      "voiceSpeed": "Velocidad de la voz",
+      "voiceSpeedDescription": "Qué tan rápido lee en voz alta.",
+      "voiceSpeedValue": "{{speed}}×",
+      "inheritedGeneral": "Dictado y sonido",
+      "inheritedAdvanced": "App y salida"
+    },
     "models": {
       "title": "Modelos",
       "changeLanguages": "Cambiar idiomas",

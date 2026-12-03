@@ -12,12 +12,22 @@ import ModelSelector from "../model-selector";
 import NoticeChip from "../footer/NoticeChip";
 import TranscriptionStatus from "../footer/TranscriptionStatus";
 import type { OnboardingStep } from "../onboarding/onboardingStore";
-import { useSettings } from "@/hooks/useSettings";
 import { Home } from "../home/Home";
+import { SlidersHorizontal, Wrench } from "lucide-react";
 import { NavGroup, NavRow, PanelPage } from "./PanelPage";
+import { GeneralPage } from "./GeneralPage";
+import { AdvancedPage, INHERITED_LABELS } from "./AdvancedPage";
 
-/** A page of the panel: Home, the settings list, or one section of it. */
-export type PanelView = "home" | "settings" | SidebarSection;
+/**
+ * A page of the panel: Home, Settings, its General and Advanced, or one of
+ * Handy's sections under Advanced.
+ */
+export type PanelView =
+  | "home"
+  | "settings"
+  | "settingsGeneral"
+  | "settingsAdvanced"
+  | SidebarSection;
 
 interface PanelNav {
   /** Pages opened from Home, the current one last; empty on Home. */
@@ -44,7 +54,6 @@ interface PanelAppProps {
 /** The tray panel once set up: pages with a back arrow, as Mullvad's. */
 export const PanelApp: React.FC<PanelAppProps> = (debug) => {
   const { t } = useTranslation();
-  const { settings } = useSettings();
   const { stack, open, back, jump } = usePanelNav();
   const view: PanelView = stack[stack.length - 1] ?? "home";
   const showHistory = useCallback(() => jump("history"), [jump]);
@@ -63,10 +72,6 @@ export const PanelApp: React.FC<PanelAppProps> = (debug) => {
     scroll.current?.scrollTo({ top: 0 });
   }, [view]);
 
-  const sections = (Object.keys(SECTIONS_CONFIG) as SidebarSection[]).filter(
-    (id) => SECTIONS_CONFIG[id].enabled(settings),
-  );
-
   let page: React.ReactNode;
   if (view === "home") {
     page = (
@@ -81,24 +86,37 @@ export const PanelApp: React.FC<PanelAppProps> = (debug) => {
       <PanelPage title={t("home.settings")} onBack={back} scrollRef={scroll}>
         <SecureInputWarning />
         <NavGroup>
-          {sections.map((id) => {
-            const { icon: Icon, labelKey } = SECTIONS_CONFIG[id];
-            return (
-              <NavRow
-                key={id}
-                icon={<Icon width={18} height={18} />}
-                label={t(labelKey)}
-                onClick={() => open(id)}
-              />
-            );
-          })}
+          <NavRow
+            icon={<SlidersHorizontal width={18} height={18} />}
+            label={t("sidebar.general")}
+            detail={t("settings.panel.generalDetail")}
+            onClick={() => open("settingsGeneral")}
+          />
+          <NavRow
+            icon={<Wrench width={18} height={18} />}
+            label={t("sidebar.advanced")}
+            detail={t("settings.panel.advancedDetail")}
+            onClick={() => open("settingsAdvanced")}
+          />
         </NavGroup>
+      </PanelPage>
+    );
+  } else if (view === "settingsGeneral") {
+    page = (
+      <PanelPage title={t("sidebar.general")} onBack={back} scrollRef={scroll}>
+        <GeneralPage />
+      </PanelPage>
+    );
+  } else if (view === "settingsAdvanced") {
+    page = (
+      <PanelPage title={t("sidebar.advanced")} onBack={back} scrollRef={scroll}>
+        <AdvancedPage onOpen={open} />
       </PanelPage>
     );
   } else {
     const content =
       view === "models" ? (
-        <ModelsSettings onChangeLanguages={() => open("general")} />
+        <ModelsSettings onChangeLanguages={() => open("settingsGeneral")} />
       ) : view === "debug" ? (
         <DebugSettings
           onPreviewOnboarding={debug.onPreviewOnboarding}
@@ -112,7 +130,7 @@ export const PanelApp: React.FC<PanelAppProps> = (debug) => {
       );
     page = (
       <PanelPage
-        title={t(SECTIONS_CONFIG[view].labelKey)}
+        title={t(INHERITED_LABELS[view] ?? SECTIONS_CONFIG[view].labelKey)}
         onBack={back}
         scrollRef={scroll}
         // Models fills the panel: its table scrolls, not the page.

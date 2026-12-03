@@ -75,7 +75,9 @@ export const SettingContainer: React.FC<SettingContainerProps> = ({
       ? "flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 min-h-12 px-4 p-2"
       : "flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 min-h-12 px-4 p-2 rounded-lg border border-line"
   }`;
-  const titleClasses = grow ? "max-w-2/3 shrink-0" : "min-w-0 max-w-full";
+  const titleClasses = grow
+    ? "max-w-2/3 shrink-0"
+    : "min-w-0 flex-1 basis-[150px]";
   const controlClasses = grow
     ? "relative flex min-w-0 flex-1 justify-end"
     : "relative ms-auto max-w-full";

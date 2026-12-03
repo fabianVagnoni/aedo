@@ -424,6 +424,21 @@
         }
       }
     },
+    "panel": {
+      "generalDetail": "Microphone, shortcuts, languages, voice speed",
+      "advancedDetail": "Everything else: models, history, sounds, output",
+      "microphone": "Recording",
+      "keepMicReady": "Keep microphone ready",
+      "keepMicReadyTradeOff": "Starts faster; Windows shows the microphone as in use.",
+      "shortcuts": "Shortcuts",
+      "dictation": "Dictation",
+      "readAloud": "Read aloud",
+      "voiceSpeed": "Voice speed",
+      "voiceSpeedDescription": "How fast read aloud speaks.",
+      "voiceSpeedValue": "{{speed}}×",
+      "inheritedGeneral": "Dictation and sound",
+      "inheritedAdvanced": "App and output"
+    },
     "models": {
       "title": "मोडेलहरू",
       "changeLanguages": "भाषाहरू परिवर्तन गर्नुहोस्",

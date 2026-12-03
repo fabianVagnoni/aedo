@@ -203,6 +203,8 @@ const settingUpdaters: {
     commands.changeFillerWordRemovalEnabledSetting(value as boolean),
   cleanup_enabled: (value) =>
     commands.changeCleanupEnabledSetting(value as boolean),
+  read_aloud_speed: (value) =>
+    commands.changeReadAloudSpeedSetting(value as number),
   chinese_script: (value) =>
     commands.changeChineseScriptSetting(value as ChineseScript),
   show_tray_icon: (value) =>

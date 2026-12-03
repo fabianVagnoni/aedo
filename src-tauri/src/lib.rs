@@ -837,6 +837,7 @@ pub fn run(cli_args: CliArgs) {
             notices::dismiss_overlay_notice,
             tts::read_aloud::stop_read_aloud,
             tts::read_aloud::start_voice_assets_download,
+            tts::read_aloud::change_read_aloud_speed_setting,
             selection::set_own_selection,
             panel::hide_panel,
         ])
