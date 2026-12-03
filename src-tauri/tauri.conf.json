@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Handy",
+  "productName": "Local Voice",
   "version": "0.10.2",
-  "identifier": "com.pais.handy",
+  "identifier": "com.localvoice.app",
   "build": {
     "beforeDevCommand": "bun run dev",
     "devUrl": "http://localhost:1420",

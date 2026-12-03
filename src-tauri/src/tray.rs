@@ -616,9 +616,9 @@ pub fn tray_tooltip() -> String {
 
 fn version_label() -> String {
     if cfg!(debug_assertions) {
-        format!("Handy v{} (Dev)", env!("CARGO_PKG_VERSION"))
+        format!("Local Voice v{} (Dev)", env!("CARGO_PKG_VERSION"))
     } else {
-        format!("Handy v{}", env!("CARGO_PKG_VERSION"))
+        format!("Local Voice v{}", env!("CARGO_PKG_VERSION"))
     }
 }
 
@@ -862,6 +862,11 @@ pub fn copy_last_transcript(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tray_tooltip_names_the_app_local_voice() {
+        assert!(super::tray_tooltip().starts_with("Local Voice v"));
+    }
+
     use super::{
         get_icon_path, language_menu, last_transcript_text, load_tray_icon, AppTheme, MenuInputs,
         TrayDesired, TrayIconState,
