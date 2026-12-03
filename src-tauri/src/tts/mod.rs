@@ -12,19 +12,24 @@
 //! started with [`WORKER_FLAG`], supervised like the transcription worker,
 //! so a GPU driver fault ends the worker, not the app.
 //!
+//! - `chunk`, `voice`: splitting text for a fast start and picking the voice.
 //! - `protocol`: the frames between the two.
 //! - `supervisor`: the parent side (start, crash handling, GPU fallback).
 //! - `worker`: the child process.
 
 #![allow(dead_code)] // Consumers land with the read-aloud action (tasks 10-13).
 
+mod chunk;
 mod engine;
 mod espeak;
 mod protocol;
 mod supervisor;
+mod voice;
 mod worker;
 
+pub use chunk::split_for_speech;
 pub use engine::{kokoro_files, TtsEngine, TtsError};
+pub use voice::pick_voice;
 pub use tts_rs::engines::kokoro::{Device, LoadOptions};
 
 use crate::assets::Asset;
