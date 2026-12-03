@@ -5,9 +5,9 @@ means for Task 3 (prefer the discrete GPU) and Task 5 (live preview tail decode)
 refresh at most about 600 ms, and release to text at most 250 ms p50 for 5 to 10 s utterances.
 
 **Result: Auto picks the NVIDIA RTX 5070 Laptop GPU (`Vulkan1`), not the Radeon 860M. An 8 s utterance
-(`en_med`, 7.51 s) decodes in about 100 to 200 ms on the RTX when the machine is quiet (median 193 ms and
-minimum 92 ms over 30 runs, 90th percentile about 700 ms because the machine was under other load while
-measuring). WER is 0.000 on all five fixtures on every device. The Radeon and the CPU were measured once
+(`en_med`, 7.51 s) decodes in about 100 to 200 ms on the RTX in the least-loaded runs (median 193 ms and
+minimum 92 ms over 30 runs, 90th percentile about 700 ms; the machine was under other load throughout
+and no idle-machine run exists). WER is 0.000 on all five fixtures on every device. The Radeon and the CPU were measured once
 per file on the same loaded machine; those single runs are in the same range as the noisy RTX passes (the
 Radeon was faster than one of the two RTX passes on `en_short`, `en_long` and `es_med` in the table below), so this data does not
 show the RTX to be faster than the Radeon. The choice of the RTX rests on the owner's preference for the
@@ -71,7 +71,11 @@ Raw outputs of every pass, including each run's `runs_ms`, are committed in
   backend and dynamic CPU variants, as the app ships it.
 - **The machine was not idle.** The owner was using it and other processes (a Python job among them) were
   loading the CPU while these runs were taken. That is why individual runs vary from about 60 to over
-  1400 ms for the same file. Read medians as "typical under moderate load", minimums as "quiet machine".
+  1400 ms for the same file. Read medians as "typical under this load" and minimums as "the least-loaded runs we got"; no run was
+  taken on an idle machine.
+- **"Auto" in this document means the library's Auto** (`Backend::Auto` with no device), measured before
+  commit 0374309. It is not the app's new explicit discrete-GPU pick, which was not benchmarked
+  separately (it binds the same RTX, `Vulkan1`).
 
 ### Devices (`--list-devices`)
 
@@ -133,12 +137,14 @@ Some first runs were very slow (`en_med` 917 ms, `en_long` 22010 ms), and the `e
 medians above are also much higher than the same lengths in the table below. To find out whether
 that is a cost per new input length, per longer-than-seen length, or a one-off per process, `--vary` was
 run on the RTX (by key) in two separate processes. After one warm-up on the first 2 s of `en_long`, it
-decodes prefixes of `en_long.wav` once each: 2, 5, 8, 11, 14, 17, 20 and 24 s in increasing order, the
-same eight lengths in a fixed shuffled order, and eight lengths never seen before (the same lengths
-plus 37 ms, shuffled). Decode time in ms (full output in `stt-results/vary-rtx-process1.txt` and
+decodes prefixes of `en_long.wav` once each: 2, 5, 8, 11, 14, 17, 20 and 24.0 s in increasing order, the
+same eight lengths again in a fixed shuffled order (exact repeats of the identical prefixes), and eight
+lengths with a different exact size (the same lengths plus 37 ms, shuffled). The increasing pass is the
+first sight of each length, the shuffled pass repeats identical prefixes, and the offset pass is the
+first sight of lengths 37 ms away from the earlier ones. Decode time in ms (full output in `stt-results/vary-rtx-process1.txt` and
 `vary-rtx-process2.txt`):
 
-| Audio (s) | Increasing, process 1 | Increasing, process 2 | Shuffled (repeat), 1 / 2 | Unseen length, 1 / 2 |
+| Audio (s; the last row is 24.0 s, not the clip's full 24.63 s) | Increasing, process 1 | Increasing, process 2 | Shuffled (repeat), 1 / 2 | Unseen length, 1 / 2 |
 |---:|---:|---:|---:|---:|
 | 2 | 55 | 51 | 66 / 69 | 127 / 71 |
 | 5 | 106 | 101 | 84 / 80 | 91 / 79 |
@@ -151,20 +157,29 @@ plus 37 ms, shuffled). Decode time in ms (full output in `stt-results/vary-rtx-p
 
 The warm-up decode (2 s) took 2458 ms in process 1 and 107 ms in process 2.
 
-**Answer: it is a one-off cost on the first decode of a process (0.1 to 2.5 s here), not a cost per
-input shape and not a cost for longer-than-seen input.** Lengths seen for the first time (increasing
-pass, never decoded before) cost nothing extra over repeats or over lengths offset by 37 ms, in both
-processes, and decode time is smooth and roughly linear at about 9 to 10 ms per second of audio (about 50
-ms at 2 s, about 110 to 180 ms at 8 s, about 250 to 280 ms at 24 s). The slow first runs and the high
-`en_long` medians seen earlier in the 5-run passes are therefore not explained by the input shape; they
-coincide with a busy machine and are best read as load (the load was not measured during `--vary`, so this
-is an inference, not a proof). The first-decode cost itself looks like GPU pipeline setup or the driver's
-shader cache (2458 ms once, 107 ms the next process), and it was not investigated further.
+**Answer (n = 2 processes): the firm result is a one-off cost on the first decode of a process, about
+2.5 s in process 1 and 0.1 s in process 2. There is no consistent per-shape cost.** Process 2 shows none:
+its increasing pass (each length decoded for the first time) is within a few tens of ms of the repeat and
+the offset-length passes. Process 1 shows an unexplained bump of about 50 to 120 ms at 8 and 11 s on first
+sight (178 and 260 ms, against 121 and 139 ms for the repeats and 111 and 162 ms at the offset lengths);
+two processes cannot tell whether that is a small per-shape effect or noise. Decode time is otherwise
+smooth and roughly linear at about 9 to 10 ms per second of audio (about 50 ms at 2 s, about 110 to 180
+ms at 8 s, about 250 to 280 ms at 24 s).
 
-Consequence for the app: no length bucketing or padding is needed for the preview and final passes; the
-final pass can be a different length from the previous preview tick without a penalty. The first decode
-after a model load should be warmed up (decode a short silent or speech clip when the model finishes
-loading) so the user's first dictation or the first preview tick does not pay up to about 2.5 s.
+The one-off explanation does **not** account for the slow 5-run results. The `en_long` runs in the 5-run
+passes (medians 828 to 2501 ms; individual runs from 309 to 22010 ms) and the slow first runs of `en_med`
+were, in many cases, much slower than anything `--vary` produced for the same lengths, and a one-off per process cannot
+produce slow runs in the middle of a pass. Their cause stays unexplained; load from the busy machine is
+suspected but was not measured during either set of runs. The first-decode cost itself looks like GPU
+pipeline setup or the driver's shader cache (2458 ms once, 107 ms the next process) and was not
+investigated further.
+
+Consequence for the app, with only 2 processes measured: warm the model up once after load (decode a
+short silent or speech clip when the model finishes loading), so the user's first dictation or the first
+preview tick does not pay up to about 2.5 s; that conclusion is firm. Length bucketing or padding looks
+unnecessary, because process 2 shows no per-length cost and process 1's bump is at most about 120 ms, but
+that is a weaker conclusion: if Task 5 sees unexplained latency on the first tail of a new length,
+check it with more processes before adding bucketing.
 
 ## Decision
 
@@ -194,16 +209,18 @@ refresh, so keep the preview tail at about 8 s or less. Warm the model up once a
 "First-run cost"), because the first decode in a process took up to about 2.5 s. This bench decodes
 with batch `session.run`; if live preview uses the stream path, re-measure it there.
 
-**Release to text at most 250 ms p50 for 5 to 10 s utterances: looks achievable on a quiet machine, not
-shown under load.** Decode alone is about 100 to 200 ms for 7.5 to 8.6 s of audio on the RTX
+**Release to text at most 250 ms p50 for 5 to 10 s utterances: looks plausible when the machine is
+lightly loaded, not shown under load, and not measured on an idle machine.** Decode alone is about 100 to 200 ms for 7.5 to 8.6 s of audio on the RTX
 (`es_med` 8.58 s: 151 ms and 363 ms in two passes). That leaves only about 50 to 150 ms for
 everything after the key release (final audio flush, VAD, cleanup, paste), so the target holds
 only if the preview has already decoded most of the utterance and the final pass is a short tail.
 A full decode at release is marginal. Under the load measured here the p50 across passes
 (193 ms for 7.5 s) is inside 250 ms on its own but leaves no margin for the rest of the pipeline.
-These numbers come from back-to-back decodes on a GPU with no other work from this app (the `--vary`
-passes at least decode different lengths, not identical input), with the default run options, so
-treat this verdict as a plausibility check. It needs re-measuring end to end in Task 5 on a quiet
+These numbers come from back-to-back decodes on a GPU with no other work from this app. The 5-run and
+20-run passes decode identical input repeatedly, and so do the increasing and shuffled `--vary` passes
+(they repeat identical prefixes; only the offset-length pass uses different exact lengths). They use the
+default run options, so
+treat this verdict as a plausibility check. It needs re-measuring end to end in Task 5 on an idle
 machine, through the app's real run options and its stream path.
 
 ## Limitations
@@ -211,8 +228,9 @@ machine, through the app's real run options and its stream path.
 - The machine was loaded by other work during every measurement, so absolute numbers are noisy.
   Re-run on an idle machine before quoting a latency to users.
 - Radeon and CPU rows are single runs on two or fewer fixtures, as agreed, to spare the machine.
-- The cause of the slow first runs in the 5-run passes was not isolated. `--vary` shows no per-length
-  cost, and attributes none to the input shape, but only two quiet-ish processes were run.
+- The cause of the slow runs in the 5-run passes (including the `en_long` medians of 828 to 2501 ms) was
+  not isolated. `--vary` ran in only 2 processes, shows no consistent per-length cost, and its one-off
+  warm-up does not explain those slow runs.
 - Only AC power and the Balanced plan were tested. Battery and other plans were not.
 - Fixtures are synthetic Kokoro speech, so WER is not representative of a real microphone. English is
   the optimization target; the two Spanish fixtures are a sanity check.
