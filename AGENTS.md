@@ -21,7 +21,11 @@ This repository is **Local Voice**, a Windows-first fork of [Handy](https://gith
 - `src-tauri/src/panel.rs` - the main window as a tray panel: placement over the tray icon, show and hide rules
 - `src-tauri/src/licenses.rs` - opens the license notices bundled with the app
 - `src/components/panel/` - the panel's pages, back navigation and Esc
-- `src-tauri/crates/tts-rs/` - the TTS engine crate (planned)
+- `src-tauri/src/managers/gpu_pick.rs` - the discrete GPU for speech-to-text under Auto, and the notice when dictation runs on the CPU
+- `src-tauri/src/managers/transcription/preview.rs` - live preview for models that don't stream
+- `src-tauri/src/engine_supervisor/warm_up.rs` - one throwaway decode after a model loads, so the first dictation is fast
+- `src/components/home/` - the panel's home page: setup status and downloads
+- `src-tauri/crates/tts-rs/` - the TTS engine crate (vendored Kokoro)
 
 Edits to upstream files are small hooks that call into these modules. Keep each hook to a few lines.
 

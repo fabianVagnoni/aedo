@@ -34,7 +34,10 @@ const WARM_UP_TIMEOUT: Duration = Duration::from_secs(30);
 /// would cut replies near `dictation::MAX_CLEANUP_CHARS`, and a cut reply
 /// can still pass the guard. 800 leaves room in the 2048-token context for
 /// the system prompt (about 520 tokens) and the transcript (at most about
-/// 400). The fixtures' replies are under 100 tokens either way.
+/// 400). The fixtures' replies are under 100 tokens either way. `-t 4`
+/// caps its CPU threads at four, as Kokoro's, so it never takes every core
+/// from the user; with every layer on the GPU (`-ngl 99`) the CPU only
+/// tokenizes and samples.
 ///
 /// Loopback is reachable by any local process and by web pages (llama-server
 /// allows every CORS origin), so each start gets a random API key (passed in
@@ -63,6 +66,8 @@ pub fn server_args(model: &Path, port: u16, vulkan_device: Option<u32>) -> Vec<S
         "0",
         "--n-predict",
         "800",
+        "-t",
+        "4",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -504,6 +509,8 @@ mod tests {
                 "0",
                 "--n-predict",
                 "800",
+                "-t",
+                "4",
                 "--device",
                 "Vulkan1",
             ]
@@ -514,7 +521,7 @@ mod tests {
     fn server_args_without_a_device_leave_device_out() {
         let args = server_args(Path::new("m.gguf"), 8080, None);
         assert!(!args.iter().any(|a| a == "--device"), "{args:?}");
-        assert_eq!(args.len(), 21);
+        assert_eq!(args.len(), 23);
     }
 
     #[test]

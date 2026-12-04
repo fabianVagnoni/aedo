@@ -11,8 +11,6 @@
 //! This module only returns errors. The caller that knows what the asset is
 //! for (cleanup, TTS) raises the user-facing notice through `notices::raise`.
 
-#![allow(dead_code)] // Consumers land with the cleanup and TTS tasks.
-
 use crate::managers::model::download::HttpDownloadEvent;
 use crate::managers::model::download::HttpDownloadOutcome;
 use crate::managers::model::ModelManager;
