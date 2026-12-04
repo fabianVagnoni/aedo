@@ -219,6 +219,38 @@ fn should_unload(idle: Duration, in_use: bool, timeout_secs: Option<u64>) -> boo
     crate::cleanup::should_stop(idle, usize::from(in_use), timeout_secs)
 }
 
+/// A laptop's discrete GPU powers itself off (D3, read from the device's
+/// power data) once no app has used it for a while: here 10 to 65 s, less
+/// when nothing else draws on it. The next chunk then takes about 1.5 s
+/// instead of 0.27 s (`docs/benchmarks/tts.md`, "GPU idle"). So while the
+/// engine is loaded on the GPU, a tiny synthesis runs every [`PING_AFTER`]
+/// of idle, for [`KEEP_AWAKE`] after the last read.
+const PING_AFTER: Duration = Duration::from_secs(5);
+/// How long after the last read (or load) the GPU is kept awake: as long as
+/// the default `model_unload_timeout` keeps the engine. Past it the GPU may
+/// sleep, and save its power, until the next read.
+const KEEP_AWAKE: Duration = Duration::from_secs(5 * 60);
+/// How often the idle thread looks for a due keep-awake synthesis.
+const PING_CHECK: Duration = Duration::from_secs(1);
+/// What the keep-awake synthesis speaks (nothing plays it).
+const PING_TEXT: &str = "Hi.";
+
+/// Whether to run a keep-awake synthesis now: on the GPU, not during a read,
+/// idle past [`PING_AFTER`] since the last use and the last ping, and within
+/// [`KEEP_AWAKE`] of the last use.
+fn should_ping(
+    on_gpu: bool,
+    in_use: bool,
+    since_used: Duration,
+    since_ping: Option<Duration>,
+) -> bool {
+    on_gpu
+        && !in_use
+        && since_used >= PING_AFTER
+        && since_used < KEEP_AWAKE
+        && since_ping.is_none_or(|since| since >= PING_AFTER)
+}
+
 /// Whether to start downloading the voice now. One onboarding `asked` for
 /// starts even right after a failure: the user is waiting for it.
 fn should_download(
@@ -324,6 +356,8 @@ pub struct TtsState {
     engine: Mutex<Option<Arc<TtsEngine>>>,
     /// When the engine was last loaded or used.
     last_used: Mutex<Option<Instant>>,
+    /// When the last keep-awake synthesis ran ([`should_ping`]).
+    last_ping: Mutex<Option<Instant>>,
     /// Held while the engine loads, so it loads once.
     loading: Mutex<()>,
     /// The GPU crashed an engine off it this session: reloads use the CPU.
@@ -441,6 +475,36 @@ impl TtsState {
         );
         // The worker stops when the last reference goes.
         drop(engine);
+    }
+
+    /// Runs a keep-awake synthesis if one is due ([`should_ping`]). Not while
+    /// a tap is handled; a tap that comes during one captures meanwhile and
+    /// waits at most the rest of it (tens of ms) for the engine.
+    fn ping_if_due(&self) {
+        let engine = {
+            let Ok(_turn) = self.turn.try_lock() else {
+                return;
+            };
+            let Some(engine) = lock(&self.engine).clone() else {
+                return;
+            };
+            let in_use = lock(&self.session).is_some();
+            let since_ping = lock(&self.last_ping).map(|at| at.elapsed());
+            let on_gpu = engine.device() == super::Device::Gpu;
+            if !should_ping(on_gpu, in_use, self.idle(), since_ping) {
+                return;
+            }
+            *lock(&self.last_ping) = Some(Instant::now());
+            engine
+        };
+        let started = Instant::now();
+        match engine.synthesize(PING_TEXT, crate::tts::WARM_VOICES[0], 1.0) {
+            Ok(_) => debug!(
+                "[read-aloud] kept the GPU awake ({} ms)",
+                started.elapsed().as_millis()
+            ),
+            Err(e) => debug!("[read-aloud] keep-awake synthesis failed: {e}"),
+        }
     }
 
     /// Whether this machine has a GPU Kokoro could use.
@@ -913,13 +977,18 @@ const IDLE_CHECK: Duration = Duration::from_secs(10);
 /// Stops the engine after `model_unload_timeout` idle (see
 /// [`TtsState::unload_if_idle`]); runs for the app's life.
 fn watch_idle(app: &AppHandle) {
+    let mut unload_checked = Instant::now();
     loop {
-        thread::sleep(IDLE_CHECK);
+        thread::sleep(PING_CHECK);
         let Some(state) = state(app) else { return };
-        let timeout = crate::settings::get_settings(app)
-            .model_unload_timeout
-            .to_seconds();
-        state.unload_if_idle(timeout);
+        state.ping_if_due();
+        if unload_checked.elapsed() >= IDLE_CHECK {
+            unload_checked = Instant::now();
+            let timeout = crate::settings::get_settings(app)
+                .model_unload_timeout
+                .to_seconds();
+            state.unload_if_idle(timeout);
+        }
     }
 }
 
@@ -1519,6 +1588,79 @@ mod tests {
             sorted[sorted.len() - 1]
         );
         assert!(sorted[sorted.len() / 2] < 400, "p50 over the 400 ms target");
+    }
+
+    /// Whether an idle GPU makes the first chunk slow, and whether the
+    /// keep-awake synthesis ([`should_ping`]) prevents it: a 5-word
+    /// synthesis after 2 min idle without it, then after 2 and 4 min with
+    /// it run as `watch_idle` runs it, each taken 4 s after the last ping.
+    /// A slept GPU shows as a ping or a take of about 1.5 s. Only telling
+    /// while no other app uses the GPU (it then never sleeps). Prints the
+    /// times. Run:
+    /// `cargo test --lib read_aloud::tests::first_chunk_after_idle -- --ignored --nocapture`
+    #[test]
+    #[ignore = "needs the TTS assets and the built app; takes about 13 minutes"]
+    fn first_chunk_after_idle() {
+        let assets = super::super::engine::tests::assets_dir();
+        let engine = TtsEngine::load_from(&assets).expect("load the engine");
+        eprintln!("engine on the {:?}", engine.device());
+        let time = |text: &str| {
+            let started = Instant::now();
+            engine
+                .synthesize(text, super::super::WARM_VOICES[0], 1.0)
+                .expect("synthesize");
+            started.elapsed().as_millis()
+        };
+        let sentence = "Here is the first sentence.";
+        eprintln!("warm: {} ms", time(sentence));
+        for take in 0..2 {
+            thread::sleep(Duration::from_secs(120));
+            eprintln!("after 120 s idle, take {take}: {} ms", time(sentence));
+        }
+        for (take, gap) in [120u64, 120, 240].into_iter().enumerate() {
+            let used = Instant::now();
+            let mut pinged: Option<Instant> = None;
+            let mut pings = Vec::new();
+            while used.elapsed() < Duration::from_secs(gap) {
+                thread::sleep(PING_CHECK);
+                if should_ping(true, false, used.elapsed(), pinged.map(|at| at.elapsed())) {
+                    pinged = Some(Instant::now());
+                    pings.push(time(PING_TEXT));
+                }
+            }
+            // As a tap would come: a while after the last ping.
+            if let Some(at) = pinged {
+                thread::sleep(Duration::from_secs(4).saturating_sub(at.elapsed()));
+            }
+            pings.sort_unstable();
+            eprintln!(
+                "after {gap} s kept awake, take {take}: {} ms ({} pings, {} to {} ms)",
+                time(sentence),
+                pings.len(),
+                pings.first().unwrap_or(&0),
+                pings.last().unwrap_or(&0)
+            );
+        }
+    }
+
+    #[test]
+    fn the_gpu_is_kept_awake_for_a_while_after_a_read() {
+        let s = Duration::from_secs;
+        // Just used: the read itself keeps the GPU awake.
+        assert!(!should_ping(true, false, s(2), None));
+        // Due: idle past PING_AFTER, within KEEP_AWAKE, no ping yet.
+        assert!(should_ping(true, false, PING_AFTER, None));
+        // A ping since then resets the clock.
+        assert!(!should_ping(true, false, s(90), Some(s(3))));
+        assert!(should_ping(true, false, s(90), Some(PING_AFTER)));
+        // Never past KEEP_AWAKE: the GPU may sleep then.
+        assert!(!should_ping(true, false, KEEP_AWAKE, None));
+        // Not on the CPU, and not during a read.
+        assert!(!should_ping(false, false, s(50), None));
+        assert!(!should_ping(true, true, s(50), None));
+        // Well inside the GPU's own idle time (10 s at the least here),
+        // checked often enough to keep to it.
+        assert!(PING_AFTER + PING_CHECK <= s(7));
     }
 
     #[test]

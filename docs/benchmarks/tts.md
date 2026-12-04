@@ -381,3 +381,38 @@ clock's resolution). Worker start to warm (spawn, load, shader compile, two warm
 - In compare mode the in-process engine loaded in 7.2 s while the worker's loaded in 2.7 s; the
   second WebGPU session compiling its shaders beside the first is the likely cause. The app has only
   the worker.
+
+## GPU idle (read-aloud start time)
+
+**Result: a laptop's discrete GPU powers itself off once no app has used it for a while, and the
+next first chunk then takes about 1.5 to 1.6 s instead of 0.27 s. Keeping it awake while the
+engine is loaded, with a tiny synthesis every 5 s, brings the first chunk back to 0.27 s.**
+
+In the app the first audio of a read came 0.3 to 0.4 s after the shortcut's release on some taps and
+0.75 to 1.37 s on others. A 5-word first chunk (`Here is the first sentence.`, `af_heart`) on a warm
+engine, after a gap with no GPU work (`read_aloud::tests::first_chunk_after_idle`, RTX 5070 Laptop,
+plugged in, Balanced plan):
+
+| Gap | First chunk |
+|---|---:|
+| none (warm) | 250 to 265 ms |
+| 2 to 30 s | 263 to 307 ms in one run; 1,478 to 1,584 ms from 20 s on in another |
+| 60 s | 265 to 342 ms |
+| 120 s | 1,580 to 1,679 ms (7 takes over 3 runs) |
+| 120 s and 240 s, kept awake (a `Hi.` synthesis once 5 s pass without one) | 271 to 274 ms; the 92 pings took 137 to 280 ms |
+
+- **The cause is the GPU's power state.** The NVIDIA adapter's device power state
+  (`DEVPKEY_Device_PowerData`, read without waking it) goes from D0 to D3 between 10 s and 65 s
+  after the last work, and back to D0 with the next one, which is the slow one. How soon depends on
+  other apps: while an editor drew on the GPU (Cursor, 4 % of the 3D engine) it stayed in D0 and
+  every gap was fast. Not the CPU: 300 ms of a busy core before the synthesis changes nothing.
+- **The ping is a synthesis, since that is all the worker does.** `Hi.` takes 120 to 260 ms on an
+  awake GPU (5 words take 260 ms); on a sleeping one it pays the same wake, so a ping every 40 s
+  did not keep it awake (every ping took 1.5 s). Every 5 s it did: no D3 for the whole 8 minutes.
+- **Rejected: the first chunk on the CPU while the GPU wakes.** On the CPU (all physical cores) the
+  5-word chunk takes 424 to 465 ms, and the GPU then has the second chunk ready about 0.6 s later,
+  well before the first ends, so it works, but it needs a second Kokoro session in the worker (about
+  0.5 GB more while loaded), a burst on every core per read, and is still about 0.2 s slower than an
+  awake GPU.
+- Not measured: the power the awake GPU draws (reading it wakes the GPU). It is kept awake only
+  while the engine is loaded and for at most 5 minutes after a read.
