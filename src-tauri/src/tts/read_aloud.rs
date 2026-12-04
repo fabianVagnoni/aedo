@@ -612,6 +612,12 @@ fn handle_tap(app: &AppHandle, released_at: Instant) {
             state.epoch.load(Ordering::SeqCst) == epoch && !dictation_recording(app)
         })
     };
+    if !playing && ready {
+        debug!(
+            "[read-aloud] selection captured {} ms after the release",
+            released_at.elapsed().as_millis()
+        );
+    }
     match read_aloud_decision(playing, ready, &selection) {
         ReadAloudStep::Stop => {
             info!("[read-aloud] stopped by the shortcut");
@@ -689,6 +695,10 @@ fn start(
             return;
         }
     };
+    debug!(
+        "[read-aloud] engine and output ready {} ms after the release",
+        released_at.elapsed().as_millis()
+    );
     let speed = crate::settings::get_settings(app).read_aloud_speed();
     let chars = u32::try_from(text.chars().count()).unwrap_or(u32::MAX);
     let id = state.next_id.fetch_add(1, Ordering::SeqCst);

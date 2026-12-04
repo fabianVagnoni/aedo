@@ -289,11 +289,19 @@ impl Shared {
         let _done = SynthDone(&self.progress);
         let chunks = split_for_speech(text);
         let voice = pick_voice(text);
-        for chunk in &chunks {
+        for (index, chunk) in chunks.iter().enumerate() {
             if !self.wait_for_room() {
                 return;
             }
+            let started = Instant::now();
             let result = self.synth.synth(chunk, voice, speed, &|| self.stopped());
+            if index == 0 {
+                log::debug!(
+                    "[read-aloud] first chunk: {} words synthesized in {} ms",
+                    chunk.split_whitespace().count(),
+                    started.elapsed().as_millis()
+                );
+            }
             if self.stopped() {
                 return;
             }
