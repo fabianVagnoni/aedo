@@ -73,12 +73,76 @@ pub(super) fn from_winrt_ticks(ticks: i64) -> Option<SystemTime> {
     Some(SystemTime::UNIX_EPOCH + Duration::from_nanos(since_epoch.checked_mul(100)?))
 }
 
+/// Starts `f` on a new thread in a single-threaded COM apartment, the only
+/// kind the WinRT clipboard statics accept: from a multithreaded one (or a
+/// thread without COM) they fail with 0x8000001D.
+#[cfg(windows)]
+fn spawn_sta<T: Send + 'static>(
+    name: &str,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> std::io::Result<std::thread::JoinHandle<Result<T, String>>> {
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            // SAFETY: this thread is ours; balanced by CoUninitialize below.
+            unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }
+                .ok()
+                .map_err(|e| format!("COM initialization failed: {e}"))?;
+            let result = f();
+            // SAFETY: `f` has dropped every WinRT object it made.
+            unsafe { CoUninitialize() };
+            Ok(result)
+        })
+}
+
+/// Runs `f` on the app's clipboard thread, a single-threaded apartment
+/// started on first use and kept, so each call costs the WinRT call alone
+/// rather than a thread, COM and the class's activation. Short calls only:
+/// they queue behind each other.
+#[cfg(windows)]
+fn on_sta_thread<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    use std::sync::mpsc::{channel, Sender};
+    use std::sync::{Mutex, OnceLock};
+    type Job = Box<dyn FnOnce() + Send>;
+    static JOBS: OnceLock<Result<Mutex<Sender<Job>>, String>> = OnceLock::new();
+    let jobs = JOBS
+        .get_or_init(|| {
+            let (send, receive) = channel::<Job>();
+            spawn_sta("selection-clipboard", move || {
+                while let Ok(job) = receive.recv() {
+                    job();
+                }
+            })
+            .map(|_| Mutex::new(send))
+            .map_err(|e| format!("could not start the clipboard thread: {e}"))
+        })
+        .as_ref()?;
+    let (send_result, result) = channel();
+    let job: Job = Box::new(move || {
+        let _ = send_result.send(f());
+    });
+    jobs.lock()
+        .map_err(|_| "the clipboard thread's queue is poisoned".to_string())?
+        .send(job)
+        .map_err(|_| "the clipboard thread has stopped".to_string())?;
+    result
+        .recv()
+        .map_err(|_| "the clipboard thread dropped the call".to_string())
+}
+
+/// WinRT's `Clipboard::IsRoamingEnabled`, which also honors policy.
+#[cfg(windows)]
+fn roaming_from_winrt() -> Result<bool, String> {
+    use windows::ApplicationModel::DataTransfer::Clipboard;
+    on_sta_thread(|| Clipboard::IsRoamingEnabled().map_err(|e| e.to_string()))?
+}
+
 /// Whether the cloud clipboard is on: WinRT's `Clipboard::IsRoamingEnabled`,
 /// else the user's setting in the registry ([`roaming_from_registry`]).
 #[cfg(windows)]
 pub(super) fn cloud_clipboard_enabled() -> bool {
-    use windows::ApplicationModel::DataTransfer::Clipboard;
-    match Clipboard::IsRoamingEnabled() {
+    match roaming_from_winrt() {
         Ok(enabled) => enabled,
         Err(e) => {
             log::debug!("[selection] IsRoamingEnabled failed ({e}); reading the registry");
@@ -110,9 +174,7 @@ fn roaming_from_registry(value: std::io::Result<u32>) -> bool {
 /// foreground) are logged at debug and accepted.
 #[cfg(windows)]
 pub(super) fn forget_in_background(since: SystemTime, text: String) {
-    let spawned = std::thread::Builder::new()
-        .name("selection-history".into())
-        .spawn(move || win::forget_now(since, &text));
+    let spawned = spawn_sta("selection-history", move || win::forget_now(since, &text));
     if let Err(e) = spawned {
         log::debug!("[selection] could not start the history cleanup: {e}");
     }
@@ -126,16 +188,11 @@ mod win {
     use windows::ApplicationModel::DataTransfer::{
         Clipboard, ClipboardHistoryItem, ClipboardHistoryItemsResultStatus, StandardDataFormats,
     };
-    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
     use super::{forget, from_winrt_ticks, History, RETRY_AFTER};
 
+    /// Run it in a single-threaded apartment (`spawn_sta`).
     pub(super) fn forget_now(since: SystemTime, text: &str) {
-        // SAFETY: this thread is ours; balanced by CoUninitialize below.
-        if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_err() {
-            debug!("[selection] history cleanup: COM initialization failed");
-            return;
-        }
         match Clipboard::IsHistoryEnabled() {
             Ok(true) => match forget(
                 &mut WinHistory,
@@ -153,8 +210,6 @@ mod win {
             Ok(false) => {}
             Err(e) => debug!("[selection] IsHistoryEnabled failed: {e}"),
         }
-        // SAFETY: every WinRT object of this thread is dropped by now.
-        unsafe { CoUninitialize() };
     }
 
     struct WinHistory;
@@ -378,6 +433,27 @@ mod tests {
             "cloud clipboard enabled: {enabled}; first read {:.1} ms, second {:.1} ms",
             first.as_secs_f64() * 1000.0,
             started.elapsed().as_secs_f64() * 1000.0
+        );
+    }
+
+    /// The clipboard statics refuse any thread but a single-threaded
+    /// apartment (0x8000001D, as they did on the probe's and the cleanup's
+    /// threads). Reads settings only, no clipboard contents.
+    #[cfg(windows)]
+    #[test]
+    fn the_clipboard_statics_answer_on_our_sta_thread() {
+        use windows::ApplicationModel::DataTransfer::Clipboard;
+        let started = std::time::Instant::now();
+        let roaming = roaming_from_winrt();
+        let history = on_sta_thread(|| Clipboard::IsHistoryEnabled().map_err(|e| e.to_string()));
+        println!(
+            "roaming {roaming:?}, history {history:?}, in {:.1} ms",
+            started.elapsed().as_secs_f64() * 1000.0
+        );
+        assert!(roaming.is_ok(), "IsRoamingEnabled: {roaming:?}");
+        assert!(
+            matches!(history, Ok(Ok(_))),
+            "IsHistoryEnabled: {history:?}"
         );
     }
 }
