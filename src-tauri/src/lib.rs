@@ -1051,7 +1051,8 @@ pub fn run(cli_args: CliArgs) {
                     .resizable(false)
                     .maximizable(false)
                     .decorations(false)
-                    .visible(false);
+                    .visible(false)
+                    .focused(false);
 
             if let Some(data_dir) = portable::data_dir() {
                 win_builder = win_builder.data_directory(data_dir.join("webview"));
