@@ -80,6 +80,8 @@ pub enum CleanupError {
     /// llama.cpp lists no Vulkan device cleanup may use (the transcription
     /// GPU or an NVIDIA one); cleanup never runs on the CPU.
     NoGpu,
+    /// The app is exiting; no server starts or stays.
+    ShuttingDown,
 }
 
 impl std::fmt::Display for CleanupError {
@@ -88,6 +90,7 @@ impl std::fmt::Display for CleanupError {
             Self::Download(e) => write!(f, "cleanup download failed: {e}"),
             Self::Start(e) => write!(f, "cleanup server failed to start: {e}"),
             Self::NoGpu => write!(f, "no NVIDIA or transcription GPU for the cleanup server"),
+            Self::ShuttingDown => write!(f, "the app is exiting"),
         }
     }
 }
@@ -149,6 +152,8 @@ struct Shared {
     download_failed_at: Mutex<Option<Instant>>,
     /// When the server last failed to start, if it hasn't started since.
     start_failed_at: Mutex<Option<Instant>>,
+    /// Set on the app's exit: no server is kept from then on.
+    exiting: AtomicBool,
 }
 
 impl Shared {
@@ -161,6 +166,16 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Puts a server that just started into `slot`, unless the app is exiting:
+/// then it is handed back, to be dropped (killed).
+fn keep_unless_exiting<T>(slot: &mut Option<T>, exiting: &AtomicBool, started: T) -> Result<(), T> {
+    if exiting.load(Ordering::SeqCst) {
+        return Err(started);
+    }
+    *slot = Some(started);
+    Ok(())
+}
+
 impl CleanupEngine {
     pub fn new() -> Self {
         Self::default()
@@ -171,6 +186,9 @@ impl CleanupEngine {
     /// notice; a start failure that points at a file drops that file's marker
     /// so the next call fetches it again.
     pub async fn ensure_running(&self, app: &AppHandle) -> Result<CleanupSession, CleanupError> {
+        if self.exiting() {
+            return Err(CleanupError::ShuttingDown);
+        }
         if let Some(session) = self.running_session() {
             return Ok(session);
         }
@@ -198,6 +216,8 @@ impl CleanupEngine {
                 notices::clear(app, NoticeSource::Cleanup);
                 Ok(session)
             }
+            // The app quit during the start: nothing to report.
+            Err(None) if self.exiting() => Err(CleanupError::ShuttingDown),
             // By design, not a failure to report: should_clean stops asking.
             Err(None) => Err(CleanupError::NoGpu),
             Err(Some(failure)) => {
@@ -250,7 +270,12 @@ impl CleanupEngine {
         let (base_url, api_key) = (running.base_url(), running.api_key().to_string());
         let lease = {
             let mut slot = lock(&self.shared.running);
-            *slot = Some(running);
+            if let Err(late) = keep_unless_exiting(&mut slot, &self.shared.exiting, running) {
+                drop(slot);
+                log::info!("the app is exiting; stopping the cleanup server that just started");
+                drop(late);
+                return Err(None);
+            }
             self.lease()
         };
         Ok(CleanupSession {
@@ -325,10 +350,23 @@ impl CleanupEngine {
         drop(running);
     }
 
-    /// Kills the server if it is running.
-    pub fn stop(&self) {
+    /// Whether the app is exiting ([`Self::stop_for_exit`]).
+    fn exiting(&self) -> bool {
+        self.shared.exiting.load(Ordering::SeqCst)
+    }
+
+    /// Kills the server and keeps any start still in flight from keeping
+    /// one: called on `RunEvent::Exit`. The latch is set under the `running`
+    /// lock, where a start stores its server, so a cold start that finishes
+    /// after this kills its own server instead (as `tts::stop_on_exit` keeps
+    /// read-aloud workers from starting).
+    pub fn stop_for_exit(&self) {
+        let running = {
+            let mut slot = lock(&self.shared.running);
+            self.shared.exiting.store(true, Ordering::SeqCst);
+            slot.take()
+        };
         // Taken under the lock, dropped (killed and reaped) after it.
-        let running = lock(&self.shared.running).take();
         drop(running);
     }
 
@@ -432,7 +470,7 @@ pub fn change_cleanup_enabled_setting(app: AppHandle, enabled: bool) -> Result<(
 /// crash; this covers a normal quit on every platform.
 pub fn stop_on_exit(app: &AppHandle) {
     if let Some(engine) = app.try_state::<CleanupEngine>() {
-        engine.stop();
+        engine.stop_for_exit();
     }
 }
 
@@ -599,6 +637,33 @@ mod tests {
         assert!(!engine.would_use_gpu(None, &rtx), "no NVIDIA, no match");
         // Picked for transcription, the integrated GPU gets cleanup too.
         assert!(engine.would_use_gpu(Some("AMD Radeon (TM) 860M Graphics"), &[]));
+    }
+
+    /// Review fix (M3): a cold start still in flight when the app quits
+    /// must not leave a server behind `stop_on_exit`.
+    #[test]
+    fn a_start_that_finishes_after_the_exit_is_not_kept() {
+        let exiting = AtomicBool::new(false);
+        let mut slot = None;
+        assert_eq!(keep_unless_exiting(&mut slot, &exiting, "server"), Ok(()));
+        assert_eq!(slot, Some("server"));
+
+        let mut slot = None;
+        exiting.store(true, Ordering::SeqCst);
+        assert_eq!(
+            keep_unless_exiting(&mut slot, &exiting, "late server"),
+            Err("late server"),
+            "handed back to be dropped, which kills it"
+        );
+        assert_eq!(slot, None);
+    }
+
+    #[test]
+    fn stopping_for_the_exit_latches() {
+        let engine = CleanupEngine::new();
+        assert!(!engine.exiting());
+        engine.stop_for_exit();
+        assert!(engine.exiting());
     }
 
     #[test]

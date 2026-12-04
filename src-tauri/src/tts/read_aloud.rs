@@ -164,6 +164,18 @@ pub fn cancel_target(recording: bool, reading: bool) -> CancelTarget {
     }
 }
 
+/// Whether Esc stops a read: one is `playing`, or a tap is still capturing
+/// the selection or loading the engine (`tap_pending`).
+fn esc_stops_read(playing: bool, tap_pending: bool) -> bool {
+    playing || tap_pending
+}
+
+/// Whether read aloud needs the cancel shortcut registered: a read's session
+/// exists or a tap is still capturing or loading.
+fn esc_wanted(session: bool, tap_pending: bool) -> bool {
+    session || tap_pending
+}
+
 /// Whether a tap taken at `tap_epoch` may put its state on the overlay: not
 /// once a dictation or a cancel has come since (the epoch moved), and not
 /// over a dictation's overlay.
@@ -327,6 +339,9 @@ pub struct TtsState {
     /// Bumped by [`stop_for_other`]: a tap still capturing or loading then
     /// starts nothing.
     epoch: AtomicU64,
+    /// A tap is capturing the selection or loading the engine
+    /// ([`PendingTap`]): Esc is registered for it.
+    tap_pending: AtomicBool,
     next_id: AtomicU64,
     downloading: AtomicBool,
     /// The running download's `(done, total)` bytes, over all the assets.
@@ -474,10 +489,7 @@ pub fn on_release(app: &AppHandle) {
     if !lock(&state.tap).release() {
         return;
     }
-    let recording = app
-        .try_state::<Arc<crate::managers::audio::AudioRecordingManager>>()
-        .is_some_and(|recorder| recorder.is_recording());
-    if recording {
+    if dictation_recording(app) {
         info!("[read-aloud] ignored: a dictation is recording");
         return;
     }
@@ -490,9 +502,47 @@ pub fn on_release(app: &AppHandle) {
     }
 }
 
-/// Whether a read is playing (the cancel shortcut then stops it).
+/// Whether a dictation is recording.
+fn dictation_recording(app: &AppHandle) -> bool {
+    app.try_state::<Arc<crate::managers::audio::AudioRecordingManager>>()
+        .is_some_and(|recorder| recorder.is_recording())
+}
+
+/// Whether a read is playing, or a tap is still capturing or loading (the
+/// cancel shortcut then stops it).
 pub fn is_reading(app: &AppHandle) -> bool {
-    state(app).is_some_and(|state| state.is_playing())
+    state(app).is_some_and(|state| {
+        esc_stops_read(state.is_playing(), state.tap_pending.load(Ordering::SeqCst))
+    })
+}
+
+/// A tap capturing the selection or loading the engine, before its read has
+/// a session: Esc is registered from its start, so a cold load (up to about
+/// 25 s) can be cancelled like a read. Dropped when the tap ends; Esc is
+/// then given up unless a read's session holds it.
+struct PendingTap<'a> {
+    app: &'a AppHandle,
+    state: &'a TtsState,
+}
+
+impl<'a> PendingTap<'a> {
+    fn begin(app: &'a AppHandle, state: &'a TtsState) -> Self {
+        state.tap_pending.store(true, Ordering::SeqCst);
+        crate::shortcut::set_cancel_for_reading(app, true);
+        Self { app, state }
+    }
+}
+
+impl Drop for PendingTap<'_> {
+    fn drop(&mut self) {
+        // Under the session lock, as every other change of the cancel
+        // shortcut for reading.
+        let session = lock(&self.state.session);
+        self.state.tap_pending.store(false, Ordering::SeqCst);
+        if !esc_wanted(session.is_some(), false) {
+            crate::shortcut::set_cancel_for_reading(self.app, false);
+        }
+    }
 }
 
 /// Stops a read for a dictation or the cancel shortcut, which own the
@@ -504,7 +554,9 @@ pub fn stop_for_other(app: &AppHandle) {
         let mut session = lock(&state.session);
         state.epoch.fetch_add(1, Ordering::SeqCst);
         let taken = session.take();
-        if taken.is_some() {
+        // A pending tap is cancelled by the new epoch: it needs no Esc
+        // either, even while its engine still loads.
+        if esc_wanted(taken.is_some(), state.tap_pending.load(Ordering::SeqCst)) {
             crate::shortcut::set_cancel_for_reading(app, false);
         }
         taken
@@ -543,6 +595,8 @@ fn handle_tap(app: &AppHandle, released_at: Instant) {
     let epoch = state.epoch.load(Ordering::SeqCst);
     let playing = state.is_playing();
     let ready = assets_ready(app);
+    // Esc can stop this tap from its capture on, not only once it plays.
+    let _pending = (!playing && ready).then(|| PendingTap::begin(app, &state));
     // A read may follow: open the output device (tens of ms) while the
     // selection is captured. Unused, it closes on its own thread.
     let output = (!playing && ready).then(|| {
@@ -552,7 +606,11 @@ fn handle_tap(app: &AppHandle, released_at: Instant) {
     let selection = if playing || !ready {
         Selection::Empty
     } else {
-        crate::selection::capture_selection(app)
+        // Asked right before Ctrl+C: a dictation that started recording or
+        // a cancel since the tap gets no keys under its feet.
+        crate::selection::capture_selection(app, || {
+            state.epoch.load(Ordering::SeqCst) == epoch && !dictation_recording(app)
+        })
     };
     match read_aloud_decision(playing, ready, &selection) {
         ReadAloudStep::Stop => {
@@ -594,7 +652,8 @@ fn start(
     let old = {
         let mut session = lock(&state.session);
         let old = session.take();
-        if old.is_some() {
+        // This tap is pending, so Esc stays for it.
+        if old.is_some() && !esc_wanted(false, state.tap_pending.load(Ordering::SeqCst)) {
             crate::shortcut::set_cancel_for_reading(app, false);
         }
         old
@@ -688,7 +747,8 @@ fn watch(app: &AppHandle, id: u64, read: &ReadAloud, engine: &TtsEngine, release
     }
     let Some(state) = state(app) else { return };
     let mine = state.read_ended(id);
-    if mine.is_some() {
+    // Unless a new tap is capturing or loading, which keeps Esc.
+    if mine.is_some() && !esc_wanted(false, state.tap_pending.load(Ordering::SeqCst)) {
         crate::shortcut::set_cancel_for_reading(app, false);
     }
     // Taken by a dictation or a newer read otherwise, which then own the
@@ -1115,6 +1175,24 @@ mod tests {
         assert_eq!(cancel_target(true, false), CancelTarget::Dictation);
         assert_eq!(cancel_target(true, true), CancelTarget::Dictation);
         assert_eq!(cancel_target(false, false), CancelTarget::Nothing);
+    }
+
+    /// Review fix (M2): Esc is registered for a tap from its capture on, so
+    /// it can stop a read whose engine is still cold-loading, and it is
+    /// given up once nothing needs it.
+    #[test]
+    fn esc_stops_a_tap_still_capturing_or_loading() {
+        assert!(esc_stops_read(false, true), "capturing or loading");
+        assert!(esc_stops_read(true, false), "playing");
+        assert!(!esc_stops_read(false, false), "nothing going on");
+        assert_eq!(
+            cancel_target(false, esc_stops_read(false, true)),
+            CancelTarget::Read
+        );
+
+        assert!(esc_wanted(false, true), "a tap capturing or loading");
+        assert!(esc_wanted(true, false), "a read playing");
+        assert!(!esc_wanted(false, false), "the tap ended without a read");
     }
 
     fn selections() -> [Selection; 3] {

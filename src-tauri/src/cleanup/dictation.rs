@@ -487,6 +487,7 @@ mod tests {
             CleanupError::Start("out of memory".into()),
             CleanupError::Download("offline".into()),
             CleanupError::NoGpu,
+            CleanupError::ShuttingDown,
         ] {
             let failed = std::future::ready(Prepared::Expected(Err(error)));
             assert_eq!(
@@ -733,7 +734,7 @@ mod tests {
                 println!("log: {}", line.trim());
             }
         }
-        engine.stop();
+        engine.stop_for_exit();
         assert_eq!(cleaned, 30, "every fixture cleaned");
     }
 }

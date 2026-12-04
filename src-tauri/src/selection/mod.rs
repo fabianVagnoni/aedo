@@ -244,15 +244,17 @@ fn own_selection(
 }
 
 /// Reads the current selection in the foreground app. Logs the method used
-/// and the time it took, never the text.
-pub fn capture_selection(app: &AppHandle) -> Selection {
+/// and the time it took, never the text. `may_copy` is asked right before
+/// Ctrl+C: false (a dictation started recording, or the tap was cancelled)
+/// sends no keys and gives `Unsupported`.
+pub fn capture_selection(app: &AppHandle, may_copy: impl Fn() -> bool) -> Selection {
     let main = main_window(app);
     let reported = reported_selection();
     if let Some(own) = own_selection(foreground_window(), main, reported.as_deref()) {
         info!("[selection] reported by our own window");
         return own;
     }
-    let capture = capture(app);
+    let capture = capture(app, may_copy);
     log_capture(&capture);
     capture.selection
 }
@@ -281,7 +283,7 @@ const COPY_HOLD_MS: u64 = 20;
 const INPUT_LOCK_WAIT: Duration = Duration::from_millis(10);
 
 #[cfg(windows)]
-fn capture(app: &AppHandle) -> Capture {
+fn capture(app: &AppHandle, may_copy: impl Fn() -> bool) -> Capture {
     use tauri::Manager;
 
     let send_copy = || {
@@ -308,6 +310,7 @@ fn capture(app: &AppHandle) -> Capture {
         &mut probe::WinClipboard {
             settle_paste: crate::paste_tx::windows::flush_pending,
         },
+        may_copy,
         send_copy,
     )
 }
@@ -341,7 +344,7 @@ fn main_window(_app: &AppHandle) -> Option<isize> {
 }
 
 #[cfg(not(windows))]
-fn capture(_app: &AppHandle) -> Capture {
+fn capture(_app: &AppHandle, _may_copy: impl Fn() -> bool) -> Capture {
     Capture {
         selection: Selection::Unsupported,
         method: Method::None,
@@ -356,10 +359,11 @@ fn capture(_app: &AppHandle) -> Capture {
 /// would roam). Text the probe read is then removed from clipboard history.
 /// `send_copy` sends Ctrl+C. It is never called in
 /// a terminal, and only if the window read after UI Automation is still the
-/// foreground window right before it.
+/// foreground window and `may_copy` still holds right before it.
 pub(crate) fn capture_with<C: probe::Clipboard>(
     desktop: &impl Desktop,
     clipboard: &mut C,
+    may_copy: impl Fn() -> bool,
     send_copy: impl FnOnce() -> Result<(), String>,
 ) -> Capture {
     let started = Instant::now();
@@ -392,6 +396,9 @@ pub(crate) fn capture_with<C: probe::Clipboard>(
                 Some(window) => {
                     desktop.wait_for_modifier_release();
                     let checked_copy = || {
+                        if !may_copy() {
+                            return Err("a dictation or a cancel came first".to_string());
+                        }
                         if !desktop.still_foreground(&window) {
                             return Err("the foreground window changed".to_string());
                         }
@@ -668,13 +675,18 @@ mod tests {
         let mut clipboard = FakeClipboard::with_user_content();
         let app = clipboard.0.clone();
         let mut copy_calls = 0;
-        let capture = capture_with(desktop, &mut clipboard, || {
-            copy_calls += 1;
-            if let Some(text) = copies {
-                app.borrow_mut().copy(text);
-            }
-            Ok(())
-        });
+        let capture = capture_with(
+            desktop,
+            &mut clipboard,
+            || true,
+            || {
+                copy_calls += 1;
+                if let Some(text) = copies {
+                    app.borrow_mut().copy(text);
+                }
+                Ok(())
+            },
+        );
         (capture, clipboard, copy_calls)
     }
 
@@ -775,10 +787,15 @@ mod tests {
         let mut clipboard = FakeClipboard::with_user_content();
         clipboard.0.borrow_mut().roaming = true;
         let mut copies = 0;
-        let capture = capture_with(&desktop, &mut clipboard, || {
-            copies += 1;
-            Ok(())
-        });
+        let capture = capture_with(
+            &desktop,
+            &mut clipboard,
+            || true,
+            || {
+                copies += 1;
+                Ok(())
+            },
+        );
         assert_eq!(capture.selection, Selection::Unsupported);
         assert_eq!(capture.method, Method::None);
         assert_eq!(copies, 0);
@@ -793,8 +810,37 @@ mod tests {
         let desktop = FakeDesktop::new("Notepad", "notepad.exe", UiaResult::Text("Hi.".into()));
         let mut clipboard = FakeClipboard::with_user_content();
         clipboard.0.borrow_mut().roaming = true;
-        let capture = capture_with(&desktop, &mut clipboard, || Ok(()));
+        let capture = capture_with(&desktop, &mut clipboard, || true, || Ok(()));
         assert_eq!(capture.selection, Selection::Text("Hi.".into()));
+    }
+
+    /// Review fix (M1): a dictation that starts recording (or a cancel)
+    /// while the selection is captured gets no Ctrl+C under its feet: the
+    /// capture asks right before the keys and gives up.
+    #[test]
+    fn a_dictation_starting_during_the_capture_stops_the_ctrl_c() {
+        let desktop = FakeDesktop::new("Notepad", "notepad.exe", nothing());
+        let mut clipboard = FakeClipboard::with_user_content();
+        let asked = Cell::new(0);
+        let mut copies = 0;
+        let capture = capture_with(
+            &desktop,
+            &mut clipboard,
+            || {
+                asked.set(asked.get() + 1);
+                false
+            },
+            || {
+                copies += 1;
+                Ok(())
+            },
+        );
+        assert_eq!(capture.selection, Selection::Unsupported);
+        assert_eq!(capture.method, Method::Probe);
+        assert_eq!(asked.get(), 1);
+        assert_eq!(copies, 0);
+        let state = clipboard.0.borrow();
+        assert_eq!(state.contents, user_content(), "the clipboard is restored");
     }
 
     #[test]
@@ -953,6 +999,7 @@ mod tests {
             &mut probe::WinClipboard {
                 settle_paste: || {},
             },
+            || true,
             || crate::input::send_copy_ctrl_c(&mut enigo, COPY_HOLD_MS),
         );
         let after = clipboard_state();
