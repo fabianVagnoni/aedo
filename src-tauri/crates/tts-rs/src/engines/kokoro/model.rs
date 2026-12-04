@@ -219,7 +219,7 @@ impl KokoroModel {
         let ids = phonemize(text, voice_lang(voice_name), &self.vocab, espeak)?;
 
         if ids.is_empty() {
-            log::warn!("No phoneme tokens produced for text: {text:?}");
+            log::warn!("{}", no_tokens_message(text));
             return Ok(vec![]);
         }
 
@@ -306,6 +306,15 @@ fn build_session(
     Ok(builder.commit_from_memory(graph)?)
 }
 
+/// The log line for text that gave no phoneme tokens: its length only,
+/// never the text, which is the user's selection.
+fn no_tokens_message(text: &str) -> String {
+    format!(
+        "No phoneme tokens produced for {} characters of text",
+        text.chars().count()
+    )
+}
+
 /// Split phoneme IDs into chunks of at most `MAX_PHONEME_LEN`, preferring punctuation.
 fn split_chunks(ids: &[i64]) -> Vec<Vec<i64>> {
     let mut chunks = Vec::new();
@@ -357,6 +366,15 @@ fn append_with_crossfade(dst: &mut Vec<f32>, src: &[f32], crossfade_samples: usi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Review fix (I2): the text being read is the user's selection; the
+    /// log gets only its length.
+    #[test]
+    fn the_no_tokens_log_line_never_holds_the_text() {
+        let message = no_tokens_message("my private selection");
+        assert!(!message.contains("private"), "{message}");
+        assert!(message.contains("20 characters"), "{message}");
+    }
 
     /// The app's test assets (docs/benchmarks/tts.md).
     fn assets() -> PathBuf {
