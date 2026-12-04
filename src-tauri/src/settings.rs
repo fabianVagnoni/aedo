@@ -1880,9 +1880,10 @@ mod tests {
             defaults.bindings["transcribe"].current_binding,
             "ctrl+alt+space"
         );
+        // Local Voice: the post-process shortcut ships unbound on every OS.
         assert_eq!(
             defaults.bindings["transcribe_with_post_process"].current_binding,
-            "ctrl+alt+shift+space",
+            "",
         );
     }
 
