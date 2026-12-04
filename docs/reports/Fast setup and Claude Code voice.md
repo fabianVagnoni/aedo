@@ -1,6 +1,6 @@
 # Download during onboarding, warm the mic, disappear
 
-A two-minute path from download to first dictation is realistic on Windows, macOS and Linux. Getting there means copying the *shape* of Mullvad's setup, not its technology. That shape is:
+A two-minute path from download to first dictation is realistic on Windows, macOS and Linux. Getting there means copying the _shape_ of Mullvad's setup, not its technology. That shape is:
 
 - a small signed installer;
 - no account;
@@ -59,15 +59,15 @@ Underneath, the architecture supports the simplicity. A privileged Rust daemon o
 
 ([CHANGELOG](https://raw.githubusercontent.com/mullvad/mullvadvpn-app/main/CHANGELOG.md)).
 
-| Mullvad move | Equivalent for a local voice app |
-|---|---|
+| Mullvad move                                                       | Equivalent for a local voice app                                                                             |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
 | Small signed loader fetches the payload from a CDN and verifies it | Small signed app; the in-app **model downloader is the loader** (CDN + Hugging Face mirror, SHA-256, resume) |
-| Account number only | No account, no sign-in, no telemetry opt-in screen |
-| Nearest server and kill switch chosen for you | Mic, model size, compute device and hotkey chosen from detected hardware |
-| One status, one button, everything else behind a gear | Idle / listening / speaking state, one "try it" action, settings two levels deep |
-| Root daemon + thin GUI + CLI over gRPC | **Per-user** engine process + thin UI + CLI over local IPC, with no root needed |
-| Yellow tray dot, staged rollout, hourly checks | Same, for app updates *and* optional larger models |
-| Full Disk Access requested only when split tunneling is enabled | Accessibility/paste permissions requested only when first needed, with a usable fallback if denied |
+| Account number only                                                | No account, no sign-in, no telemetry opt-in screen                                                           |
+| Nearest server and kill switch chosen for you                      | Mic, model size, compute device and hotkey chosen from detected hardware                                     |
+| One status, one button, everything else behind a gear              | Idle / listening / speaking state, one "try it" action, settings two levels deep                             |
+| Root daemon + thin GUI + CLI over gRPC                             | **Per-user** engine process + thin UI + CLI over local IPC, with no root needed                              |
+| Yellow tray dot, staged rollout, hourly checks                     | Same, for app updates _and_ optional larger models                                                           |
+| Full Disk Access requested only when split tunneling is enabled    | Accessibility/paste permissions requested only when first needed, with a usable fallback if denied           |
 
 Three Mullvad lessons are cautionary:
 
@@ -124,15 +124,15 @@ A Windows report lost the **first ~4 seconds** of every recording because the st
 
 Every stage maps to a local equivalent. A system-wide tool with an OS-level keyboard hook avoids both of the root causes above.
 
-| Stage | Claude Code | Local replacement |
-|---|---|---|
-| Trigger | Terminal key-repeat inference; warmup; release guessed by timer | OS hook (`WH_KEYBOARD_LL`, CGEventTap, GlobalShortcuts portal) with true key-down/up |
-| Capture | Native addon, opened on key press | Always-warm stream (wired/USB mics) with a 200-300 ms pre-roll ring buffer |
-| Transport | WebSocket, ~1 s handshake, buffered meanwhile | In-process or local IPC; model already resident |
-| Recognition | Cloud streaming, interim + final | Parakeet v3 batch on release; optional Nemotron 3.5 streaming for live preview |
-| Vocabulary | Project name + git branch as keyterms | Unresearched for Parakeet; Granite Speech accepts up to 2,000 bias terms |
-| Insertion | Into its own prompt box, at the cursor | Clipboard + paste into any app (Ctrl+Shift+V for terminals) |
-| Cancel/undo | Esc restores the pre-recording prompt | Esc discards; one-paste insertion makes the target app's Ctrl+Z a clean undo |
+| Stage       | Claude Code                                                     | Local replacement                                                                    |
+| ----------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Trigger     | Terminal key-repeat inference; warmup; release guessed by timer | OS hook (`WH_KEYBOARD_LL`, CGEventTap, GlobalShortcuts portal) with true key-down/up |
+| Capture     | Native addon, opened on key press                               | Always-warm stream (wired/USB mics) with a 200-300 ms pre-roll ring buffer           |
+| Transport   | WebSocket, ~1 s handshake, buffered meanwhile                   | In-process or local IPC; model already resident                                      |
+| Recognition | Cloud streaming, interim + final                                | Parakeet v3 batch on release; optional Nemotron 3.5 streaming for live preview       |
+| Vocabulary  | Project name + git branch as keyterms                           | Unresearched for Parakeet; Granite Speech accepts up to 2,000 bias terms             |
+| Insertion   | Into its own prompt box, at the cursor                          | Clipboard + paste into any app (Ctrl+Shift+V for terminals)                          |
+| Cancel/undo | Esc restores the pre-recording prompt                           | Esc discards; one-paste insertion makes the target app's Ctrl+Z a clean undo         |
 
 The local swap has already been shown to work. stt-switch reroutes Claude Code's `voice_stream` to local MLX-Whisper or Moonshine through the `VOICE_STREAM_BASE_URL` variable. Its author reports 14-89 ms per 3 s clip on an M5 Max, against "~300-500 ms typical" for the cloud path; these are self-reported, unverified figures ([stt-switch](https://github.com/gitjfmd/stt-switch)). For real-time streaming, NVIDIA's cache-aware Nemotron streaming models work in chunks as short as 80 ms and reuse encoder state instead of re-encoding overlapping windows ([Nemotron streaming card](https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b)). Your app does not need to hook into Claude Code at all: a system-wide dictation hotkey already works in any terminal running Claude Code, provided paste uses the terminal's Ctrl+Shift+V.
 
@@ -152,7 +152,7 @@ Other apps show what to avoid:
 
 - **Murmure** tells Mac users to "Restart Murmure for the permissions to take effect" and to re-grant Accessibility and Input Monitoring after every update ([Murmure README](https://github.com/Kieirra/murmure)).
 - **Wispr Flow** puts browser sign-in, setup questions and a privacy preference ahead of the first dictation ([Wispr setup guide](https://docs.wisprflow.ai/articles/3152211871-setup-guide)).
-- **Superwhisper** promises dictation in "less than a minute", but its default mode uses *cloud* models ([Superwhisper quickstart](https://superwhisper.com/docs/get-started/quickstart.md)).
+- **Superwhisper** promises dictation in "less than a minute", but its default mode uses _cloud_ models ([Superwhisper quickstart](https://superwhisper.com/docs/get-started/quickstart.md)).
 
 No local app publishes a measured time to first dictation.
 
@@ -160,16 +160,16 @@ No local app publishes a measured time to first dictation.
 
 Model and runtime choice decides most of the budget. Times below are my arithmetic, assuming 100 Mbps gives ~10-11 MB/s in practice.
 
-| Payload | Size | ~Time at 100 Mbps | First run? |
-|---|---|---|---|
-| Handy installer (Tauri, no model) | 14-32 MB | 2-3 s | Yes |
-| Parakeet TDT 0.6B v3, GGUF Q4_K_M / Q5_K_M | 485 / 549 MB | 45-50 s | Yes |
-| Parakeet v3, ONNX int8 | ~670 MB | ~60 s | Alternative |
-| Kokoro-82M, ONNX q8 | ~86-92 MB | ~8 s | Yes, right after STT |
-| Whisper large-v3-turbo f16 | 1.6 GB | ~2.5 min | Defer |
-| Qwen3-TTS 0.6B / 1.7B | 2.5 / 4.5 GB | 4 / 7 min | Defer |
-| Ollama Windows installer (bundles CUDA) | 1.86 GB | ~2.8 min | Cautionary example |
-| OpenWhispr Setup.exe (Electron) | 268 MB | ~25 s | Cautionary example |
+| Payload                                    | Size         | ~Time at 100 Mbps | First run?           |
+| ------------------------------------------ | ------------ | ----------------- | -------------------- |
+| Handy installer (Tauri, no model)          | 14-32 MB     | 2-3 s             | Yes                  |
+| Parakeet TDT 0.6B v3, GGUF Q4_K_M / Q5_K_M | 485 / 549 MB | 45-50 s           | Yes                  |
+| Parakeet v3, ONNX int8                     | ~670 MB      | ~60 s             | Alternative          |
+| Kokoro-82M, ONNX q8                        | ~86-92 MB    | ~8 s              | Yes, right after STT |
+| Whisper large-v3-turbo f16                 | 1.6 GB       | ~2.5 min          | Defer                |
+| Qwen3-TTS 0.6B / 1.7B                      | 2.5 / 4.5 GB | 4 / 7 min         | Defer                |
+| Ollama Windows installer (bundles CUDA)    | 1.86 GB      | ~2.8 min          | Cautionary example   |
+| OpenWhispr Setup.exe (Electron)            | 268 MB       | ~25 s             | Cautionary example   |
 
 Sources: [Handy v0.10.2](https://github.com/cjpais/Handy/releases/tag/v0.10.2); [Parakeet GGUF](https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf); [Parakeet ONNX](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/tree/main); [Kokoro ONNX](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/tree/main/onnx); [whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp); [Qwen3-TTS 0.6B](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base); [Ollama releases](https://github.com/ollama/ollama/releases); [OpenWhispr v1.12.2](https://github.com/OpenWhispr/openwhispr/releases/tag/v1.12.2).
 
@@ -189,7 +189,7 @@ The budget breaks on slow links. Below about 50 Mbps, the Parakeet download alon
 
 Bundling CUDA is the biggest single cause of installer bloat and of new failure modes. Handy instead ships the ggml **Vulkan** backend on Windows and Linux and **Metal** on Apple Silicon. Intel Macs and Windows ARM fall back to CPU ([Handy Cargo.toml](https://github.com/cjpais/Handy/blob/main/src-tauri/Cargo.toml)). That is how Handy keeps installers at 14-32 MB.
 
-OpenWhispr's separate "CUDA acceleration pack" shows what goes wrong otherwise. On an **RTX 5060 with Windows 11 and Smart App Control on**, every dictation failed with "spawn UNKNOWN". Smart App Control blocked the unsigned CUDA binary that was downloaded after install. The automatic fallback covered a failed CUDA *initialization* but not a blocked *spawn*, and removing the pack did not restore CPU mode ([OpenWhispr #3511](https://github.com/OpenWhispr/openwhispr/issues/3511)). The same project hit a second RTX 50-series problem: whisper.cpp CUDA returned empty text on sm_120 cards unless flash attention was disabled ([OpenWhispr #3215](https://github.com/OpenWhispr/openwhispr/issues/3215)).
+OpenWhispr's separate "CUDA acceleration pack" shows what goes wrong otherwise. On an **RTX 5060 with Windows 11 and Smart App Control on**, every dictation failed with "spawn UNKNOWN". Smart App Control blocked the unsigned CUDA binary that was downloaded after install. The automatic fallback covered a failed CUDA _initialization_ but not a blocked _spawn_, and removing the pack did not restore CPU mode ([OpenWhispr #3511](https://github.com/OpenWhispr/openwhispr/issues/3511)). The same project hit a second RTX 50-series problem: whisper.cpp CUDA returned empty text on sm_120 cards unless flash attention was disabled ([OpenWhispr #3215](https://github.com/OpenWhispr/openwhispr/issues/3215)).
 
 Vulkan has known failures too: BSOD reports, and dual-GPU laptops silently running on the integrated GPU ([Handy #1755](https://github.com/cjpais/Handy/issues/1755); [Handy #2358](https://github.com/cjpais/Handy/issues/2358)). The fix is to enumerate adapters and pin the discrete NVIDIA device explicitly. Any RTX 50 card also needs an R570+ driver ([NVIDIA Blackwell guide](https://forums.developer.nvidia.com/t/software-migration-guide-for-nvidia-blackwell-rtx-gpus-a-guide-to-cuda-12-8-pytorch-tensorrt-and-llama-cpp/321330)).
 
@@ -199,7 +199,7 @@ Vulkan has known failures too: BSOD reports, and dual-GPU laptops silently runni
 
 ### Permissions decide the critical path, and each OS differs
 
-**macOS** has the most expensive steps. Microphone access gets a native prompt. Accessibility prompts once, and after that "only System Settings can allow it", so the app must deep-link there and poll for the grant ([Handy usePermissions.ts](https://github.com/cjpais/Handy/blob/main/src/components/onboarding/usePermissions.ts)). A listen-only event tap triggers a *separate* Input Monitoring permission, while an Accessibility-granted tap can both listen and post events. Using the latter means one fewer toggle ([Apple Dev Forums 828052](https://developer.apple.com/forums/thread/828052)). Grants also go stale: "Updating, reinstalling, or rebuilding the app can leave an entry pointing to the old copy" ([OpenWhispr macOS guide](https://docs.openwhispr.com/platform/macos.md)). Keeping the Developer ID signing identity stable avoids Murmure's re-grant-after-every-update problem.
+**macOS** has the most expensive steps. Microphone access gets a native prompt. Accessibility prompts once, and after that "only System Settings can allow it", so the app must deep-link there and poll for the grant ([Handy usePermissions.ts](https://github.com/cjpais/Handy/blob/main/src/components/onboarding/usePermissions.ts)). A listen-only event tap triggers a _separate_ Input Monitoring permission, while an Accessibility-granted tap can both listen and post events. Using the latter means one fewer toggle ([Apple Dev Forums 828052](https://developer.apple.com/forums/thread/828052)). Grants also go stale: "Updating, reinstalling, or rebuilding the app can leave an entry pointing to the old copy" ([OpenWhispr macOS guide](https://docs.openwhispr.com/platform/macos.md)). Keeping the Developer ID signing identity stable avoids Murmure's re-grant-after-every-update problem.
 
 **Windows** needs two mic toggles, "Microphone access" and "Let desktop apps access your microphone" ([Wispr setup guide](https://docs.wisprflow.ai/articles/3152211871-setup-guide)). Signing is harder than it used to be:
 
@@ -221,16 +221,16 @@ Vulkan has known failures too: BSOD reports, and dual-GPU laptops silently runni
 
 These are my estimates. No product publishes measured times.
 
-| Step | Windows | macOS | Linux |
-|---|---|---|---|
-| Download installer (~15-30 MB) | ~5 s | ~5 s | ~5 s (or `apt install` from a repo) |
-| Install and auto-launch | Per-user NSIS, no UAC, ~10 s | Drag to Applications, first-open check, ~15 s | deb/rpm or AppImage, ~15 s |
-| Welcome: language prefilled from OS locale; **STT download starts** | 5 s | 5 s | 5 s |
-| Permissions | Mic toggles check, ~5-10 s | Mic prompt + Accessibility in System Settings, ~25-40 s | Detect session and desktop; portal shortcut consent, ~10 s |
-| Mic level check | ~10 s | ~10 s | ~10 s |
-| Hotkey shown, not configured | ~5 s | ~5 s | ~5 s |
-| Try it: dictate a sentence, then select it and hear it read | ~25 s | ~25 s | ~25 s (also test paste into an external app) |
-| **Total** (model done in the background by "Try it") | **~65-75 s** | **~90-105 s** | **~75-90 s** |
+| Step                                                                | Windows                      | macOS                                                   | Linux                                                      |
+| ------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------- | ---------------------------------------------------------- |
+| Download installer (~15-30 MB)                                      | ~5 s                         | ~5 s                                                    | ~5 s (or `apt install` from a repo)                        |
+| Install and auto-launch                                             | Per-user NSIS, no UAC, ~10 s | Drag to Applications, first-open check, ~15 s           | deb/rpm or AppImage, ~15 s                                 |
+| Welcome: language prefilled from OS locale; **STT download starts** | 5 s                          | 5 s                                                     | 5 s                                                        |
+| Permissions                                                         | Mic toggles check, ~5-10 s   | Mic prompt + Accessibility in System Settings, ~25-40 s | Detect session and desktop; portal shortcut consent, ~10 s |
+| Mic level check                                                     | ~10 s                        | ~10 s                                                   | ~10 s                                                      |
+| Hotkey shown, not configured                                        | ~5 s                         | ~5 s                                                    | ~5 s                                                       |
+| Try it: dictate a sentence, then select it and hear it read         | ~25 s                        | ~25 s                                                   | ~25 s (also test paste into an external app)               |
+| **Total** (model done in the background by "Try it")                | **~65-75 s**                 | **~90-105 s**                                           | **~75-90 s**                                               |
 
 ### Updates must preserve the second run
 
@@ -244,15 +244,15 @@ Nielsen's limits are 0.1 s for a response to feel like direct manipulation and 1
 
 Locally, the network share disappears and recognition shrinks. Parakeet ran at 451× real time on an RTX 5090, about 67 ms for a 30 s clip ([sovereign-asr-bench](https://huggingface.co/datasets/witcheer/sovereign-asr-bench)). An RTX 5060 has less compute; my estimate is still well under 200 ms for typical 5-15 s utterances, but this has not been measured.
 
-| Leg | Wispr (cloud) | Local target on RTX 5060 / Apple Silicon |
-|---|---|---|
-| Key-down to capture | Not published; users lose first words on BT mics | 0 ms (warm stream + pre-roll) |
-| Audio tail flush after release | — | ≤20-30 ms |
-| ASR | <200 ms | ~30-150 ms (estimate) |
-| LLM cleanup | <200 ms | Off by default; 0-250 ms if enabled |
-| Network | <200 ms | 0 |
-| Paste | — | ~30-80 ms |
-| **Release to text** | **~700 ms** | **~100-250 ms; ~350-500 ms with cleanup** |
+| Leg                            | Wispr (cloud)                                    | Local target on RTX 5060 / Apple Silicon  |
+| ------------------------------ | ------------------------------------------------ | ----------------------------------------- |
+| Key-down to capture            | Not published; users lose first words on BT mics | 0 ms (warm stream + pre-roll)             |
+| Audio tail flush after release | —                                                | ≤20-30 ms                                 |
+| ASR                            | <200 ms                                          | ~30-150 ms (estimate)                     |
+| LLM cleanup                    | <200 ms                                          | Off by default; 0-250 ms if enabled       |
+| Network                        | <200 ms                                          | 0                                         |
+| Paste                          | —                                                | ~30-80 ms                                 |
+| **Release to text**            | **~700 ms**                                      | **~100-250 ms; ~350-500 ms with cleanup** |
 
 ### Lost first words are the real latency bug
 
@@ -264,7 +264,7 @@ Lost first words are the most-reported failure across products. Wispr's own supp
 Always-on capture collides with Bluetooth. Holding a headset mic open switches the headset to its hands-free profile and degrades audio quality "until the mic is no longer in use" ([Apple Support](https://support.apple.com/102217); [Parallels KB](https://kb.parallels.com/en/124349)). Wispr's mic picker warns that AirPods "may be slow to start" and recommends the built-in mic ([Wispr AirPods doc](https://docs.wisprflow.ai/articles/8533503284-knwon-audio-playback-airpod-issues-ios-macos)). The design that follows:
 
 - Keep the stream warm only for built-in, USB and wired mics.
-- For Bluetooth, open the stream on key-down, show "mic waking…" until real samples arrive, and default the *input* to the built-in mic.
+- For Bluetooth, open the stream on key-down, show "mic waking…" until real samples arrive, and default the _input_ to the built-in mic.
 - Play the start sound only once capture is actually live.
 
 Cold models hurt just as much. Kokoro-FastAPI needs ~5 s to reload after an unload ([Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI)). Keep models resident, and make idle-unload (useful for gamers who need the VRAM) opt-in.
@@ -311,24 +311,24 @@ The calm pattern on screen is a small bottom-center pill with live level bars, a
 
 The decisions below combine the evidence above with the earlier finding that Handy (MIT, Tauri/Rust) is the best base to build on.
 
-| Area | Recommendation | Evidence |
-|---|---|---|
-| Base | Fork Handy; add Parrot-style read-aloud and UIA/AX selection capture | Handy's onboarding, downloader and supervisor are the best references; Parrot shows the fork works |
-| Shell | Tauri, per-user install, no UAC; tray/menu-bar only after onboarding | 14-32 MB vs 268-536 MB for Electron; Handy #562 |
-| Process model | Engine in a supervised child process; UI and a CLI as thin clients over local IPC; fall back to CPU on init failure *and* on spawn failure | Mullvad's daemon split; OpenWhispr #3511 |
-| STT default | Parakeet v3 GGUF Q5_K_M on Vulkan (Windows/Linux) or Metal (Mac); discrete GPU pinned; benchmark Q4/Q5/Q8 on your own speech before locking | Handy backends; iGPU bug #2358 |
-| TTS default | Kokoro q8 ONNX: Windows ML TensorRT-RTX on Win11 24H2+, Core ML on Mac, CPU fallback; Qwen3-TTS offered after first success | Windows ML EP docs; kokoro-coreml; download sizes |
-| CUDA | Not in v1. Later only as an optional, **signed**, downloaded pack, if benchmarks show Vulkan is too slow | Ollama 1.86 GB; #3511 on RTX 5060 |
-| Model delivery | Download starts on the Welcome screen; own CDN + HF mirror, SHA-256, Range resume, stall watchdog; models outside the bundle | Handy download.rs; Mullvad loader lessons |
-| Onboarding | Welcome (locale prefilled) → permissions with polling → mic level → hotkey shown → Try it (dictate, then select and hear) → tray | Handy flow; table above |
-| Dictation key | Hold **Ctrl+Win** (Windows), **Fn**/Ctrl+Opt (Mac), Ctrl+Super or F8 (Linux); double-tap latches; Esc cancels; ignore taps under ~0.4 s | Wispr, OpenWhispr conventions |
-| Read-aloud key | Sibling chord in the same family (e.g. Ctrl+Win+Alt / Fn+Ctrl); same chord or Esc stops; while speaking, offer pause, skip sentence and speed | Wispr second-mode chords; Parrot; Speak Selection |
-| Capture | Warm stream + 250 ms pre-roll for wired, USB and built-in mics; key-down open for Bluetooth with a "waking" state | murmur-core; Wispr BT docs |
-| Feedback | Pill with level meter; start ping when capture is live; no stop sound; spinner only after ~300 ms; distinct silent-mic and no-speech errors | Wispr UX ref; Claude Code error states |
-| Insertion | One clipboard paste (a clean undo in the target app), Ctrl+Shift+V for terminals, history + "paste last" | Prior report; Handy |
-| Permissions | Ask for each one when its feature first needs it; work in clipboard mode if Accessibility or paste setup is denied; stable signing identity on Mac; logout-requiring Linux steps only after first success | Mullvad Full Disk Access; Murmure anti-pattern |
-| Distribution | Windows: signed NSIS + winget (Store optional). Mac: notarized DMG with the `audio-input` entitlement + Homebrew. Linux: apt/dnf repo + AppImage, Flatpak once portal paths work | Tauri docs; Claude Code 2.1.74; Handy #1555 |
-| Updates | Signed Tauri updater, staged rollout, tray dot, verified install with rollback | Mullvad CHANGELOG; Tauri updater |
+| Area           | Recommendation                                                                                                                                                                                            | Evidence                                                                                           |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Base           | Fork Handy; add Parrot-style read-aloud and UIA/AX selection capture                                                                                                                                      | Handy's onboarding, downloader and supervisor are the best references; Parrot shows the fork works |
+| Shell          | Tauri, per-user install, no UAC; tray/menu-bar only after onboarding                                                                                                                                      | 14-32 MB vs 268-536 MB for Electron; Handy #562                                                    |
+| Process model  | Engine in a supervised child process; UI and a CLI as thin clients over local IPC; fall back to CPU on init failure _and_ on spawn failure                                                                | Mullvad's daemon split; OpenWhispr #3511                                                           |
+| STT default    | Parakeet v3 GGUF Q5_K_M on Vulkan (Windows/Linux) or Metal (Mac); discrete GPU pinned; benchmark Q4/Q5/Q8 on your own speech before locking                                                               | Handy backends; iGPU bug #2358                                                                     |
+| TTS default    | Kokoro q8 ONNX: Windows ML TensorRT-RTX on Win11 24H2+, Core ML on Mac, CPU fallback; Qwen3-TTS offered after first success                                                                               | Windows ML EP docs; kokoro-coreml; download sizes                                                  |
+| CUDA           | Not in v1. Later only as an optional, **signed**, downloaded pack, if benchmarks show Vulkan is too slow                                                                                                  | Ollama 1.86 GB; #3511 on RTX 5060                                                                  |
+| Model delivery | Download starts on the Welcome screen; own CDN + HF mirror, SHA-256, Range resume, stall watchdog; models outside the bundle                                                                              | Handy download.rs; Mullvad loader lessons                                                          |
+| Onboarding     | Welcome (locale prefilled) → permissions with polling → mic level → hotkey shown → Try it (dictate, then select and hear) → tray                                                                          | Handy flow; table above                                                                            |
+| Dictation key  | Hold **Ctrl+Win** (Windows), **Fn**/Ctrl+Opt (Mac), Ctrl+Super or F8 (Linux); double-tap latches; Esc cancels; ignore taps under ~0.4 s                                                                   | Wispr, OpenWhispr conventions                                                                      |
+| Read-aloud key | Sibling chord in the same family (e.g. Ctrl+Win+Alt / Fn+Ctrl); same chord or Esc stops; while speaking, offer pause, skip sentence and speed                                                             | Wispr second-mode chords; Parrot; Speak Selection                                                  |
+| Capture        | Warm stream + 250 ms pre-roll for wired, USB and built-in mics; key-down open for Bluetooth with a "waking" state                                                                                         | murmur-core; Wispr BT docs                                                                         |
+| Feedback       | Pill with level meter; start ping when capture is live; no stop sound; spinner only after ~300 ms; distinct silent-mic and no-speech errors                                                               | Wispr UX ref; Claude Code error states                                                             |
+| Insertion      | One clipboard paste (a clean undo in the target app), Ctrl+Shift+V for terminals, history + "paste last"                                                                                                  | Prior report; Handy                                                                                |
+| Permissions    | Ask for each one when its feature first needs it; work in clipboard mode if Accessibility or paste setup is denied; stable signing identity on Mac; logout-requiring Linux steps only after first success | Mullvad Full Disk Access; Murmure anti-pattern                                                     |
+| Distribution   | Windows: signed NSIS + winget (Store optional). Mac: notarized DMG with the `audio-input` entitlement + Homebrew. Linux: apt/dnf repo + AppImage, Flatpak once portal paths work                          | Tauri docs; Claude Code 2.1.74; Handy #1555                                                        |
+| Updates        | Signed Tauri updater, staged rollout, tray dot, verified install with rollback                                                                                                                            | Mullvad CHANGELOG; Tauri updater                                                                   |
 
 Run three benchmarks on a real RTX 5060 before committing:
 

@@ -39,7 +39,9 @@
 ## Principles (owner-required)
 
 ### Documentation
+
 Docs change in the task whose behavior they describe, never in a separate "docs pass":
+
 - `BUILD.md` — Task 0 (real Windows prerequisites found while building).
 - `docs/architecture.md` (new) — started in Task 1 (fork identity, upstream merge procedure), extended in Tasks 6, 7, 9, 12 (one section per added module).
 - `docs/benchmarks/` (new) — Task 2 (STT/GPU), Task 6 (cleanup model choice), Task 9 (TTS engine choice), Task 16 (setup timing). Every "[builder call] by measurement" decision cites its benchmark file.
@@ -49,6 +51,7 @@ Docs change in the task whose behavior they describe, never in a separate "docs 
 - Frontend docs: none exist beyond AGENTS.md; UI changes are documented by screenshots attached to the commit's PR-less history in `docs/screenshots/` (Task 15) and by AGENTS.md's frontend structure list when new components are added.
 
 ### Parsimony (what we deliberately don't build)
+
 - No streaming STT model: preview reuses Handy's chunked decode plus a tentative tail decode (Task 5).
 - No CUDA, no TensorRT, no DirectML until a benchmark proves CPU/Vulkan misses a target.
 - No renaming of internal crates/modules (`handy_app_lib` etc.): only user-facing identity changes, keeping upstream merges cheap.
@@ -59,6 +62,7 @@ Docs change in the task whose behavior they describe, never in a separate "docs 
 - Any task may be dropped if its benchmark shows upstream already meets the target (Task 3 in particular).
 
 ### Modularity and commit strategy
+
 - New code lives in new modules (`src-tauri/src/assets.rs`, `cleanup/`, `tts/`, `selection/`, `src-tauri/crates/tts-rs/`); edits to upstream files are small hooks that call into them.
 - Vendored third-party code is committed alone (`chore: vendor ...`) before any edit to it.
 - Each task produces 1–3 commits, each a minimal, buildable, testable feature; the build and `cargo test` pass at every commit.
@@ -68,25 +72,25 @@ Docs change in the task whose behavior they describe, never in a separate "docs 
 
 ## File Structure
 
-| Path | Responsibility | Task |
-|---|---|---|
-| `src-tauri/tauri.conf.json` | identity, updater off, no signing, NSIS per-user | 1 |
-| `src-tauri/src/catalog/mod.rs` | drop Handy CDN mirror | 1 |
-| `src-tauri/examples/bench_stt.rs` | decode WAVs, print per-file latency/device | 2 |
-| `scripts/make_fixtures.ps1` | generate EN/ES test WAVs (SAPI now, Kokoro later) | 2 |
-| `src-tauri/src/managers/gpu_pick.rs` | prefer discrete GPU under Auto | 3 |
-| `src-tauri/src/settings.rs` | new defaults, `cleanup_enabled`, `read_aloud_speed`, `read_aloud` binding, `local_builtin` provider | 4, 7, 13 |
-| `src-tauri/src/managers/transcription/preview.rs` | preview cadence + text assembly for chunked mode | 5 |
-| `src-tauri/src/managers/transcription/chunked.rs` | emit committed + tentative preview | 5 |
-| `src-tauri/src/assets.rs` | download/verify/unzip non-STT assets | 6 |
-| `src-tauri/src/cleanup/{mod,server,guard,prompt}.rs` | llama-server sidecar, guardrails, prompt | 7, 8 |
-| `src-tauri/crates/tts-rs/` | vendored Kokoro engine (or replacement chosen in Task 9) | 9 |
-| `src-tauri/src/tts/{mod,engine,chunk,voice,player}.rs` | synthesis, chunking, voice pick, streaming playback | 9–11 |
-| `src-tauri/src/selection/{mod,uia,probe}.rs` | read selected text: UIA first, clipboard probe fallback | 12 |
-| `src-tauri/src/actions.rs` | `ReadAloudAction`; cleanup in main path | 8, 13 |
-| `src-tauri/src/overlay.rs`, `src/overlay/RecordingOverlay.tsx` | `reading` and hint states, live preview styling | 5, 13, 15 |
-| `src/components/onboarding/*` | new flow, auto-pick, try read-aloud | 14 |
-| `src/components/home/Home.tsx` (new), `src/App.tsx`, settings pages | Mullvad-style main window | 15 |
+| Path                                                                | Responsibility                                                                                      | Task      |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | --------- |
+| `src-tauri/tauri.conf.json`                                         | identity, updater off, no signing, NSIS per-user                                                    | 1         |
+| `src-tauri/src/catalog/mod.rs`                                      | drop Handy CDN mirror                                                                               | 1         |
+| `src-tauri/examples/bench_stt.rs`                                   | decode WAVs, print per-file latency/device                                                          | 2         |
+| `scripts/make_fixtures.ps1`                                         | generate EN/ES test WAVs (SAPI now, Kokoro later)                                                   | 2         |
+| `src-tauri/src/managers/gpu_pick.rs`                                | prefer discrete GPU under Auto                                                                      | 3         |
+| `src-tauri/src/settings.rs`                                         | new defaults, `cleanup_enabled`, `read_aloud_speed`, `read_aloud` binding, `local_builtin` provider | 4, 7, 13  |
+| `src-tauri/src/managers/transcription/preview.rs`                   | preview cadence + text assembly for chunked mode                                                    | 5         |
+| `src-tauri/src/managers/transcription/chunked.rs`                   | emit committed + tentative preview                                                                  | 5         |
+| `src-tauri/src/assets.rs`                                           | download/verify/unzip non-STT assets                                                                | 6         |
+| `src-tauri/src/cleanup/{mod,server,guard,prompt}.rs`                | llama-server sidecar, guardrails, prompt                                                            | 7, 8      |
+| `src-tauri/crates/tts-rs/`                                          | vendored Kokoro engine (or replacement chosen in Task 9)                                            | 9         |
+| `src-tauri/src/tts/{mod,engine,chunk,voice,player}.rs`              | synthesis, chunking, voice pick, streaming playback                                                 | 9–11      |
+| `src-tauri/src/selection/{mod,uia,probe}.rs`                        | read selected text: UIA first, clipboard probe fallback                                             | 12        |
+| `src-tauri/src/actions.rs`                                          | `ReadAloudAction`; cleanup in main path                                                             | 8, 13     |
+| `src-tauri/src/overlay.rs`, `src/overlay/RecordingOverlay.tsx`      | `reading` and hint states, live preview styling                                                     | 5, 13, 15 |
+| `src/components/onboarding/*`                                       | new flow, auto-pick, try read-aloud                                                                 | 14        |
+| `src/components/home/Home.tsx` (new), `src/App.tsx`, settings pages | Mullvad-style main window                                                                           | 15        |
 
 ---
 
@@ -157,6 +161,7 @@ Docs change in the task whose behavior they describe, never in a separate "docs 
 **Files:** Create `src-tauri/src/managers/transcription/preview.rs`; Modify `chunked.rs` (emit after each committed chunk; schedule tail decodes), `actions.rs:590-607` (show the streaming overlay when the decode is `Chunked` and the overlay style is Live), `src/overlay/RecordingOverlay.tsx` (dim tentative text; it already renders `committed`/`tentative`).
 
 **Interfaces:**
+
 - Consumes: `emit_stream_text(app, committed: &str, tentative: &str)` (transcription.rs:1432), `EngineSupervisor::transcribe(pcm, RunOptions)`, `ChunkedDecode::push`.
 - Produces: `pub(super) struct PreviewClock { interval: Duration, last: Option<Instant>, in_flight: bool }` with `fn due(&mut self, now: Instant) -> bool` and `fn done(&mut self)`; `pub(super) fn assemble(committed: &[String], tentative: &str) -> (String, String)` (joins committed chunks with single spaces, trims, returns `(committed, tentative)`).
 
@@ -175,12 +180,14 @@ Behavior: each chunk the decoder commits is appended to `committed` and emitted.
 **Files:** Create `src-tauri/src/assets.rs`, `docs/benchmarks/cleanup.md`, `THIRD_PARTY_NOTICES.md`, `scripts/bench_cleanup.ps1`, `src-tauri/tests/fixtures/cleanup/{en,es}.jsonl`.
 
 **Interfaces:** Produces
+
 ```rust
 pub struct Asset { pub id: &'static str, pub url: &'static str, pub sha256: &'static str, pub size: u64, pub dest: &'static str /* relative to app data dir */, pub unzip: bool }
 pub enum AssetState { Missing, Downloading { done: u64, total: u64 }, Ready(PathBuf), Failed(String) }
 pub async fn ensure(app: &AppHandle, asset: &Asset, on_progress: impl Fn(u64, u64) + Send) -> Result<PathBuf, String>;
 pub fn state(app: &AppHandle, asset: &Asset) -> AssetState;
 ```
+
 Resumable download to `<dest>.part`, SHA-256 verify, atomic rename, optional zip extract to a directory named `dest`. Reuse helpers from `managers/model/download.rs` where they're `pub(crate)`-able; don't duplicate its resume logic.
 
 - [ ] **Step 1: Test** (`assets.rs` tests, local HTTP served by a test `TcpListener`): full download verifies; wrong hash → `Err` and no file at `dest`; interrupted download resumes from `.part`; zip asset extracts.
@@ -194,8 +201,10 @@ Resumable download to `<dest>.part`, SHA-256 verify, atomic rename, optional zip
 **Files:** Create `src-tauri/src/cleanup/mod.rs`, `cleanup/server.rs`; Modify `settings.rs` (`cleanup_enabled: bool`, default `true`; add provider `local_builtin` to `default_post_process_providers()`), `lib.rs` (manage `CleanupEngine` state).
 
 **Interfaces:**
+
 - Consumes: `assets::{Asset, ensure, state}`.
 - Produces:
+
 ```rust
 pub const LLAMA_SERVER: Asset; pub const CLEANUP_MODEL: Asset;   // values from docs/benchmarks/cleanup.md
 pub struct CleanupEngine { /* child process, port, last_used */ }
@@ -207,6 +216,7 @@ impl CleanupEngine {
 }
 pub fn server_args(model: &Path, port: u16, vulkan_device: Option<u32>) -> Vec<String>;
 ```
+
 `server_args` pins `--host 127.0.0.1 --port <port> -m <model> -ngl 99 -c 2048 --no-webui` and selects the same physical GPU as Task 3 (`--device VulkanN`). Port: OS-assigned free port. Health: poll `GET /health` until 200 (timeout 20 s). Process: killed on app exit and after `model_unload_timeout` idle (reuse the setting). Provider `local_builtin`: label "Local (built-in)", base_url filled at runtime from `ensure_running`, OpenAI format, `supports_structured_output: true`.
 
 - [ ] **Step 1: Test** `server_args` exact vector for a sample path/port/device; `local_builtin` present in defaults and is the default `post_process_provider_id`.
@@ -219,6 +229,7 @@ pub fn server_args(model: &Path, port: u16, vulkan_device: Option<u32>) -> Vec<S
 **Files:** Create `src-tauri/src/cleanup/guard.rs`, `cleanup/prompt.rs`; Modify `actions.rs` (`TranscribeAction::stop` ~834–851 and `process_transcription_output` ~458), settings UI (hide cloud providers and the second shortcut; one "Clean up my dictation" toggle bound to `cleanup_enabled`), `notices.rs` + i18n (one warning notice: cleanup skipped).
 
 **Interfaces:**
+
 - Consumes: `CleanupEngine::ensure_running`, `llm_client::send_chat_completion_with_schema`.
 - Produces: `pub fn accept_cleanup(raw: &str, cleaned: &str) -> bool`; `pub fn cleanup_system_prompt() -> &'static str`; `fn should_clean(settings: &AppSettings, engine_ready: bool, on_gpu: bool) -> bool` (`cleanup_enabled && engine_ready && on_gpu`).
 
@@ -238,6 +249,7 @@ Background download: after the first successful dictation (TranscriptionComplete
 **Files:** Create `src-tauri/crates/tts-rs/` (vendored from rishiskhare/parrot `src-tauri/crates/tts-rs`, MIT, with its LICENSE) **or** add the alternative chosen below; Create `src-tauri/src/tts/mod.rs`, `tts/engine.rs`, `docs/benchmarks/tts.md`; Modify `Cargo.toml`, `THIRD_PARTY_NOTICES.md`.
 
 **Interfaces:** Produces
+
 ```rust
 pub const KOKORO_MODEL: Asset; pub const KOKORO_VOICES: Asset; pub const ESPEAK: Asset; // if the chosen engine needs them
 pub struct TtsEngine;  // loaded once, kept warm
@@ -271,8 +283,10 @@ Chunking rules: normalize whitespace; drop text with no letters or digits (retur
 **Files:** Create `src-tauri/src/tts/player.rs`; Modify `audio_feedback.rs` (extract the output-device selection block into `pub(crate) fn open_output_sink(app) -> Result<(OutputStream, Sink), String>` and use it in both places).
 
 **Interfaces:**
+
 - Consumes: `TtsEngine::synthesize`, `split_for_speech`, `pick_voice`, `open_output_sink`.
 - Produces:
+
 ```rust
 pub trait Synth: Send + Sync { fn synth(&self, text: &str, voice: &str, speed: f32) -> Result<Vec<f32>, String>; }
 pub struct ReadAloud { /* cancel flag, join handles */ }
@@ -282,6 +296,7 @@ impl ReadAloud {
     pub fn is_playing(&self) -> bool;
 }
 ```
+
 `TtsEngine` implements `Synth`. Gapless: append each chunk to the same `Sink`; a 30 ms fade-in/out per chunk boundary.
 
 - [ ] **Step 1: Test** with a fake `Synth` (returns 1 s of tone per chunk, counts calls) and a null sink: 10-chunk text → synth never more than 2 chunks ahead of playback; `stop()` → `is_playing() == false` within 100 ms and no further synth calls; **Review Focus 2:** a 5,000-word input starts (first synth call) immediately and peak queued audio ≤ 2 chunks.
@@ -293,11 +308,13 @@ impl ReadAloud {
 **Files:** Create `src-tauri/src/selection/mod.rs`, `selection/uia.rs`, `selection/probe.rs`; Modify `Cargo.toml` (`windows` features: `Win32_UI_Accessibility`, `Win32_System_Com`), `paste_tx/windows.rs` (make `snapshot_clipboard`/`restore_snapshot`/history-exclusion publishing `pub(crate)`), `input.rs` (`send_copy_ctrl_c(enigo)` mirroring `send_paste_ctrl_v` with VK 0x43, releasing held Shift/Alt/Win but not Ctrl).
 
 **Interfaces:** Produces
+
 ```rust
 pub enum Selection { Text(String), Empty, Unsupported }
 pub fn capture_selection(app: &AppHandle) -> Selection;      // UIA first, then probe unless terminal
 pub fn is_terminal_window(class_name: &str, exe_name: &str) -> bool;
 ```
+
 Terminal rule: class `ConsoleWindowClass`, `CASCADIA_HOSTING_WINDOW_CLASS`, `PseudoConsoleWindow`, or exe `WindowsTerminal.exe`, `wezterm-gui.exe`, `alacritty.exe`, `mintty.exe`, `cmd.exe`, `powershell.exe`, `pwsh.exe` → terminal. For Electron editors hosting terminals (VS Code `Code.exe`), UIA first; if UIA yields nothing, the probe is still allowed (Ctrl+C there copies or does nothing unless the terminal panel is focused — accepted risk, documented). Probe: snapshot clipboard → write sentinel (`__LV_SELECTION_PROBE_<ms>__`, history-excluded) → `send_copy_ctrl_c` → poll up to 150 ms → read → restore snapshot; still sentinel → `Empty`.
 
 - [ ] **Step 1: Test** `is_terminal_window` table (all names above → true; `Notepad`/`notepad.exe`, `Chrome_WidgetWin_1`/`chrome.exe` → false). Probe logic behind a `trait Clipboard` with a fake: sentinel unchanged → `Empty`; text copied → `Text`; clipboard always restored to the snapshot. **Review Focus 1:** with a fake foreground "terminal", `capture_selection` never calls `send_copy_ctrl_c` and returns `Unsupported` when UIA is empty.

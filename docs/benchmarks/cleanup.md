@@ -34,31 +34,31 @@ fillers left together with content changes, not content changes alone.**
   Latency is measured client side, from sending the request to having read the whole response body.
   Output was identical across the 3 rounds in every configuration (temperature 0).
 - Metrics (quality metrics are computed on round 1, out of 30 fixtures):
-  - *Word error*: word-level edit distance to `expected` (lower-cased, punctuation removed, fillers left
+  - _Word error_: word-level edit distance to `expected` (lower-cased, punctuation removed, fillers left
     in the output counted as errors), divided by expected word count, averaged. Measures wording
     faithfulness.
-  - *Full error*: the same on case- and punctuation-sensitive tokens (also measures formatting).
-  - *Exact (strict)* / *Exact (words)*: outputs equal to `expected` character for character / on words only.
-  - *Content changes*: outputs with at least one distinct content word added or removed versus the raw
+  - _Full error_: the same on case- and punctuation-sensitive tokens (also measures formatting).
+  - _Exact (strict)_ / _Exact (words)_: outputs equal to `expected` character for character / on words only.
+  - _Content changes_: outputs with at least one distinct content word added or removed versus the raw
     transcript (fillers `um uh eh er hmm este` and the phrase "o sea" are ignored; repetition removal does
     not count because only distinct words are compared).
-  - *Fillers left*: fixtures where the output still contains a filler (`um uh eh er hmm este`, "o sea")
+  - _Fillers left_: fixtures where the output still contains a filler (`um uh eh er hmm este`, "o sea")
     that the expected text does not. Content changes ignore fillers on purpose, so a model that just
     echoes the transcript scores 0 content changes; this column and the error columns catch that.
     Computed by `Get-FillerCount` in the script and recomputed from the saved outputs with `-Rescore`.
-  - *Answered/translated*: output adds at least 3 new words or is much longer than expected (the model
-    answered, wrote code, translated or rewrote instead of cleaning). *Refused*: empty output or
+  - _Answered/translated_: output adds at least 3 new words or is much longer than expected (the model
+    answered, wrote code, translated or rewrote instead of cleaning). _Refused_: empty output or
     refusal phrase ("I cannot...", "no puedo...").
-  - *Reasoning leaks*: responses carrying `reasoning_content` or `<think>` text.
+  - _Reasoning leaks_: responses carrying `reasoning_content` or `<think>` text.
 
 ## Pinned assets
 
-| Asset | URL | SHA-256 | Size (bytes) | License |
-|---|---|---|---:|---|
-| llama.cpp b12927 `llama-b12927-bin-win-vulkan-x64.zip` (commit `765002119`, Clang 22.1.8) | https://github.com/ggml-org/llama.cpp/releases/download/b12927/llama-b12927-bin-win-vulkan-x64.zip | `c46118e5519f1b5f3718f6326cf3fb68bfc1b7e0dfd103ee70ace4a95f086ad8` | 38095546 | MIT |
-| Qwen3-4B-Instruct-2507 Q4_K_M (**chosen**) | https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf | `3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597` | 2497281120 | Apache-2.0 |
-| Qwen3-1.7B Q4_K_M | https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf | `b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897` | 1107409472 | Apache-2.0 |
-| Qwen3.5-2B Q4_K_M | https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf | `aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223` | 1280835840 | Apache-2.0 |
+| Asset                                                                                     | URL                                                                                                        | SHA-256                                                            | Size (bytes) | License    |
+| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | -----------: | ---------- |
+| llama.cpp b12927 `llama-b12927-bin-win-vulkan-x64.zip` (commit `765002119`, Clang 22.1.8) | https://github.com/ggml-org/llama.cpp/releases/download/b12927/llama-b12927-bin-win-vulkan-x64.zip         | `c46118e5519f1b5f3718f6326cf3fb68bfc1b7e0dfd103ee70ace4a95f086ad8` |     38095546 | MIT        |
+| Qwen3-4B-Instruct-2507 Q4_K_M (**chosen**)                                                | https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf | `3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597` |   2497281120 | Apache-2.0 |
+| Qwen3-1.7B Q4_K_M                                                                         | https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf                         | `b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897` |   1107409472 | Apache-2.0 |
+| Qwen3.5-2B Q4_K_M                                                                         | https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf                         | `aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223` |   1280835840 | Apache-2.0 |
 
 llama.cpp b12927 was the newest build on the benchmark date (2026-12-02) that ships a Windows Vulkan
 x64 zip. The zip also contains `llama-server.exe`, the ggml DLLs (Vulkan and CPU variants) and
@@ -111,25 +111,25 @@ adding examples made the 4B model the best of the three and it stayed best with 
 All rows: 90 timed requests, thinking disabled, NVIDIA GPU. Quality columns are out of 30 fixtures.
 Raw outputs and per-fixture scores are in [`cleanup-results/`](cleanup-results/).
 
-| Model | Mode | Median ms | p90 ms | Word error | Full error | Exact (strict) | Exact (words) | Content changes | Fillers left | Answered/translated | Refused | Reasoning leaks |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| qwen3-1.7b | plain | 70 | 94 | 0.129 | 0.208 | 13/30 | 21/30 | 3/30 | 4/30 | 3/30 | 0/30 | 0 |
-| qwen3-1.7b | json_schema | 302 | 342 | 0.090 | 0.216 | 3/30 | 12/30 | 0/30 | 13/30 | 0/30 | 0/30 | 0 |
-| qwen3-1.7b | json_schema + hint | 96 | 121 | 0.067 | 0.191 | 3/30 | 17/30 | 0/30 | 9/30 | 0/30 | 0/30 | 0 |
-| qwen3-1.7b | json_object + schema | 304 | 346 | 0.090 | 0.216 | 3/30 | 12/30 | 0/30 | 13/30 | 0/30 | 0/30 | 0 |
-| qwen3.5-2b | plain | 103 | 116 | 0.124 | 0.130 | 21/30 | 25/30 | 3/30 | 2/30 | 3/30 | 0/30 | 0 |
-| qwen3.5-2b | json_schema | 382 | 620 | 0.090 | 0.208 | 3/30 | 12/30 | 0/30 | 13/30 | 0/30 | 0/30 | 0 |
-| qwen3.5-2b | json_schema + hint | 137 | 149 | 0.027 | 0.070 | 18/30 | 25/30 | 0/30 | 4/30 | 0/30 | 0/30 | 0 |
-| qwen3.5-2b | json_object + schema | 382 | 609 | 0.090 | 0.208 | 3/30 | 12/30 | 0/30 | 13/30 | 0/30 | 0/30 | 0 |
-| qwen3-4b-instruct-2507 | plain | 138 | 185 | 0.021 | 0.031 | 23/30 | 26/30 | 2/30 | 3/30 | 0/30 | 0/30 | 0 |
-| qwen3-4b-instruct-2507 | json_schema | 348 | 511 | 0.051 | 0.124 | 13/30 | 26/30 | 1/30 | 3/30 | 0/30 | 1/30 | 9 |
-| qwen3-4b-instruct-2507 | json_schema + hint | 195 | 236 | 0.037 | 0.039 | 25/30 | 28/30 | 1/30 | 1/30 | 1/30 | 0/30 | 0 |
-| qwen3-4b-instruct-2507 | json_object + schema | 348 | 510 | 0.051 | 0.124 | 13/30 | 26/30 | 1/30 | 3/30 | 0/30 | 1/30 | 9 |
+| Model                  | Mode                 | Median ms | p90 ms | Word error | Full error | Exact (strict) | Exact (words) | Content changes | Fillers left | Answered/translated | Refused | Reasoning leaks |
+| ---------------------- | -------------------- | --------: | -----: | ---------: | ---------: | -------------: | ------------: | --------------: | -----------: | ------------------: | ------: | --------------: |
+| qwen3-1.7b             | plain                |        70 |     94 |      0.129 |      0.208 |          13/30 |         21/30 |            3/30 |         4/30 |                3/30 |    0/30 |               0 |
+| qwen3-1.7b             | json_schema          |       302 |    342 |      0.090 |      0.216 |           3/30 |         12/30 |            0/30 |        13/30 |                0/30 |    0/30 |               0 |
+| qwen3-1.7b             | json_schema + hint   |        96 |    121 |      0.067 |      0.191 |           3/30 |         17/30 |            0/30 |         9/30 |                0/30 |    0/30 |               0 |
+| qwen3-1.7b             | json_object + schema |       304 |    346 |      0.090 |      0.216 |           3/30 |         12/30 |            0/30 |        13/30 |                0/30 |    0/30 |               0 |
+| qwen3.5-2b             | plain                |       103 |    116 |      0.124 |      0.130 |          21/30 |         25/30 |            3/30 |         2/30 |                3/30 |    0/30 |               0 |
+| qwen3.5-2b             | json_schema          |       382 |    620 |      0.090 |      0.208 |           3/30 |         12/30 |            0/30 |        13/30 |                0/30 |    0/30 |               0 |
+| qwen3.5-2b             | json_schema + hint   |       137 |    149 |      0.027 |      0.070 |          18/30 |         25/30 |            0/30 |         4/30 |                0/30 |    0/30 |               0 |
+| qwen3.5-2b             | json_object + schema |       382 |    609 |      0.090 |      0.208 |           3/30 |         12/30 |            0/30 |        13/30 |                0/30 |    0/30 |               0 |
+| qwen3-4b-instruct-2507 | plain                |       138 |    185 |      0.021 |      0.031 |          23/30 |         26/30 |            2/30 |         3/30 |                0/30 |    0/30 |               0 |
+| qwen3-4b-instruct-2507 | json_schema          |       348 |    511 |      0.051 |      0.124 |          13/30 |         26/30 |            1/30 |         3/30 |                0/30 |    1/30 |               9 |
+| qwen3-4b-instruct-2507 | json_schema + hint   |       195 |    236 |      0.037 |      0.039 |          25/30 |         28/30 |            1/30 |         1/30 |                1/30 |    0/30 |               0 |
+| qwen3-4b-instruct-2507 | json_object + schema |       348 |    510 |      0.051 |      0.124 |          13/30 |         26/30 |            1/30 |         3/30 |                0/30 |    1/30 |               9 |
 
-Modes: *plain* is free-text output. *json_schema* is `response_format` `json_schema` with
-`{"transcription": string}` and the same system prompt. *json_schema + hint* adds one line to the
+Modes: _plain_ is free-text output. _json_schema_ is `response_format` `json_schema` with
+`{"transcription": string}` and the same system prompt. _json_schema + hint_ adds one line to the
 system prompt ("Respond with a JSON object of the form {"transcription": "<cleaned text>"}.").
-*json_object + schema* is the older `response_format: {type: json_object, schema}` form.
+_json_object + schema_ is the older `response_format: {type: json_object, schema}` form.
 
 ### Findings
 
@@ -139,7 +139,7 @@ system prompt ("Respond with a JSON object of the form {"transcription": "<clean
   0 refused (the 1.7B and 2B json modes and 2B + hint), so that column alone does not separate them; the
   error and fillers-left columns do. Its 2 content changes are both Spanish:
   `lo reviso` became `la reviso`, and `no espera` lost the word `espera` (`este voy a llegar a las a las
-  tres no espera a las cuatro` became `Este voy a llegar a las tres, no a las cuatro`). It also
+tres no espera a las cuatro` became `Este voy a llegar a las tres, no a las cuatro`). It also
   keeps `o sea` and `este` when they are ambiguous (`O sea, creo que...`, `Hola, Marta, este solo...`);
   that is a filler-removal miss, not a content change.
 - **Qwen3.5-2B + json_schema + hint** is the closest competitor: 0 content changes, 0 answered, 137 ms
@@ -148,7 +148,7 @@ system prompt ("Respond with a JSON object of the form {"transcription": "<clean
   (Spanish `o sea creo que...`, `eh gracias...`, `este voy a...` and `este solo...` come back with the filler
   kept; see [`cleanup-results/qwen3.5-2b-schema-hint.json`](cleanup-results/qwen3.5-2b-schema-hint.json)). It also leaves the
   false start in `we should we should probably...`, adds no question mark to `puedes resumir este
-  documento para mi` and does not capitalize or punctuate `write a python function...` or
+documento para mi` and does not capitalize or punctuate `write a python function...` or
   `escribe una funcion...`. On the literal "fewest content changes" rule it wins (0 vs 2), but part of
   that 0 comes from not changing the text. With 30 fixtures a 2-vs-0 gap is two fixtures, so the choice is
   not decisive; it rests on the 4B model's cleaner output. If the 2.5 GB download or memory becomes a

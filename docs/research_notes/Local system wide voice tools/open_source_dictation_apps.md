@@ -5,7 +5,9 @@ Method note: GitHub star counts, last-push dates, licenses and primary languages
 ## Which open-source projects exist, who builds them, and how are they built?
 
 ### Takeaway
+
 The space is crowded and fast-moving. **Handy (cjpais, ~41.2k stars, Rust/Tauri, MIT)** is the clear leader for cross-platform local dictation, including on Windows. It is followed by **OpenWhispr (~12.5k, Electron, MIT)**, **FluidVoice (~13.4k, macOS Swift, Windows in beta)**, **Hex (anomalyco, ~9.4k, Rust, Mac/Win/Linux)** and **VoiceInk (~7.3k, macOS only)**. Almost every 2025–2026 newcomer follows the same template:
+
 - Hold or toggle a global hotkey.
 - Silero VAD trims silence.
 - Transcribe locally with whisper.cpp/GGML or ONNX (sherpa-onnx / onnx-asr) running Whisper or **NVIDIA Parakeet TDT 0.6B v3** (now the default model in many apps).
@@ -232,12 +234,14 @@ The space is crowded and fast-moving. **Handy (cjpais, ~41.2k stars, Rust/Tauri,
 **Curated tracker:** primaprashant/awesome-voice-typing (221 stars, updated 2026-12-02) lists about 50 tools with platform, engine and 30-day star growth. Other entries not detailed here: Glimpse (macOS/Windows, whisper.cpp + Parakeet), Freestyle, HNS, TranscriptionSuite, YazSes, VOXD, whisrs, Speak to AI, OSTT. — [awesome-voice-typing](https://github.com/primaprashant/awesome-voice-typing)
 
 ### Inferences
+
 - **Model shift:** Parakeet TDT 0.6B v3/v2 (and "Parakeet Unified" GGUF) has displaced Whisper as the default model in most 2026 apps (Handy, Hex, Murmure, Whispering, OpenWhispr, SpeakoFlow, OpenWhisper). Whisper large-v3-turbo stays the multilingual or high-accuracy option. Newer options are appearing: Cohere Transcribe, Qwen3-ASR, Nemotron 3.5 ASR, Moonshine, SenseVoice.
 - **Dominant stack:** Tauri (Rust + web UI) is the dominant stack for new cross-platform apps (Handy, Whispering, Murmure, Voicetypr, SpeakoFlow, OpenTypeless, SayIt, Tambourine, Vibe). Electron is second (OpenWhispr, Amical). Python + Qt is used by the older or simpler Windows tools.
 - **Windows GPU path:** most Windows apps reach NVIDIA GPUs through **Vulkan (ggml)** rather than CUDA, to avoid shipping CUDA DLLs. The CUDA-path apps are Python/faster-whisper tools and OpenWhispr's optional CUDA pack. **No project found uses DirectML**; OpenLess mentions "Windows Foundry" for local ASR.
 - **Fork base:** for a Windows 11 + RTX 5070 user, Handy is the most mature open-source base to study or fork (MIT, Rust, Windows first-class). Amical's C# Windows native helper and OpenTypeless's SendInput path are useful references for text insertion.
 
 ### Gaps
+
 - I did not find open-source repos named "WhisperTyping" or a "SpeechPulse"-like tool. WhisperTyping appears to be closed-source (not verified).
 - Numen (Linux, Vosk) is not on GitHub under the guessed names. It is believed to live on sourcehut; not verified.
 - READMEs were not fetched for CapsWriter-Offline, Chirp, Glimpse, Ghost Pepper or OpenSuperWhisper, so engine and insertion details for those rest on the awesome-list summary.
@@ -246,7 +250,9 @@ The space is crowded and fast-moving. **Handy (cjpais, ~41.2k stars, Rust/Tauri,
 ## Which ones support Windows well and NVIDIA GPUs specifically? Any known issues with RTX 50-series (Blackwell)?
 
 ### Takeaway
+
 Best-supported on Windows:
+
 - **Handy:** Vulkan GPU path, winget.
 - **OpenWhispr:** CUDA and Vulkan.
 - **Hex:** x64 and ARM64.
@@ -257,11 +263,13 @@ Best-supported on Windows:
 - Python tools with CUDA: Whisper Key, Whisper Local, VoiceFlow, OpenWhisper.
 
 RTX 50-series (sm_120) problems are real but mostly fixed upstream or have workarounds:
+
 - CTranslate2/faster-whisper **int8 fails on RTX 50** (fixed Dec 2025; use float16 on older builds).
 - whisper.cpp CUDA **flash-attention + greedy decoding returns empty text on sm_120** (open, Nov 2026).
 - Handy's **Vulkan path has triggered Windows BSODs on NVIDIA cards including an RTX 5090** (closed as stale, unresolved).
 
 ### Cited Findings
+
 - **CTranslate2 #1865, "GeForce RTX 50XX – cuBLAS failed with status CUBLAS_STATUS_NOT_SUPPORTED"** (opened 2025-03-10). — [CTranslate2 #1865](https://github.com/OpenNMT/CTranslate2/issues/1865)
   - **Symptom:** on RTX 50-series, int8, int8_float16, int8_float32 and int8_bfloat16 fail. float16, float32 and bfloat16 work.
   - **Workarounds:** use float16. Purfview's fork has a commit to "Disable INT8 for sm120 - Blackwell GPUs".
@@ -292,6 +300,7 @@ RTX 50-series (sm_120) problems are real but mostly fixed upstream or have worka
 - **WhisperWriter** documents cuDNN 8 vs 9 and CUDA 11 vs 12 incompatibilities in the faster-whisper stack. — [WhisperWriter README](https://github.com/savbell/whisper-writer)
 
 ### Inferences
+
 - **On an RTX 5070:**
   - The faster-whisper/CTranslate2 path needs a recent CTranslate2 (post-Dec-2025 fix) or float16 compute type.
   - whisper.cpp CUDA builds should either disable flash attention or use beam search until whisper.cpp #4175 is resolved.
@@ -299,6 +308,7 @@ RTX 50-series (sm_120) problems are real but mostly fixed upstream or have worka
 - Parakeet 0.6B runs fast enough on CPU (Handy describes it as "CPU-optimized"), so a GPU is optional for English dictation. This sidesteps most Blackwell issues.
 
 ### Gaps
+
 - The RTX-50 issue search was cut short by GitHub API rate limits. Murmure, Hex, Vibe and others were only partially checked, and Amical, Voicetypr, SpeakoFlow and Whisper Key were not checked at all.
 - I have no first-hand reports of Handy or OpenWhispr specifically on an RTX 5070 on Windows 11.
 - I could not confirm whether whisper.cpp #4175 is fixed.
@@ -306,7 +316,9 @@ RTX 50-series (sm_120) problems are real but mostly fixed upstream or have worka
 ## What do users say are the weaknesses / pain points (latency, accuracy, insertion reliability, setup difficulty)?
 
 ### Takeaway
+
 Recurring complaints:
+
 - **Text insertion reliability:** clipboard-restore races, admin or elevated windows, held modifier keys, VDI/Citrix, Wayland.
 - **Start-of-recording latency and lost first words:** worse with Bluetooth mics.
 - **Accuracy on jargon and names:** custom-word dictionaries are only text replacement.
@@ -316,12 +328,13 @@ Recurring complaints:
 - **GPU/driver brittleness on Windows.**
 
 ### Cited Findings
+
 - **Latency on Handy:** "there was always a 1-2sec delay before it would actually start transcribing" (mrroryflint, M4 Mac with AirPods Max). The maintainer said Bluetooth "does not work super well at the moment". An "Always-On Microphone" debug option and model unloading trade memory against latency. — [HN 46628397](https://news.ycombinator.com/item?id=46628397)
 - **Murmure lost first words** on some Windows laptops ("the overlay shows immediately but the recording seems to start with a delay"). — [Murmure README](https://github.com/Kieirra/murmure)
 - **Accuracy trade-off:** Parakeet V3 is "stunningly fast (near-instant)" with a small accuracy drop versus Whisper Turbo (d4rkp4ttern). — [HN 46628397](https://news.ycombinator.com/item?id=46628397)
 - **Vocabulary:** users want dictionaries and per-word confidence. Handy's "Custom Words" is described as "more directly text replacements". — [HN 46628397](https://news.ycombinator.com/item?id=46628397)
 - **Insertion failures:**
-  - Handy pasted the *previous* clipboard under load (issue #502). — [Handy README](https://github.com/cjpais/Handy)
+  - Handy pasted the _previous_ clipboard under load (issue #502). — [Handy README](https://github.com/cjpais/Handy)
   - Handy cannot paste into admin apps on Windows. — [Handy README](https://github.com/cjpais/Handy)
   - A held Ctrl key turns text into control characters in Emacs. — [HN 46628397](https://news.ycombinator.com/item?id=46628397)
   - The "don't modify clipboard" setting really restores the clipboard. — [HN 46628397](https://news.ycombinator.com/item?id=46628397)
@@ -343,6 +356,7 @@ Recurring complaints:
 - **Linux overlay focus:** an overlay window can steal focus and break paste on Linux (Handy disables it by default). — [Handy README](https://github.com/cjpais/Handy)
 
 ### Inferences
+
 - **Insertion is the hardest engineering problem on Windows**, more than ASR. The main options are:
   - clipboard + Ctrl+V with careful restore timing or clipboard-read notifications;
   - SendInput unicode typing for clipboard-hostile targets;
@@ -350,13 +364,16 @@ Recurring complaints:
 - **UIPI:** elevation (integrity level) blocks injection into admin apps unless the dictation tool itself runs elevated or uses uiAccess.
 
 ### Gaps
+
 - I did not systematically mine Reddit (r/LocalLLaMA, r/software) threads, so user sentiment comes mostly from one HN thread plus GitHub issues and READMEs.
 - I found no quantitative latency or WER benchmarks comparing these apps head-to-head.
 
 ## Do any also do text-to-speech (read selected text aloud)?
 
 ### Takeaway
+
 TTS is rare among dictation apps.
+
 - **Speech Note (dsnote, Linux)** is the only mature app combining offline STT with a full set of TTS engines.
 - **SpeakoFlow** speaks assistant replies with local Kokoro, Kitten, Pocket TTS or Supertonic.
 - **BlahST** speaks LLM answers back.
@@ -364,13 +381,16 @@ TTS is rare among dictation apps.
 No major Windows dictation app (Handy, OpenWhispr, Hex, Amical, Murmure) advertises a "read selected text aloud" feature in its README.
 
 ### Cited Findings
+
 - **Speech Note:** offline STT (Vosk, whisper.cpp, Faster Whisper, Coqui STT, april-asr) plus TTS (Piper, Coqui TTS, Parler-TTS, F5-TTS, Qwen3-TTS, RHVoice, espeak, MBROLA, Mimic3). Linux and Sailfish only; Flatpak. — [dsnote README](https://github.com/mkiol/dsnote)
 - **SpeakoFlow:** "Replies are spoken by a voice on your computer (Kokoro, Kitten, Pocket TTS, or Supertonic)", with cloud options OpenAI, ElevenLabs and others. Runs on Windows, macOS and Linux. — [SpeakoFlow README](https://github.com/AbhishekBarali/SpeakoFlow)
 - **BlahST:** LLM answers and translations "are both spoken back and" made available to paste; also has speech-to-speech chat (`blahstbot`, `blahstream`). Linux only. — [BlahST README](https://github.com/QuantiusBenignus/BlahST)
 
 ### Inferences
+
 - A combined local dictation + "read selection aloud" tool for Windows appears to be an underserved niche. Kokoro / Piper-class local TTS models are already used by SpeakoFlow and Speech Note, so they are proven to integrate.
 
 ### Gaps
+
 - I did not check every app's settings for hidden TTS features; the finding is based on READMEs only.
 - I did not survey standalone Windows read-aloud tools, which are out of scope.

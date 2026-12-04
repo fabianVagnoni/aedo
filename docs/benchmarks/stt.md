@@ -79,11 +79,11 @@ Raw outputs of every pass, including each run's `runs_ms`, are committed in
 
 ### Devices (`--list-devices`)
 
-| Index | Kind | Type | Name | Memory | Key |
-|---:|---|---|---|---:|---|
-| 0 | vulkan | iGPU | AMD Radeon (TM) 860M Graphics | 16394 MB (shared) | `["vulkan","name","Vulkan0"]` |
-| 1 | vulkan | GPU | NVIDIA GeForce RTX 5070 Laptop GPU | 7891 MB | `["vulkan","id","0000:04:00.0"]` |
-| 2 | cpu | CPU | AMD Ryzen AI 7 350 w/ Radeon 860M | 31764 MB | `["cpu","name","CPU"]` |
+| Index | Kind   | Type | Name                               |            Memory | Key                              |
+| ----: | ------ | ---- | ---------------------------------- | ----------------: | -------------------------------- |
+|     0 | vulkan | iGPU | AMD Radeon (TM) 860M Graphics      | 16394 MB (shared) | `["vulkan","name","Vulkan0"]`    |
+|     1 | vulkan | GPU  | NVIDIA GeForce RTX 5070 Laptop GPU |           7891 MB | `["vulkan","id","0000:04:00.0"]` |
+|     2 | cpu    | CPU  | AMD Ryzen AI 7 350 w/ Radeon 860M  |          31764 MB | `["cpu","name","CPU"]`           |
 
 **Does Auto pick the RTX 5070 or the Radeon 860M? Auto picks the RTX 5070.** The load line for
 `--device auto` reads `bound NVIDIA GeForce RTX 5070 Laptop GPU [Vulkan1]`. This was observed on every
@@ -95,13 +95,13 @@ one driver set, so it is not proof that Auto always picks the dGPU (see Decision
 Median decode time in ms. Each run's time is in [`stt-results/`](stt-results/) (the `runs_ms` lines),
 and the per-run times of the 5-run passes are repeated here. Audio length in seconds.
 
-| Fixture | Audio (s) | Auto = RTX 5070, 5 runs | RTX 5070 by key, 5 runs | Radeon 860M, 1 run | CPU, 1 run |
-|---|---:|---:|---:|---:|---:|
-| en_short | 3.25 | 71 | 488 | 125 | not run |
-| en_med | 7.51 | 122 | 695 | 1032 | 850 |
-| en_long | 24.63 | 2501 | 828 | 754 | not run |
-| es_short | 3.48 | 147 | 70 | 120 | not run |
-| es_med | 8.58 | 151 | 363 | 294 | 566 |
+| Fixture  | Audio (s) | Auto = RTX 5070, 5 runs | RTX 5070 by key, 5 runs | Radeon 860M, 1 run | CPU, 1 run |
+| -------- | --------: | ----------------------: | ----------------------: | -----------------: | ---------: |
+| en_short |      3.25 |                      71 |                     488 |                125 |    not run |
+| en_med   |      7.51 |                     122 |                     695 |               1032 |        850 |
+| en_long  |     24.63 |                    2501 |                     828 |                754 |    not run |
+| es_short |      3.48 |                     147 |                      70 |                120 |    not run |
+| es_med   |      8.58 |                     151 |                     363 |                294 |        566 |
 
 The Radeon and CPU columns are **single runs** (no median), so they are indicative only; a single
 run on a loaded machine can be off by several times (the same fixture on the RTX ranged from 60 to
@@ -110,23 +110,23 @@ on these numbers the Radeon is not clearly slower than the RTX.
 
 Per-run times (ms) of the 5-run passes:
 
-| Fixture | Auto = RTX 5070 | RTX 5070 by key |
-|---|---|---|
-| en_short | 69 68 71 113 157 | 841 487 593 302 488 |
-| en_med | 917 205 98 92 122 | 687 695 1415 1166 283 |
-| en_long | 22010 1236 998 5287 2501 | 2591 3268 647 828 309 |
-| es_short | 210 147 75 171 121 | 73 73 62 70 60 |
-| es_med | 156 133 151 138 196 | 165 186 363 391 661 |
+| Fixture  | Auto = RTX 5070          | RTX 5070 by key       |
+| -------- | ------------------------ | --------------------- |
+| en_short | 69 68 71 113 157         | 841 487 593 302 488   |
+| en_med   | 917 205 98 92 122        | 687 695 1415 1166 283 |
+| en_long  | 22010 1236 998 5287 2501 | 2591 3268 647 828 309 |
+| es_short | 210 147 75 171 121       | 73 73 62 70 60        |
+| es_med   | 156 133 151 138 196      | 165 186 363 391 661   |
 
 The two RTX columns are separate passes of the same device, minutes apart, and they disagree by up to
 5x on the same file (`en_med` 122 vs 695 ms). That spread is the machine load described above, not a
 difference between Auto and the key. For a steadier read of the 8 s case, `en_med` was run 20 more times on
 Auto (RTX):
 
-| `en_med` on the RTX 5070 | Runs | Median (ms) | Min (ms) | 90th percentile (ms) |
-|---|---:|---:|---:|---:|
-| 20-run pass | 20 | 175 | 101 | 502 |
-| all three RTX passes pooled | 30 | 193 | 92 | 695 |
+| `en_med` on the RTX 5070    | Runs | Median (ms) | Min (ms) | 90th percentile (ms) |
+| --------------------------- | ---: | ----------: | -------: | -------------------: |
+| 20-run pass                 |   20 |         175 |      101 |                  502 |
+| all three RTX passes pooled |   30 |         193 |       92 |                  695 |
 
 Raw 20-run times for `en_med` (ms): 116 110 155 168 181 460 143 166 592 277 364 322 181 297 113 335 109
 502 140 101. For `en_short` on the same pass: median 99 ms, min 60 ms.
@@ -146,15 +146,15 @@ from the earlier ones). Decode time in ms (full output in `stt-results/vary-rtx-
 `vary-rtx-process2.txt`):
 
 | Audio (s; the last row is 24.0 s, not the clip's full 24.63 s) | Increasing, process 1 | Increasing, process 2 | Shuffled (repeat), 1 / 2 | Unseen length, 1 / 2 |
-|---:|---:|---:|---:|---:|
-| 2 | 55 | 51 | 66 / 69 | 127 / 71 |
-| 5 | 106 | 101 | 84 / 80 | 91 / 79 |
-| 8 | 178 | 113 | 121 / 119 | 111 / 113 |
-| 11 | 260 | 134 | 139 / 140 | 162 / 144 |
-| 14 | 164 | 146 | 157 / 161 | 167 / 159 |
-| 17 | 189 | 186 | 183 / 185 | 199 / 209 |
-| 20 | 216 | 240 | 229 / 213 | 218 / 210 |
-| 24 | 278 | 252 | 263 / 249 | 254 / 235 |
+| -------------------------------------------------------------: | --------------------: | --------------------: | -----------------------: | -------------------: |
+|                                                              2 |                    55 |                    51 |                  66 / 69 |             127 / 71 |
+|                                                              5 |                   106 |                   101 |                  84 / 80 |              91 / 79 |
+|                                                              8 |                   178 |                   113 |                121 / 119 |            111 / 113 |
+|                                                             11 |                   260 |                   134 |                139 / 140 |            162 / 144 |
+|                                                             14 |                   164 |                   146 |                157 / 161 |            167 / 159 |
+|                                                             17 |                   189 |                   186 |                183 / 185 |            199 / 209 |
+|                                                             20 |                   216 |                   240 |                229 / 213 |            218 / 210 |
+|                                                             24 |                   278 |                   252 |                263 / 249 |            254 / 235 |
 
 The warm-up decode (2 s) took 2458 ms in process 1 and 107 ms in process 2.
 
@@ -300,11 +300,11 @@ power, BelowNormal priority. The laptop was idle, and no power events were logge
 Times in ms, 10 runs per input. "Release wait" is how long the release waited for a running tail decode;
 "final decode" is the decode of the recording at release.
 
-| Input | Audio (s) | Refresh p50 / p90 / max | Tail decode p50 / max | Longest tail (s) | Release wait p50 / max | Final decode p50 / max | Release to final text p50 / max |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| en_med | 7.51 | 500 / 565 / 603 | 83 / 192 | 7.6 | 0 / 0 | 128 / 218 | **128** / 218 |
-| en_long | 24.63 | 541 / 606 / 686 | 121 / 277 | 12.6 | 11 / 176 | 238 / 438 | **339** / 533 |
-| 40 s | 40.26 | 544 / 607 / 700 | 126 / 288 | 12.6 | 0 / 64 | 545 / 652 | **545** / 652 |
+| Input   | Audio (s) | Refresh p50 / p90 / max | Tail decode p50 / max | Longest tail (s) | Release wait p50 / max | Final decode p50 / max | Release to final text p50 / max |
+| ------- | --------: | ----------------------: | --------------------: | ---------------: | ---------------------: | ---------------------: | ------------------------------: |
+| en_med  |      7.51 |         500 / 565 / 603 |              83 / 192 |              7.6 |                  0 / 0 |              128 / 218 |                   **128** / 218 |
+| en_long |     24.63 |         541 / 606 / 686 |             121 / 277 |             12.6 |               11 / 176 |              238 / 438 |                   **339** / 533 |
+| 40 s    |     40.26 |         544 / 607 / 700 |             126 / 288 |             12.6 |                 0 / 64 |              545 / 652 |                   **545** / 652 |
 
 Release to final text per run:
 

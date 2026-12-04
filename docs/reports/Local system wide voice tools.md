@@ -14,16 +14,16 @@ The open-source dictation space grew fast in 2025-2026, and Windows is well cove
 
 Whispering, which had the category's biggest HN launch (591 points), is a Tauri app that now lives in the Epicenter monorepo ([Whispering](https://github.com/EpicenterHQ/epicenter/tree/main/apps/whispering)).
 
-| App | Stars (Dec 2026) | Stack | Windows GPU path | Default/notable models | License |
-|---|---|---|---|---|---|
-| Handy | 41,168 | Rust + Tauri | Vulkan (ggml) | Parakeet V3, Whisper | MIT |
-| OpenWhispr | 12,546 | Electron + C helpers | CUDA, Vulkan | Parakeet (sherpa-onnx), Whisper | MIT |
-| Hex | 9,430 | Rust | — (x64 + ARM64 builds) | Parakeet Unified EN, Parakeet v3 | MIT |
-| Whispering | 4,853 (monorepo) | Tauri + Svelte | ONNX Runtime | Parakeet | AGPL-3.0 |
-| Amical | 1,669 | Electron + C# helper | Vulkan | Whisper, Parakeet | MIT |
-| Murmure | 1,178 | Tauri | — | Parakeet TDT v3 (int8 ONNX) | AGPL-3.0 |
-| Voicetypr | 749 | Tauri v2 | Vulkan sidecar, CPU fallback | Whisper | AGPL (paid binary) |
-| SpeakoFlow | 413 | Rust + Tauri 2 | — | Parakeet + 68 others; Kokoro TTS replies | MIT |
+| App        | Stars (Dec 2026) | Stack                | Windows GPU path             | Default/notable models                   | License            |
+| ---------- | ---------------- | -------------------- | ---------------------------- | ---------------------------------------- | ------------------ |
+| Handy      | 41,168           | Rust + Tauri         | Vulkan (ggml)                | Parakeet V3, Whisper                     | MIT                |
+| OpenWhispr | 12,546           | Electron + C helpers | CUDA, Vulkan                 | Parakeet (sherpa-onnx), Whisper          | MIT                |
+| Hex        | 9,430            | Rust                 | — (x64 + ARM64 builds)       | Parakeet Unified EN, Parakeet v3         | MIT                |
+| Whispering | 4,853 (monorepo) | Tauri + Svelte       | ONNX Runtime                 | Parakeet                                 | AGPL-3.0           |
+| Amical     | 1,669            | Electron + C# helper | Vulkan                       | Whisper, Parakeet                        | MIT                |
+| Murmure    | 1,178            | Tauri                | —                            | Parakeet TDT v3 (int8 ONNX)              | AGPL-3.0           |
+| Voicetypr  | 749              | Tauri v2             | Vulkan sidecar, CPU fallback | Whisper                                  | AGPL (paid binary) |
+| SpeakoFlow | 413              | Rust + Tauri 2       | —                            | Parakeet + 68 others; Kokoro TTS replies | MIT                |
 
 Sources: the repos linked above.
 
@@ -47,7 +47,7 @@ That budget is the main hazard. Windows **silently removes an LL hook** whose ca
 
 Every surveyed open-source tool defaults to **clipboard + simulated Ctrl+V**. None uses UIA `ValuePattern.SetValue` or a TSF text service. Clipboard paste handles accents, emoji and every keyboard layout in one atomic action. Character-by-character `KEYEVENTF_UNICODE` typing "can drop capitals and accented characters" on non-US layouts, per Handy, and that matters for Spanish ([Handy](https://github.com/cjpais/Handy)).
 
-The tools differ in how they handle the clipboard afterwards. Handy's original fixed-delay restore sometimes pasted the *previous* clipboard contents under load (issue #502). Its "Reliable Paste" mode now uses **delayed rendering**: it publishes `CF_UNICODETEXT` with a NULL handle and treats the resulting `WM_RENDERFORMAT` message as a read receipt. It restores the snapshot only if `GetClipboardSequenceNumber` hasn't changed, and it tags the transient data so Win+V history and cloud clipboard skip it ([Handy paste_tx](https://github.com/cjpais/Handy/blob/main/src-tauri/src/paste_tx/windows.rs)). Whispering takes the opposite approach and **never restores** the clipboard, accepting that "a paste that does not land costs the person one ⌘V" ([Whispering paste.rs](https://github.com/EpicenterHQ/epicenter/blob/main/apps/whispering/src-tauri/src/paste.rs)). OpenWhispr's native paste helper does three extra things ([OpenWhispr fast-paste](https://github.com/OpenWhispr/openwhispr/blob/main/resources/windows-fast-paste.c)):
+The tools differ in how they handle the clipboard afterwards. Handy's original fixed-delay restore sometimes pasted the _previous_ clipboard contents under load (issue #502). Its "Reliable Paste" mode now uses **delayed rendering**: it publishes `CF_UNICODETEXT` with a NULL handle and treats the resulting `WM_RENDERFORMAT` message as a read receipt. It restores the snapshot only if `GetClipboardSequenceNumber` hasn't changed, and it tags the transient data so Win+V history and cloud clipboard skip it ([Handy paste_tx](https://github.com/cjpais/Handy/blob/main/src-tauri/src/paste_tx/windows.rs)). Whispering takes the opposite approach and **never restores** the clipboard, accepting that "a paste that does not land costs the person one ⌘V" ([Whispering paste.rs](https://github.com/EpicenterHQ/epicenter/blob/main/apps/whispering/src-tauri/src/paste.rs)). OpenWhispr's native paste helper does three extra things ([OpenWhispr fast-paste](https://github.com/OpenWhispr/openwhispr/blob/main/resources/windows-fast-paste.c)):
 
 - It detects terminals by window class or executable name and sends Ctrl+Shift+V to them.
 - It releases modifiers the user is still holding before injecting.
@@ -79,13 +79,13 @@ The TTS half of the problem looks much weaker. The best offline voices on Window
 
 The open-source local readers are all small:
 
-| Project | Stars | Stack | Engine | Text capture |
-|---|---|---|---|---|
-| Parrot | 187 | Tauri 2 / Rust (Handy fork) | Kokoro-82M, CPU | Ctrl+C sentinel probe on Windows/Linux; AX selection on macOS |
-| CopySpeak | 23 | Tauri 2 / Svelte | 16 engines incl. Kokoro, Piper, Qwen3-TTS | "Double-copy" within 1.5 s |
-| AlienVox | 2 | Python / PySide6 | SAPI, Kokoro, Piper, Chatterbox, more | WM_COPY, then clipboard fallback |
-| TinyReadAloud | 5 | Python | Kokoro ONNX on GPU | Ctrl+Alt+R (mechanism undocumented) |
-| Piper-Tray | 33 | C# | Piper | Clipboard |
+| Project       | Stars | Stack                       | Engine                                    | Text capture                                                  |
+| ------------- | ----- | --------------------------- | ----------------------------------------- | ------------------------------------------------------------- |
+| Parrot        | 187   | Tauri 2 / Rust (Handy fork) | Kokoro-82M, CPU                           | Ctrl+C sentinel probe on Windows/Linux; AX selection on macOS |
+| CopySpeak     | 23    | Tauri 2 / Svelte            | 16 engines incl. Kokoro, Piper, Qwen3-TTS | "Double-copy" within 1.5 s                                    |
+| AlienVox      | 2     | Python / PySide6            | SAPI, Kokoro, Piper, Chatterbox, more     | WM_COPY, then clipboard fallback                              |
+| TinyReadAloud | 5     | Python                      | Kokoro ONNX on GPU                        | Ctrl+Alt+R (mechanism undocumented)                           |
+| Piper-Tray    | 33    | C#                          | Piper                                     | Clipboard                                                     |
 
 Sources: [Parrot](https://github.com/rishiskhare/parrot); [CopySpeak](https://github.com/ilyaizen/CopySpeak); [AlienVox](https://github.com/mameen/AlienVox); [TinyReadAloud](https://gh.r-mj.com/dorofino/TinyReadAloud); [Piper-Tray](https://github.com/jame25/Piper-Tray).
 
@@ -101,15 +101,15 @@ Very few products cover both directions. **Speechify** launched a native Windows
 
 The top of the late-2026 Hugging Face Open ASR Leaderboard won't run on this hardware. It includes a 7-model ensemble at about 25 GB, NVIDIA Nemotron 3.5 Transcribe (34B MoE, with a quick start that targets an 80 GB GPU) and Salesforce SOV-Transcribe-1 (26.6B). The models that fit 8-12 GB sit within about 2 WER points of each other ([ThinkScribe leaderboard transcription, v1.17.0, Nov 2026](https://thinkscribe.ai/en/blog/open-speech-recognition-models-2026)). Leaderboard versions are not comparable: Parakeet v3 shows 6.34% on its 2025 card but 7.04% in the Nov 2026 snapshot. Always quote the snapshot date.
 
-| Model | Eng. avg WER (Nov 2026) | Batched RTFx | Params | Spanish | License | Fit for dictation |
-|---|---|---|---|---|---|---|
-| Parakeet TDT 0.6B v3 | 7.04 | 6,322 | 0.6B | Yes (FLEURS 3.45) | CC-BY-4.0 | Best default: fast, auto-LID, punctuation |
-| Parakeet TDT 0.6B v2 | 6.93 | 6,148 | 0.6B | No | CC-BY-4.0 | English-only alternative |
-| Nemotron 3.5 ASR Streaming | — | — | 0.6B | Yes (FLEURS 4.1-4.9) | OpenMDW-1.1 | True streaming, 80 ms-1.12 s chunks |
-| Qwen3-ASR 1.7B | 6.15 | 836 | 1.7B | Yes (52 langs) | Apache-2.0 | Accuracy pick; streaming only via vLLM |
-| Granite Speech 5.0 2B | 6.68 | 548 | 2B | Yes | Apache-2.0 | Keyword bias up to 2,000 terms |
-| Cohere Transcribe | 6.72 | 924 | 2B | Yes, reportedly weaker | Apache-2.0 | Offline only; transcribes non-speech |
-| Whisper large-v3-turbo | 8.75 | 809 | 0.8B | Yes (~99 langs) | MIT | Universal fallback; hallucinates on silence |
+| Model                      | Eng. avg WER (Nov 2026) | Batched RTFx | Params | Spanish                | License     | Fit for dictation                           |
+| -------------------------- | ----------------------- | ------------ | ------ | ---------------------- | ----------- | ------------------------------------------- |
+| Parakeet TDT 0.6B v3       | 7.04                    | 6,322        | 0.6B   | Yes (FLEURS 3.45)      | CC-BY-4.0   | Best default: fast, auto-LID, punctuation   |
+| Parakeet TDT 0.6B v2       | 6.93                    | 6,148        | 0.6B   | No                     | CC-BY-4.0   | English-only alternative                    |
+| Nemotron 3.5 ASR Streaming | —                       | —            | 0.6B   | Yes (FLEURS 4.1-4.9)   | OpenMDW-1.1 | True streaming, 80 ms-1.12 s chunks         |
+| Qwen3-ASR 1.7B             | 6.15                    | 836          | 1.7B   | Yes (52 langs)         | Apache-2.0  | Accuracy pick; streaming only via vLLM      |
+| Granite Speech 5.0 2B      | 6.68                    | 548          | 2B     | Yes                    | Apache-2.0  | Keyword bias up to 2,000 terms              |
+| Cohere Transcribe          | 6.72                    | 924          | 2B     | Yes, reportedly weaker | Apache-2.0  | Offline only; transcribes non-speech        |
+| Whisper large-v3-turbo     | 8.75                    | 809          | 0.8B   | Yes (~99 langs)        | MIT         | Universal fallback; hallucinates on silence |
 
 Sources: [ThinkScribe](https://thinkscribe.ai/en/blog/open-speech-recognition-models-2026); [Parakeet v3 card](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3); [Nemotron card](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b); [Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR); [Cohere blog](https://huggingface.co/blog/CohereLabs/cohere-transcribe-03-2026-release).
 
@@ -143,17 +143,17 @@ Several popular models are poor fits. Fish Audio S2 Pro, the highest-Elo open-we
 
 CUDA 12.8 is the first toolkit with native Blackwell support, and PyTorch needs version 2.7 or later with cu128 wheels. Older torch ships no sm_120 kernels ([NVIDIA migration guide](https://forums.developer.nvidia.com/t/software-migration-guide-for-nvidia-blackwell-rtx-gpus-a-guide-to-cuda-12-8-pytorch-tensorrt-and-llama-cpp/321330); [PyTorch forum](https://discuss.pytorch.org/t/cuda-support-for-rtx-50x-on-windows/221309)). The specific known failures:
 
-| Stack | RTX 50 issue | Status / workaround |
-|---|---|---|
-| CTranslate2 / faster-whisper | int8 compute types fail with `CUBLAS_STATUS_NOT_SUPPORTED` | Fixed Dec 2025 (PR #1937); on older builds use float16 |
-| whisper.cpp CUDA (sm_120a) | Flash attention + greedy decoding returns empty text | Open (Nov 2026); use `--no-flash-attn` or beam > 1 |
-| Handy Vulkan on Windows | BSODs reported on RTX 5090, 3070 Laptop, 1080 | Closed as stale, unresolved; CPU mode avoids it |
-| Handy dual-GPU laptops | Whisper silently runs on the iGPU (~40x slower) | Open |
-| PyTorch TTS stacks | Triton ptxas "sm_120 not defined"; xformers doesn't recognize CC 12.0 | Avoid FlashAttention/Triton/xformers on Windows |
+| Stack                        | RTX 50 issue                                                          | Status / workaround                                    |
+| ---------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------ |
+| CTranslate2 / faster-whisper | int8 compute types fail with `CUBLAS_STATUS_NOT_SUPPORTED`            | Fixed Dec 2025 (PR #1937); on older builds use float16 |
+| whisper.cpp CUDA (sm_120a)   | Flash attention + greedy decoding returns empty text                  | Open (Nov 2026); use `--no-flash-attn` or beam > 1     |
+| Handy Vulkan on Windows      | BSODs reported on RTX 5090, 3070 Laptop, 1080                         | Closed as stale, unresolved; CPU mode avoids it        |
+| Handy dual-GPU laptops       | Whisper silently runs on the iGPU (~40x slower)                       | Open                                                   |
+| PyTorch TTS stacks           | Triton ptxas "sm_120 not defined"; xformers doesn't recognize CC 12.0 | Avoid FlashAttention/Triton/xformers on Windows        |
 
 Sources: [CTranslate2 #1865](https://github.com/OpenNMT/CTranslate2/issues/1865); [OpenWhispr #3215](https://github.com/OpenWhispr/openwhispr/issues/3215); [Handy #1755](https://github.com/cjpais/Handy/issues/1755); [Handy #2358](https://github.com/cjpais/Handy/issues/2358); [PyTorch forum](https://discuss.pytorch.org/t/rtx-5070-ti-blackwell-pytorch-nightly-triton-still-getting-sm-120-is-not-defined-for-option-gpu-name-error/220460).
 
-The dual-GPU bug matters directly for an RTX 5070 *laptop*. The practical Windows-native paths are:
+The dual-GPU bug matters directly for an RTX 5070 _laptop_. The practical Windows-native paths are:
 
 - **STT:** sherpa-onnx (ONNX Runtime) for Parakeet and Nemotron, or whisper.cpp for Whisper.
 - **TTS:** kokoro-onnx or sherpa-onnx Kokoro, with PyTorch ≥2.7 cu128 for Qwen3-TTS (skipping FlashAttention, which its README marks optional).

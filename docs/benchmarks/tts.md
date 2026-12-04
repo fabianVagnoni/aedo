@@ -43,17 +43,17 @@ overhead here is small because the time is inside the single `session.run` call)
 
 ### Versions and files
 
-| Item | Version / digest |
-|---|---|
-| Python | 3.13.17 (MSVC, x64) |
-| onnxruntime (CPU runs) | 1.32.0 |
-| onnxruntime-directml (DirectML runs) | 1.24.4 (also 1.22.0 and 1.23.0 for the failure reproduction) |
-| kokoro-onnx | 0.6.1 |
-| phonemizer / espeakng-loader | 3.6.0 / 0.2.4 |
-| `kokoro-v1.0.onnx` (fp32, 325,532,387 bytes) | SHA-256 `7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5` (pinned in `make_fixtures.py`) |
-| `kokoro-v1.0.int8.onnx` (92,361,271 bytes) | SHA-256 `6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb` (pinned in `bench_tts.py`, trust on first use, as for fp32) |
-| `kokoro-v1.0.fp16.onnx` (177,464,787 bytes) | SHA-256 `c1610a859f3bdea01107e73e50100685af38fff88f5cd8e5c56df109ec880204` (pinned in `bench_tts.py`, trust on first use, as for fp32) |
-| `voices-v1.0.bin` | SHA-256 `bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d` |
+| Item                                         | Version / digest                                                                                                                       |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Python                                       | 3.13.17 (MSVC, x64)                                                                                                                    |
+| onnxruntime (CPU runs)                       | 1.32.0                                                                                                                                 |
+| onnxruntime-directml (DirectML runs)         | 1.24.4 (also 1.22.0 and 1.23.0 for the failure reproduction)                                                                           |
+| kokoro-onnx                                  | 0.6.1                                                                                                                                  |
+| phonemizer / espeakng-loader                 | 3.6.0 / 0.2.4                                                                                                                          |
+| `kokoro-v1.0.onnx` (fp32, 325,532,387 bytes) | SHA-256 `7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5` (pinned in `make_fixtures.py`)                              |
+| `kokoro-v1.0.int8.onnx` (92,361,271 bytes)   | SHA-256 `6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb` (pinned in `bench_tts.py`, trust on first use, as for fp32) |
+| `kokoro-v1.0.fp16.onnx` (177,464,787 bytes)  | SHA-256 `c1610a859f3bdea01107e73e50100685af38fff88f5cd8e5c56df109ec880204` (pinned in `bench_tts.py`, trust on first use, as for fp32) |
+| `voices-v1.0.bin`                            | SHA-256 `bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d`                                                             |
 
 Model files come from the kokoro-onnx release `model-files-v1.0`. The venvs install only hash-verified
 requirements ([`requirements-fixtures.txt`](../../scripts/requirements-fixtures.txt) for CPU,
@@ -65,27 +65,27 @@ and would replace the DirectML build).
 
 CPU (all times in ms; p50 of 10 runs unless noted; phonemize and synth are the two parts of TTFA 12w):
 
-| Config | Model | Voice | Session load | First inference | Phonemize (warm) | Synth 12w | TTFA 12w p50 (min-max) | TTFA 12w, 10 different sentences p50 (max) | TTFA 5w p50 | RTF, 40 words p50 |
-|---|---|---|---:|---:|---:|---:|---|---|---:|---:|
-| CPU, ORT default threads | fp32 | af_heart | 520 | 771 | 0.5 | 979 | 979 (963-1000) | 1017 (1181) | 459 | 0.232 |
-| CPU, ORT default threads | fp32 | ef_dora | 520 | 771 | 0.3 | 834 | 834 (817-845) | 905 (1105) | 428 | 0.227 |
-| CPU, 8 intra-op threads (physical cores) | fp32 | af_heart | 518 | 771 | 0.4 | 965 | 966 (957-984) | 1015 (1206) | 452 | 0.230 |
-| CPU, 8 intra-op threads (physical cores) | fp32 | ef_dora | 518 | 771 | 0.3 | 807 | 808 (798-832) | 911 (1094) | 423 | 0.227 |
-| CPU, 4 intra-op threads | fp32 | af_heart | 519 | 829 | 0.5 | 1361 | 1361 (1338-1438) | 1535 (1772) | 685 | 0.327 |
-| CPU, 4 intra-op threads | fp32 | ef_dora | 519 | 829 | 0.3 | 1195 | 1195 (1171-1265) | 1336 (1608) | 634 | 0.322 |
-| CPU, ORT default threads | int8 | af_heart | 419 | 645 | 0.4 | 813 | 813 (665-835) | 864 (1074) | 381 | 0.218 |
-| CPU, ORT default threads | int8 | ef_dora | 419 | 645 | 0.3 | 691 | 692 (673-714) | 765 (941) | 359 | 0.210 |
-| CPU, 8 intra-op threads | int8 | af_heart | 415 | 654 | 0.5 | 812 | 812 (674-819) | 871 (1064) | 379 | 0.218 |
-| CPU, 8 intra-op threads | int8 | ef_dora | 415 | 654 | 0.3 | 696 | 696 (686-701) | 770 (944) | 351 | 0.209 |
+| Config                                   | Model | Voice    | Session load | First inference | Phonemize (warm) | Synth 12w | TTFA 12w p50 (min-max) | TTFA 12w, 10 different sentences p50 (max) | TTFA 5w p50 | RTF, 40 words p50 |
+| ---------------------------------------- | ----- | -------- | -----------: | --------------: | ---------------: | --------: | ---------------------- | ------------------------------------------ | ----------: | ----------------: |
+| CPU, ORT default threads                 | fp32  | af_heart |          520 |             771 |              0.5 |       979 | 979 (963-1000)         | 1017 (1181)                                |         459 |             0.232 |
+| CPU, ORT default threads                 | fp32  | ef_dora  |          520 |             771 |              0.3 |       834 | 834 (817-845)          | 905 (1105)                                 |         428 |             0.227 |
+| CPU, 8 intra-op threads (physical cores) | fp32  | af_heart |          518 |             771 |              0.4 |       965 | 966 (957-984)          | 1015 (1206)                                |         452 |             0.230 |
+| CPU, 8 intra-op threads (physical cores) | fp32  | ef_dora  |          518 |             771 |              0.3 |       807 | 808 (798-832)          | 911 (1094)                                 |         423 |             0.227 |
+| CPU, 4 intra-op threads                  | fp32  | af_heart |          519 |             829 |              0.5 |      1361 | 1361 (1338-1438)       | 1535 (1772)                                |         685 |             0.327 |
+| CPU, 4 intra-op threads                  | fp32  | ef_dora  |          519 |             829 |              0.3 |      1195 | 1195 (1171-1265)       | 1336 (1608)                                |         634 |             0.322 |
+| CPU, ORT default threads                 | int8  | af_heart |          419 |             645 |              0.4 |       813 | 813 (665-835)          | 864 (1074)                                 |         381 |             0.218 |
+| CPU, ORT default threads                 | int8  | ef_dora  |          419 |             645 |              0.3 |       691 | 692 (673-714)          | 765 (941)                                  |         359 |             0.210 |
+| CPU, 8 intra-op threads                  | int8  | af_heart |          415 |             654 |              0.5 |       812 | 812 (674-819)          | 871 (1064)                                 |         379 |             0.218 |
+| CPU, 8 intra-op threads                  | int8  | ef_dora  |          415 |             654 |              0.3 |       696 | 696 (686-701)          | 770 (944)                                  |         351 |             0.209 |
 
 DirectML (`DmlExecutionProvider`, then CPU as fallback provider; `enable_mem_pattern=False`, sequential
 execution as recommended for the DML EP):
 
-| Adapter (DirectML `device_id`) | Model | Result |
-|---|---|---|
-| 1: NVIDIA GeForce RTX 5070 Laptop GPU | fp32, fp16 | session loads, **first inference fails** (see below) |
-| 0: AMD Radeon 860M Graphics | fp32, fp16 | session loads, **first inference fails** (see below) |
-| 2: Microsoft Basic Render Driver (software) | fp32 | session cannot be created (ORT silently falls back to CPU, so the script rejects it) |
+| Adapter (DirectML `device_id`)              | Model      | Result                                                                               |
+| ------------------------------------------- | ---------- | ------------------------------------------------------------------------------------ |
+| 1: NVIDIA GeForce RTX 5070 Laptop GPU       | fp32, fp16 | session loads, **first inference fails** (see below)                                 |
+| 0: AMD Radeon 860M Graphics                 | fp32, fp16 | session loads, **first inference fails** (see below)                                 |
+| 2: Microsoft Basic Render Driver (software) | fp32       | session cannot be created (ORT silently falls back to CPU, so the script rejects it) |
 
 Notes on the numbers:
 
@@ -99,7 +99,7 @@ Notes on the numbers:
 - **int8** is about 17 % faster than fp32 for both 12 and 5 words and 3.5 times smaller on disk, with a
   quicker load. Its audio length and loudness match fp32, but its quality was not
   assessed (no listening or round-trip WER yet).
-- **Phonemization** is negligible when warm (0.3 to 0.5 ms). The *first* espeak call per language is not:
+- **Phonemization** is negligible when warm (0.3 to 0.5 ms). The _first_ espeak call per language is not:
   176 to 182 ms for EN and 190 to 199 ms for ES (voice/data loading). Do it at startup and on language
   change, not on the hotkey path.
 - **Cold start**: session load 0.42 to 0.52 s, then the first inference still costs 0.65 to 0.77 s, so the
@@ -198,22 +198,22 @@ Pass criterion: beat CPU int8 time-to-first-audio, with a 5-word first chunk at 
 Model run only, ms (p50). EN / ES. Synthesis on the GPU leaves little for the CPU, so CPU time is the
 column to compare with the CPU rows.
 
-| Path | Model | Result | 5 words | 12 words | CPU time per 12-word run | Why it fails, or what limits it |
-|---|---|---|---:|---:|---:|---|
-| CPU provider, 8 threads (pre-measurement) | int8 | works | 381 / 359 | 813 / 692 | about 5,000 | the baseline to beat |
-| WebGPU, D3D12, stock graph | fp32 | works, on the NVIDIA GPU | 329 / 320 | 696 / 649 | 166 / 197 | 178 shape nodes and the `STFT` stay on the CPU; `STFT` alone takes about 117 ms per run plus a GPU-to-CPU-to-GPU round trip |
-| WebGPU, stock graph | fp16 | works | 371 / 354 | 744 / 705 | 2,200 | slower, and many nodes fall back to the CPU |
-| WebGPU, stock graph | int8 | works | 1,727 / 2,057 | 3,701 / 3,727 | 22,000 | the quantized operators run on the CPU |
-| **WebGPU, `STFT` rewritten as `Conv`** | fp32 | **works, on the NVIDIA GPU** | **243 / 243** | **530 / 508** | **62 to 78** | everything but shape bookkeeping on the GPU |
-| WebGPU, Dawn's Vulkan backend | fp32, rewritten | Python: same times (the option seemed ignored); Rust `ort`: the process crashes (access violation) | | | | |
-| DirectML, stock graph (pre-measurement) | fp32, fp16 | first run fails | | | | `ConvTranspose` `/encoder/F0.1/pool/ConvTranspose` E_INVALIDARG, ORT-DirectML 1.22 to 1.24.4 |
-| DirectML, depthwise `ConvTranspose` made dense (group 1) | fp32 | first run fails | | | | the same node still fails with E_INVALIDARG |
-| DirectML, `ConvTranspose` as zero-interleave plus depthwise `Conv`, `STFT` as `Conv` | fp32 | runs | 289 / 294 | 564 / 535 | 300 to 580 (= wall time) | only the first input shape a session sees is fast (73 to 95 ms for 12 words); every other shape rebuilds DirectML operators on the CPU on every run (`ep.dml.disable_graph_fusion` does not change it). Kokoro's internal shapes change with every sentence, so this is a CPU path with extra steps |
-| TensorRT-RTX (`NvTensorRTRTXExecutionProvider`) | fp32, rewritten | session creation fails | | | | `/decoder/decoder/generator/istft/stft/NonZero has no runners`; would also need the 153 MB `tensorrt_rtx_1_2.dll` plus `cudart` shipped with the app |
-| Windows ML | | not tried separately | | | | on NVIDIA it uses the same TensorRT-RTX provider (fails above), and its execution-provider catalog downloads providers from Microsoft at run time, which the privacy rule (fixed URL, SHA-256) does not allow |
-| ggml / Vulkan Kokoro | | not tried | | | | no ggml Kokoro implementation with a Vulkan backend that builds on MSVC was found within the time box |
-| CPU provider, `STFT` rewritten, default threads | fp32 | works | 320 / 305 | 722 / 655 | 5,723 / 4,961 | for comparison: the rewrite also helps the CPU (fp32 was 459 / 428 and 979 / 834) |
-| CPU provider, `STFT` rewritten, 4 threads | fp32 | works | 361 / 320 | 751 / 636 | 2,986 / 2,525 | same speed as 8 threads within noise, half the CPU time |
+| Path                                                                                 | Model           | Result                                                                                             |       5 words |      12 words | CPU time per 12-word run | Why it fails, or what limits it                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------------ | --------------- | -------------------------------------------------------------------------------------------------- | ------------: | ------------: | -----------------------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CPU provider, 8 threads (pre-measurement)                                            | int8            | works                                                                                              |     381 / 359 |     813 / 692 |              about 5,000 | the baseline to beat                                                                                                                                                                                                                                                                                |
+| WebGPU, D3D12, stock graph                                                           | fp32            | works, on the NVIDIA GPU                                                                           |     329 / 320 |     696 / 649 |                166 / 197 | 178 shape nodes and the `STFT` stay on the CPU; `STFT` alone takes about 117 ms per run plus a GPU-to-CPU-to-GPU round trip                                                                                                                                                                         |
+| WebGPU, stock graph                                                                  | fp16            | works                                                                                              |     371 / 354 |     744 / 705 |                    2,200 | slower, and many nodes fall back to the CPU                                                                                                                                                                                                                                                         |
+| WebGPU, stock graph                                                                  | int8            | works                                                                                              | 1,727 / 2,057 | 3,701 / 3,727 |                   22,000 | the quantized operators run on the CPU                                                                                                                                                                                                                                                              |
+| **WebGPU, `STFT` rewritten as `Conv`**                                               | fp32            | **works, on the NVIDIA GPU**                                                                       | **243 / 243** | **530 / 508** |             **62 to 78** | everything but shape bookkeeping on the GPU                                                                                                                                                                                                                                                         |
+| WebGPU, Dawn's Vulkan backend                                                        | fp32, rewritten | Python: same times (the option seemed ignored); Rust `ort`: the process crashes (access violation) |               |               |                          |                                                                                                                                                                                                                                                                                                     |
+| DirectML, stock graph (pre-measurement)                                              | fp32, fp16      | first run fails                                                                                    |               |               |                          | `ConvTranspose` `/encoder/F0.1/pool/ConvTranspose` E_INVALIDARG, ORT-DirectML 1.22 to 1.24.4                                                                                                                                                                                                        |
+| DirectML, depthwise `ConvTranspose` made dense (group 1)                             | fp32            | first run fails                                                                                    |               |               |                          | the same node still fails with E_INVALIDARG                                                                                                                                                                                                                                                         |
+| DirectML, `ConvTranspose` as zero-interleave plus depthwise `Conv`, `STFT` as `Conv` | fp32            | runs                                                                                               |     289 / 294 |     564 / 535 | 300 to 580 (= wall time) | only the first input shape a session sees is fast (73 to 95 ms for 12 words); every other shape rebuilds DirectML operators on the CPU on every run (`ep.dml.disable_graph_fusion` does not change it). Kokoro's internal shapes change with every sentence, so this is a CPU path with extra steps |
+| TensorRT-RTX (`NvTensorRTRTXExecutionProvider`)                                      | fp32, rewritten | session creation fails                                                                             |               |               |                          | `/decoder/decoder/generator/istft/stft/NonZero has no runners`; would also need the 153 MB `tensorrt_rtx_1_2.dll` plus `cudart` shipped with the app                                                                                                                                                |
+| Windows ML                                                                           |                 | not tried separately                                                                               |               |               |                          | on NVIDIA it uses the same TensorRT-RTX provider (fails above), and its execution-provider catalog downloads providers from Microsoft at run time, which the privacy rule (fixed URL, SHA-256) does not allow                                                                                       |
+| ggml / Vulkan Kokoro                                                                 |                 | not tried                                                                                          |               |               |                          | no ggml Kokoro implementation with a Vulkan backend that builds on MSVC was found within the time box                                                                                                                                                                                               |
+| CPU provider, `STFT` rewritten, default threads                                      | fp32            | works                                                                                              |     320 / 305 |     722 / 655 |            5,723 / 4,961 | for comparison: the rewrite also helps the CPU (fp32 was 459 / 428 and 979 / 834)                                                                                                                                                                                                                   |
+| CPU provider, `STFT` rewritten, 4 threads                                            | fp32            | works                                                                                              |     361 / 320 |     751 / 636 |            2,986 / 2,525 | same speed as 8 threads within noise, half the CPU time                                                                                                                                                                                                                                             |
 
 What the rewrite does: Kokoro's iSTFTNet generator takes an STFT of its harmonic source (`n_fft` 20,
 hop 5, periodic Hann window, one-sided). That STFT is exactly a stride-5 1-D convolution with 22 fixed
@@ -292,11 +292,11 @@ that sentence. Below-normal priority, laptop in use. Set-up for the bench and fo
 `onnxruntime-webgpu-1.27.0/`); the engine unpacks the espeak-ng MSI itself. Load takes 2.8 s on the GPU (1.4 s on the CPU),
 warm-up included.
 
-| Device | 5 words EN / ES | 12 words EN / ES | 10 varied EN, 12 words each | 10 varied ES | CPU time per 12-word sentence |
-|---|---:|---:|---:|---:|---:|
-| **GPU (WebGPU, RTX 5070)** | **250 / 250** | **533 / 513** | 473 to 660 | 478 to 640 | **73 to 111 ms** |
-| CPU, 4 threads (fallback) | 355 / 662 | 1,472 / 1,273 | 1,318 to 1,793 | 1,216 to 1,691 | 4.0 to 5.8 s |
-| CPU, default threads | 292 / 426 | 939 / 799 | 830 to 1,188 | 748 to 1,060 | 4.4 to 6.8 s |
+| Device                     | 5 words EN / ES | 12 words EN / ES | 10 varied EN, 12 words each |   10 varied ES | CPU time per 12-word sentence |
+| -------------------------- | --------------: | ---------------: | --------------------------: | -------------: | ----------------------------: |
+| **GPU (WebGPU, RTX 5070)** |   **250 / 250** |    **533 / 513** |                  473 to 660 |     478 to 640 |              **73 to 111 ms** |
+| CPU, 4 threads (fallback)  |       355 / 662 |    1,472 / 1,273 |              1,318 to 1,793 | 1,216 to 1,691 |                  4.0 to 5.8 s |
+| CPU, default threads       |       292 / 426 |        939 / 799 |                830 to 1,188 |   748 to 1,060 |                  4.4 to 6.8 s |
 
 - The GPU adapter is the NVIDIA one: the bench process's `GPU Engine` counter shows the 3D engine of
   LUID 0x180ba (RTX 5070) at 90 % while it runs, and nothing on the Radeon. The engine checks this
@@ -361,14 +361,14 @@ column is the calling process's CPU time per sentence (the worker's is not count
 
 ### Results
 
-| Sentence | Audio | In process p50 | Through the worker p50 | Added p50 | Worker min-max |
-|---|---:|---:|---:|---:|---:|
-| EN 5 words | 2.15 s | 250 ms | 252 ms | +1.2 ms | 248-255 ms |
-| ES 5 words | 1.98 s | 249 ms | 251 ms | +1.6 ms | 248-255 ms |
-| EN 12 words | 4.47 s | 532 ms | 536 ms | +4.1 ms | 533-544 ms |
-| ES 12 words | 3.80 s | 512 ms | 514 ms | +0.9 ms | 510-518 ms |
-| 10 varied EN, 12 words | 3.98-5.53 s | 473-662 ms | 476-665 ms | +1.2 to +4.2 ms | |
-| 10 varied ES, 12 words | 3.65-5.03 s | 480-642 ms | 480-644 ms | +0.6 to +3.4 ms | |
+| Sentence               |       Audio | In process p50 | Through the worker p50 |       Added p50 | Worker min-max |
+| ---------------------- | ----------: | -------------: | ---------------------: | --------------: | -------------: |
+| EN 5 words             |      2.15 s |         250 ms |                 252 ms |         +1.2 ms |     248-255 ms |
+| ES 5 words             |      1.98 s |         249 ms |                 251 ms |         +1.6 ms |     248-255 ms |
+| EN 12 words            |      4.47 s |         532 ms |                 536 ms |         +4.1 ms |     533-544 ms |
+| ES 12 words            |      3.80 s |         512 ms |                 514 ms |         +0.9 ms |     510-518 ms |
+| 10 varied EN, 12 words | 3.98-5.53 s |     473-662 ms |             476-665 ms | +1.2 to +4.2 ms |                |
+| 10 varied ES, 12 words | 3.65-5.03 s |     480-642 ms |             480-644 ms | +0.6 to +3.4 ms |                |
 
 Worker only (`--mode worker`, p50 of 10): EN / ES 5 words 250 / 251 ms, 12 words 536 / 514 ms, the
 20 varied sentences 476 to 667 ms; the app process's CPU time is 0 to 2 ms per sentence (the
@@ -393,13 +393,13 @@ In the app the first audio of a read came 0.3 to 0.4 s after the shortcut's rele
 engine, after a gap with no GPU work (`read_aloud::tests::first_chunk_after_idle`, RTX 5070 Laptop,
 plugged in, Balanced plan):
 
-| Gap | First chunk |
-|---|---:|
-| none (warm) | 250 to 265 ms |
-| 2 to 30 s | 263 to 307 ms in one run; 1,478 to 1,584 ms from 20 s on in another |
-| 60 s | 265 to 342 ms |
-| 120 s | 1,580 to 1,679 ms (7 takes over 3 runs) |
-| 120 s and 240 s, kept awake (a `Hi.` synthesis once 5 s pass without one) | 271 to 274 ms; the 92 pings took 137 to 280 ms |
+| Gap                                                                       |                                                         First chunk |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------: |
+| none (warm)                                                               |                                                       250 to 265 ms |
+| 2 to 30 s                                                                 | 263 to 307 ms in one run; 1,478 to 1,584 ms from 20 s on in another |
+| 60 s                                                                      |                                                       265 to 342 ms |
+| 120 s                                                                     |                             1,580 to 1,679 ms (7 takes over 3 runs) |
+| 120 s and 240 s, kept awake (a `Hi.` synthesis once 5 s pass without one) |                      271 to 274 ms; the 92 pings took 137 to 280 ms |
 
 - **The cause is the GPU's power state.** The NVIDIA adapter's device power state
   (`DEVPKEY_Device_PowerData`, read without waking it) goes from D0 to D3 between 10 s and 65 s
