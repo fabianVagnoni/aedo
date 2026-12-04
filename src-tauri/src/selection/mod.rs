@@ -14,7 +14,7 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 pub(crate) mod history;
-mod probe;
+pub(crate) mod probe;
 #[cfg(windows)]
 mod uia;
 
@@ -24,9 +24,11 @@ use std::time::{Duration, Instant, SystemTime};
 use log::{debug, info};
 use tauri::AppHandle;
 
-/// Held by whoever is using the clipboard for a moment: the selection probe
-/// and the reliable paste (`paste_tx::windows::run`), so the two never
-/// interleave. Take it with [`clipboard_lock`].
+/// Held by whoever is using the clipboard for a moment: the selection probe,
+/// the dictation's clipboard paste (`clipboard_privacy::paste`, for its
+/// whole write, chord and restore) and the reliable paste
+/// (`paste_tx::windows::run`), so they never interleave. Take it with
+/// [`clipboard_lock`].
 pub(crate) static CLIPBOARD_LOCK: Mutex<()> = Mutex::new(());
 
 /// Takes [`CLIPBOARD_LOCK`], even if a holder panicked.
@@ -712,7 +714,7 @@ mod tests {
             assert_eq!(copies, 0, "{exe}");
             let state = clipboard.0.borrow();
             assert_eq!(state.snapshots, 0, "{exe}");
-            assert!(state.sentinels.is_empty(), "{exe}");
+            assert!(state.private_writes.is_empty(), "{exe}");
             assert_eq!(state.contents, user_content(), "{exe}");
             assert_eq!(desktop.uia_calls.get(), 1, "{exe}");
         }
@@ -782,7 +784,7 @@ mod tests {
         assert_eq!(copies, 0);
         let state = clipboard.0.borrow();
         assert_eq!(state.snapshots, 0);
-        assert!(state.sentinels.is_empty());
+        assert!(state.private_writes.is_empty());
         assert_eq!(desktop.modifier_waits.get(), 0);
     }
 

@@ -71,6 +71,7 @@ fn finish_clipboard_paste(
 }
 
 /// Pastes text using the clipboard: saves current content, writes text, sends paste keystroke, restores clipboard.
+#[cfg_attr(target_os = "windows", allow(dead_code))] // Local Voice: `clipboard_privacy` on Windows
 fn paste_via_clipboard(
     text: &str,
     app_handle: &AppHandle,
@@ -985,6 +986,15 @@ fn paste_as_configured(
                     }
                 }
             }
+            // Local Voice: under the clipboard lock, out of clipboard history
+            // and cloud sync (`clipboard_privacy`).
+            #[cfg(target_os = "windows")]
+            crate::clipboard_privacy::paste(&text, paste_delay_ms, paste_delay_after_ms, || {
+                with_enigo(&app_handle, move |e| {
+                    crate::paste_tx::send_chord(e, &paste_method)
+                })
+            })?;
+            #[cfg(not(target_os = "windows"))]
             paste_via_clipboard(
                 &text,
                 &app_handle,

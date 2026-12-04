@@ -11,16 +11,20 @@ use super::Selection;
 /// How long the probe waits for the app to copy.
 pub(super) const WAIT: Duration = Duration::from_millis(150);
 
-/// The clipboard as the probe uses it, so the probe can run on a fake.
+/// The clipboard as the probe and the dictation paste
+/// (`clipboard_privacy`) use it, so both can run on a fake. Every write
+/// carries the clipboard history, cloud clipboard and clipboard-monitor
+/// opt-out markers; there is no plain write.
 pub(crate) trait Clipboard {
     type Snapshot;
     /// Saves everything on the clipboard.
     fn snapshot(&mut self) -> Result<Self::Snapshot, String>;
-    /// Puts a snapshot back, replacing what is there.
+    /// Puts a snapshot back, replacing what is there, with the opt-out
+    /// markers.
     fn restore(&mut self, snapshot: Self::Snapshot) -> Result<(), String>;
-    /// Replaces the clipboard with `text`, kept out of clipboard history and
-    /// cloud sync.
-    fn write_sentinel(&mut self, text: &str) -> Result<(), String>;
+    /// Replaces the clipboard with `text`, with the opt-out markers: kept out
+    /// of clipboard history and cloud sync, and skipped by clipboard monitors.
+    fn write_private(&mut self, text: &str) -> Result<(), String>;
     /// The clipboard sequence number, which changes with every write.
     fn sequence(&mut self) -> u32;
     /// The clipboard's text, if any; `Err` while another app holds it open.
@@ -61,14 +65,11 @@ pub(super) fn probe<C: Clipboard>(
             return Selection::Unsupported;
         }
     };
-    let guard = RestoreOnDrop {
-        clipboard,
-        snapshot: Some(snapshot),
-    };
+    let guard = RestoreOnDrop::new(clipboard, snapshot);
     let clipboard = &mut *guard.clipboard;
 
     let sentinel = sentinel();
-    if let Err(e) = clipboard.write_sentinel(&sentinel) {
+    if let Err(e) = clipboard.write_private(&sentinel) {
         warn!("[selection] probe could not write the clipboard: {e}");
         return Selection::Unsupported;
     }
@@ -102,17 +103,27 @@ pub(super) fn probe<C: Clipboard>(
 /// How often the probe checks whether the app has copied.
 const POLL: Duration = Duration::from_millis(5);
 
-/// Puts the snapshot back when the probe ends, on every path.
-struct RestoreOnDrop<'a, C: Clipboard> {
-    clipboard: &'a mut C,
+/// Puts the snapshot back when the probe (or the dictation paste) ends, on
+/// every path.
+pub(crate) struct RestoreOnDrop<'a, C: Clipboard> {
+    pub(crate) clipboard: &'a mut C,
     snapshot: Option<C::Snapshot>,
+}
+
+impl<'a, C: Clipboard> RestoreOnDrop<'a, C> {
+    pub(crate) fn new(clipboard: &'a mut C, snapshot: C::Snapshot) -> Self {
+        Self {
+            clipboard,
+            snapshot: Some(snapshot),
+        }
+    }
 }
 
 impl<C: Clipboard> Drop for RestoreOnDrop<'_, C> {
     fn drop(&mut self) {
         if let Some(snapshot) = self.snapshot.take() {
             if let Err(e) = self.clipboard.restore(snapshot) {
-                error!("[selection] could not restore the clipboard after the probe: {e}");
+                error!("[clipboard] could not restore the user's clipboard: {e}");
             }
         }
     }
@@ -120,7 +131,7 @@ impl<C: Clipboard> Drop for RestoreOnDrop<'_, C> {
 
 /// The system clipboard. Opening it is retried while another app holds it.
 #[cfg(windows)]
-pub(super) struct WinClipboard {
+pub(crate) struct WinClipboard {
     /// Called before the snapshot: `paste_tx`'s `flush_pending`, which
     /// settles a reliable paste still holding the clipboard, so the snapshot
     /// is the user's content, not a transcript promise. Passed in rather than
@@ -200,7 +211,7 @@ mod win {
             Ok(())
         }
 
-        fn write_sentinel(&mut self, text: &str) -> Result<(), String> {
+        fn write_private(&mut self, text: &str) -> Result<(), String> {
             retry(OPEN_ATTEMPTS, || unsafe {
                 OpenClipboard(None).map_err(|e| format!("OpenClipboard failed: {e}"))
             })?;
@@ -294,7 +305,7 @@ pub(crate) mod tests {
         pub sequence: u32,
         pub snapshots: u32,
         pub restores: u32,
-        pub sentinels: Vec<String>,
+        pub private_writes: Vec<String>,
         pub fail_snapshot: bool,
         pub fail_sentinel: bool,
         /// Reads that fail as if another app held the clipboard open.
@@ -302,6 +313,13 @@ pub(crate) mod tests {
         pub roaming: bool,
         /// The texts `forget_from_history` was asked to remove.
         pub forgotten: Vec<String>,
+        /// Whether what is on the clipboard carries the history, cloud and
+        /// monitor opt-out markers: set by every write through the trait,
+        /// cleared by an app's own copy.
+        pub marked: bool,
+        /// Whether the clipboard lock was held at each write through the
+        /// trait (`write_private`, `restore`).
+        pub locked_writes: Vec<bool>,
     }
 
     impl FakeState {
@@ -312,7 +330,13 @@ pub(crate) mod tests {
                 other: vec!["Rich Text Format".into()],
             };
             self.sequence += 1;
+            self.marked = false;
         }
+    }
+
+    /// Whether someone holds the clipboard lock right now.
+    pub fn lock_held() -> bool {
+        crate::selection::CLIPBOARD_LOCK.try_lock().is_err()
     }
 
     #[derive(Clone, Default)]
@@ -348,13 +372,15 @@ pub(crate) mod tests {
 
         fn restore(&mut self, snapshot: Contents) -> Result<(), String> {
             let mut state = self.0.borrow_mut();
+            state.marked = true;
+            state.locked_writes.push(lock_held());
             state.contents = snapshot;
             state.sequence += 1;
             state.restores += 1;
             Ok(())
         }
 
-        fn write_sentinel(&mut self, text: &str) -> Result<(), String> {
+        fn write_private(&mut self, text: &str) -> Result<(), String> {
             let mut state = self.0.borrow_mut();
             // A failed write may already have emptied the clipboard.
             state.contents = Contents::default();
@@ -362,8 +388,10 @@ pub(crate) mod tests {
             if state.fail_sentinel {
                 return Err("SetClipboardData failed".into());
             }
+            state.marked = true;
+            state.locked_writes.push(lock_held());
             state.contents.text = Some(text.to_string());
-            state.sentinels.push(text.to_string());
+            state.private_writes.push(text.to_string());
             Ok(())
         }
 
@@ -415,7 +443,7 @@ pub(crate) mod tests {
         assert_eq!(selection, Selection::Text("Selected words.".into()));
         let state = clipboard.0.borrow();
         assert_eq!(state.contents, user_content());
-        assert_eq!(state.sentinels.len(), 1);
+        assert_eq!(state.private_writes.len(), 1);
         assert_eq!(state.restores, 1);
     }
 
@@ -520,7 +548,7 @@ pub(crate) mod tests {
         assert!(!copied);
         let state = clipboard.0.borrow();
         assert_eq!(state.contents, user_content());
-        assert!(state.sentinels.is_empty());
+        assert!(state.private_writes.is_empty());
         assert_eq!(state.restores, 0);
     }
 

@@ -10,6 +10,7 @@ mod chinese_script;
 mod cleanup;
 pub mod cli;
 mod clipboard;
+mod clipboard_privacy;
 mod commands;
 pub mod engine_supervisor;
 mod helper_process;
