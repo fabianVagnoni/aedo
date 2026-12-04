@@ -989,11 +989,17 @@ fn paste_as_configured(
             // Local Voice: under the clipboard lock, out of clipboard history
             // and cloud sync (`clipboard_privacy`).
             #[cfg(target_os = "windows")]
-            crate::clipboard_privacy::paste(&text, paste_delay_ms, paste_delay_after_ms, || {
-                with_enigo(&app_handle, move |e| {
-                    crate::paste_tx::send_chord(e, &paste_method)
-                })
-            })?;
+            crate::clipboard_privacy::paste(
+                &text,
+                paste_delay_ms,
+                paste_delay_after_ms,
+                || {
+                    with_enigo(&app_handle, move |e| {
+                        crate::paste_tx::send_chord(e, &paste_method)
+                    })
+                },
+                |text| paste_direct(text, &app_handle),
+            )?;
             #[cfg(not(target_os = "windows"))]
             paste_via_clipboard(
                 &text,
