@@ -1033,6 +1033,8 @@
     "readAloudStopped": "A hangmotor felolvasás közben leállt. Használd újra a billentyűparancsot, hogy a szöveg elölről szólaljon meg.",
     "readAloudOnCpuTitle": "A felolvasás a CPU-n fut",
     "readAloudOnCpu": "A felolvasás nem tudta használni a videokártyát, ezért a processzoron fut, és lassabban indulhat.",
+    "dictationOnCpuTitle": "A diktálás a CPU-n fut",
+    "dictationOnCpu": "A diktálás a processzoron fut, ezért lassabb, és videokártya nélkül a tisztítás ki van kapcsolva.",
     "readAloudFailedTitle": "A felolvasás nem sikerült",
     "readAloudFailed": "A hangmotor nem tudta felolvasni a szöveget. Próbáld újra.",
     "readAloudNoOutputTitle": "Nincs hang a felolvasáshoz",

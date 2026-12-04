@@ -1,10 +1,14 @@
 //! Local Voice: prefer the discrete GPU when the transcription device is
 //! automatic. Upstream's Auto lets the library pick, which on a laptop can be
-//! the integrated GPU. See docs/benchmarks/stt.md.
+//! the integrated GPU. See docs/benchmarks/stt.md. Also tells the user, once
+//! per app session, when dictation runs on the CPU (`DictationOnCpu`).
 
-use crate::engine_supervisor::DeviceInfo;
+use crate::engine_supervisor::{DeviceInfo, LoadedInfo};
+use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 use crate::settings::TranscribeAcceleratorSetting;
-use log::info;
+use log::{info, warn};
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::AppHandle;
 use transcribe_cpp::DeviceType;
 
 /// The key of the discrete GPU with the most memory, or `None` if the host
@@ -25,6 +29,88 @@ pub fn device_name(devices: &[DeviceInfo], key: &str) -> Option<String> {
         .iter()
         .find(|d| d.key == key)
         .map(|d| d.label().to_string())
+}
+
+/// Whether to tell the user that dictation runs on the CPU (spec 8.8): the
+/// loaded model (`on_gpu`, `None` when none is loaded) is on the CPU and it
+/// wasn't said yet this session.
+pub fn cpu_notice_due(on_gpu: Option<bool>, reported: bool) -> bool {
+    on_gpu == Some(false) && !reported
+}
+
+/// Why the dictation model runs on the CPU, the notice's detail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CpuReason {
+    SetToCpu,
+    HostWithoutGpu,
+    NoGpu,
+    GpuFailed,
+}
+
+impl CpuReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SetToCpu => "speech recognition is set to the CPU",
+            Self::HostWithoutGpu => {
+                "this computer can't run speech recognition on its graphics card"
+            }
+            Self::NoGpu => "no graphics card was found",
+            Self::GpuFailed => "the graphics card failed or couldn't load the model",
+        }
+    }
+}
+
+/// Why a model loaded on the CPU, from the setting, the host check and the
+/// devices the engine listed (called only when needed).
+pub fn cpu_reason(
+    setting: TranscribeAcceleratorSetting,
+    gpu_disabled: bool,
+    devices: impl FnOnce() -> Option<Vec<DeviceInfo>>,
+) -> CpuReason {
+    if setting == TranscribeAcceleratorSetting::Cpu {
+        return CpuReason::SetToCpu;
+    }
+    if gpu_disabled {
+        return CpuReason::HostWithoutGpu;
+    }
+    match devices() {
+        Some(devices) if devices.iter().any(DeviceInfo::is_gpu) => CpuReason::GpuFailed,
+        _ => CpuReason::NoGpu,
+    }
+}
+
+/// `DictationOnCpu` was raised this app session.
+static CPU_REPORTED: AtomicBool = AtomicBool::new(false);
+
+/// Raises `DictationOnCpu` once per app session if the model in `loaded`
+/// runs on the CPU (see [`cpu_notice_due`]), with [`cpu_reason`] as its
+/// detail; clears it once a model loads on a GPU. Called after a model loads
+/// and after each transcription, which may run on a CPU worker that replaced
+/// one the GPU crashed.
+pub fn report_cpu(
+    app: &AppHandle,
+    loaded: Option<&LoadedInfo>,
+    gpu_disabled: bool,
+    devices: impl FnOnce() -> Option<Vec<DeviceInfo>>,
+) {
+    let on_gpu = loaded.map(|info| info.on_gpu);
+    if on_gpu == Some(true) {
+        notices::clear_matching(app, NoticeSource::Model, Some(NoticeCode::DictationOnCpu));
+        return;
+    }
+    if !cpu_notice_due(on_gpu, CPU_REPORTED.load(Ordering::SeqCst))
+        || CPU_REPORTED.swap(true, Ordering::SeqCst)
+    {
+        return;
+    }
+    let setting = crate::settings::get_settings(app).transcribe_accelerator;
+    let reason = cpu_reason(setting, gpu_disabled, devices);
+    warn!("dictation runs on the CPU: {}", reason.as_str());
+    notices::raise(
+        app,
+        Notice::new(NoticeCode::DictationOnCpu, NoticeSource::Model)
+            .with_detail(reason.as_str().to_string()),
+    );
 }
 
 /// The device key to load on when the setting is `Auto`, or `None` to leave
@@ -151,6 +237,31 @@ mod tests {
             panic!("devices must not be listed")
         });
         assert_eq!(key, None);
+    }
+
+    /// Review fix (I3, spec 8.8): a dictation model on the CPU is reported
+    /// once per app session, whatever the machine has.
+    #[test]
+    fn the_cpu_is_reported_once_per_session_when_the_model_runs_there() {
+        assert!(
+            cpu_notice_due(Some(false), false),
+            "on the CPU, not yet said"
+        );
+        assert!(!cpu_notice_due(Some(false), true), "said once already");
+        assert!(!cpu_notice_due(Some(true), false), "on a GPU");
+        assert!(!cpu_notice_due(None, false), "no model loaded");
+    }
+
+    #[test]
+    fn the_notice_says_why_the_model_is_on_the_cpu() {
+        use TranscribeAcceleratorSetting::{Auto, Cpu};
+        let none = || Some(vec![dev("CPU", DeviceType::Cpu, 64)]);
+        assert_eq!(cpu_reason(Cpu, false, laptop), CpuReason::SetToCpu);
+        assert_eq!(cpu_reason(Auto, true, laptop), CpuReason::HostWithoutGpu);
+        assert_eq!(cpu_reason(Auto, false, none), CpuReason::NoGpu);
+        assert_eq!(cpu_reason(Auto, false, || None), CpuReason::NoGpu);
+        assert_eq!(cpu_reason(Auto, false, laptop), CpuReason::GpuFailed);
+        assert!(!CpuReason::GpuFailed.as_str().is_empty());
     }
 
     #[test]

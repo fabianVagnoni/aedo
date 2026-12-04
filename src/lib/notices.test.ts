@@ -28,4 +28,13 @@ for (const detail of [null, undefined, "", "abc", "0"]) {
   );
 }
 
+// Dictation on the CPU: the reason Rust sends stays visible as the detail.
+const onCpu = noticeDisplay("DictationOnCpu");
+assert.equal(onCpu.title, "errors.dictationOnCpuTitle");
+assert.equal(
+  onCpu.explanation?.(t, "no graphics card was found"),
+  "errors.dictationOnCpu",
+);
+assert.ok(!onCpu.detailInExplanation);
+
 console.log("notices tests passed");

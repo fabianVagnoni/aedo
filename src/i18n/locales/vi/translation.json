@@ -1033,6 +1033,8 @@
     "readAloudStopped": "Bộ máy giọng nói đã dừng khi đang đọc. Dùng lại phím tắt để đọc văn bản từ đầu.",
     "readAloudOnCpuTitle": "Đọc to đang chạy trên CPU",
     "readAloudOnCpu": "Đọc to không dùng được card đồ họa nên chạy trên bộ xử lý và có thể bắt đầu chậm hơn.",
+    "dictationOnCpuTitle": "Đọc chính tả đang chạy trên CPU",
+    "dictationOnCpu": "Đọc chính tả chạy trên bộ xử lý nên chậm hơn, và tính năng dọn dẹp bị tắt khi không có card đồ họa.",
     "readAloudFailedTitle": "Đọc to thất bại",
     "readAloudFailed": "Bộ máy giọng nói không đọc được văn bản. Hãy thử lại.",
     "readAloudNoOutputTitle": "Không có âm thanh để đọc",

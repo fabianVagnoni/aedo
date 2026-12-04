@@ -1033,6 +1033,8 @@
     "readAloudStopped": "De spraakengine stopte tijdens het voorlezen. Gebruik de sneltoets opnieuw om de tekst vanaf het begin voor te lezen.",
     "readAloudOnCpuTitle": "Voorlezen draait op de CPU",
     "readAloudOnCpu": "Voorlezen kon de videokaart niet gebruiken en draait daarom op de processor. Het kan trager starten.",
+    "dictationOnCpuTitle": "Dicteren draait op de CPU",
+    "dictationOnCpu": "Dicteren draait op de processor en is daardoor langzamer, en zonder videokaart staat opschonen uit.",
     "readAloudFailedTitle": "Voorlezen mislukt",
     "readAloudFailed": "De spraakengine kon de tekst niet voorlezen. Probeer het opnieuw.",
     "readAloudNoOutputTitle": "Geen geluid bij voorlezen",

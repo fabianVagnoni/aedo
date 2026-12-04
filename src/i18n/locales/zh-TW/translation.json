@@ -1033,6 +1033,8 @@
     "readAloudStopped": "朗讀時語音引擎停止了。再次使用快速鍵可從頭朗讀文字。",
     "readAloudOnCpuTitle": "朗讀正在使用 CPU",
     "readAloudOnCpu": "朗讀無法使用顯示卡，因此在處理器上執行，開始可能會變慢。",
+    "dictationOnCpuTitle": "聽寫正在使用 CPU",
+    "dictationOnCpu": "聽寫在處理器上執行，因此速度較慢；沒有顯示卡時清理功能會關閉。",
     "readAloudFailedTitle": "朗讀失敗",
     "readAloudFailed": "語音引擎無法朗讀該文字。請再試一次。",
     "readAloudNoOutputTitle": "朗讀沒有聲音",

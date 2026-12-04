@@ -67,6 +67,7 @@ pub enum NoticeCode {
     VoiceDownloading,
     VoiceDownloadFailed,
     ModelDownloading,
+    DictationOnCpu,
 }
 
 impl NoticeCode {
@@ -98,7 +99,10 @@ impl NoticeCode {
             | Self::ReadAloudFailed
             | Self::ReadAloudNoOutput
             | Self::VoiceDownloading
-            | Self::VoiceDownloadFailed => NoticeLevel::Warning,
+            | Self::VoiceDownloadFailed
+            // Dictation works, only slower (and without cleanup if there is
+            // no graphics card for it).
+            | Self::DictationOnCpu => NoticeLevel::Warning,
         }
     }
 
@@ -128,6 +132,7 @@ impl NoticeCode {
             Self::VoiceDownloading => &strings.voice_downloading_title,
             Self::VoiceDownloadFailed => &strings.voice_download_failed_title,
             Self::ModelDownloading => &strings.model_downloading_title,
+            Self::DictationOnCpu => &strings.dictation_on_cpu_title,
         }
     }
 }
@@ -327,6 +332,11 @@ mod tests {
         assert_eq!(no_model_code(true), NoticeCode::ModelDownloading);
         assert_eq!(no_model_code(false), NoticeCode::NoModelSelected);
         assert_eq!(NoticeCode::ModelDownloading.level(), NoticeLevel::Error);
+    }
+
+    #[test]
+    fn dictation_on_the_cpu_is_a_warning() {
+        assert_eq!(NoticeCode::DictationOnCpu.level(), NoticeLevel::Warning);
     }
 
     #[test]

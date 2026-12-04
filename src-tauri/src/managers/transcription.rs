@@ -685,6 +685,13 @@ impl TranscriptionManager {
                 error: None,
             },
         );
+        // Local Voice: say once if dictation runs on the CPU (spec 8.8).
+        gpu_pick::report_cpu(
+            &self.app_handle,
+            Some(&info),
+            transcribe_gpu_disabled_for_host(),
+            || self.engine.devices(),
+        );
         // Only this code: the source's other notices aren't about the model.
         for source in [NoticeSource::Dictation, NoticeSource::Model] {
             for code in [
@@ -1068,6 +1075,14 @@ impl TranscriptionManager {
         }
 
         self.maybe_unload_immediately("transcription");
+        // Local Voice: a CPU worker may have replaced one the GPU crashed.
+        let loaded = self.engine.loaded();
+        gpu_pick::report_cpu(
+            &self.app_handle,
+            loaded.as_ref(),
+            transcribe_gpu_disabled_for_host(),
+            || self.engine.devices(),
+        );
 
         Ok(Transcription {
             text: final_result,

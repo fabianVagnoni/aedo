@@ -1033,6 +1033,8 @@
     "readAloudStopped": "Le moteur vocal s'est arrêté pendant la lecture. Utilisez à nouveau le raccourci pour relire le texte depuis le début.",
     "readAloudOnCpuTitle": "Lecture vocale sur le CPU",
     "readAloudOnCpu": "La lecture vocale n'a pas pu utiliser la carte graphique ; elle fonctionne sur le processeur et peut démarrer plus lentement.",
+    "dictationOnCpuTitle": "La dictée fonctionne sur le CPU",
+    "dictationOnCpu": "La dictée fonctionne sur le processeur, elle est donc plus lente, et le nettoyage est désactivé sans carte graphique.",
     "readAloudFailedTitle": "Échec de la lecture vocale",
     "readAloudFailed": "Le moteur vocal n'a pas pu lire le texte. Réessayez.",
     "readAloudNoOutputTitle": "Pas de son pour la lecture vocale",

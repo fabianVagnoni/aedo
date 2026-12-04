@@ -1033,6 +1033,8 @@
     "readAloudStopped": "Röstmotorn stoppades under uppläsningen. Använd kortkommandot igen för att läsa texten från början.",
     "readAloudOnCpuTitle": "Uppläsningen körs på processorn",
     "readAloudOnCpu": "Uppläsningen kunde inte använda grafikkortet och körs därför på processorn. Den kan ta längre tid att starta.",
+    "dictationOnCpuTitle": "Dikteringen körs på processorn",
+    "dictationOnCpu": "Dikteringen körs på processorn och är därför långsammare, och utan grafikkort är rensningen avstängd.",
     "readAloudFailedTitle": "Uppläsningen misslyckades",
     "readAloudFailed": "Röstmotorn kunde inte läsa texten. Försök igen.",
     "readAloudNoOutputTitle": "Inget ljud för uppläsning",

@@ -1033,6 +1033,8 @@
     "readAloudStopped": "Hlasový modul se během předčítání zastavil. Použijte zkratku znovu a text se přečte od začátku.",
     "readAloudOnCpuTitle": "Předčítání běží na CPU",
     "readAloudOnCpu": "Předčítání nemohlo použít grafickou kartu, proto běží na procesoru a může se spouštět pomaleji.",
+    "dictationOnCpuTitle": "Diktování běží na CPU",
+    "dictationOnCpu": "Diktování běží na procesoru, a proto je pomalejší, a bez grafické karty je čištění vypnuté.",
     "readAloudFailedTitle": "Předčítání se nezdařilo",
     "readAloudFailed": "Hlasový modul nedokázal text přečíst. Zkuste to znovu.",
     "readAloudNoOutputTitle": "Předčítání nemá zvuk",

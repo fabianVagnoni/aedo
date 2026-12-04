@@ -1033,6 +1033,8 @@
     "readAloudStopped": "Ses motoru okuma sırasında durdu. Metni baştan okumak için kısayolu yeniden kullanın.",
     "readAloudOnCpuTitle": "Sesli okuma CPU'da çalışıyor",
     "readAloudOnCpu": "Sesli okuma ekran kartını kullanamadı, bu yüzden işlemcide çalışıyor ve başlaması daha uzun sürebilir.",
+    "dictationOnCpuTitle": "Dikte CPU'da çalışıyor",
+    "dictationOnCpu": "Dikte işlemcide çalıştığı için daha yavaş ve ekran kartı olmadan temizleme kapalı.",
     "readAloudFailedTitle": "Sesli okuma başarısız oldu",
     "readAloudFailed": "Ses motoru metni okuyamadı. Tekrar deneyin.",
     "readAloudNoOutputTitle": "Sesli okuma için ses yok",

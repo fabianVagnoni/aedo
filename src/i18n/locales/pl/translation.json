@@ -1033,6 +1033,8 @@
     "readAloudStopped": "Silnik mowy zatrzymał się podczas czytania. Użyj skrótu ponownie, aby przeczytać tekst od początku.",
     "readAloudOnCpuTitle": "Czytanie na głos działa na CPU",
     "readAloudOnCpu": "Czytanie na głos nie mogło użyć karty graficznej, więc działa na procesorze i może zaczynać się wolniej.",
+    "dictationOnCpuTitle": "Dyktowanie działa na CPU",
+    "dictationOnCpu": "Dyktowanie działa na procesorze, więc jest wolniejsze, a bez karty graficznej czyszczenie jest wyłączone.",
     "readAloudFailedTitle": "Czytanie na głos nie powiodło się",
     "readAloudFailed": "Silnik mowy nie mógł przeczytać tekstu. Spróbuj ponownie.",
     "readAloudNoOutputTitle": "Brak dźwięku czytania",

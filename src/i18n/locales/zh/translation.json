@@ -1033,6 +1033,8 @@
     "readAloudStopped": "朗读时语音引擎停止了。再次使用快捷键可从头朗读文本。",
     "readAloudOnCpuTitle": "朗读正在使用 CPU",
     "readAloudOnCpu": "朗读无法使用显卡，因此在处理器上运行，开始可能会变慢。",
+    "dictationOnCpuTitle": "听写正在使用 CPU",
+    "dictationOnCpu": "听写在处理器上运行，因此速度较慢；没有显卡时清理功能处于关闭状态。",
     "readAloudFailedTitle": "朗读失败",
     "readAloudFailed": "语音引擎无法朗读该文本。请重试。",
     "readAloudNoOutputTitle": "朗读没有声音",

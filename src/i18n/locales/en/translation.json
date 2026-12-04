@@ -1033,6 +1033,8 @@
     "readAloudStopped": "The voice engine stopped while reading. Use the shortcut again to read the text from the start.",
     "readAloudOnCpuTitle": "Read aloud runs on the CPU",
     "readAloudOnCpu": "Read aloud couldn't use the graphics card, so it runs on the processor and may take longer to start.",
+    "dictationOnCpuTitle": "Dictation runs on the CPU",
+    "dictationOnCpu": "Dictation runs on the processor, so it's slower, and cleanup is off without a graphics card.",
     "readAloudFailedTitle": "Read aloud failed",
     "readAloudFailed": "The voice engine couldn't read the text. Try again.",
     "readAloudNoOutputTitle": "No audio for read aloud",

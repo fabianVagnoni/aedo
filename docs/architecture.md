@@ -90,6 +90,14 @@ Upstream's pull request and issue templates, and its feature freeze, don't apply
 - **Errors.** `ensure` returns `Err(String)` and `state` reports `Failed` until the next attempt. It raises no notice itself: the caller knows what the asset is for and raises its own `NoticeCode` through `notices::raise`.
 - **Upstream hooks.** `mod assets;` in `lib.rs`, `pub(crate)` on the downloader and its two types in `managers/model/download.rs`, and `pub(crate) mod download;` in `managers/model.rs`. The `zip` crate (deflate only) is a direct dependency; it was already in the lock through Tauri's build tooling.
 
+## Dictation device
+
+`src-tauri/src/managers/gpu_pick.rs` picks the GPU speech-to-text loads on and says when it runs on the CPU.
+
+- **Auto.** Upstream's Auto lets transcribe-cpp pick, which on a laptop can be the integrated GPU. With the setting on Auto, `auto_device_key` loads on the discrete GPU with the most memory (`preferred_gpu_key`); with none, or with the GPU off for the host (x64 emulated on Arm), upstream's Auto stands. An explicit choice in Settings is left alone.
+- **On the CPU (spec 8.8).** `report_cpu` raises one `DictationOnCpu` warning per app session (Model source, so a dictation's success doesn't clear it) when the loaded model runs on the CPU: "Dictation runs on the CPU", explained as slower and without cleanup when there is no graphics card. It is checked after a model loads and after each transcription, because a CPU worker can replace one the GPU crashed without a new load. Whatever the machine has, it is raised; the detail says why (`cpu_reason`): speech recognition set to the CPU, the host can't use its GPU, no GPU listed, or the GPU failed or couldn't load the model. A later load on a GPU clears it; it is not raised again that session. The decision (`cpu_notice_due`) and the reasons are tested.
+- **Upstream hooks.** In `managers/transcription.rs`: the `auto_device_key` match arm in `load_model`, `transcription_gpu_name` and `transcription_devices` (for cleanup), and the two `gpu_pick::report_cpu` calls (after a load, at the end of `complete`). `DictationOnCpu` in `notices.rs`.
+
 ## Cleanup engine
 
 `src-tauri/src/cleanup/` runs a local llama.cpp `llama-server` on the GPU for the cleanup pass, which removes fillers and false starts from a transcript before it is pasted. The model, build, flags and prompt were chosen by measurement in [docs/benchmarks/cleanup.md](benchmarks/cleanup.md). This module owns the server; the dictation path (see [Cleanup in dictation](#cleanup-in-dictation)) calls `CleanupEngine::ensure_running(app)` for a session and sends the request through `llm_client` with the `local_builtin` provider.

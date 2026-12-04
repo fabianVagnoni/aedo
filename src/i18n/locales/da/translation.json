@@ -1033,6 +1033,8 @@
     "readAloudStopped": "Stemmemotoren stoppede under oplæsningen. Brug genvejen igen for at læse teksten fra begyndelsen.",
     "readAloudOnCpuTitle": "Oplæsning kører på CPU'en",
     "readAloudOnCpu": "Oplæsning kunne ikke bruge grafikkortet og kører derfor på processoren. Den kan starte langsommere.",
+    "dictationOnCpuTitle": "Diktering kører på CPU'en",
+    "dictationOnCpu": "Diktering kører på processoren og er derfor langsommere, og oprydning er slået fra uden et grafikkort.",
     "readAloudFailedTitle": "Oplæsning mislykkedes",
     "readAloudFailed": "Stemmemotoren kunne ikke læse teksten. Prøv igen.",
     "readAloudNoOutputTitle": "Ingen lyd til oplæsning",

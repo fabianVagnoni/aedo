@@ -124,6 +124,11 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
     title: "errors.modelDownloadingTitle",
     explanation: (t) => t("errors.modelDownloading"),
   },
+  // The detail is why the model is on the CPU, as Rust words it.
+  DictationOnCpu: {
+    title: "errors.dictationOnCpuTitle",
+    explanation: (t) => t("errors.dictationOnCpu"),
+  },
 };
 
 export const noticeDisplay = (code: NoticeCode) => NOTICE_DISPLAY[code];

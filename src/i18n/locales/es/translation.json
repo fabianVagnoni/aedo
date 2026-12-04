@@ -1033,6 +1033,8 @@
     "readAloudStopped": "El motor de voz se detuvo mientras leía. Usa el atajo de nuevo para leer el texto desde el principio.",
     "readAloudOnCpuTitle": "La lectura funciona en la CPU",
     "readAloudOnCpu": "La lectura en voz alta no pudo usar la tarjeta gráfica, así que funciona en el procesador y puede tardar más en empezar.",
+    "dictationOnCpuTitle": "El dictado funciona en la CPU",
+    "dictationOnCpu": "El dictado funciona en el procesador, así que es más lento, y la limpieza se desactiva sin tarjeta gráfica.",
     "readAloudFailedTitle": "No se pudo leer en voz alta",
     "readAloudFailed": "El motor de voz no pudo leer el texto. Inténtalo de nuevo.",
     "readAloudNoOutputTitle": "Sin audio para la lectura",

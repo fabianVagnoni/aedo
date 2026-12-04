@@ -1033,6 +1033,8 @@
     "readAloudStopped": "Die Sprachausgabe wurde beim Vorlesen beendet. Nutze das Tastenkürzel erneut, um den Text von vorn vorzulesen.",
     "readAloudOnCpuTitle": "Vorlesen läuft auf der CPU",
     "readAloudOnCpu": "Das Vorlesen konnte die Grafikkarte nicht nutzen und läuft deshalb auf dem Prozessor. Es kann langsamer starten.",
+    "dictationOnCpuTitle": "Diktieren läuft auf der CPU",
+    "dictationOnCpu": "Das Diktieren läuft auf dem Prozessor und ist daher langsamer; ohne Grafikkarte ist die Bereinigung aus.",
     "readAloudFailedTitle": "Vorlesen fehlgeschlagen",
     "readAloudFailed": "Die Sprachausgabe konnte den Text nicht vorlesen. Versuche es erneut.",
     "readAloudNoOutputTitle": "Kein Ton beim Vorlesen",

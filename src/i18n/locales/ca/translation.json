@@ -1033,6 +1033,8 @@
     "readAloudStopped": "El motor de veu s'ha aturat mentre llegia. Fes servir la drecera de nou per llegir el text des del principi.",
     "readAloudOnCpuTitle": "La lectura funciona a la CPU",
     "readAloudOnCpu": "La lectura en veu alta no ha pogut fer servir la targeta gràfica, així que funciona al processador i pot trigar més a començar.",
+    "dictationOnCpuTitle": "El dictat funciona a la CPU",
+    "dictationOnCpu": "El dictat funciona al processador, així que és més lent, i la neteja està desactivada sense targeta gràfica.",
     "readAloudFailedTitle": "No s'ha pogut llegir en veu alta",
     "readAloudFailed": "El motor de veu no ha pogut llegir el text. Torna-ho a provar.",
     "readAloudNoOutputTitle": "Sense àudio per a la lectura",

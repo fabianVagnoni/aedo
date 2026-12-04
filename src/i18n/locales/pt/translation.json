@@ -1033,6 +1033,8 @@
     "readAloudStopped": "O mecanismo de voz parou durante a leitura. Use o atalho novamente para ler o texto desde o início.",
     "readAloudOnCpuTitle": "Leitura em voz alta na CPU",
     "readAloudOnCpu": "A leitura em voz alta não conseguiu usar a placa de vídeo, então roda no processador e pode demorar mais para começar.",
+    "dictationOnCpuTitle": "Ditado na CPU",
+    "dictationOnCpu": "O ditado funciona no processador, por isso é mais lento, e a limpeza fica desativada sem placa gráfica.",
     "readAloudFailedTitle": "Falha na leitura em voz alta",
     "readAloudFailed": "O mecanismo de voz não conseguiu ler o texto. Tente novamente.",
     "readAloudNoOutputTitle": "Sem áudio para a leitura",

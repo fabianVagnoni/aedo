@@ -1033,6 +1033,8 @@
     "readAloudStopped": "Mesin suara berhenti saat membaca. Gunakan pintasan lagi untuk membaca teks dari awal.",
     "readAloudOnCpuTitle": "Bacakan berjalan di CPU",
     "readAloudOnCpu": "Bacakan tidak dapat menggunakan kartu grafis, jadi berjalan di prosesor dan mungkin lebih lambat dimulai.",
+    "dictationOnCpuTitle": "Dikte berjalan di CPU",
+    "dictationOnCpu": "Dikte berjalan di prosesor sehingga lebih lambat, dan pembersihan nonaktif tanpa kartu grafis.",
     "readAloudFailedTitle": "Bacakan gagal",
     "readAloudFailed": "Mesin suara tidak dapat membaca teks. Coba lagi.",
     "readAloudNoOutputTitle": "Tidak ada audio untuk bacakan",
