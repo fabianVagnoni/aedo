@@ -457,14 +457,22 @@ mod windows_desktop {
         }
 
         fn wait_for_modifier_release(&self) {
-            if !crate::input::wait_for_modifier_release(MODIFIER_RELEASE_WAIT) {
+            let waited = std::time::Instant::now();
+            let released = crate::input::wait_for_modifier_release(
+                MODIFIER_RELEASE_WAIT,
+                crate::shortcut::handy_keys::non_ctrl_modifiers_watched,
+            );
+            if released {
+                debug!("[selection] keys let go after {:?}", waited.elapsed());
+            } else {
                 debug!("[selection] modifiers still held; Ctrl+C will release them");
             }
         }
     }
 
-    /// How long the probe waits for the shortcut's keys to be let go.
-    const MODIFIER_RELEASE_WAIT: Duration = Duration::from_millis(300);
+    /// How long the probe waits for the shortcut's keys to be let go: the
+    /// tap fires when the first of them goes up.
+    const MODIFIER_RELEASE_WAIT: Duration = Duration::from_millis(600);
 
     pub(super) fn foreground_window() -> Option<ForegroundWindow> {
         // SAFETY: plain Win32 queries on a window handle; the buffers outlive

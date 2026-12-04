@@ -32,7 +32,7 @@ use log::{debug, error, info, warn};
 use serde::Serialize;
 use specta::Type;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -144,6 +144,7 @@ impl HandyKeysState {
 
             if let Some(watch) = &key_watch {
                 while let Some(key_event) = watch.try_recv() {
+                    watch_modifiers(&key_event);
                     if !held.is_chord_key(&key_event) {
                         continue;
                     }
@@ -524,9 +525,41 @@ fn sync_key_watch(watch: &mut Option<KeyboardListener>, chords: &HashSet<Hotkey>
             Ok(listener) => *watch = Some(listener),
             Err(e) => warn!("Cannot watch for chords on modifier-only hotkeys: {e}"),
         },
-        (false, true) => *watch = None,
+        (false, true) => {
+            *watch = None;
+            forget_watched_modifiers();
+        }
         _ => {}
     }
+}
+
+/// Shift, Alt and Win as the key watcher last saw them change.
+///
+/// The selection probe must not press Ctrl while the user still holds the
+/// Win of Alt+Win: with Win held, that Ctrl completes Ctrl+Win, the manager
+/// swallows it and starts a dictation, and the app sees a bare C. The
+/// system can't tell the probe Win is held, since the manager swallowed its
+/// press (`GetAsyncKeyState` reads it as up). The watcher's hook sees every
+/// modifier press and release, swallowed or not.
+static WATCHED_MODIFIERS: AtomicU32 = AtomicU32::new(0);
+
+fn watch_modifiers(event: &KeyEvent) {
+    if event.changed_modifier.is_some() {
+        WATCHED_MODIFIERS.store(event.modifiers.bits(), Ordering::Relaxed);
+    }
+}
+
+fn forget_watched_modifiers() {
+    WATCHED_MODIFIERS.store(0, Ordering::Relaxed);
+}
+
+/// Whether the key watcher last saw Shift, Alt or Win held, including one
+/// the hotkey manager swallowed. False while no watcher runs.
+pub fn non_ctrl_modifiers_watched() -> bool {
+    handy_keys::Modifiers::from_bits_truncate(WATCHED_MODIFIERS.load(Ordering::Relaxed))
+        .intersects(
+            handy_keys::Modifiers::SHIFT | handy_keys::Modifiers::OPT | handy_keys::Modifiers::CMD,
+        )
 }
 
 /// Convert handy-keys Modifiers to a list of strings
@@ -798,5 +831,42 @@ mod tests {
         held.on_hotkey("transcribe", "ctrl+super", true);
         held.retain(|id| id != "transcribe");
         assert!(!held.is_chord_key(&key_event(Some(Key::A), true)));
+    }
+
+    #[test]
+    fn a_swallowed_win_or_alt_still_counts_as_held() {
+        // Alt then Win: the manager swallows Win, so only the watcher sees it.
+        watch_modifiers(&KeyEvent {
+            modifiers: Modifiers::OPT_LEFT | Modifiers::CMD_LEFT,
+            key: None,
+            is_key_down: true,
+            changed_modifier: Some(Modifiers::CMD_LEFT),
+        });
+        assert!(non_ctrl_modifiers_watched());
+        // Alt up first: Win is still down.
+        watch_modifiers(&KeyEvent {
+            modifiers: Modifiers::CMD_LEFT,
+            key: None,
+            is_key_down: false,
+            changed_modifier: Some(Modifiers::OPT_LEFT),
+        });
+        assert!(non_ctrl_modifiers_watched());
+        // A plain key's stamp is not a modifier change and is ignored.
+        watch_modifiers(&KeyEvent {
+            modifiers: Modifiers::empty(),
+            key: Some(Key::A),
+            is_key_down: true,
+            changed_modifier: None,
+        });
+        assert!(non_ctrl_modifiers_watched());
+        // Win up: nothing left but Ctrl, which the probe presses itself.
+        watch_modifiers(&KeyEvent {
+            modifiers: Modifiers::CTRL_LEFT,
+            key: None,
+            is_key_down: false,
+            changed_modifier: Some(Modifiers::CMD_LEFT),
+        });
+        assert!(!non_ctrl_modifiers_watched());
+        forget_watched_modifiers();
     }
 }

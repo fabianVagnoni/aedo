@@ -203,11 +203,15 @@ pub fn send_paste_ctrl_v(enigo: &mut Enigo, hold_ms: u64) -> Result<(), String> 
 }
 
 /// Waits up to `timeout` for the user to let go of Shift, Alt and Win.
-/// Returns false if one is still held then.
+/// `also_held` reports one the system can't see as held (a key our own
+/// hotkey hook swallowed). Returns false if one is still held then.
 #[cfg(target_os = "windows")]
-pub fn wait_for_modifier_release(timeout: std::time::Duration) -> bool {
+pub fn wait_for_modifier_release(
+    timeout: std::time::Duration,
+    also_held: impl Fn() -> bool,
+) -> bool {
     let deadline = std::time::Instant::now() + timeout;
-    while held_non_ctrl_modifiers().next().is_some() {
+    while held_non_ctrl_modifiers().next().is_some() || also_held() {
         if std::time::Instant::now() >= deadline {
             return false;
         }
@@ -338,4 +342,27 @@ pub fn paste_text_direct(enigo: &mut Enigo, text: &str) -> Result<(), String> {
         .map_err(|e| format!("Failed to send text directly: {}", e))?;
 
     Ok(())
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod modifier_wait_tests {
+    use super::wait_for_modifier_release;
+    use std::cell::Cell;
+    use std::time::Duration;
+
+    #[test]
+    fn waits_for_a_modifier_only_our_hook_can_see() {
+        let checks = Cell::new(0);
+        let held = || {
+            checks.set(checks.get() + 1);
+            checks.get() < 3
+        };
+        assert!(wait_for_modifier_release(Duration::from_millis(500), held));
+        assert_eq!(checks.get(), 3);
+    }
+
+    #[test]
+    fn gives_up_when_a_modifier_stays_held() {
+        assert!(!wait_for_modifier_release(Duration::from_millis(30), || true));
+    }
 }
