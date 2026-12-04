@@ -1958,11 +1958,9 @@ pub fn transcription_gpu_name(tm: &TranscriptionManager) -> Option<String> {
     gpu_pick::device_name(&tm.engine.devices()?, &key)
 }
 
-/// Local Voice: whether the engine listed any GPU (cleanup only runs on one).
-pub fn transcription_has_gpu(tm: &TranscriptionManager) -> bool {
-    tm.engine
-        .devices()
-        .is_some_and(|devices| devices.iter().any(DeviceInfo::is_gpu))
+/// Local Voice: the devices the engine listed, for cleanup's GPU check.
+pub fn transcription_devices(tm: &TranscriptionManager) -> Option<Vec<DeviceInfo>> {
+    tm.engine.devices()
 }
 
 #[derive(Serialize, Clone, Debug, Type)]

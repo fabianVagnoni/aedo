@@ -16,6 +16,7 @@ pub mod prompt;
 pub mod server;
 
 use crate::assets::{self, ensure_with_retry, Asset, AssetState};
+use crate::engine_supervisor::DeviceInfo;
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 use server::{BadAsset, Running, StartFailure};
 use std::path::{Path, PathBuf};
@@ -272,13 +273,13 @@ impl CleanupEngine {
         listed
     }
 
-    /// Whether the server would get a GPU: the transcription GPU or an NVIDIA
-    /// one, once the device listing has run; before that, whether
-    /// transcription found any GPU.
-    fn would_use_gpu(&self, gpu: Option<&str>, transcription_has_gpu: bool) -> bool {
+    /// Whether the server would get a GPU: the transcription GPU (`gpu`) or
+    /// an NVIDIA one, once the device listing has run; before that, judged
+    /// from transcription's `devices` ([`discrete_gpu_for_cleanup`]).
+    fn would_use_gpu(&self, gpu: Option<&str>, devices: &[DeviceInfo]) -> bool {
         match lock(&self.shared.devices).as_deref() {
             Some(listed) => server::choose_vulkan_device(listed, gpu).is_some(),
-            None => transcription_has_gpu,
+            None => discrete_gpu_for_cleanup(devices, gpu),
         }
     }
 
@@ -292,12 +293,13 @@ impl CleanupEngine {
     /// Whether the server would get a GPU now (see [`Self::would_use_gpu`]).
     async fn on_gpu(&self, app: &AppHandle) -> bool {
         let listed = lock(&self.shared.devices).is_some();
-        let (gpu, any_gpu) = if listed {
-            (transcription_gpu_name(app).await, false)
+        let gpu = transcription_gpu_name(app).await;
+        let devices = if listed {
+            Vec::new()
         } else {
-            (None, transcription_has_gpu(app).await)
+            transcription_devices(app).await
         };
-        self.would_use_gpu(gpu.as_deref(), any_gpu)
+        self.would_use_gpu(gpu.as_deref(), &devices)
     }
 
     /// Whether a dictation may try to start the server ([`START_RETRY_AFTER`]).
@@ -462,16 +464,34 @@ async fn transcription_gpu_name(app: &AppHandle) -> Option<String> {
     .flatten()
 }
 
-/// Whether transcription's engine found any GPU.
-async fn transcription_has_gpu(app: &AppHandle) -> bool {
+/// Before llama-server's own device listing (which needs the 38 MB server,
+/// downloaded with the model): whether the server would get a discrete GPU,
+/// from transcription's device list. That is the transcription GPU
+/// (`transcription_gpu`, a device label) if it is discrete, or any discrete
+/// NVIDIA GPU, the server's fallback. An integrated GPU alone never counts,
+/// so a machine that can't run cleanup doesn't download its 2.5 GB.
+fn discrete_gpu_for_cleanup(devices: &[DeviceInfo], transcription_gpu: Option<&str>) -> bool {
+    devices
+        .iter()
+        .filter(|d| d.device_type == transcribe_cpp::DeviceType::Gpu)
+        .any(|d| {
+            Some(d.label()) == transcription_gpu
+                || d.label().to_ascii_lowercase().contains("nvidia")
+        })
+}
+
+/// The devices transcription's engine listed (none before its first list).
+async fn transcription_devices(app: &AppHandle) -> Vec<DeviceInfo> {
     use crate::managers::transcription::TranscriptionManager;
     let app = app.clone();
     tokio::task::spawn_blocking(move || {
         app.try_state::<Arc<TranscriptionManager>>()
-            .is_some_and(|tm| crate::managers::transcription::transcription_has_gpu(&tm))
+            .and_then(|tm| crate::managers::transcription::transcription_devices(&tm))
     })
     .await
-    .unwrap_or(false)
+    .ok()
+    .flatten()
+    .unwrap_or_default()
 }
 
 fn log_path(app: &AppHandle) -> PathBuf {
@@ -483,7 +503,9 @@ fn log_path(app: &AppHandle) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine_supervisor::DeviceInfo;
     use std::sync::atomic::AtomicU32;
+    use transcribe_cpp::DeviceType;
 
     #[test]
     fn idle_stop_follows_the_unload_setting() {
@@ -516,11 +538,51 @@ mod tests {
         Vulkan0: AMD Radeon (TM) 860M Graphics (16394 MiB, 15574 MiB free)\n  \
         Vulkan1: NVIDIA GeForce RTX 5070 Laptop GPU (7891 MiB, 7123 MiB free)\n";
 
+    fn device(name: &str, device_type: DeviceType) -> DeviceInfo {
+        DeviceInfo {
+            name: name.to_string(),
+            description: name.to_string(),
+            kind: "vulkan".to_string(),
+            device_type,
+            device_id: Some(format!("0000:{name}")),
+            memory_total: 8 << 30,
+            index: None,
+            key: format!("vulkan:{name}"),
+        }
+    }
+
+    const RADEON: &str = "AMD Radeon (TM) 860M Graphics";
+    const RTX: &str = "NVIDIA GeForce RTX 5070 Laptop GPU";
+
+    /// Review fix (I1): before the device listing, an integrated GPU alone
+    /// no longer counts, so a machine that can never run cleanup doesn't
+    /// download its 2.5 GB.
     #[test]
-    fn before_the_device_listing_any_transcription_gpu_counts() {
+    fn before_the_device_listing_only_a_discrete_gpu_counts() {
         let engine = CleanupEngine::new();
-        assert!(engine.would_use_gpu(None, true));
-        assert!(!engine.would_use_gpu(Some("NVIDIA GeForce RTX 5070"), false));
+        let cpu = device("CPU", DeviceType::Cpu);
+        let igpu = device(RADEON, DeviceType::Igpu);
+        let rtx = device(RTX, DeviceType::Gpu);
+        let amd = device("AMD Radeon RX 7600", DeviceType::Gpu);
+
+        // Integrated only, whether or not transcription uses it.
+        let integrated = [cpu.clone(), igpu.clone()];
+        assert!(!engine.would_use_gpu(None, &integrated));
+        assert!(!engine.would_use_gpu(Some(RADEON), &integrated));
+        assert!(!engine.would_use_gpu(None, &[]));
+
+        // A discrete NVIDIA GPU is llama.cpp's fallback: it counts even with
+        // transcription on the CPU or the integrated GPU.
+        let laptop = [cpu.clone(), igpu.clone(), rtx.clone()];
+        assert!(engine.would_use_gpu(None, &laptop));
+        assert!(engine.would_use_gpu(Some(RADEON), &laptop));
+        assert!(engine.would_use_gpu(Some(RTX), &laptop));
+
+        // Another discrete GPU counts only as transcription's GPU, which
+        // the server is matched to by name.
+        let amd_desktop = [cpu, amd];
+        assert!(engine.would_use_gpu(Some("AMD Radeon RX 7600"), &amd_desktop));
+        assert!(!engine.would_use_gpu(None, &amd_desktop));
     }
 
     #[test]
@@ -528,13 +590,15 @@ mod tests {
         let engine = CleanupEngine::new();
         *lock(&engine.shared.devices) = Some(LAPTOP_DEVICES.to_string());
         // CPU transcription still gets the NVIDIA GPU for cleanup.
-        assert!(engine.would_use_gpu(None, false));
+        assert!(engine.would_use_gpu(None, &[]));
 
         let amd_only = "Available devices:\n  \
                         Vulkan0: AMD Radeon (TM) 860M Graphics (16394 MiB, 15574 MiB free)\n";
         *lock(&engine.shared.devices) = Some(amd_only.to_string());
-        assert!(!engine.would_use_gpu(None, true), "no NVIDIA, no match");
-        assert!(engine.would_use_gpu(Some("AMD Radeon (TM) 860M Graphics"), false));
+        let rtx = [device(RTX, DeviceType::Gpu)];
+        assert!(!engine.would_use_gpu(None, &rtx), "no NVIDIA, no match");
+        // Picked for transcription, the integrated GPU gets cleanup too.
+        assert!(engine.would_use_gpu(Some("AMD Radeon (TM) 860M Graphics"), &[]));
     }
 
     #[test]
