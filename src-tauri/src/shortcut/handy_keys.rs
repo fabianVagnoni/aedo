@@ -556,10 +556,9 @@ fn forget_watched_modifiers() {
 /// Whether the key watcher last saw Shift, Alt or Win held, including one
 /// the hotkey manager swallowed. False while no watcher runs.
 pub fn non_ctrl_modifiers_watched() -> bool {
-    handy_keys::Modifiers::from_bits_truncate(WATCHED_MODIFIERS.load(Ordering::Relaxed))
-        .intersects(
-            handy_keys::Modifiers::SHIFT | handy_keys::Modifiers::OPT | handy_keys::Modifiers::CMD,
-        )
+    handy_keys::Modifiers::from_bits_truncate(WATCHED_MODIFIERS.load(Ordering::Relaxed)).intersects(
+        handy_keys::Modifiers::SHIFT | handy_keys::Modifiers::OPT | handy_keys::Modifiers::CMD,
+    )
 }
 
 /// Convert handy-keys Modifiers to a list of strings

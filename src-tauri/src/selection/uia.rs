@@ -189,8 +189,13 @@ unsafe fn selected_text(element: &IUIAutomationElement) -> windows::core::Result
     else {
         // Which element has focus, for the log (no page text).
         let kind = element.CurrentControlType().map(|t| t.0).unwrap_or(-1);
-        let class = element.CurrentClassName().map(|c| c.to_string()).unwrap_or_default();
-        return Ok(UiaResult::Nothing(format!("no text pattern (type {kind}, class {class:?})")));
+        let class = element
+            .CurrentClassName()
+            .map(|c| c.to_string())
+            .unwrap_or_default();
+        return Ok(UiaResult::Nothing(format!(
+            "no text pattern (type {kind}, class {class:?})"
+        )));
     };
     let ranges = pattern.GetSelection()?;
     let mut parts = Vec::new();

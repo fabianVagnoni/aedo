@@ -363,6 +363,9 @@ mod modifier_wait_tests {
 
     #[test]
     fn gives_up_when_a_modifier_stays_held() {
-        assert!(!wait_for_modifier_release(Duration::from_millis(30), || true));
+        assert!(!wait_for_modifier_release(
+            Duration::from_millis(30),
+            || true
+        ));
     }
 }
