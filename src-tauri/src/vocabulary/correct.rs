@@ -4,11 +4,11 @@
 //! Two rules decide a match. The same-letters rule fixes form only ("Use Effect" to
 //! `useEffect`). The phonetic rule fixes sound-alikes, and is gated hard: neither end of the
 //! span may be a common word, numbers must agree (digits with the letters right after them),
-//! and both the sound and the spelling must be close. Everything outside a replaced span is
-//! kept byte for byte.
+//! and both the sound and the spelling must be close, and a span the decoder wrote as a real
+//! word is never respelled by sound. Everything outside a replaced span is kept byte for byte.
 
 use super::phonetic::{english_keys, key_distance};
-use super::terms::{fold, is_common, normalize_term, spoken_parts};
+use super::terms::{fold, is_common, known_word_tenths, normalize_term, spoken_parts};
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -24,6 +24,11 @@ pub struct Params {
     pub max_spelling_distance: f64,
     /// The same, when the keys are not equal (a sound one edit away needs a closer spelling).
     pub max_spelling_distance_near_key: f64,
+    /// The known-word guard: a token of at least `min_known_letters` letters whose Zipf
+    /// frequency (`known_words.txt`) is at least this is a real word, and the phonetic rule
+    /// never replaces a span made of real words. `f64::INFINITY` turns the guard off.
+    pub min_known_zipf: f64,
+    pub min_known_letters: usize,
 }
 
 pub const DEFAULT_PARAMS: Params = Params {
@@ -31,6 +36,8 @@ pub const DEFAULT_PARAMS: Params = Params {
     min_long_key: 4,
     max_spelling_distance: 0.5,
     max_spelling_distance_near_key: 0.4,
+    min_known_zipf: 2.0,
+    min_known_letters: 5,
 };
 
 /// Longest span, in tokens.
@@ -87,6 +94,9 @@ struct Context {
     first_common: bool,
     /// Whether the first token has at most `MAX_ONSET_LETTERS` letters.
     first_short: bool,
+    /// Every token is an ordinary or a known word, and at least one is known: the decoder
+    /// wrote real words here, so the phonetic rule leaves the span alone.
+    real_words: bool,
 }
 
 /// A transcriber often writes a name's first sound as a short word ("PR Zybilski" for
@@ -319,6 +329,19 @@ impl Corrector {
         }
     }
 
+    /// Whether the token is a known word (`known_words.txt`, beyond the common lists) at the
+    /// guard's thresholds. Tokens with digits never are, and short ones ("QN", "quen") are list
+    /// noise, so they stay correctable.
+    fn is_known(&self, token: &str) -> bool {
+        if token.chars().any(|c| c.is_ascii_digit()) {
+            return false;
+        }
+        let letters = letters_of(token);
+        letters.chars().count() >= self.params.min_known_letters
+            && known_word_tenths(&letters)
+                .is_some_and(|tenths| f64::from(tenths) / 10.0 >= self.params.min_known_zipf - 1e-9)
+    }
+
     /// The smallest key distance over the four primary/alternate pairings, when it passes the
     /// key gate: within `max_key_distance_long` if both keys of a pair achieving it are at
     /// least `min_long_key` long, equal otherwise.
@@ -391,7 +414,8 @@ impl Corrector {
             ctx.first_common
         };
         let onset = n > 1 && ctx.first_common && ctx.first_short;
-        if (first_common && !onset) || view.last_common || view.letters.is_empty() {
+        if (first_common && !onset) || view.last_common || view.letters.is_empty() || ctx.real_words
+        {
             return;
         }
         let max_spelling = if onset {
@@ -453,6 +477,7 @@ impl Corrector {
         }
         let core = |t: &Token| &text[t.start..t.core_end];
         let common: Vec<bool> = tokens.iter().map(|t| token_is_ordinary(core(t))).collect();
+        let known: Vec<bool> = tokens.iter().map(|t| self.is_known(core(t))).collect();
 
         let mut candidates: Vec<Candidate> = Vec::new();
         for first in 0..tokens.len() {
@@ -473,12 +498,15 @@ impl Corrector {
                     prefix.push(core(prev));
                 }
                 let tok = &tokens[last];
+                let span = first..=last;
                 let ctx = Context {
                     n,
                     first,
                     first_common: common[first],
                     first_short: letters_of(core(&tokens[first])).chars().count()
                         <= MAX_ONSET_LETTERS,
+                    real_words: span.clone().all(|i| common[i] || known[i])
+                        && span.into_iter().any(|i| known[i]),
                 };
                 let core_view = View::new(&prefix, core(tok), common[last]);
                 if tok.core_end == tok.end {
@@ -875,7 +903,9 @@ mod tests {
 
     /// Chosen on the tune half of the S1 benchmark: the best tune recall with no wrong
     /// insertion and at most 1 false change per 2,000 corpus sentences, keeping these tests
-    /// green. See docs/benchmarks/vocabulary.md before changing them.
+    /// green. The known-word guard (Zipf 2.0, 5 letters) was chosen the same way on the tune
+    /// and gate halves: full recall, fewest corpus changes. See docs/benchmarks/vocabulary.md
+    /// before changing them.
     #[test]
     fn thresholds_are_the_benchmarked_ones() {
         assert_eq!(
@@ -885,7 +915,48 @@ mod tests {
                 min_long_key: 4,
                 max_spelling_distance: 0.5,
                 max_spelling_distance_near_key: 0.4,
+                min_known_zipf: 2.0,
+                min_known_letters: 5,
             }
+        );
+    }
+
+    #[test]
+    fn known_words_are_not_respelled() {
+        let terms = list(&["Vukovic", "Dagenais", "Qwen", "Kirkegaard", "Zyphrex"]);
+        for text in [
+            "Vukovar is a town in eastern Croatia.",
+            "No se lo digáis a nadie.",
+            "Vosotros no ganáis nada.",
+            "Kierkegaard wrote about faith.",
+        ] {
+            assert_eq!(correct(text, &terms), text, "{text}");
+        }
+        // Short tokens are list noise and stay correctable, and non-words still are.
+        assert_eq!(correct("The QN model", &terms), "The Qwen model");
+        assert_eq!(
+            correct("I met Xyphrex today", &terms),
+            "I met Zyphrex today"
+        );
+        // A span of two tokens is left alone when both are real words, and corrected when
+        // one of them is not a word.
+        let pair = list(&["Vukovic Kirkegaard"]);
+        assert_eq!(
+            correct("Vukovar Kierkegaard spoke", &pair),
+            "Vukovar Kierkegaard spoke"
+        );
+        assert_eq!(
+            correct("Vukovar Kirkegart spoke", &pair),
+            "Vukovic Kirkegaard spoke"
+        );
+        // The guard is a threshold: off, the old behavior comes back.
+        let off = Params {
+            min_known_zipf: f64::INFINITY,
+            ..DEFAULT_PARAMS
+        };
+        assert_eq!(
+            Corrector::new(&terms, off).apply("Vukovar is a town"),
+            "Vukovic is a town"
         );
     }
 

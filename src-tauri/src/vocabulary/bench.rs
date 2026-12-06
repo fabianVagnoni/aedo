@@ -19,13 +19,15 @@
 //!
 //! - `LOCAL_VOICE_MODEL`: the Parakeet GGUF (read only).
 //! - `LOCAL_VOICE_VOCAB_DIR`: default `../.bench/vocab` (relative to `src-tauri`).
-//! - `LOCAL_VOICE_VOCAB_HALF`: `tune`, `gate`, `holdout` or `all` (the default for the bench;
-//!   the corpus and pipeline runs default to `gate`). `holdout` is S1's record: run it once,
-//!   with frozen thresholds (docs/benchmarks/vocabulary.md).
+//! - `LOCAL_VOICE_VOCAB_HALF`: `tune`, `gate`, `dev` (tune and gate), `holdout`, `holdout2` or
+//!   `all` (the default for the bench; the corpus and pipeline runs default to `gate`).
+//!   Thresholds are chosen on `dev`; a holdout is run once, with them frozen
+//!   (docs/benchmarks/vocabulary.md).
 //! - `LOCAL_VOICE_DEVICE`: a GPU key as `bench_stt --list-devices` prints it. Without it the
 //!   GPU whose name contains "NVIDIA" is used; there is no fallback to another device.
 //! - `LOCAL_VOICE_VOCAB_REDECODE=1`: ignore `decodes.json`, the cache of decoded text.
-//! - `LOCAL_VOICE_VOCAB_PARAMS=grid`: sweep the threshold grid in the corpus run too.
+//! - `LOCAL_VOICE_VOCAB_PARAMS=grid`: sweep the grid in the corpus run too. The grid is the
+//!   known-word guard's; `LOCAL_VOICE_VOCAB_GRID=thresholds` sweeps the other thresholds.
 //! - `LOCAL_VOICE_VOCAB_LISTS=<file>`: corpus run with these lists, one per line, terms
 //!   separated by tabs or commas (S2 uses lists from real captures).
 //!
@@ -34,7 +36,7 @@
 use super::active::boost_terms;
 use super::active::{second_pass, Ticket};
 use super::correct::{Corrector, Params, DEFAULT_PARAMS};
-use super::terms::{fold, is_common, normalize_term};
+use super::terms::{fold, is_common, normalize_term, spoken_parts};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
@@ -117,19 +119,43 @@ fn vocab_dir() -> PathBuf {
 fn half_filter(default: &str) -> String {
     let half = std::env::var("LOCAL_VOICE_VOCAB_HALF").unwrap_or_else(|_| default.to_string());
     assert!(
-        ["tune", "gate", "holdout", "all"].contains(&half.as_str()),
-        "LOCAL_VOICE_VOCAB_HALF is tune, gate, holdout or all"
+        ["tune", "gate", "dev", "holdout", "holdout2", "all"].contains(&half.as_str()),
+        "LOCAL_VOICE_VOCAB_HALF is tune, gate, dev, holdout, holdout2 or all"
     );
     half
 }
 
+/// `dev` is the tune and gate halves together: the data thresholds may be chosen on.
 fn in_half(half: &str, filter: &str) -> bool {
-    filter == "all" || half == filter
+    filter == "all" || half == filter || (filter == "dev" && matches!(half, "tune" | "gate"))
 }
 
-/// The threshold grid (Task 6): `max_key_distance_long` 0 or 1, four spelling bounds, and
-/// with keys one edit apart, three tighter spelling bounds (never looser than the main one).
+/// The known-word guard grid (Task 6, fix round 2): the guard off, then a Zipf floor and a
+/// minimum length, with the other thresholds at `DEFAULT_PARAMS`.
+/// `LOCAL_VOICE_VOCAB_GRID=thresholds` sweeps the iteration 1-4 threshold grid instead.
 fn grid() -> Vec<Params> {
+    if std::env::var("LOCAL_VOICE_VOCAB_GRID").as_deref() == Ok("thresholds") {
+        return threshold_grid();
+    }
+    let mut grid = vec![Params {
+        min_known_zipf: f64::INFINITY,
+        ..DEFAULT_PARAMS
+    }];
+    for min_known_zipf in [1.5, 2.0, 2.5, 3.0] {
+        for min_known_letters in [4, 5, 6] {
+            grid.push(Params {
+                min_known_zipf,
+                min_known_letters,
+                ..DEFAULT_PARAMS
+            });
+        }
+    }
+    grid
+}
+
+/// `max_key_distance_long` 0 or 1, four spelling bounds, and with keys one edit apart, three
+/// tighter spelling bounds (never looser than the main one).
+fn threshold_grid() -> Vec<Params> {
     let mut grid = Vec::new();
     for max_key_distance_long in [0, 1] {
         for max_spelling_distance in [0.34, 0.4, 0.5, 0.55] {
@@ -155,12 +181,14 @@ fn grid() -> Vec<Params> {
 }
 
 fn params_label(p: &Params) -> String {
+    let guard = if p.min_known_zipf.is_finite() {
+        format!("z{:.1}/l{}", p.min_known_zipf, p.min_known_letters)
+    } else {
+        "z-".to_string()
+    };
     format!(
-        "k{}/m{}/s{:.2}/n{:.2}",
-        p.max_key_distance_long,
-        p.min_long_key,
-        p.max_spelling_distance,
-        p.max_spelling_distance_near_key
+        "k{}/s{:.2}/n{:.2}/{guard}",
+        p.max_key_distance_long, p.max_spelling_distance, p.max_spelling_distance_near_key
     )
 }
 
@@ -623,6 +651,9 @@ struct Score {
     hits: Vec<bool>,
     /// Listed terms in the output more often than in the reference and in the baseline decode.
     insertions: usize,
+    /// Of those, the ones that are by design rather than wrong: a My-word compound of common
+    /// words ("local storage" as `localStorage`), said as its words. Not in `insertions`.
+    by_design: usize,
     nonterm_errors: usize,
     nonterm_words: usize,
     repaired: usize,
@@ -637,18 +668,19 @@ fn score(p: &PreparedClip, out: &str, list: &[String]) -> Score {
         .iter()
         .map(|o| o.nth < count_term(out, &o.term))
         .collect();
-    let insertions = list
-        .iter()
-        .map(|t| {
-            let allowed = count_term(&p.clip.text, t).max(count_term(p.base_text, t));
-            count_term(out, t).saturating_sub(allowed)
-        })
-        .sum();
     let mut s = Score {
         hits,
-        insertions,
         ..Default::default()
     };
+    for t in list {
+        let allowed = count_term(&p.clip.text, t).max(count_term(p.base_text, t));
+        let extra = count_term(out, t).saturating_sub(allowed);
+        if extra > 0 && said_as_common_words(&p.clip.text, t) {
+            s.by_design += extra;
+        } else {
+            s.insertions += extra;
+        }
+    }
     for (i, &term) in p.term_word.iter().enumerate() {
         if !term {
             s.nonterm_words += 1;
@@ -666,6 +698,33 @@ fn score(p: &PreparedClip, out: &str, list: &[String]) -> Score {
         }
     }
     s
+}
+
+/// Whether `term` is a compound of common words (`localStorage`) and `text` says those words
+/// in a row: the corrector's same-letters rule then writes the term by design (a listed My
+/// word applies as listed).
+fn said_as_common_words(text: &str, term: &str) -> bool {
+    let parts: Vec<String> = spoken_parts(term).iter().map(|p| fold(p)).collect();
+    if parts.len() < 2 || !parts.iter().all(|p| is_common(p)) {
+        return false;
+    }
+    let said: Vec<String> = words(text).iter().map(|w| fold(&w.norm)).collect();
+    said.windows(parts.len()).any(|w| w == parts.as_slice())
+}
+
+#[test]
+fn compounds_said_as_their_words_are_by_design() {
+    assert!(said_as_common_words(
+        "Local storage units are cheap.",
+        "localStorage"
+    ));
+    assert!(!said_as_common_words(
+        "Local units are cheap.",
+        "localStorage"
+    ));
+    assert!(!said_as_common_words("Vukovar is a town.", "Vukovic"));
+    // Not all parts common: an ordinary insertion.
+    assert!(!said_as_common_words("Run bench stt now.", "bench_stt"));
 }
 
 fn wilson(hits: usize, n: usize) -> (f64, f64) {
@@ -717,6 +776,8 @@ struct Agg {
     rest: (usize, usize),
     /// Wrong insertions in clips that say no listed term (neutral and control).
     ins_neutral: usize,
+    /// By-design compound insertions (`Score::by_design`) in those clips.
+    design_neutral: usize,
     ins_all: usize,
     nonterm_errors: usize,
     nonterm_words: usize,
@@ -753,6 +814,7 @@ impl Agg {
         }
         if p.clip.terms.is_empty() {
             self.ins_neutral += s.insertions;
+            self.design_neutral += s.by_design;
         }
         self.ins_all += s.insertions;
         self.nonterm_errors += s.nonterm_errors;
@@ -846,10 +908,10 @@ fn vocabulary_bench_on_device() {
                     s.damaged,
                     us.unwrap_or(0)
                 );
-                let watched = config == "boost+correct"
+                let watched = (config == "boost+correct" || config == "correct")
                     && plabel == focus
                     && (size == GATE_SIZE || (size == 200 && s.insertions > 0));
-                if watched && (hits < s.hits.len() || s.insertions > 0) {
+                if watched && (hits < s.hits.len() || s.insertions > 0 || s.by_design > 0) {
                     let missed: Vec<&str> = p
                         .occurrences
                         .iter()
@@ -858,8 +920,8 @@ fn vocabulary_bench_on_device() {
                         .map(|(o, _)| o.term.as_str())
                         .collect();
                     failures.push(format!(
-                        "size {size} {} [{} {}] missed {:?} insertions {}\n    ref:   {}\n    base:  {}\n    boost: {}\n    out:   {}",
-                        clip.id, clip.class, clip.lang, missed, s.insertions,
+                        "{config} size {size} {} [{} {}] missed {:?} insertions {} by design {}\n    ref:   {}\n    base:  {}\n    boost: {}\n    out:   {}",
+                        clip.id, clip.class, clip.lang, missed, s.insertions, s.by_design,
                         clip.text, d.base, boosted, out
                     ));
                 }
@@ -870,7 +932,7 @@ fn vocabulary_bench_on_device() {
     std::fs::write(&csv_path, csv).expect("results.csv writes");
 
     println!(
-        "\n{:<14} {:<18} {:>4} {:<4} {:<26} {:<26} {:>5} {:>5} {:>7} {:>5} {:>5} {:>7}",
+        "\n{:<14} {:<24} {:>4} {:<4} {:<26} {:<26} {:>5} {:>5} {:>7} {:>5} {:>5} {:>7}",
         "config",
         "params",
         "size",
@@ -886,7 +948,7 @@ fn vocabulary_bench_on_device() {
     );
     for ((config, plabel, size, lang), agg) in aggs.iter_mut() {
         println!(
-            "{config:<14} {plabel:<18} {size:>4} {lang:<4} {:<26} {:<26} {:>5} {:>5} {:>7.2} {:>5} {:>5} {:>7}",
+            "{config:<14} {plabel:<24} {size:>4} {lang:<4} {:<26} {:<26} {:>5} {:>5} {:>7.2} {:>5} {:>5} {:>7}",
             pct(agg.hits, agg.total),
             pct(agg.hits_nh, agg.total_nh),
             agg.ins_neutral,
@@ -900,7 +962,7 @@ fn vocabulary_bench_on_device() {
 
     println!("\nRecall by baseline error type (size {GATE_SIZE}, all languages):");
     println!(
-        "{:<14} {:<18} {:<22} {:<22} {:<22} {:<22}",
+        "{:<14} {:<24} {:<22} {:<22} {:<22} {:<22}",
         "config",
         "params",
         "first-sound error",
@@ -911,7 +973,7 @@ fn vocabulary_bench_on_device() {
     for ((config, plabel, size, lang), agg) in &aggs {
         if *size == GATE_SIZE && lang == "all" {
             println!(
-                "{config:<14} {plabel:<18} {:<22} {:<22} {:<22} {:<22}",
+                "{config:<14} {plabel:<24} {:<22} {:<22} {:<22} {:<22}",
                 pct(agg.first_sound.0, agg.first_sound.1),
                 pct(agg.collision.0, agg.collision.1),
                 pct(agg.rest.0, agg.rest.1),
@@ -921,7 +983,7 @@ fn vocabulary_bench_on_device() {
     }
 
     // The S1 gates (spec 7.6) at size 100, boost plus corrector, for every grid point.
-    println!("\nS1 gate view (size {GATE_SIZE}, boost+correct; half {half}):");
+    println!("\nS1 gate view (size {GATE_SIZE}; half {half}):");
     let key = |config: &str, plabel: &str, size: usize, lang: &str| -> AggKey {
         (
             config.to_string(),
@@ -931,26 +993,29 @@ fn vocabulary_bench_on_device() {
         )
     };
     let base_wer = aggs[&key("none", "-", GATE_SIZE, "all")].wer();
-    for params in &grid {
-        let plabel = params_label(params);
-        let en = &aggs[&key("boost+correct", &plabel, GATE_SIZE, "en")];
-        let es = &aggs[&key("boost+correct", &plabel, GATE_SIZE, "es")];
-        let all = &aggs[&key("boost+correct", &plabel, GATE_SIZE, "all")];
-        let ins200 = aggs[&key("boost+correct", &plabel, 200, "all")].ins_neutral;
-        println!(
-            "{plabel}: EN {} | ES w/o homophones {} | all {} | ins neutral {} (200 terms: {}) | ntWER {:.2}% vs base {:.2}%{}",
-            pct(en.hits, en.total),
-            pct(es.hits_nh, es.total_nh),
-            pct(all.hits, all.total),
-            all.ins_neutral,
-            ins200,
-            all.wer(),
-            base_wer,
-            if plabel == focus { "  <- DEFAULT_PARAMS" } else { "" }
-        );
+    for config in ["boost+correct", "correct"] {
+        for params in &grid {
+            let plabel = params_label(params);
+            let en = &aggs[&key(config, &plabel, GATE_SIZE, "en")];
+            let es = &aggs[&key(config, &plabel, GATE_SIZE, "es")];
+            let all = &aggs[&key(config, &plabel, GATE_SIZE, "all")];
+            let ins200 = aggs[&key(config, &plabel, 200, "all")].ins_neutral;
+            println!(
+                "{config:<14} {plabel}: EN {} | ES w/o homophones {} | all {} | ins neutral {} (200 terms: {}), by design {} | ntWER {:.2}% vs base {:.2}%{}",
+                pct(en.hits, en.total),
+                pct(es.hits_nh, es.total_nh),
+                pct(all.hits, all.total),
+                all.ins_neutral,
+                ins200,
+                all.design_neutral,
+                all.wer(),
+                base_wer,
+                if plabel == focus { "  <- DEFAULT_PARAMS" } else { "" }
+            );
+        }
     }
 
-    println!("\nFailures, boost+correct with DEFAULT_PARAMS ({focus}):");
+    println!("\nFailures with DEFAULT_PARAMS ({focus}):");
     for f in &failures {
         println!("{f}");
     }

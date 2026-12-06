@@ -1,6 +1,6 @@
 //! Term rules and the English/Spanish common-word lists (spec 5.1).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 /// The lists under `resources/` are the source of truth (`scripts/make_common_words.py`
@@ -9,6 +9,35 @@ static EN_WORDS: LazyLock<HashSet<&'static str>> =
     LazyLock::new(|| parse_list(include_str!("../../resources/common_words_en.txt")));
 static ES_WORDS: LazyLock<HashSet<&'static str>> =
     LazyLock::new(|| parse_list(include_str!("../../resources/common_words_es.txt")));
+
+/// Rarer real words (`scripts/make_known_words.py`, about 1 MB embedded), folded, with their
+/// Zipf frequency in tenths. The corrector's known-word guard reads them.
+static KNOWN_WORDS: LazyLock<HashMap<&'static str, u8>> =
+    LazyLock::new(|| parse_known(include_str!("../../resources/known_words.txt")));
+
+/// `@27` starts a group of words with Zipf 2.7; `#` lines are comments.
+fn parse_known(raw: &'static str) -> HashMap<&'static str, u8> {
+    let mut words = HashMap::new();
+    let mut tenths = 0u8;
+    for line in raw.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        match line.strip_prefix('@') {
+            Some(group) => tenths = group.parse().unwrap_or(0),
+            None => {
+                words.insert(line, tenths);
+            }
+        }
+    }
+    words
+}
+
+/// The Zipf frequency (in tenths, the higher of English and Spanish) of a real word too rare
+/// for the common lists, or `None`. `letters` must be folded.
+pub(crate) fn known_word_tenths(letters: &str) -> Option<u8> {
+    KNOWN_WORDS.get(letters).copied()
+}
 
 /// One word per line; lines starting with `#` are comments.
 fn parse_list(raw: &'static str) -> HashSet<&'static str> {
@@ -233,6 +262,28 @@ mod tests {
             for w in list.iter() {
                 assert_eq!(fold(w), *w, "{name}: {w} is not folded");
             }
+        }
+    }
+
+    #[test]
+    fn known_words_are_rarer_real_words() {
+        for w in ["vukovar", "ganais", "digais", "kierkegaard", "dagenham"] {
+            assert!(known_word_tenths(w).is_some_and(|z| z >= 20), "{w}");
+        }
+        // Names that were misheard in the benchmark are not words.
+        for w in [
+            "xyphrex",
+            "nubexa",
+            "brictloum",
+            "akonquo",
+            "pagnoni",
+            "superbase",
+        ] {
+            assert_eq!(known_word_tenths(w), None, "{w}");
+        }
+        for w in KNOWN_WORDS.keys() {
+            assert_eq!(fold(w), *w, "{w} is not folded");
+            assert!(!is_common(w), "{w} is common");
         }
     }
 

@@ -3,3 +3,5 @@ src-tauri/src/catalog/catalog.json -text
 scripts/cleanup_prompt.txt text eol=lf
 # Written by scripts/make_common_words.py; LF so the bytes match on every checkout.
 src-tauri/resources/common_words_*.txt text eol=lf
+# Written by scripts/make_known_words.py, the same way.
+src-tauri/resources/known_words.txt text eol=lf

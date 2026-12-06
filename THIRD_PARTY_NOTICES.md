@@ -12,7 +12,7 @@ and in [docs/benchmarks/](docs/benchmarks/).
 | tts-rs (from Parrot)        | MIT                   | vendored source, compiled into the app                                          |
 | transcribe.cpp, ggml, miniz | MIT                   | speech recognition: `transcribe.dll` and the `ggml*.dll` files in the installer |
 | Silero VAD v6.2             | MIT                   | model file in the installer (speech detection)                                  |
-| wordfreq word lists         | CC-BY-SA-4.0          | word lists in the installer (common English and Spanish words)                  |
+| wordfreq word lists         | CC-BY-SA-4.0          | word lists in the installer (common and known English and Spanish words)        |
 | Parakeet TDT 0.6B v3        | CC-BY-4.0             | speech model, downloaded on first use                                           |
 | Qwen3-4B-Instruct-2507      | Apache-2.0            | clean-up model, downloaded after the first dictation                            |
 | llama.cpp `llama-server`    | MIT                   | runs the clean-up model, downloaded, run as a separate program                  |
@@ -54,11 +54,13 @@ Other Rust crates and npm packages that the app is built from are listed in `src
   `silero-vad-v6.2-F32.gguf` from <https://huggingface.co/handy-computer/silero-vad-v6.2-gguf>
 - License: MIT, Copyright (c) 2020-present Silero Team (recorded in the file's own metadata)
 
-### wordfreq word lists (common English and Spanish words)
+### wordfreq word lists (common and known English and Spanish words)
 
 - Data: the 30,000 most frequent English and Spanish words from wordfreq 3.1.1 by Robyn Speer and
   contributors (<https://github.com/rspeer/wordfreq>), lowercased and accent-folded, one list per
-  language, in `common_words_en.txt` and `common_words_es.txt` in the installer's `resources` folder
+  language, in `common_words_en.txt` and `common_words_es.txt` in the installer's `resources` folder;
+  and the rarer English and Spanish words (Zipf frequency 2.0 or more, 5 letters or more, not in those
+  lists), lowercased and accent-folded and grouped by frequency, in `known_words.txt`
 - License: Creative Commons Attribution-ShareAlike 4.0 International (CC-BY-SA-4.0,
   <https://creativecommons.org/licenses/by-sa/4.0/>). wordfreq's own code is Apache License 2.0 and is
   not shipped.
@@ -68,7 +70,7 @@ Other Rust crates and npm packages that the app is built from are listed in `src
   data, <http://crr.ugent.be/programs-data/subtitle-frequencies>) and Twitter word counts. Only the
   words themselves, in rank order, are in the lists.
 - Local Voice uses the lists to tell common words from names and rare words when it spells a user's own
-  words right. `scripts/make_common_words.py` builds them; they are plain text, so anyone can read or
+  words right. `scripts/make_common_words.py` and `scripts/make_known_words.py` build them; they are plain text, so anyone can read or
   replace them. The lists are a derived work under the same license.
 
 ## Downloaded on first use
