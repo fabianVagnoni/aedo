@@ -2,18 +2,179 @@
 
 Goal: decide whether the decoder boost (transcribe-cpp's Parakeet phrase boost) plus the corrector
 (`src-tauri/src/vocabulary/correct.rs`) spell listed names right without touching ordinary words, and
-choose the corrector's thresholds. The gates are spec section 7.6 (S1), applied verbatim at 100 terms
-with boost plus corrector.
+choose the corrector's thresholds. The gates are spec section 7.6 (S1), applied verbatim at 100 terms.
 
-**Result (S1's record: the holdout run, once, with frozen thresholds): S1 does not pass.**
+**Result: S1 does not pass.** The record is holdout2, run once with frozen thresholds and the
+known-word guard, in the shipping configuration (boost plus corrector, chosen on dev data).
 
-- **Five gates pass:** English recall (88.5%), Spanish recall (70.2%, by one occurrence), the
-  over-correction corpus (at the limit), non-term WER and corrector time.
-- **Wrong insertions fail:** 5 against a bar of 0. Each is a real word or name that sounds like a
-  listed term. The corrector made three, the boost one, and the two together the fifth (see
-  [Holdout insertions](#holdout-insertions)).
-- **The cap stays 100:** the 200-term check has the same 5 insertions.
-- **Speech is synthetic (Kokoro);** see [Caveats](#caveats).
+- **Two gates pass:** the over-correction corpus (0 false changes) and corrector time.
+- **Four fail:**
+  - English recall, 78.8%;
+  - Spanish recall, 61.7%;
+  - wrong insertions, 5;
+  - non-term WER, +0.54 points.
+- **Corrector only** fails English recall, Spanish recall and insertions (3), and passes WER.
+- **The cap stays 100:** the 200-term check has the same insertions.
+- **Speech is synthetic (Kokoro).** Holdout2's Basque names were heard worse than earlier halves'; see
+  [Holdout2 misses](#holdout2-misses).
+
+| S1 gate (holdout2, 100 terms)            | Bar                 | Boost + corrector (shipping)            | Pass | Corrector only                      | Pass |
+| ---------------------------------------- | ------------------- | --------------------------------------- | ---- | ----------------------------------- | ---- |
+| English term recall                      | at least 85%        | 41/52 = 78.8% (66.0–87.8)               | no   | 37/52 = 71.2% (57.7–81.7)           | no   |
+| Spanish term recall, homophones excluded | at least 70%        | 29/47 = 61.7% (47.4–74.2); hom. 2/6     | no   | 25/47 = 53.2% (39.2–66.7); hom. 2/6 | no   |
+| Wrong insertions, neutral and control    | 0                   | 5                                       | no   | 3                                   | no   |
+| By design (My-word compound)             | reported, not gated | 1 ("session storage" as sessionStorage) | -    | 1                                   | -    |
+| Over-correction corpus                   | at most 1 per 2,000 | 0 in 10,000 = 0.00                      | yes  | 0.00 (corrector only either way)    | yes  |
+| Non-term WER against no list             | at most +0.5 points | 3.91% vs 3.37% = +0.54                  | no   | 3.80% vs 3.37% = +0.43              | yes  |
+| Corrector time, p95 (release)            | at most 2 ms        | 0.25 ms at 100 terms, 0.45 ms at 200    | yes  | 0.26 ms                             | yes  |
+| Wrong insertions at 200 terms            | 0, or cap stays 100 | 5: **the cap stays 100**                | -    | 3                                   | -    |
+
+Wilson 95% intervals are in brackets.
+
+**How the record was made (fix round 2).**
+
+1. **The known-word guard.** The first holdout's insertions were mostly real words the decoder had
+   written right ("Vukovar", "Kierkegaard", "Dagenham"). Now the phonetic rule never respells a span
+   the decoder wrote as real words; see [Known-word guard](#known-word-guard-fix-round-2). The floor
+   and length were chosen on dev data, the tune and gate halves; the holdout was not consulted.
+2. **The configuration.** It was chosen on dev data before holdout2 ran: boost plus corrector.
+3. **Holdout2.** It has 55 new terms and 149 clips in the first holdout's harder style, homophones
+   marked before the run, and it ran once.
+
+The first holdout (fix round 1) and the tune and gate runs below are kept as history.
+
+## Known-word guard (fix round 2)
+
+**The rule.** A span is guarded when every token in it is an ordinary or a known word, and at least
+one token is known.
+
+- A token is known when two things hold:
+  - its folded letters are in `src-tauri/resources/known_words.txt` with a Zipf frequency of at
+    least `min_known_zipf`;
+  - it has at least `min_known_letters` letters and no digits.
+- Short tokens like "QN" and "quen" are list noise, so they stay correctable.
+- The same-letters rule is unchanged.
+
+**The lexicon.** `scripts/make_known_words.py` writes it from wordfreq 3.1.1 (CC-BY-SA 4.0, in
+`THIRD_PARTY_NOTICES.md`).
+
+- **Contents:** the English and Spanish words that are not in the 30,000-word common lists, with Zipf
+  of at least 2.0 (the higher of the two languages) and at least 5 letters.
+- **Format:** grouped by Zipf in tenths, so the floor can be raised without regenerating.
+- **Size:** 109,051 words, 1.04 MB, embedded and parsed once on first use.
+
+**The choice, on dev data** (tune and gate halves, 100 terms, boost plus corrector):
+
+| Guard               | EN recall   | ES recall    | Insertions (100 / 200) | Corpus per 2,000 (dev list) |
+| ------------------- | ----------- | ------------ | ---------------------- | --------------------------- |
+| off                 | 52/66 78.8% | 37/48 77.1%  | 0 / 0                  | 1.00                        |
+| Zipf 1.5, 4 letters | 50/66       | 35/48        | 0 / 0                  | 0.00                        |
+| Zipf 1.5, 5         | 50/66       | 36/48        | 0 / 0                  | 0.20                        |
+| Zipf 1.5, 6         | 51/66       | 37/48        | 0 / 0                  | 0.60                        |
+| Zipf 2.0, 4         | 52/66       | 36/48        | 0 / 0                  | 0.20                        |
+| **Zipf 2.0, 5**     | **52/66**   | **37/48**    | **0 / 0**              | **0.20**                    |
+| Zipf 2.0, 6         | 52/66       | 37/48        | 0 / 0                  | 0.60                        |
+| Zipf 2.5, 4 / 5 / 6 | 52/66       | 36 / 37 / 37 | 0 / 0                  | 0.40 / 0.40 / 0.80          |
+| Zipf 3.0, any       | 52/66       | 37/48        | 0 / 0                  | 1.00                        |
+
+- **The choice.** Dev has no wrong insertion at any point, so the choice rests on recall and the
+  corpus. Zipf 2.0 with 5 letters keeps every hit the unguarded corrector had, and cuts the dev
+  corpus from 1.00 to 0.20.
+- **Tests.** Every existing unit test passes, and so does `known_words_are_not_respelled`: Vukovar
+  stays with Vukovic listed, ganáis and digáis stay with Dagenais listed, and "QN" still becomes
+  Qwen. `thresholds_are_the_benchmarked_ones` pins the values.
+
+**Configuration, on dev data** (Zipf 2.0, 5 letters, 100 terms):
+
+| Config            | EN recall   | ES recall   | Insertions (100 / 200) | Non-term WER change |
+| ----------------- | ----------- | ----------- | ---------------------- | ------------------- |
+| boost + corrector | 52/66 78.8% | 37/48 77.1% | 0 / 0                  | 0.00                |
+| corrector only    | 48/66 72.7% | 35/48 72.9% | 0 / 0                  | 0.00                |
+
+- **The rule.** Insertions come first, then recall.
+- **Dev data.** Both configurations have zero insertions there, so recall decides it, and boost plus
+  corrector stays.
+- **Holdout1 disagrees.** Its boost had made two of its five insertions. Dev was the only data allowed
+  for the choice, so that evidence did not decide it; it is noted here, and the ruling on `active.rs`
+  is the controller's.
+
+## Holdout2 (S1's record)
+
+- **Terms:** 55, none in an earlier half and none a distractor.
+  - 12 names: Polish, Nigerian, South African, Québécois, Serbian, Dutch, Afrikaans, Irish, Hungarian
+    and Icelandic.
+  - 8 invented startups.
+  - 7 real products: Kubeflow, Mosquitto, Typesense, Meilisearch, Logstash, Zigbee and ArgoCD.
+  - 5 with digits: Raspberry Pi 5, Core i7, Quest 3, Tesla T4 and Snapdragon 8.
+  - 7 code identifiers, `sessionStorage` and `max_retries` among them.
+  - 16 Basque names.
+- **Homophones:** Kepa ("quepa"), Iratxe (Irache) and Etxaniz (Echániz), marked before the run, with
+  their three near clips.
+- **Clips:** 149, in the same classes and proportions as the first holdout. The near collisions are
+  real names and words: "La Chapelle", "Fitzgerald", "Vermeer", "Olajuwon", "Ferenc", "zephyr",
+  "Talavera", "Mirabel", "pellucid", "mosquito", "Brezhnev", "Irache", "Zabala", "Uribe", "Lérida",
+  "Bernat".
+- **The run:** release build, RTX 5070, one run.
+
+| Configuration   | EN recall   | ES recall (no homophones) | Insertions | Non-term WER |
+| --------------- | ----------- | ------------------------- | ---------- | ------------ |
+| none            | 14/52 26.9% | 12/47 25.5%               | 0          | 3.37%        |
+| boost           | 30/52 57.7% | 16/47 34.0%               | 0          | 3.48%        |
+| correct         | 37/52 71.2% | 25/47 53.2%               | 3          | 3.80%        |
+| boost + correct | 41/52 78.8% | 29/47 61.7%               | 5          | 3.91%        |
+
+By error type (boost plus corrector):
+
+| Error type            | Hits        |
+| --------------------- | ----------- |
+| First-sound error     | 23/54 42.6% |
+| Common-word collision | 12/18 66.7% |
+| Neither               | 47/49 95.9% |
+
+### Holdout2 insertions
+
+| Clip         | Said                 | Unboosted    | Boosted     | Output     | Made by                                             | Configs           |
+| ------------ | -------------------- | ------------ | ----------- | ---------- | --------------------------------------------------- | ----------------- |
+| `h2_near_01` | "La Chapelle is"     | La Chepelle  | La Chepelle | Lachapelle | corrector, short onset ("La")                       | both              |
+| `h2_near_10` | "The pellucid water" | pellucid     | pellucid    | Pellucio   | corrector ("pellucid" is Zipf 1.6, under the floor) | both              |
+| `h2_near_23` | "Bernat trajo"       | Pernat       | Pernat      | Beñat      | corrector, phonetic                                 | both              |
+| `h2_rare_06` | "Marjanac reviewed"  | Marginac     | Marjanak    | Marjanovic | boost, then corrector                               | boost + corrector |
+| `h2_rare_08` | "Oosterhuis fixed"   | Oosterhewies | Oosthuiz    | Oosthuizen | boost, then corrector                               | boost + corrector |
+
+- **By design.** "We need more session storage" became sessionStorage, the ruled My-words behavior.
+- **A term clip, not gated.** "Brzezinski" was heard as "PR. Cesinski" and corrected to the
+  distractor Zielinski.
+- **What the guard changed.** The bench prints every grid point; I read the guard's effect after the
+  run and chose nothing on it.
+  - With the guard off, boost plus corrector would have had 8 insertions instead of 5, and Spanish
+    recall would have been 68.1% instead of 61.7%.
+  - The guard blocked real-name spellings of the Basque terms: "Aymar" (Zipf 2.2 in Spanish) for
+    Aimar, and "Aramburu" (2.8) for Aranburu.
+
+### Holdout2 misses
+
+- **English, 11.**
+  - Respelled as a common word or real name: Ferencz ×2 as "Pharynx", Oosthuizen as "Usuazan", and
+    Nwosu as "Enwasu".
+  - Split or dotted identifiers the sound cannot rejoin: "type sense", "Maile Search" ×2,
+    "gitElement by id", ".env".
+  - Kubeflow as "Cubaflow".
+  - Hallgrimsson as "Hall Grimson".
+- **Spanish, 18 without homophones.**
+  - Basque names heard as other spellings: Haizea ×2 ("Aisea"), Ekaitz ("Kaites"), Aimar ×2
+    ("Aymar", a real name the guard keeps), Aranburu ×2 ("Ramburu", "Aramburu"), Leire ("del aire"),
+    Irati ("Irazi").
+  - English terms in Spanish sentences: Zephrel, Kubeflow, Logstash, Zigbee, Brzezinski, Olaniyan,
+    Hallgrimsson, sessionStorage ("sesión storaje") and pytest ("pie test").
+- **Homophones, 4 of 6 missed:** Iratxe ×2 as "Hirache", and Etxaniz as "Chanis" and "Echanis".
+- **Full pipeline on holdout2:** 89 of 89 clips were cleaned, and 73 of 73 terms were kept after
+  cleanup and the second pass.
+
+## Holdout 1 (fix round 1; history)
+
+This was S1's record after fix round 1, before the known-word guard. Its insertions, real words
+the decoder had written right, motivated the guard. The holdout is used up now, and it was not
+consulted when the guard's thresholds were chosen.
 
 | S1 gate (holdout, 100 terms, boost + corrector) | Bar                 | Value                                         | Pass |
 | ----------------------------------------------- | ------------------- | --------------------------------------------- | ---- |
@@ -30,17 +191,12 @@ with boost plus corrector.
 1. **The decoder list changed first.** Both changes are in `active::boost_terms`:
    - terms with a digit no longer go to the boost; it had turned "RTX 5080" into a listed "RTX 5070";
    - neither do terms holding `_`, which Parakeet cannot write and which the engine logged by name.
-2. **A fresh holdout was built.** It has 55 new terms and 149 clips (see [Holdout](#holdout-fixtures)),
+2. **A fresh holdout was built.** It has 55 new terms and 149 clips (see [Holdout 1 fixtures](#holdout-1-fixtures)),
    and its homophones were marked before the run.
 3. **It ran once,** with the thresholds frozen since iteration 4. Nothing in the corrector changed
    after it.
 
-The earlier tune and gate runs below are kept as history. Their gate half stopped being a holdout
-when fixes came from its failures.
-
-## Holdout
-
-### Holdout fixtures
+### Holdout 1 fixtures
 
 `half: "holdout"` in the manifest. The fixtures were added after iteration 4 and before any holdout
 run, by the same rules as the other halves.
@@ -66,7 +222,7 @@ run, by the same rules as the other halves.
 - **Lists:** they are drawn from the same seed-7 stream, after the old clips, so the old clips' lists
   did not change.
 
-### Holdout results
+### Holdout 1 results
 
 | Configuration   | EN recall   | ES recall (no homophones) | Insertions | Non-term WER |
 | --------------- | ----------- | ------------------------- | ---------- | ------------ |
@@ -86,7 +242,7 @@ By how the unboosted decode heard the term (boost + corrector):
 
 These match the gate half (57.7%, 50.0% and 96.4%).
 
-### Holdout insertions
+### Holdout 1 insertions
 
 All five are in near-collision or unlisted-rare clips. Each says a real word or name one sound away
 from a listed term.
@@ -106,7 +262,7 @@ it happened in one of its two clips; at 200 terms in both, which is the one hit 
 The corpus's five false changes include two new ones for the holdout list: Spanish "ganáis" and
 "digáis" became Dagenais. That puts the corpus exactly at its limit.
 
-### Holdout misses
+### Holdout 1 misses
 
 - **English, 6.**
   - Szczepanski, once: the distractor above.
