@@ -1,6 +1,19 @@
-# Custom vocabulary benchmark (S1, S2, S4)
+# Custom vocabulary benchmark (S1 to S4)
 
-Screen capture's results (S2) are in [Screen capture (S2)](#screen-capture-s2); learning's replay (S4) is in [S4 learning replay](#s4-learning-replay).
+## Summary
+
+Every number here is from synthetic speech (Kokoro), measured on the RTX 5070. Real voices (spec 7.5) are not measured yet, and that is the evidence that decides S1.
+
+| Stage                         | Result                                                                                                                                                                                                                                                                                            |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1: boost and corrector       | **NOT MET** on the synthetic holdout2. English recall 78.8% (bar 85%), Spanish 61.7% (bar 70%), 5 wrong insertions (bar 0), non-term WER +0.54 (bar +0.5). Corpus and speed pass. The bars were not moved.                                                                                        |
+| S2: screen capture            | **Partly measured.** Capture time is under 150 ms (p95) where measured (Chrome, Cursor, test windows); the synthetic page passes (6 of 6 names, 5 junk); stress tests pass. Real-page junk rate, the corpus with real lists, five apps' time and a clean Chrome memory figure wait for the owner. |
+| S3: recently seen             | **Met.** A name seen on one page is still spelled right on another; expiry and clearing pass with an injected clock.                                                                                                                                                                              |
+| S4: learned and blocked words | **Strict replay NOT MET:** 1 of 127 clips taught a word (a boost insertion), where the gate says none. The rule tests, the block list, the remove-versus-learn race and the over-correction run with 200 learned words pass.                                                                      |
+
+What follows the summary is the full record: S1 first, then S2 and S4, then [what is still pending](#still-pending-needs-the-owner).
+
+Screen capture's results (S2) are in [Screen capture (S2)](#screen-capture-s2); learning's replay (S4) is in [S4 learning replay](#s4-learning-replay); recently seen (S3) and the run through the real binary are in [S3 recently seen](#s3-recently-seen) and [End to end through the real binary](#end-to-end-through-the-real-binary-task-13).
 
 Goal: decide whether the decoder boost (transcribe-cpp's Parakeet phrase boost) plus the corrector
 (`src-tauri/src/vocabulary/correct.rs`) spell listed names right without touching ordinary words, and
@@ -490,7 +503,7 @@ The same clips and thresholds as run G2, with digit and `_` terms now out of the
 - **A fourth threshold.** `max_spelling_distance_near_key` was added in iteration 3; see below.
 
 **Corrector rules beyond spec 5.7.** The spec's revision 4 now describes them. Each has a unit test
-in `correct.rs`, and none was changed after a holdout ran.
+in `correct.rs`, and no threshold was chosen on a holdout.
 
 - **Numbers with their letters** (`numbers_with_letters_must_agree`).
   - **Spec:** digits must be equal.
@@ -894,20 +907,20 @@ Recently seen is cleared before each clip. Sightings and learned words carry ove
 
 12 of 127 clips taught a word. Each colliding term was written on all 5 replays and learned on the second window.
 
-| clip | spoken | written | by |
-|---|---|---|---|
-| h2_rare_06 | Marjanac | Marjanovic | corrector, phonetic |
-| h2_rare_08 | Oosterhuis | Oosthuizen | corrector, phonetic |
-| h2_near_23 | Bernat | Beñat | corrector, phonetic |
-| h2_near_10 | pellucid | Pellucio | corrector, phonetic |
-| h2_near_01 | La Chapelle | Lachapelle | corrector, phonetic |
-| hold_near_15 | Dagenham | Dagenais | corrector, phonetic |
-| hold_rare_13 | Ibargoyen | Ibarguren | corrector, phonetic |
-| hold_near_11 | Kierkegaard | Kirkegaard | boost (the decoder alone wrote "Kiyakigard") |
-| h2_near_13 | session storage | sessionStorage | corrector, same letters |
-| hold_near_02 | local storage | localStorage | corrector, same letters |
-| near_11 | handy | handy (the common word, matched ignoring case) | decoder |
-| near_09 | llama | llama (the common word, matched ignoring case) | decoder |
+| clip         | spoken          | written                                        | by                                           |
+| ------------ | --------------- | ---------------------------------------------- | -------------------------------------------- |
+| h2_rare_06   | Marjanac        | Marjanovic                                     | corrector, phonetic                          |
+| h2_rare_08   | Oosterhuis      | Oosthuizen                                     | corrector, phonetic                          |
+| h2_near_23   | Bernat          | Beñat                                          | corrector, phonetic                          |
+| h2_near_10   | pellucid        | Pellucio                                       | corrector, phonetic                          |
+| h2_near_01   | La Chapelle     | Lachapelle                                     | corrector, phonetic                          |
+| hold_near_15 | Dagenham        | Dagenais                                       | corrector, phonetic                          |
+| hold_rare_13 | Ibargoyen       | Ibarguren                                      | corrector, phonetic                          |
+| hold_near_11 | Kierkegaard     | Kirkegaard                                     | boost (the decoder alone wrote "Kiyakigard") |
+| h2_near_13   | session storage | sessionStorage                                 | corrector, same letters                      |
+| hold_near_02 | local storage   | localStorage                                   | corrector, same letters                      |
+| near_11      | handy           | handy (the common word, matched ignoring case) | decoder                                      |
+| near_09      | llama           | llama (the common word, matched ignoring case) | decoder                                      |
 
 A deterministic wrong correction repeats in every window, so "2 dictations in different windows" alone does not keep it out.
 
@@ -939,14 +952,87 @@ The corrector's output is unchanged, since the rule is only reported, not change
 
 `overcorrection_on_device` with `LOCAL_VOICE_VOCAB_LEARNED=200`: gate half, 5,000 English and 5,000 Spanish sentences. The 200 learned words are drawn from distractors and other halves' terms that the 100-term list doesn't hold.
 
-| list | terms | false changes per 2,000 | S1 gate (≤ 1) |
-|---|---|---|---|
-| 100 terms + 200 learned, as assembled | 100 | 0.00 | pass |
-| 200 learned alone, as assembled | 100 | 0.40 | pass |
-| 100 terms + 200 learned, uncapped | 300 | 1.00 | pass, at the limit |
+| list                                  | terms | false changes per 2,000 | S1 gate (≤ 1)      |
+| ------------------------------------- | ----- | ----------------------- | ------------------ |
+| 100 terms + 200 learned, as assembled | 100   | 0.00                    | pass               |
+| 200 learned alone, as assembled       | 100   | 0.40                    | pass               |
+| 100 terms + 200 learned, uncapped     | 300   | 1.00                    | pass, at the limit |
 
 - As assembled, My words fill the 100 places, so learned words get none.
 - Uncapped, 300 terms sit exactly at the limit. That supports the cap of 100.
+
+## S3 recently seen
+
+Spec 7.6 S3 is met by tests, with an injected clock, and by one on-device run.
+
+- `t_then_t_plus_1`: dictate on page p, which shows the term, then on page k, which doesn't, and say it. The term is on the second dictation's list.
+- `recent_terms_expire_after_4_hours` (exactly 4 hours is expired), `recent_keeps_50_newest`, `cancel_adds_nothing_to_recent` and `clearing_forgets_words_and_pastes` (the switch's off branch calls it).
+- `screen_words_end_to_end_on_device`, phase 2, on the RTX 5070: the first dictation is typed on a window that shows "Zyphrex"; the second window, shown without activation, does not show it. The second ticket holds one screen word and the lists hold Zyphrex from memory, and the corrected output has "Zyphrex". Clearing the memory removes it.
+
+## End to end through the real binary (Task 13)
+
+Run on 2026-12-06 with `handy.exe --transcribe-file`, the debug build of this branch, headless: no window, no microphone, no key or clipboard use, and no GUI instance (a second one would forward to the owner's app or take its focus). The binary ran from a copy in `.bench/headless/app` with a `portable` marker, so its settings, `vocabulary.json` and logs were its own `Data` folder, and the model was the owner's, read through a junction. `--device-index 1` chose the RTX 5070 (`Vulkan1`; the Radeon is index 0), and every run reported `bound_backend` `Vulkan1`.
+
+The headless path has no ticket: it takes My words and learned words from the settings and `vocabulary.json`, and the boost and the corrector run as in a dictation. It has no screen switch, no cleanup and no second pass, so the switch-toggling stress stays with `toggling_during_capture_is_safe` (Task 9). The run takes the data directory's settings, so each clip got its own settings file with its list.
+
+**All 458 fixture clips, each with its own 100-term list as My words.** The lists were rebuilt from `scripts/vocab_fixtures.json` with the harness's generator (SplitMix64, seed 7) and checked against the harness's decode cache: all 458 lists hash to the cache keys of the harness's own boosted decodes. Then the harness's `boost+correct` rows (`vocabulary_bench_on_device`, all halves, size 100, `DEFAULT_PARAMS`, from the cache) were compared with the binary's text.
+
+| Comparison                                              | Result                         |
+| ------------------------------------------------------- | ------------------------------ |
+| Clips whose text is identical to the harness's          | 458 of 458                     |
+| Recall, English, all halves (harness and binary)        | 139/170 = 81.8% for both       |
+| Recall, Spanish clips, all halves (harness and binary)  | 104/156 = 66.7% for both       |
+| Holdout2 recall, English                                | 41/52 = 78.8% for both (as S1) |
+| Wrong insertions in neutral clips (scored the same way) | 10 and 10, the same ones       |
+
+The scorer used for this table is a port of the harness's exact-spelling rule (a listed term with no letter or digit beside it); on the harness's own text it gives the harness's per-clip recall for all 458 clips. Its Spanish group is every clip said in Spanish, so its numbers are not S1's "Spanish term" figure. The binary's text was character for character the harness's, so its own steps (filler-word removal and the rest of post-processing) changed nothing in these clips.
+
+**No list.** The first 200 clips (in manifest order) were also run with empty My words, and every text equals the harness's unboosted decode, so the binary's own decode does not differ from the harness's. The run was stopped there because the laptop was busy.
+
+**A 1,000-word My words list.**
+
+- _Dictation still uses 100._ With "Thibodeaux" (term_en_08) and "Veridyn" (term_en_14) in the settings, the binary spells them right when they are among the newest 100 words, and does not when they are the oldest of 1,000 or the oldest of 101:
+
+  | List                     | term_en_08             | term_en_14          |
+  | ------------------------ | ---------------------- | ------------------- |
+  | none                     | "Thibudorks"           | "Veridin"           |
+  | 1,000 words, term newest | Thibodeaux             | Veridyn             |
+  | 1,000 words, term oldest | "Thibudorks" (ignored) | "Veridin" (ignored) |
+  | 100 words, term last     | Thibodeaux             | Veridyn             |
+  | 101 words, term oldest   | "Thibudorks" (ignored) | "Veridin" (ignored) |
+
+  The unit test `assemble_orders_dedups_and_caps` pins the same cap (150 My words in, 100 out).
+
+- _The panel stays responsive._ Playwright with the mocked backend (the screenshot harness, with Vite on a private port), Chromium, a 360 by 560 window, while the laptop was busy with other work:
+
+  | My words list | Opening the page | Adding a word (Enter to the row showing) | Removing a word (click to the row gone) |
+  | ------------- | ---------------- | ---------------------------------------- | --------------------------------------- |
+  | 100 words     | 0.09 s           | 19 to 24 ms                              | 17 to 22 ms                             |
+  | 1,000 words   | 0.29 to 0.34 s   | 137 to 175 ms                            | 130 to 164 ms                           |
+
+  The page renders every row (no virtual list), so the time grows with the list. At 1,000 words it is still about a tenth of a second per change. The screenshot is `.bench/headless/shots/out/panel-mywords-1000.png`, not committed.
+
+**A malformed or unreadable `vocabulary.json`, and a read-only data directory.** Each started the real binary, which logged one count-only line (never a word) and transcribed `h2_term_en_01` correctly:
+
+| Setup                                                                                          | Log line                                                                     | Result                                        |
+| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------- |
+| A truncated file (68 bytes)                                                                    | "learned words file unreadable (68 bytes); set aside as vocabulary.json.bad" | Starts with 0 learned; the bad file kept      |
+| The same file in a data directory where the user may not create files (`icacls /deny (WD,AD)`) | "...; could not set it aside: PermissionDenied"                              | Starts, transcribes, the file stays as it was |
+| A valid file with 1 learned and 1 blocked word, in that directory                              | "1 learned and 1 blocked words"                                              | Loads                                         |
+| A valid file the user may not read (`icacls /deny (R,RD)`)                                     | "could not be read (PermissionDenied); changes this session stay in memory"  | Memory-only mode, transcribes                 |
+
+The directory's permissions were restored afterwards. What the headless path cannot reach is saving: it never learns or removes a word. The unit tests cover that: `corrupt_file_is_set_aside`, `an_unreadable_file_is_never_written_over`, and the failed-save test for the dirty flag. Starting the GUI under a broken file waits for the owner-away run (below).
+
+## Still pending (needs the owner)
+
+These need the owner's windows, voice or an away session, and are not done:
+
+1. **Real-window term lists** for S2's junk rate on 5 real pages, and the over-correction corpus with lists from real captures (`capture_terms_to_file_on_device`, then `overcorrection_on_device` with `LOCAL_VOICE_VOCAB_LISTS`). It reads term lists from the owner's own windows, so it needs consent.
+2. **Real incognito and InPrivate titles.** The title markers and the toolbar scan are written and unit-tested; no real private window was opened (it would take focus), so the markers and the profile button's position (the 29th of 40 elements in a normal Chrome window) are not confirmed on a real private window.
+3. **A clean Chrome memory measurement.** Run 1 showed +333 MB, over the 300 MB line, on a Chrome the owner was using; the others were -501 and +0 MB. A fresh Chrome with a fixed set of tabs gives a figure that is not noise.
+4. **Real-voice clips (spec 7.5):** 30 to 50 clips of real speakers reading prepared sentences. They are the evidence that decides S1 and re-evaluates the onset and short-key rules.
+5. **The live end to end run, while the owner is away (spec 7.8, Task 13 Step 3).** Fixture audio through the microphone loopback into Notepad with `HoldTrial` (`scripts/ondevice/OnDevice.cs`) and the screen switch on. It injects keys and plays audio, so it was not run. It also covers starting the GUI under a malformed `vocabulary.json` and a read-only data directory.
+6. **Capture time and accessibility cost in Edge, VS Code, Notepad, Explorer, Word, Slack and Discord.** None had a window open. Cursor stands in for VS Code, and the test windows for Notepad's EDIT control.
 
 ## Caveats
 
