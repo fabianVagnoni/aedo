@@ -193,7 +193,9 @@ fn an_unreadable_element_in_the_scan_excludes() {
 
     // Any property that couldn't be read is a failure, and the walk doesn't go into the
     // element: its subtree (the toolbar, say) goes unseen.
-    let unreadable: [(Option<String>, Option<i32>, Option<bool>, Option<bool>); 4] = [
+    // What could be read of an element: name, control type, off-screen, password.
+    type Read = (Option<String>, Option<i32>, Option<bool>, Option<bool>);
+    let unreadable: [Read; 4] = [
         (None, Some(BUTTON_CONTROL_TYPE), Some(false), Some(false)),
         (Some("Pane".into()), None, Some(false), Some(false)),
         (Some("Pane".into()), Some(50033), None, Some(false)),
