@@ -7,8 +7,18 @@
 /** Longest word, in code points. */
 export const MAX_WORD_CHARS = 40;
 
-/** With more words than this, only the newest are used (the backend's budget). */
-export const MAX_USED_WORDS = 65;
+/** The backend's list holds this many terms; My words take what other sources leave. */
+const LIST_PLACES = 100;
+
+/** Places "Use words on screen" keeps for screen and recently seen words, before My words. */
+const SCREEN_PLACES = 35;
+
+/**
+ * Whether only the newest of `count` words are used: past 65 with "Use words on screen" on,
+ * past 100 with it off.
+ */
+export const overflows = (count: number, screenWords: boolean): boolean =>
+  count > LIST_PLACES - (screenWords ? SCREEN_PLACES : 0);
 
 const WHITESPACE = /\p{White_Space}+/u;
 
@@ -93,4 +103,17 @@ export const displayOrder = (list: string[]): string[] => [...list].reverse();
 export function learnedToShow(words: string[], learned: string[]): string[] {
   const mine = new Set(words.map(fold));
   return learned.filter((w) => !mine.has(fold(w)));
+}
+
+/**
+ * Which row's remove button gets focus after the row `removed` goes, from the rows in
+ * display order (keys): the next one, else the previous one, else null for the add field.
+ */
+export function focusAfterRemoval(
+  rows: string[],
+  removed: string,
+): string | null {
+  const at = rows.indexOf(removed);
+  if (at < 0) return null;
+  return rows[at + 1] ?? rows[at - 1] ?? null;
 }

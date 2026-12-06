@@ -10,20 +10,23 @@ import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { Tooltip } from "../ui/Tooltip";
 import {
-  MAX_USED_WORDS,
   addWord,
   displayOrder,
+  focusAfterRemoval,
   isUsedWord,
   learnedToShow,
+  overflows,
   removeWord,
 } from "./myWords";
 
 /** A row's remove button: the same × for the person's words and learned ones. */
-const RemoveButton: React.FC<{ label: string; onClick: () => void }> = ({
-  label,
-  onClick,
-}) => (
+const RemoveButton: React.FC<{
+  label: string;
+  onClick: () => void;
+  buttonRef: (element: HTMLButtonElement | null) => void;
+}> = ({ label, onClick, buttonRef }) => (
   <button
+    ref={buttonRef}
     type="button"
     onClick={onClick}
     aria-label={label}
@@ -44,6 +47,7 @@ export const MyWordsPage: React.FC = () => {
   const { t } = useTranslation();
   const { getSetting, updateSetting } = useSettings();
   const words = getSetting("custom_words") ?? [];
+  const screenWords = getSetting("screen_words_enabled") ?? false;
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<"invalid" | "duplicate" | null>(null);
   // Input is a plain function component, so reach its element through the row.
@@ -51,6 +55,38 @@ export const MyWordsPage: React.FC = () => {
   const errorId = useId();
   const [learned, setLearned] = useState<string[]>([]);
   const shownLearned = learnedToShow(words, learned);
+  // Rows in display order, by key, and their remove buttons.
+  const rowKeys = [
+    ...displayOrder(words).map((word) => `mine:${word}`),
+    ...shownLearned.map((word) => `learned:${word}`),
+  ];
+  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  const buttonRef = (key: string) => (element: HTMLButtonElement | null) => {
+    if (element) buttons.current.set(key, element);
+    else buttons.current.delete(key);
+  };
+  // A removed row and the row whose × takes focus once it is gone (null: the add field).
+  const pendingFocus = useRef<{ removed: string; next: string | null } | null>(
+    null,
+  );
+
+  // After every render: once the removed row is gone, focus moves on.
+  useEffect(() => {
+    const pending = pendingFocus.current;
+    if (!pending || rowKeys.includes(pending.removed)) return;
+    pendingFocus.current = null;
+    const next = pending.next ? buttons.current.get(pending.next) : undefined;
+    if (next) next.focus();
+    else row.current?.querySelector("input")?.focus();
+  });
+
+  /** Notes where focus goes once the row `key` is gone. */
+  const focusAfter = (key: string) => {
+    pendingFocus.current = {
+      removed: key,
+      next: focusAfterRemoval(rowKeys, key),
+    };
+  };
 
   const refreshLearned = useCallback(async () => {
     try {
@@ -144,7 +180,7 @@ export const MyWordsPage: React.FC = () => {
         </p>
       ) : (
         <>
-          {words.length > MAX_USED_WORDS && (
+          {overflows(words.length, screenWords) && (
             <p className="px-1 text-xs text-ink-3">
               {t("settings.panel.myWordsOverflow")}
             </p>
@@ -172,12 +208,14 @@ export const MyWordsPage: React.FC = () => {
                   </span>
                   <RemoveButton
                     label={t("settings.panel.myWordsRemove", { word })}
-                    onClick={() =>
+                    buttonRef={buttonRef(`mine:${word}`)}
+                    onClick={() => {
+                      focusAfter(`mine:${word}`);
                       void updateSetting(
                         "custom_words",
                         removeWord(words, word),
-                      )
-                    }
+                      );
+                    }}
                   />
                 </li>
               );
@@ -200,7 +238,11 @@ export const MyWordsPage: React.FC = () => {
                 </span>
                 <RemoveButton
                   label={t("settings.panel.myWordsRemove", { word })}
-                  onClick={() => void removeLearned(word)}
+                  buttonRef={buttonRef(`learned:${word}`)}
+                  onClick={() => {
+                    focusAfter(`learned:${word}`);
+                    void removeLearned(word);
+                  }}
                 />
               </li>
             ))}

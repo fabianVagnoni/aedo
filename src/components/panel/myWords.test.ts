@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import {
   addWord,
   displayOrder,
+  focusAfterRemoval,
   fold,
   isUsedWord,
   learnedToShow,
   normalizeWord,
+  overflows,
   removeWord,
 } from "./myWords";
 
@@ -113,5 +115,25 @@ assert.deepEqual(
   ["Okonkwo"],
 );
 assert.deepEqual(learnedToShow([], []), []);
+
+// The note that only the newest words are used: past 65 with "Use words on screen" on
+// (screen and recent words take 35 of the 100 places first), past 100 with it off.
+assert.equal(overflows(65, true), false);
+assert.equal(overflows(66, true), true);
+assert.equal(overflows(70, false), false);
+assert.equal(overflows(100, false), false);
+assert.equal(overflows(101, false), true);
+assert.equal(overflows(0, true), false);
+
+// After a removal, focus goes to the next row's remove button, else the previous one's,
+// else (null) the add field.
+const rows = ["mine:c", "mine:b", "mine:a", "learned:Okonkwo"];
+assert.equal(focusAfterRemoval(rows, "mine:b"), "mine:a");
+assert.equal(focusAfterRemoval(rows, "mine:c"), "mine:b");
+assert.equal(focusAfterRemoval(rows, "mine:a"), "learned:Okonkwo");
+assert.equal(focusAfterRemoval(rows, "learned:Okonkwo"), "mine:a");
+assert.equal(focusAfterRemoval(["mine:a"], "mine:a"), null);
+assert.equal(focusAfterRemoval([], "mine:a"), null);
+assert.equal(focusAfterRemoval(rows, "mine:z"), null);
 
 console.log("myWords tests passed");
