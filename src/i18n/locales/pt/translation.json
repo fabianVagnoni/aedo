@@ -461,10 +461,10 @@
       "myWordsOverflow": "With this many words, only your newest are used.",
       "myWordsUnused": "Not used: unsupported characters",
       "screenWords": "Use words on screen",
-      "screenWordsDetail": "Spells names from the app you're dictating into and remembers them for a few hours. Never reads passwords. Nothing leaves this computer.",
+      "screenWordsDetail": "Spells names from the app you're dictating into and remembers them for a few hours. Names you say often are saved to My words, where you can remove them. Some apps may use a little more memory. Never reads passwords. Nothing leaves this computer.",
       "learnedTag": "learned",
       "learnedTooltip": "Picked up from your screen",
-      "learnedRemoveFailed": "Couldn't remove the word. Try again."
+      "learnedRemoveFailed": "Removed, but not saved yet. It will be saved with your next change."
     },
     "models": {
       "title": "Modelos",
