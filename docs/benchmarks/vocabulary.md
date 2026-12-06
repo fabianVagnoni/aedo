@@ -4,19 +4,111 @@ Goal: decide whether the decoder boost (transcribe-cpp's Parakeet phrase boost) 
 (`src-tauri/src/vocabulary/correct.rs`) spell listed names right without touching ordinary words, and
 choose the corrector's thresholds. The gates are spec section 7.6 (S1), applied verbatim at 100 terms.
 
-**Result: S1 does not pass.** The record is holdout2, run once with frozen thresholds and the
-known-word guard, in the shipping configuration (boost plus corrector, chosen on dev data).
+**S1 is NOT MET.** On the synthetic holdout2, at the spec's bars, four of the six gates fail. The spec
+values stay as they are. Tuning has stopped (fix round 3): what follows is measured, not tuned. The
+record is holdout2, run once with frozen thresholds and the known-word guard, in the shipping
+configuration (boost plus corrector, chosen on dev data).
 
-- **Two gates pass:** the over-correction corpus (0 false changes) and corrector time.
+- **Two gates pass:** the over-correction corpus (0 false changes in 10,000 sentences) and corrector
+  time (0.25 ms p95).
 - **Four fail:**
-  - English recall, 78.8%;
-  - Spanish recall, 61.7%;
-  - wrong insertions, 5;
-  - non-term WER, +0.54 points.
+  - English recall, 78.8% (bar 85%);
+  - Spanish recall, 61.7% (bar 70%);
+  - wrong insertions, 5 (bar 0);
+  - non-term WER, +0.54 points (bar +0.5).
 - **Corrector only** fails English recall, Spanish recall and insertions (3), and passes WER.
 - **The cap stays 100:** the 200-term check has the same insertions.
 - **Speech is synthetic (Kokoro).** Holdout2's Basque names were heard worse than earlier halves'; see
   [Holdout2 misses](#holdout2-misses).
+
+## Where S1 stands (fix round 3)
+
+**The net gain is large.** On holdout2, from no list to boost plus corrector:
+
+| Measure              | No list     | Boost + corrector | Change       |
+| -------------------- | ----------- | ----------------- | ------------ |
+| English recall       | 14/52 26.9% | 41/52 78.8%       | +51.9 points |
+| Spanish recall       | 12/47 25.5% | 29/47 61.7%       | +36.2 points |
+| Corpus false changes | -           | 0 in 10,000       | -            |
+
+The other halves show the same jump. On holdout 1, English went from 30.8% to 88.5% and Spanish from
+34.0% to 70.2%. On dev, English went from 34.8% to 78.8% (23/66 to 52/66).
+
+**The two holdouts disagree by more than the gates' margins.** Both were built the same way, by the
+same rules and in the same proportions. The corrector and its thresholds were the same, except for the
+guard.
+
+| Gate                | Holdout 1 (fix round 1) | Holdout2 (fix round 2) |
+| ------------------- | ----------------------- | ---------------------- |
+| English recall      | 88.5% (77.0–94.6)       | 78.8% (66.0–87.8)      |
+| Spanish recall      | 70.2% (56.0–81.3)       | 61.7% (47.4–74.2)      |
+| Insertions          | 5                       | 5                      |
+| Non-term WER change | −0.11                   | +0.54                  |
+
+- **The size of the swing.** English moved about 10 points. With about 50 occurrences per language, a
+  Wilson interval is ±11 to ±14 points wide. The bars sit inside both intervals, so one synthetic
+  holdout cannot tell pass from fail.
+- **What drives it.** Most of the swing is which names the decoder happens to hear as other words:
+  holdout2's Basque names came out as "Aisea", "Hirache" and "del aire". It is not the corrector.
+
+**Miss classes**, both holdouts:
+
+1. **Heard as another real word or name.** Ferencz as "Pharynx", Leire as "del aire", Jokin as
+   "Hawking", Kustomize as "Customize". A sound rule must leave real words alone, so these are out of
+   reach by design.
+2. **Identifiers split or dotted.** "type sense", "Maile Search", "gitElement by id", ".env",
+   "a sync.io", "Rust Up". These are out of reach of a spelling-distance match.
+3. **Too far in spelling.** "Usuazan" for Oosthuizen, "Rottenbach", "Cifrex". Past the 0.5 bound,
+   which the corpus does not allow loosening.
+4. **Homophones.** "Hirache", "Echanis", "Ochoa", "Arancha". Identical sound, so the spelling cannot
+   be recovered by sound.
+5. **Real-name spellings kept by the guard.** "Aymar", "Aramburu". This is the guard's known cost.
+
+**Remaining insertion classes**, on holdout2:
+
+1. **The short-onset rule on a real place.** "La Chepelle" became Lachapelle.
+2. **A real word under the guard's floor.** "pellucid" (Zipf 1.6) became Pellucio.
+3. **A near-name non-word.** "Pernat" (said "Bernat") became Beñat.
+4. **Boost-started.** The boost pulled "Marjanac" to "Marjanak" and "Oosterhuis" to "Oosthuiz", and
+   the corrector finished them as Marjanovic and Oosthuizen. Only boost plus corrector has these.
+5. **By design.** "session storage" became sessionStorage, the ruled My-words behavior. Reported, not
+   gated.
+
+**End to end.** `vocabulary_pipeline_on_device` ran once on holdout2: all 149 clips, cached decodes,
+boost plus corrector at 100 terms, then the real cleanup server (Qwen3-4B-Instruct-2507) and the second
+pass. This is what the user gets.
+
+| Stage                         | EN recall   | ES recall (no homophones) | Insertions | By design | Non-term WER |
+| ----------------------------- | ----------- | ------------------------- | ---------- | --------- | ------------ |
+| After the first correction    | 41/52 78.8% | 29/47 61.7%               | 5          | 1         | 3.91%        |
+| After cleanup and second pass | 41/52 78.8% | 29/47 61.7%               | 5          | 1         | 4.02%        |
+
+- **Cleanup ran on all 149 clips.** It recovered no term, lost no term (79 of 79 kept) and inserted no
+  listed term.
+- **One word.** Outside the terms, cleanup broke one reference word and fixed none, so non-term WER
+  rises by 0.11 points.
+- **No glossary.** Cleanup gets no list of the user's words. Spec 5 leaves "vocabulary candidates for
+  the cleanup LLM" out unless the evaluation shows errors the corrector cannot fix. These numbers show
+  that cleanup, as it is, neither helps nor hurts the terms.
+
+**Word lists warm at startup.** The common lists and the known-word lexicon are parsed on first use.
+In a release build that first use costs about 4 ms for each common list (29,979 English and 28,787
+Spanish words) and 17 to 19 ms for the 109,051 known words, three runs (`word_list_parse_cost`). A
+background thread parses them when the app starts (`vocabulary::warm_up_in_background`), so no
+dictation pays it.
+
+**Remedies, none of them threshold changes:**
+
+- **Real-voice clips (spec 7.5).** Real speakers, accents and noise, to measure S1 on what users say
+  rather than on Kokoro's renderings. Two synthetic holdouts already disagree by more than the
+  margins.
+- **Blocked words and learned words (S4).** A user can block a term that keeps being inserted
+  ("Lachapelle" in a text about Paris). Learned words carry the user's own spellings.
+- **Learning from the user's edits (follow-up).** Aliases, such as "Pharynx" → Ferencz,
+  "type sense" → Typesense and "Hirache" → Iratxe, learned when the user corrects a transcript. This
+  is the remedy for miss classes 1, 2 and 4, which no sound rule can reach without insertions.
+
+### S1 gates on holdout2
 
 | S1 gate (holdout2, 100 terms)            | Bar                 | Boost + corrector (shipping)            | Pass | Corrector only                      | Pass |
 | ---------------------------------------- | ------------------- | --------------------------------------- | ---- | ----------------------------------- | ---- |
