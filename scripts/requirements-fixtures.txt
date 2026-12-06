@@ -1,5 +1,5 @@
-# Pinned, hash-verified dependencies for scripts/make_fixtures.py (Windows, CPython 3.13).
-# Regenerate: pip-compile --generate-hashes --annotation-style=line from kokoro-onnx==0.6.1, scipy, numpy.
+# Pinned, hash-verified dependencies for scripts/make_fixtures.py and scripts/make_common_words.py (Windows, CPython 3.13).
+# Regenerate: pip-compile --generate-hashes --annotation-style=line from kokoro-onnx==0.6.1, scipy, numpy, wordfreq==3.1.1.
 attrs==26.1.0 \
     --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309 \
     --hash=sha256:d03ceb89cb322a8fd706d4fb91940737b6642aa36998fe130a9bc96c985eff32
@@ -23,6 +23,9 @@ espeakng-loader==0.2.4 \
 flatbuffers==25.12.19 \
     --hash=sha256:7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4
     # via onnxruntime
+ftfy==6.3.1 \
+    --hash=sha256:7c70eb532015cd2f9adb53f101fb6c7945988d023a085d127d1573dc49dd0083
+    # via wordfreq
 joblib==1.6.0 \
     --hash=sha256:2ccc96785b12046c08fd6d55839c12857831b54a3c1673ffadd2f04bfc4eda03 \
     --hash=sha256:3dbbf9f6e4b592a2357b854608e980fe6390d131d7a82f011a377ef2ebef7aba
@@ -31,6 +34,15 @@ kokoro-onnx==0.6.1 \
     --hash=sha256:50c8de4950d601df41428ee5462a48c8a78bef441bf671f2492e070ef44d8a32 \
     --hash=sha256:7bbdb66dd53775f71088a99999a9aefdad240740daf54cb09410d8bb1e294e35
     # via -r requirements-fixtures.in
+langcodes==3.5.1 \
+    --hash=sha256:b6a9c25c603804e2d169165091d0cdb23934610524a21d226e4f463e8e958a72
+    # via wordfreq
+locate==1.1.1 \
+    --hash=sha256:9e5e2f3516639240f4d975c08e95ae6a24ff4dd63d228f927541cdec30105755
+    # via wordfreq
+msgpack==1.2.4 \
+    --hash=sha256:318d4e634d2b320be10decd9968ad1ae0be1d80cba23b5528c37b429eeb0e3e0
+    # via wordfreq
 numpy==2.5.5 \
     --hash=sha256:08f1b9abf1707fa89c125aaa17e78389c063fb20ce37a141b47821e996f4a1db \
     --hash=sha256:095113ee2ceab6a9501b184eff5ea806973d3a63d74a8cbc15e4911e754da9c1 \
@@ -143,6 +155,9 @@ protobuf==7.36.2 \
     --hash=sha256:e11e1f0180583a2af89db6a2ecd9e8dc40aa6d2988ca175bfd0e6d12ea72d74e \
     --hash=sha256:f4fee11ec330d238b34a05c9b675f693c20415d1c5bd7d5320cc2f8a798eb9cf
     # via onnxruntime
+regex==2026.12.2 \
+    --hash=sha256:644d49c31e2af56176bf8f1e7936696924b254e25169a78c66605287fbe09d99
+    # via wordfreq
 scipy==1.18.1 \
     --hash=sha256:011413b7426b75012840e35649e00fe0a2c3bae89fed433876e3a99251572efc \
     --hash=sha256:0ac49ea97594532dd44b7136094d35f5440fa06e6d9c6384a74c01764df388c5 \
@@ -210,3 +225,9 @@ typing-extensions==4.16.0 \
     --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8 \
     --hash=sha256:dc983d19a509c94dba722ee6abd33940f7c05a89e243c47e907eb4db6f1a43e5
     # via phonemizer
+wcwidth==0.9.6 \
+    --hash=sha256:b5ed974aa361ba250d70d00aa03d6d5ba3badfb3c966c9243cc10c3ef7e0621d
+    # via ftfy
+wordfreq==3.1.1 \
+    --hash=sha256:4b1c6ecffc6198be3396d5cf871c4423ca71c907c231348d352dd54d62b97473
+    # via -r requirements-fixtures.in
