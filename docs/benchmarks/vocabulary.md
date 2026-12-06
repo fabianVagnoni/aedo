@@ -750,13 +750,13 @@ Measured on 2026-12-06 with `src-tauri/src/vocabulary/capture.rs` (Task 9), in a
 capture is UI Automation calls into other processes, so the build hardly changes its time; only
 picking the words (`extract`) is Rust-heavy.
 
-| S2 gate (spec 7.6)                                                       | Result                                                                   |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| Capture at most 150 ms (p95) in Notepad, Edge, Chrome, VS Code, Explorer | **Met where measured** (Chrome, Cursor, test windows); 5 apps unmeasured |
-| On the on-device test page: every planted name in the 20, at most 5 junk | **Met** (synthetic page): 6 of 6 planted, 0 junk (5 on a strict reading) |
-| Junk rate on 5 real pages                                                | **Pending**: needs the owner's consent                                   |
-| Over-correction corpus with lists from real captures                     | **Pending**: needs the owner's consent                                   |
-| Accessibility cost measured and documented                               | **Measured**; Chrome's memory figure is lost in noise (below)            |
+| S2 gate (spec 7.6)                                                       | Result                                                                                         |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Capture at most 150 ms (p95) in Notepad, Edge, Chrome, VS Code, Explorer | **Met where measured** (Chrome, Cursor, test windows); 5 apps unmeasured                       |
+| On the on-device test page: every planted name in the 20, at most 5 junk | **Met** (synthetic page): 6 of 6 planted, 5 junk (strict), at the 120 ms budget                |
+| Junk rate on 5 real pages                                                | **Pending**: needs the owner's consent                                                         |
+| Over-correction corpus with lists from real captures                     | **Pending**: needs the owner's consent                                                         |
+| Accessibility cost measured and documented                               | Chrome, Cursor measured (Chrome's memory lost in noise); Edge, VS Code, Slack, Discord pending |
 
 ### Capture time and accessibility cost
 
@@ -777,13 +777,16 @@ covered by the test windows below.
 | Cursor.exe 1 | 120.6 ms, 126 el. | 120.5 ms | 122.4 ms | 123.5 ms | -                  | 117      | 2,600      | 4     |
 | Cursor.exe 2 | 74.0 ms, 135 el.  | 83.2 ms  | 95.4 ms  | 104.8 ms | -                  | 135      | 2,707      | 4     |
 | Cursor.exe 3 | 120.9 ms, 126 el. | 79.4 ms  | 88.1 ms  | 90.9 ms  | 88.9 ms            | 132      | 2,670      | 4     |
+| chrome.exe 4 | 120.8 ms, 241 el. | 120.1 ms | 121.4 ms | 121.5 ms | 124.1 ms           | 253      | 4,772      | 20    |
+| Cursor.exe 4 | 94.4 ms, 129 el.  | 105.5 ms | 113.2 ms | 114.7 ms | 114.2 ms           | 129      | 2,620      | 4     |
 | Test EDIT    | 11–22 ms          | 5–10 ms  | -        | -        | -                  | 5        | 57         | -     |
 
-Elements, characters and terms are medians of the 20. "p95 with `extract`" (run 3 only) is press to
-picked words, what the 150 ms rule reads.
+Elements, characters and terms are medians of the 20. "p95 with `extract`" (runs 3 and 4) is press to
+picked words, what the 150 ms rule reads. Run 4 is after fix round 1, which moved the browser scan
+before the field read: a normal Chrome window still gives its 20 terms.
 
 - **Chrome always uses the whole 120 ms walk budget**, at about 0.6–0.8 ms an element, and reads 140
-  to 200 elements. The budget is checked between calls, so one slow call can overrun it: the worst
+  to 250 elements. The budget is checked between calls, so one slow call can overrun it: the worst
   capture took 128 ms, and 131 ms (p95) with the words picked, under the 150 ms limit.
 - **Cursor** finishes its walk early in runs 2 and 3. It yields only 4 terms: the editor exposes
   little text through UI Automation.
@@ -796,6 +799,8 @@ picked words, what the 150 ms rule reads.
 | Cursor.exe 1 | 2,699 before, 2,704 after                              | +4 MB                   | 1.63%, 2.38%             |
 | Cursor.exe 2 | 2,725, 2,714, 2,725, 2,704                             | +11 MB                  | 1.21%, 0.99%             |
 | Cursor.exe 3 | 2,732, 2,706, 2,713, 2,699                             | +7 MB                   | 1.15%, 1.91%             |
+| chrome.exe 4 | 3,031, 3,038, 3,041, 3,042                             | +2 MB                   | 0.55%, 0.16%             |
+| Cursor.exe 4 | 2,608, 2,584, 2,586, 2,600                             | +2 MB                   | 0.79%, 0.57%             |
 
 CPU is a share of the whole machine (all logical cores).
 
@@ -821,13 +826,16 @@ end; nothing takes focus. Last run, all passing:
   as later than 150 ms. A dictation while it hangs is turned away in 0.06 ms. The next capture
   takes 8–10 ms on the same worker: no cold start, no stall.
 - **100 rapid captures:** one ran, 99 were turned away, never more than one at a time.
-- **A huge window:** 50,000 list items. Each capture stops at the 120 ms budget, at 120.3–120.9 ms,
-  having visited 104–220 elements (300 at most).
-- **Switch toggled during capture,** 50 presses alternating stop and cancel: no panic. The few
-  tickets that hold screen words (8 of 50 in the last run; most presses found the worker still busy)
-  got them within 150 ms of their press; a cancelled one only before its cancel, which
-  `accept_capture`'s unit test covers. The assertion that turning the switch off clears recently
-  seen comes with S3.
+- **A huge window:** 50,000 list items. Each capture stops at the 120 ms budget or the 300-element
+  cap, whichever comes first: 97–121 ms over the runs, 104 to 300 elements.
+- **Switch toggled during capture.** The switch enters a dictation only at its press. 50 presses,
+  every third with the switch off and the switch flipped while each capture runs, racing stop,
+  cancel and earlier captures: no panic, and no press made with the switch off holds screen words
+  (asserted). The 150 ms limit and "nothing after a cancel" are asserted by `accept_capture`'s unit
+  tests. The assertion that turning the switch off clears recently seen comes with S3.
+- **A stuck worker is replaced** (`an_abandoned_worker_is_replaced`, with a 300 ms threshold for
+  the test in place of 5 s): the next capture runs on a new worker in 5–6 ms, and the old worker's
+  late finish leaves the new one's busy state alone.
 - **A password field** (`ES_PASSWORD`) passed as the focused element gives nothing at all.
 - **The worker's cold start** (COM and `CUIAutomation8`) took 7–32 ms; the first capture of a new
   window, 11–22 ms.
@@ -836,13 +844,12 @@ end; nothing takes focus. Last run, all passing:
 
 `synthetic_page_meets_the_junk_gate` puts an email thread and a Rust source listing in one window,
 with 6 planted names (Okonkwo, Halvorsen, Zyphrex, Kestrava, Brintell, Solbakken). Every other name,
-identifier and keyword written into the page was listed before the first run; anything else among
-the 20 counts as junk.
+and project identifier written into the page is listed; anything else among the 20 counts as junk,
+ordinary English words and language keywords included (the strict reading). The capture runs with
+the real 120 ms budget.
 
-- **18 terms, all 6 planted names present, 0 junk.**
-- **Strict reading: 5.** The 18 include `retries` (a field name that reads as an English word) and
-  the Rust words `struct`, `impl`, `async`, `usize`. Counted as junk, they make 5, still within the
-  gate.
+- **18 terms, all 6 planted names present, 5 junk:** `retries` (a field name that reads as an
+  English word) and the Rust words `struct`, `impl`, `async`, `usize`. That is the gate's limit.
 
 The test text is synthetic, so the test prints the terms. The real-page junk rate and the corpus
 run with real lists (`capture_terms_to_file_on_device`, then `overcorrection_on_device` with
@@ -853,7 +860,11 @@ windows.
 
 Capture checks both the title markers of spec 5.3 and, in Chrome, Edge, Brave and Firefox, the
 toolbar: a button or text named "Incognito", "Incógnito", "InPrivate" or "Private browsing" among
-the window's first 40 elements ends the capture with nothing. In a normal Chrome window the profile
+the window's first 40 elements ends the capture with nothing. That scan runs before the focused
+field or any text is read, keeps no text, and fails closed: if it can't cover 40 elements or reach
+the end of the window (the budget ran out, a call failed), the capture gives nothing. The focused
+element is fetched only after the exclusions, and an executable that can't be found counts as
+excluded. In a normal Chrome window the profile
 button, which reads "Incognito" in an incognito window, is the 29th element of that walk. No real
 incognito or InPrivate window was opened (it would take focus), so their titles are not recorded
 yet; that waits for the owner.
