@@ -57,7 +57,9 @@ impl TranscriptionManager {
             active_model,
             setup,
             ..
-        } = self.batch_context(&audio)?;
+        } = self.batch_context(&audio, None)?;
+        // Local Voice: no ticket here, so My words plus learned words.
+        let terms = crate::vocabulary::active_terms(&self.app_handle, None, &settings);
 
         let backend = settings.vad_backend;
         let app_handle = self.app_handle.clone();
@@ -87,7 +89,8 @@ impl TranscriptionManager {
                     // A fresh mark per chunk: a dictation's cancel stops only
                     // the chunk it caught, which is then tried again.
                     let mark = self.engine.cancel_mark();
-                    match self.run_batch(mark, chunk.clone(), &setup.run_options, &active_model) {
+                    let (options, echo) = (&setup.run_options, &setup.echo_words);
+                    match self.run_batch(mark, chunk.clone(), options, echo, &active_model) {
                         Ok(transcript) => break transcript,
                         Err(EngineError::Cancelled) if attempts < MAX_CHUNK_ATTEMPTS => {
                             warn!("A background chunk was cancelled; trying it again");
@@ -113,7 +116,7 @@ impl TranscriptionManager {
                 post_process_transcription_text(
                     t.text,
                     &settings,
-                    setup.custom_words_prompted(),
+                    &terms,
                     &output_language,
                     &setup.languages,
                 )

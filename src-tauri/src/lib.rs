@@ -976,6 +976,7 @@ pub fn run(cli_args: CliArgs) {
         ))
         .manage(cli_args.clone())
         .manage(notices::NoticeStore::default())
+        .manage(vocabulary::VocabularyState::default())
         .setup(move |app| {
             #[cfg(target_os = "windows")]
             log::info!(

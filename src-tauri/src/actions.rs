@@ -603,8 +603,10 @@ impl ShortcutAction for TranscribeAction {
             long_form: false,
         };
         let live = live_decode(expected_model, settings.long_form_chunking);
+        // Local Voice: this dictation's vocabulary ticket.
+        let vocab = crate::vocabulary::begin(app);
         if live != LiveDecode::None {
-            tm.start_stream();
+            tm.start_stream(Some(vocab));
         }
         let plan_elapsed = plan_started.elapsed();
 
@@ -756,6 +758,7 @@ impl ShortcutAction for TranscribeAction {
         // Local Voice: the cleanup this recording started, taken before the
         // next recording can replace it.
         let cleanup = (!post_process).then(|| crate::cleanup::dictation::take_ticket(app));
+        let vocab = crate::vocabulary::take_ticket(app);
         let cancel_generation = rm.cancel_generation();
 
         tauri::async_runtime::spawn(async move {
@@ -806,7 +809,7 @@ impl ShortcutAction for TranscribeAction {
                     // otherwise a batch run of the samples. A cancel is surfaced
                     // as an error, so it never starts a batch run.
                     let transcription_time = Instant::now();
-                    let transcription_result = tm.transcribe_recording(samples);
+                    let transcription_result = tm.transcribe_recording(samples, vocab.clone());
 
                     // Await WAV save and verify
                     let wav_saved = match wav_handle.await {
@@ -872,6 +875,13 @@ impl ShortcutAction for TranscribeAction {
                                                 &mut processed.final_text,
                                                 &mut processed.post_processed_text,
                                             );
+                                        if let Some(vocab) = &vocab {
+                                            crate::vocabulary::second_pass(
+                                                vocab,
+                                                &mut processed.final_text,
+                                                &mut processed.post_processed_text,
+                                            );
+                                        }
                                     }
                                     processed
                                 },

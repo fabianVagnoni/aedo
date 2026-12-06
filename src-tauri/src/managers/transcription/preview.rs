@@ -7,10 +7,10 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use log::debug;
-use transcribe_cpp::{RunOptions, Transcript, Word};
+use transcribe_cpp::{Transcript, Word};
 
 use super::chunked::ChunkSetup;
-use super::{StreamCmd, TranscriptionManager};
+use super::{RunSetup, StreamCmd, TranscriptionManager};
 use crate::engine_supervisor::CancelMark;
 
 /// How long after a tail decode finishes the next one starts. A refresh
@@ -133,7 +133,7 @@ pub(super) struct ChunkPreview {
     clock: PreviewClock,
     /// What tail decodes run with before the first chunk resolves the
     /// decode's own setup.
-    run_options: Option<RunOptions>,
+    setup: Option<RunSetup>,
 }
 
 impl ChunkPreview {
@@ -147,7 +147,7 @@ impl ChunkPreview {
             sink,
             open: Box::new(|| true),
             clock: PreviewClock::new(PREVIEW_INTERVAL),
-            run_options: None,
+            setup: None,
         }
     }
 
@@ -186,19 +186,16 @@ impl ChunkPreview {
         pending: &[f32],
     ) {
         self.step(Instant::now(), pending, |tail, cached| {
-            let run_options = match setup {
-                ChunkSetup::Ready(setup) => setup.run_options.clone(),
+            let setup: &RunSetup = match setup {
+                ChunkSetup::Ready(setup) => setup,
                 // The first chunk picks the final text's language; until
                 // then the preview picks its own, once.
-                ChunkSetup::Pending(pending) => cached
-                    .get_or_insert_with(|| {
-                        let (info, settings, plan) =
-                            (&pending.info, &pending.settings, &pending.plan);
-                        tm.setup_for(info, settings, plan, &tail).run_options
-                    })
-                    .clone(),
+                ChunkSetup::Pending(pending) => cached.get_or_insert_with(|| {
+                    let (info, settings, plan) = (&pending.info, &pending.settings, &pending.plan);
+                    tm.setup_for(info, settings, plan, &tail, pending.vocab.as_deref())
+                }),
             };
-            tm.run_batch(mark, tail, &run_options, model_id)
+            tm.run_batch(mark, tail, &setup.run_options, &setup.echo_words, model_id)
                 .inspect_err(|e| debug!("Preview tail decode stopped: {}", e))
                 .ok()
         });
@@ -206,12 +203,12 @@ impl ChunkPreview {
 
     /// One preview tick over `pending`, the audio after the last chunk: when
     /// due, decodes the tail with `decode` and shows it. `decode` gets the
-    /// tail and the run options it cached, and returns `None` if it failed.
+    /// tail and the run setup it cached, and returns `None` if it failed.
     pub(super) fn step(
         &mut self,
         now: Instant,
         pending: &[f32],
-        decode: impl FnOnce(Vec<f32>, &mut Option<RunOptions>) -> Option<Transcript>,
+        decode: impl FnOnce(Vec<f32>, &mut Option<RunSetup>) -> Option<Transcript>,
     ) {
         let tail = &pending[self.offset.min(pending.len())..];
         // Once the recording is released, a decode would only delay the
@@ -219,7 +216,7 @@ impl ChunkPreview {
         if tail.len() < MIN_TAIL_SAMPLES || !(self.open)() || !self.clock.due(now) {
             return;
         }
-        let decoded = decode(tail.to_vec(), &mut self.run_options);
+        let decoded = decode(tail.to_vec(), &mut self.setup);
         self.clock.done();
         if let Some(transcript) = decoded {
             let (solid, tentative) = self.settle(transcript, tail.len());
@@ -379,7 +376,9 @@ pub(super) fn assemble(committed: &[String], tentative: &str) -> (String, String
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::language_detection::{LanguageDecision, LanguageSource};
     use std::sync::{Arc, Mutex};
+    use transcribe_cpp::RunOptions;
 
     type Shown = Arc<Mutex<Vec<(String, String)>>>;
 
@@ -550,7 +549,17 @@ mod tests {
             preview.step(now, &vec![0.0; SECOND], |_, cached| {
                 cached.get_or_insert_with(|| {
                     resolved += 1;
-                    RunOptions::default()
+                    RunSetup {
+                        run_options: RunOptions::default(),
+                        echo_words: Vec::new(),
+                        language: LanguageDecision {
+                            language: None,
+                            source: LanguageSource::Model,
+                        },
+                        languages: Vec::new(),
+                        applied_language_hint: None,
+                        output_was_translated: false,
+                    }
                 });
                 None
             });

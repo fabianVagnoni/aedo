@@ -237,6 +237,7 @@ pub fn cancel_current_operation(app: &AppHandle) {
     // Local Voice: drop the cleanup start the recording was holding, and stop
     // a read aloud.
     crate::cleanup::dictation::on_cancel(app);
+    crate::vocabulary::on_cancel(app);
     crate::tts::read_aloud::stop_for_other(app);
 
     // Update tray icon and hide overlay
