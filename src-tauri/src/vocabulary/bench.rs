@@ -125,16 +125,28 @@ fn in_half(half: &str, filter: &str) -> bool {
     filter == "all" || half == filter
 }
 
-/// The threshold grid (Task 6): `max_key_distance_long` 0 or 1 and four spelling bounds.
+/// The threshold grid (Task 6): `max_key_distance_long` 0 or 1, four spelling bounds, and
+/// with keys one edit apart, three tighter spelling bounds (never looser than the main one).
 fn grid() -> Vec<Params> {
     let mut grid = Vec::new();
     for max_key_distance_long in [0, 1] {
         for max_spelling_distance in [0.34, 0.4, 0.5, 0.55] {
-            grid.push(Params {
-                max_key_distance_long,
-                max_spelling_distance,
-                ..DEFAULT_PARAMS
-            });
+            let near: &[f64] = if max_key_distance_long == 0 {
+                &[0.4]
+            } else {
+                &[0.34, 0.4, 0.45]
+            };
+            for &near in near {
+                if near > max_spelling_distance && max_key_distance_long == 1 {
+                    continue;
+                }
+                grid.push(Params {
+                    max_key_distance_long,
+                    max_spelling_distance,
+                    max_spelling_distance_near_key: near.min(max_spelling_distance),
+                    ..DEFAULT_PARAMS
+                });
+            }
         }
     }
     grid
@@ -142,8 +154,11 @@ fn grid() -> Vec<Params> {
 
 fn params_label(p: &Params) -> String {
     format!(
-        "k{}/m{}/s{:.2}",
-        p.max_key_distance_long, p.min_long_key, p.max_spelling_distance
+        "k{}/m{}/s{:.2}/n{:.2}",
+        p.max_key_distance_long,
+        p.min_long_key,
+        p.max_spelling_distance,
+        p.max_spelling_distance_near_key
     )
 }
 

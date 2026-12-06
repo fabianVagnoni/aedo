@@ -364,6 +364,14 @@ mod tests {
         );
     }
 
+    /// Spec 7.6: at 200 terms the S1 benchmark still had a wrong insertion (the decoder boost
+    /// turned "RTX 5080" into a listed "RTX 5070"), so the cap stays at 100. See
+    /// docs/benchmarks/vocabulary.md before raising it.
+    #[test]
+    fn the_list_cap_is_the_benchmarked_one() {
+        assert_eq!(MAX_ACTIVE_TERMS, 100);
+    }
+
     #[test]
     fn model_kind_maps_arch() {
         assert_eq!(model_kind("parakeet"), ModelKind::PhraseBoost);

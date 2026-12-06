@@ -3,29 +3,34 @@
 //!
 //! Two rules decide a match. The same-letters rule fixes form only ("Use Effect" to
 //! `useEffect`). The phonetic rule fixes sound-alikes, and is gated hard: neither end of the
-//! span may be a common word, digits must agree, and both the sound and the spelling must be
-//! close. Everything outside a replaced span is kept byte for byte.
+//! span may be a common word, numbers must agree (digits with the letters right after them),
+//! and both the sound and the spelling must be close. Everything outside a replaced span is
+//! kept byte for byte.
 
 use super::phonetic::{english_keys, key_distance};
 use super::terms::{fold, is_common, normalize_term, spoken_parts};
 use std::collections::HashMap;
 use std::ops::Range;
 
-/// The thresholds. Task 6 sweeps them without relinking.
+/// The thresholds. The benchmark sweeps them without relinking; `DEFAULT_PARAMS` holds the
+/// values it chose on its tune half (docs/benchmarks/vocabulary.md).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Params {
     /// Largest key edit distance when both keys are at least `min_long_key` long.
     pub max_key_distance_long: usize,
-    /// Keys shorter than this must be equal.
+    /// Keys must be equal unless one of them is at least this long.
     pub min_long_key: usize,
     /// Largest normalized Levenshtein distance between the folded letters.
     pub max_spelling_distance: f64,
+    /// The same, when the keys are not equal (a sound one edit away needs a closer spelling).
+    pub max_spelling_distance_near_key: f64,
 }
 
 pub const DEFAULT_PARAMS: Params = Params {
     max_key_distance_long: 1,
     min_long_key: 4,
     max_spelling_distance: 0.5,
+    max_spelling_distance_near_key: 0.4,
 };
 
 /// Longest span, in tokens.
@@ -34,12 +39,14 @@ const MAX_SPAN_TOKENS: usize = 3;
 struct TermInfo {
     /// The term as listed (whitespace collapsed).
     text: String,
-    /// Digits only.
-    digits: String,
+    /// Its numbers (`numbers_of`).
+    numbers: Vec<String>,
     /// Folded letters only.
     letters: String,
     /// Folded letters and digits of each spoken part (`useEffect` gives `use`, `effect`).
     parts: Vec<String>,
+    /// `parts` with one part split where letters meet digits (`digit_splits`).
+    split_parts: Vec<Vec<String>>,
     /// The term ends in `'s`, so a possessive in the text is part of what it matches.
     possessive: bool,
     /// English Double Metaphone keys of the spoken parts, joined.
@@ -75,20 +82,28 @@ struct Candidate {
 struct Context {
     /// Tokens in the span.
     n: usize,
-    /// Index of its first token, and whether that token is a common word.
+    /// Index of its first token, and whether that token is an ordinary word.
     first: usize,
     first_common: bool,
+    /// Whether the first token has at most `MAX_ONSET_LETTERS` letters.
+    first_short: bool,
 }
+
+/// A transcriber often writes a name's first sound as a short word ("PR Zybilski" for
+/// Przybylski, "Tu Bizarreta" for Zubizarreta). A common first word this short may start a
+/// phonetic span when the rest is not common and the whole is this close in spelling.
+const MAX_ONSET_LETTERS: usize = 2;
+const MAX_ONSET_SPELLING_DISTANCE: f64 = 0.2;
 
 /// What a span says, for one reading of its last token (with or without its possessive).
 struct View {
     alnum: String,
-    digits: String,
+    numbers: Vec<String>,
     letters: String,
     joined: String,
     /// Folded letters and digits of each token.
     parts: Vec<String>,
-    /// Whether the last token is a common word.
+    /// Whether the last token is an ordinary word (`token_is_ordinary`).
     last_common: bool,
 }
 
@@ -96,7 +111,7 @@ impl View {
     fn new(prefix: &[&str], last: &str, last_common: bool) -> View {
         let mut view = View {
             alnum: String::new(),
-            digits: String::new(),
+            numbers: Vec::new(),
             letters: String::new(),
             joined: String::new(),
             parts: Vec::with_capacity(prefix.len() + 1),
@@ -106,7 +121,7 @@ impl View {
             let alnum = alnum_of(piece);
             view.alnum.push_str(&alnum);
             view.parts.push(alnum);
-            view.digits.push_str(&digits_of(piece));
+            view.numbers.extend(numbers_of(piece));
             view.letters.push_str(&letters_of(piece));
             view.joined.push_str(piece);
         }
@@ -114,7 +129,7 @@ impl View {
     }
 }
 
-/// Whether a token is an ordinary word. Curly apostrophes count as straight ones, since the
+/// Whether a token is a common word. Curly apostrophes count as straight ones, since the
 /// lists hold straight contractions. A hyphenated token is common when the whole is, or when
 /// every part is (`follow-up`, `e-mail`).
 fn token_is_common(token: &str) -> bool {
@@ -127,6 +142,29 @@ fn token_is_common(token: &str) -> bool {
     }
     let parts: Vec<&str> = token.split('-').filter(|p| !p.is_empty()).collect();
     parts.len() > 1 && parts.iter().all(|p| is_common(p))
+}
+
+/// What the phonetic rule treats as an ordinary word: a common token, or two common words of
+/// at least `MIN_JOINED_WORD` letters run together ("Superbase" for "super base"), which the
+/// transcriber writes for two spoken words.
+fn token_is_ordinary(token: &str) -> bool {
+    token_is_common(token) || is_two_common_words(token)
+}
+
+/// Shortest word `is_two_common_words` splits off. Shorter ones split too many names ("Versal"
+/// is Spanish "ver" and "sal").
+const MIN_JOINED_WORD: usize = 4;
+
+/// Whether `token`, all letters, is two common words of at least `MIN_JOINED_WORD` letters.
+fn is_two_common_words(token: &str) -> bool {
+    let chars: Vec<(usize, char)> = token.char_indices().collect();
+    if chars.len() < 2 * MIN_JOINED_WORD || !chars.iter().all(|(_, c)| c.is_alphabetic()) {
+        return false;
+    }
+    (MIN_JOINED_WORD..=chars.len() - MIN_JOINED_WORD).any(|i| {
+        let (left, right) = token.split_at(chars[i].0);
+        is_common(left) && is_common(right)
+    })
 }
 
 fn is_token_char(c: char) -> bool {
@@ -184,8 +222,61 @@ fn letters_of(s: &str) -> String {
     fold(s).chars().filter(|c| c.is_alphabetic()).collect()
 }
 
-fn digits_of(s: &str) -> String {
-    s.chars().filter(|c| c.is_numeric()).collect()
+/// Each run of digits with the letters right after it, folded: `GPT-4o` gives `4o`, `RTX 5070`
+/// gives `5070`, `Gemma 2B` gives `2b`. A sound-alike must have the same numbers, so "GPT-4" is
+/// never `GPT-4o` and "GPT 5" never `GPT-4`.
+fn numbers_of(s: &str) -> Vec<String> {
+    let mut numbers = Vec::new();
+    let mut current = String::new();
+    // Whether `current` has reached the letters after its digits.
+    let mut in_letters = false;
+    for c in fold(s).chars() {
+        if c.is_numeric() {
+            if in_letters {
+                numbers.push(std::mem::take(&mut current));
+                in_letters = false;
+            }
+            current.push(c);
+        } else if c.is_alphabetic() && !current.is_empty() {
+            current.push(c);
+            in_letters = true;
+        } else if !current.is_empty() {
+            numbers.push(std::mem::take(&mut current));
+            in_letters = false;
+        }
+    }
+    if !current.is_empty() {
+        numbers.push(current);
+    }
+    numbers
+}
+
+/// `parts` with one part split where letters meet digits, once per such place, unless a side
+/// made of letters is a common word. So `Qwen3` also lines up with "Qwen 3", while `A4` never
+/// lines up with "a 4" and `GPT-4o` never with "GPT 4 o".
+fn digit_splits(parts: &[String]) -> Vec<Vec<String>> {
+    let mut splits = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        let chars: Vec<(usize, char)> = part.char_indices().collect();
+        for pair in chars.windows(2) {
+            let ((_, a), (at, b)) = (pair[0], pair[1]);
+            if a.is_numeric() == b.is_numeric() {
+                continue;
+            }
+            let (left, right) = part.split_at(at);
+            let common_letters =
+                |side: &str| side.chars().all(char::is_alphabetic) && is_common(side);
+            if common_letters(left) || common_letters(right) {
+                continue;
+            }
+            let mut split = parts[..i].to_vec();
+            split.push(left.to_string());
+            split.push(right.to_string());
+            split.extend_from_slice(&parts[i + 1..]);
+            splits.push(split);
+        }
+    }
+    splits
 }
 
 /// Edit distance over the longer length.
@@ -210,10 +301,12 @@ impl Corrector {
             let joined: String = spoken.concat();
             let alnum = alnum_of(&text);
             by_alnum.entry(alnum).or_default().push(infos.len());
+            let parts: Vec<String> = spoken.iter().map(|p| alnum_of(p)).collect();
             infos.push(TermInfo {
-                digits: digits_of(&text),
+                numbers: numbers_of(&text),
                 letters: letters_of(&text),
-                parts: spoken.iter().map(|p| alnum_of(p)).collect(),
+                split_parts: digit_splits(&parts),
+                parts,
                 possessive: text.ends_with("'s") || text.ends_with("'S"),
                 keys: english_keys(&joined),
                 text,
@@ -236,8 +329,7 @@ impl Corrector {
         let mut pairs: Vec<(usize, bool)> = Vec::with_capacity(4);
         for s in [&span.0, &span.1] {
             for t in [&term.0, &term.1] {
-                let long = s.chars().count() >= self.params.min_long_key
-                    && t.chars().count() >= self.params.min_long_key;
+                let long = s.chars().count().max(t.chars().count()) >= self.params.min_long_key;
                 pairs.push((key_distance(s, t), long));
             }
         }
@@ -270,14 +362,17 @@ impl Corrector {
             for &t in ids {
                 let term = &self.terms[t];
                 // More than one token must line up with the term's spoken parts, one to one,
-                // so "in a" is never "Ina" and "a 4" is never "A4".
-                if !eligible(term) || (n > 1 && term.parts != view.parts) {
+                // so "in a" is never "Ina" and "a 4" is never "A4". A part may split where
+                // letters meet digits ("Qwen 3" is `Qwen3`).
+                let aligned = term.parts == view.parts || term.split_parts.contains(&view.parts);
+                if !eligible(term) || (n > 1 && !aligned) {
                     continue;
                 }
                 same.push(t);
                 // A single common word that differs from the term only in case or accents
                 // is the ordinary word, not the name.
-                if n == 1 && view.last_common && fold(&view.joined) == fold(&term.text) {
+                if n == 1 && fold(&view.joined) == fold(&term.text) && token_is_common(&view.joined)
+                {
                     continue;
                 }
                 out.push(Candidate {
@@ -295,20 +390,29 @@ impl Corrector {
         } else {
             ctx.first_common
         };
-        if first_common || view.last_common || view.letters.is_empty() {
+        let onset = n > 1 && ctx.first_common && ctx.first_short;
+        if (first_common && !onset) || view.last_common || view.letters.is_empty() {
             return;
         }
+        let max_spelling = if onset {
+            MAX_ONSET_SPELLING_DISTANCE.min(self.params.max_spelling_distance)
+        } else {
+            self.params.max_spelling_distance
+        };
         let mut span_keys: Option<(String, String)> = None;
         for (t, term) in self.terms.iter().enumerate() {
-            if !eligible(term) || term.digits != view.digits || same.contains(&t) {
+            if !eligible(term) || term.numbers != view.numbers || same.contains(&t) {
                 continue;
             }
             let spelling = spelling_distance(&view.letters, &term.letters);
-            if spelling > self.params.max_spelling_distance {
+            if spelling > max_spelling {
                 continue;
             }
             let keys = span_keys.get_or_insert_with(|| english_keys(&view.joined));
-            if let Some(distance) = self.key_gate(keys, &term.keys) {
+            let Some(distance) = self.key_gate(keys, &term.keys) else {
+                continue;
+            };
+            if distance == 0 || spelling <= self.params.max_spelling_distance_near_key {
                 out.push(Candidate {
                     score: distance as f64 + spelling,
                     tokens: n,
@@ -348,7 +452,7 @@ impl Corrector {
             return Vec::new();
         }
         let core = |t: &Token| &text[t.start..t.core_end];
-        let common: Vec<bool> = tokens.iter().map(|t| token_is_common(core(t))).collect();
+        let common: Vec<bool> = tokens.iter().map(|t| token_is_ordinary(core(t))).collect();
 
         let mut candidates: Vec<Candidate> = Vec::new();
         for first in 0..tokens.len() {
@@ -373,6 +477,8 @@ impl Corrector {
                     n,
                     first,
                     first_common: common[first],
+                    first_short: letters_of(core(&tokens[first])).chars().count()
+                        <= MAX_ONSET_LETTERS,
                 };
                 let core_view = View::new(&prefix, core(tok), common[last]);
                 if tok.core_end == tok.end {
@@ -382,7 +488,8 @@ impl Corrector {
                     // matches it without the possessive, which goes back after the term.
                     self.consider(&core_view, &ctx, Some(false), true, &mut candidates);
                     let full = &text[tok.start..tok.end];
-                    let full_view = View::new(&prefix, full, common[last] || token_is_common(full));
+                    let full_view =
+                        View::new(&prefix, full, common[last] || token_is_ordinary(full));
                     self.consider(&full_view, &ctx, Some(true), false, &mut candidates);
                 }
             }
@@ -529,6 +636,141 @@ mod tests {
     }
 
     #[test]
+    fn a_term_part_splits_where_letters_meet_digits() {
+        // Task 6 benchmark: "Qwen 3" with `Qwen3` listed stayed as it was, because one term
+        // part met two tokens.
+        assert_eq!(
+            correct("We switched to Qwen 3 today.", &list(&["Qwen3"])),
+            "We switched to Qwen3 today."
+        );
+        assert_eq!(correct("GPT 4", &list(&["GPT4"])), "GPT4");
+        assert_eq!(correct("rtx 5070", &list(&["RTX5070"])), "RTX5070");
+        // Not when the letters are a common word, or the digits differ.
+        assert_eq!(correct("a 4", &list(&["A4"])), "a 4");
+        assert_eq!(correct("Qwen 2", &list(&["Qwen3"])), "Qwen 2");
+        assert_eq!(numbers_of("GPT-4o"), ["4o"]);
+        assert_eq!(numbers_of("RTX 5070 and 2B"), ["5070", "2b"]);
+        assert_eq!(digit_splits(&list(&["qwen3"])), [list(&["qwen", "3"])]);
+        assert!(digit_splits(&list(&["a4"])).is_empty());
+    }
+
+    #[test]
+    fn numbers_with_letters_must_agree() {
+        // Task 6 benchmark: the boost turned "GPT-5" into "GPT-4", and the phonetic rule then
+        // completed it to the listed `GPT-4o` (same digits, same key).
+        let terms = list(&["GPT-4o"]);
+        assert_eq!(
+            correct("We tested GPT-4 today.", &terms),
+            "We tested GPT-4 today."
+        );
+        assert_eq!(
+            correct("We tested GPT-5 today.", &terms),
+            "We tested GPT-5 today."
+        );
+        // Its own numbers still match: same letters, or a sound-alike with them.
+        assert_eq!(correct("GPT 4o", &terms), "GPT-4o");
+        assert_eq!(correct("GPT-4O wrote it", &terms), "GPT-4o wrote it");
+        assert_eq!(
+            correct("We used QN3 today.", &list(&["Qwen3"])),
+            "We used Qwen3 today."
+        );
+    }
+
+    #[test]
+    fn a_key_one_edit_away_needs_a_closer_spelling() {
+        // Task 6 corpus (tune half): uncommon Spanish and English words one key edit from a
+        // listed name, at spelling distances 0.44 to 0.5, were rewritten.
+        for (sentence, term) in [
+            ("Yo siempre mantuve mis promesas.", "Quantivo"),
+            ("Parece como si te faltara el resuello.", "Malhotra"),
+            ("Se derriten hasta las ideas.", "Veridyn"),
+            ("El juzgado pidió un informe pericial.", "Vercel"),
+            ("My name there is Ryck Vernaut.", "Fernwave"),
+            ("Este departamento es demasiado espacioso.", "Esposito"),
+        ] {
+            assert_eq!(correct(sentence, &list(&[term])), sentence, "{term}");
+        }
+        // Close spellings one key edit away still apply (spike and benchmark cases).
+        assert_eq!(
+            correct("a Nubexa antes", &list(&["Nuvexa"])),
+            "a Nuvexa antes"
+        );
+        assert_eq!(
+            correct("Subimos la página a Bercel.", &list(&["Vercel"])),
+            "Subimos la página a Vercel."
+        );
+        assert_eq!(
+            correct("Tregisoft mandó", &list(&["Trellisoft"])),
+            "Trellisoft mandó"
+        );
+    }
+
+    #[test]
+    fn two_common_words_run_together_are_common() {
+        // Task 6 benchmark (gate half): "super base" was written "Superbase", then corrected
+        // to the listed `Supabase`.
+        assert!(token_is_ordinary("Superbase"));
+        assert!(token_is_ordinary("Brightloom"));
+        assert!(!token_is_ordinary("Versal"));
+        assert!(!token_is_ordinary("Zyphrex"));
+        // A listed compound name still gets its spelling back.
+        assert_eq!(correct("brightloom", &list(&["Brightloom"])), "Brightloom");
+        assert_eq!(
+            correct("The Superbase model is cheaper.", &list(&["Supabase"])),
+            "The Superbase model is cheaper."
+        );
+        assert_eq!(
+            correct("We deployed to Versal.", &list(&["Vercel"])),
+            "We deployed to Vercel."
+        );
+    }
+
+    #[test]
+    fn keys_one_edit_apart_may_be_short_on_one_side() {
+        // Task 6 benchmark (gate half): a three-letter key one edit from a four-letter one
+        // ("Angozi" ANKS for Ngozi NKS, "ICIAR" ASR for Itziar ATSR) had to be equal.
+        assert_eq!(
+            correct("Angozi is presenting today.", &list(&["Ngozi"])),
+            "Ngozi is presenting today."
+        );
+        assert_eq!(
+            correct("manda el documento a ICIAR.", &list(&["Itziar"])),
+            "manda el documento a Itziar."
+        );
+        // Two short keys still must be equal.
+        assert_eq!(
+            correct("Decane enviará", &list(&["Nekane"])),
+            "Decane enviará"
+        );
+    }
+
+    #[test]
+    fn a_short_common_onset_joins_a_close_span() {
+        // Task 6 benchmark: the transcriber wrote a name's first sound as a short word.
+        assert_eq!(
+            correct("PR Zybilski joined the team.", &list(&["Przybylski"])),
+            "Przybylski joined the team."
+        );
+        assert_eq!(
+            correct("Tu Bizarreta y Nekane llegan.", &list(&["Zubizarreta"])),
+            "Zubizarreta y Nekane llegan."
+        );
+        assert_eq!(
+            correct("Su papase gestiona el inicio.", &list(&["Supabase"])),
+            "Supabase gestiona el inicio."
+        );
+        // Not when the onset is longer, the rest is common, or the spelling is not close.
+        for (input, term) in [
+            ("Ed Sterberg wrote it.", "Achterberg"),
+            ("There is a lot to do.", "Alotto"),
+            ("to be", "Tobe"),
+            ("and Wachiku will present", "Nwachukwu"),
+        ] {
+            assert_eq!(correct(input, &list(&[term])), input, "{term}");
+        }
+    }
+
+    #[test]
     fn curly_contractions_and_hyphenated_words_are_common() {
         assert!(token_is_common("don’t"));
         assert!(token_is_common("can’t"));
@@ -629,6 +871,22 @@ mod tests {
         ] {
             assert_eq!(correct(out, &terms), out);
         }
+    }
+
+    /// Chosen on the tune half of the S1 benchmark: the best tune recall with no wrong
+    /// insertion and at most 1 false change per 2,000 corpus sentences, keeping these tests
+    /// green. See docs/benchmarks/vocabulary.md before changing them.
+    #[test]
+    fn thresholds_are_the_benchmarked_ones() {
+        assert_eq!(
+            DEFAULT_PARAMS,
+            Params {
+                max_key_distance_long: 1,
+                min_long_key: 4,
+                max_spelling_distance: 0.5,
+                max_spelling_distance_near_key: 0.4,
+            }
+        );
     }
 
     #[test]
