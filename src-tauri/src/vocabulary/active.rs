@@ -196,8 +196,19 @@ pub(crate) fn decoder_terms(
 ) -> Vec<String> {
     match kind {
         ModelKind::Prompt => my_words_only(&settings.custom_words),
-        ModelKind::PhraseBoost => active_terms(app, ticket, settings),
+        ModelKind::PhraseBoost => boost_terms(active_terms(app, ticket, settings)),
     }
+}
+
+/// The part of the active list the phrase boost gets. The corrector still gets all of it.
+pub(crate) fn boost_terms(terms: Vec<String>) -> Vec<String> {
+    terms.into_iter().filter(|term| boostable(term)).collect()
+}
+
+/// Terms with a digit stay out of the boost: it pulls nearby numbers onto them (the S1
+/// benchmark had "RTX 5080" become a listed "RTX 5070"), and the corrector spells them anyway.
+fn boostable(term: &str) -> bool {
+    !term.chars().any(|c| c.is_ascii_digit())
 }
 
 /// The active list as of now. Without a ticket: My words plus learned words.
@@ -362,6 +373,13 @@ mod tests {
             terms_from(Some(&state), None, &settings),
             list(&["Zyphrex", "Qwen"])
         );
+    }
+
+    #[test]
+    fn terms_with_digits_stay_out_of_the_boost() {
+        let terms = list(&["Qwen3", "RTX 5070", "Zyphrex", "GPT-4o", "Núñez", "Llama"]);
+        assert_eq!(boost_terms(terms), list(&["Zyphrex", "Núñez", "Llama"]));
+        assert!(boost_terms(Vec::new()).is_empty());
     }
 
     /// Spec 7.6: at 200 terms the S1 benchmark still had a wrong insertion (the decoder boost

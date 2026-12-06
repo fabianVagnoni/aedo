@@ -30,6 +30,7 @@
 //!
 //! Run: `cargo test --lib vocabulary::bench::<name> -- --ignored --nocapture`.
 
+use super::active::boost_terms;
 use super::active::{second_pass, Ticket};
 use super::correct::{Corrector, Params, DEFAULT_PARAMS};
 use super::terms::{fold, is_common, normalize_term};
@@ -393,7 +394,7 @@ fn decode_clips(clips: &[&Clip], lists: &Lists) -> HashMap<String, Decoded> {
         let base = decode(&[]);
         let boosted = lists[&clip.id]
             .iter()
-            .map(|(&size, list)| (size, decode(list)))
+            .map(|(&size, list)| (size, decode(&boost_terms(list.clone()))))
             .collect();
         out.insert(clip.id.clone(), Decoded { base, boosted });
     }
