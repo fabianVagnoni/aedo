@@ -19,8 +19,9 @@
 //!
 //! - `LOCAL_VOICE_MODEL`: the Parakeet GGUF (read only).
 //! - `LOCAL_VOICE_VOCAB_DIR`: default `../.bench/vocab` (relative to `src-tauri`).
-//! - `LOCAL_VOICE_VOCAB_HALF`: `tune`, `gate` or `all` (the default for the bench; the corpus
-//!   run defaults to `gate`).
+//! - `LOCAL_VOICE_VOCAB_HALF`: `tune`, `gate`, `holdout` or `all` (the default for the bench;
+//!   the corpus and pipeline runs default to `gate`). `holdout` is S1's record: run it once,
+//!   with frozen thresholds (docs/benchmarks/vocabulary.md).
 //! - `LOCAL_VOICE_DEVICE`: a GPU key as `bench_stt --list-devices` prints it. Without it the
 //!   GPU whose name contains "NVIDIA" is used; there is no fallback to another device.
 //! - `LOCAL_VOICE_VOCAB_REDECODE=1`: ignore `decodes.json`, the cache of decoded text.
@@ -116,8 +117,8 @@ fn vocab_dir() -> PathBuf {
 fn half_filter(default: &str) -> String {
     let half = std::env::var("LOCAL_VOICE_VOCAB_HALF").unwrap_or_else(|_| default.to_string());
     assert!(
-        ["tune", "gate", "all"].contains(&half.as_str()),
-        "LOCAL_VOICE_VOCAB_HALF is tune, gate or all"
+        ["tune", "gate", "holdout", "all"].contains(&half.as_str()),
+        "LOCAL_VOICE_VOCAB_HALF is tune, gate, holdout or all"
     );
     half
 }
@@ -1082,10 +1083,11 @@ fn overcorrection_on_device() {
     }
 }
 
-/// Spec 7.4: gate-half term clips, boost plus corrector at 100 terms, then the real cleanup
-/// server (as `cleanup_pipeline_on_device` starts it) and `second_pass`. Every term the
-/// corrected transcript has must still be there after cleanup. Env as the bench, plus
-/// `LOCAL_VOICE_DATA` (app data dir with the cleanup assets) and `LOCAL_VOICE_GPU`.
+/// Spec 7.4: term clips of `LOCAL_VOICE_VOCAB_HALF` (default gate), boost plus corrector at
+/// 100 terms, then the real cleanup server (as `cleanup_pipeline_on_device` starts it) and
+/// `second_pass`. Every term the corrected transcript has must still be there after cleanup.
+/// Env as the bench, plus `LOCAL_VOICE_DATA` (app data dir with the cleanup assets) and
+/// `LOCAL_VOICE_GPU`.
 #[tokio::test]
 #[ignore]
 async fn vocabulary_pipeline_on_device() {
@@ -1093,12 +1095,13 @@ async fn vocabulary_pipeline_on_device() {
     use crate::cleanup::dictation::{clean_with, cleanup_timeout, DictationCleanup, Prepared};
     use crate::cleanup::{CleanupEngine, CLEANUP_MODEL, LLAMA_SERVER};
 
+    let half = half_filter("gate");
     let manifest = manifest();
     let lists = clip_lists(&manifest);
     let clips: Vec<&Clip> = manifest
         .clips
         .iter()
-        .filter(|c| c.half == "gate" && !c.terms.is_empty())
+        .filter(|c| in_half(&c.half, &half) && !c.terms.is_empty())
         .collect();
     let decoded = decode_clips(&clips, &lists);
 
