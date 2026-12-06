@@ -646,16 +646,29 @@ fn screen_words_waiting(ticket: &Ticket) -> Vec<String> {
     lock(&ticket.screen).clone().unwrap_or_default()
 }
 
+/// The list for a dictation with `ticket`, or without one: My words and learned words only, no
+/// screen state at all (neither this dictation's screen words nor recently seen ones).
 fn terms_from(
     state: Option<&VocabularyState>,
     ticket: Option<&Ticket>,
     settings: &AppSettings,
 ) -> Vec<String> {
-    let screen = ticket.map(screen_words).unwrap_or_default();
-    terms_with_screen(state, screen, settings)
+    match ticket {
+        Some(ticket) => dictation_terms(state, screen_words(ticket), settings),
+        None => {
+            let learned = state.map(VocabularyState::learned).unwrap_or_default();
+            assemble(&Sources {
+                screen: &[],
+                recent: &[],
+                my_words: &settings.custom_words,
+                learned: &learned,
+            })
+        }
+    }
 }
 
-fn terms_with_screen(
+/// A dictation's list: its screen words, recently seen words, My words and learned words.
+fn dictation_terms(
     state: Option<&VocabularyState>,
     screen: Vec<String>,
     settings: &AppSettings,
@@ -689,8 +702,9 @@ pub(super) fn correction_terms_from(
 ) -> Vec<String> {
     match ticket {
         // The stop list is fixed for the whole dictation, so it waits for a fill in progress.
-        Some(ticket) => ticket
-            .stop_terms_or(|| terms_with_screen(state, screen_words_waiting(ticket), settings)),
+        Some(ticket) => {
+            ticket.stop_terms_or(|| dictation_terms(state, screen_words_waiting(ticket), settings))
+        }
         None => terms_from(state, None, settings),
     }
 }
@@ -1425,7 +1439,16 @@ mod tests {
             at_stop
         );
 
-        // Without a ticket, no path sees screen words.
+        // Recently seen words reach a dictation's list...
+        lock(&state.memory).note_seen(&list(&["Recentword"]), Instant::now());
+        let next = state.begin();
+        assert_eq!(
+            terms_from(Some(&state), Some(&next), &settings),
+            list(&["Recentword", "Qwen"])
+        );
+
+        // ...but without a ticket, no path sees screen words, recent ones included: history
+        // re-transcribe, file jobs and the CLI get My words and learned words only.
         assert_eq!(
             decoder_terms_from(Some(&state), None, &settings, ModelKind::PhraseBoost),
             list(&["Qwen"])
@@ -1434,6 +1457,7 @@ mod tests {
             correction_terms_from(Some(&state), None, &settings),
             list(&["Qwen"])
         );
+        assert_eq!(terms_from(Some(&state), None, &settings), list(&["Qwen"]));
     }
 
     #[test]
@@ -1617,8 +1641,10 @@ mod tests {
         state.remove_learned("Okonkwo").unwrap();
         state.on_typed_at(Some(&ticket), "Okonkwo and Zyphrex", Instant::now());
         assert_eq!(state.recent_at(Instant::now()), list(&["Zyphrex"]));
+        // The next dictation's list has the other word, not the removed one.
+        let next = state.begin();
         assert_eq!(
-            terms_from(Some(&state), None, &AppSettings::default()),
+            terms_from(Some(&state), Some(&next), &AppSettings::default()),
             list(&["Zyphrex"])
         );
     }
