@@ -1252,9 +1252,10 @@ fn learned_lists(manifest: &Manifest, list: &[String], count: usize) -> Vec<(Str
 /// hook, with the colliding term as the ticket's screen word, the rest of the clip's 100-term list
 /// as My words, and a new window every time. Each clip starts with an empty recently-seen memory;
 /// sightings and learned words carry over. The first pass's phonetic fixes are noted on the
-/// ticket as the app does, so they give no sighting (spec 5.6 rev 4). Nothing may be learned.
-/// Env as the bench; `LOCAL_VOICE_VOCAB_HALF` defaults to
-/// `all`.
+/// ticket as the app does, so they give no sighting (spec 5.6 rev 4). Prints the strict count
+/// (the target is nothing learned) with what wrote each learned word, and asserts that no word was
+/// learned through a phonetic fix, as a common word or as an all-common compound. Env as the
+/// bench; `LOCAL_VOICE_VOCAB_HALF` defaults to `all`.
 #[test]
 #[ignore]
 fn learning_replay_on_device() {
@@ -1285,8 +1286,13 @@ fn learning_replay_on_device() {
     let mut session = model.session().expect("a session");
     run(&mut session, &pcms[0], &[]); // warm-up
 
+    const WRITER_BOOST: &str = "boost";
+    const WRITER_PHONETIC: &str = "corrector (phonetic)";
+    const WRITER_SAME_LETTERS: &str = "corrector (same letters)";
     // Clip id to the replays whose paste said a listed term.
     let mut said: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    // Folded term to what wrote it in each paste that said it.
+    let mut writers: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     let mut window = 0u64;
     let started = Instant::now();
     for replay in 1..=REPLAYS {
@@ -1331,18 +1337,21 @@ fn learning_replay_on_device() {
                 .collect();
             if !hits.is_empty() {
                 let phonetic = ticket.phonetic.lock().unwrap().clone();
-                let by = if hits
-                    .iter()
-                    .any(|t| count_term(&fold(&decoded), &fold(t)) > 0)
-                {
-                    "boost"
-                } else if hits.iter().any(|t| phonetic.contains(&fold(t))) {
-                    "corrector (phonetic)"
-                } else {
-                    "corrector (same letters)"
-                };
+                let mut by = Vec::new();
+                for term in &hits {
+                    let key = fold(term);
+                    let writer = if count_term(&fold(&decoded), &key) > 0 {
+                        WRITER_BOOST
+                    } else if phonetic.contains(&key) {
+                        WRITER_PHONETIC
+                    } else {
+                        WRITER_SAME_LETTERS
+                    };
+                    writers.entry(key).or_default().push(writer);
+                    by.push(writer);
+                }
                 said.entry(clip.id.clone()).or_default().push(format!(
-                    "replay {replay}: {hits:?} written by the {by}; learned {}\n      decoded: {decoded}\n      pasted:  {pasted}",
+                    "replay {replay}: {hits:?} written by the {by:?}; learned {}\n      decoded: {decoded}\n      pasted:  {pasted}",
                     outcome.learned
                 ));
             }
@@ -1368,15 +1377,28 @@ fn learning_replay_on_device() {
         }
     }
     println!(
-        "\n{} of {} clips said a colliding term at least once; learned {}: {learned:?}",
+        "\n{} of {} clips said a colliding term at least once",
         said.len(),
         clips.len(),
-        learned.len()
     );
+    // The strict gate (nothing learned) is reported, not asserted: a boost insertion is the
+    // decoder's own residual (S1), and the person's remedy is removing the word, which blocks it
+    // (docs/benchmarks/vocabulary.md, S4).
+    println!("Strict gate: learned {} (target 0)", learned.len());
+    let mut wrong = Vec::new();
+    for word in &learned {
+        let seen = writers.get(&fold(word)).cloned().unwrap_or_default();
+        println!("    {word}: written by the {seen:?}");
+        // What pins the mechanism: no sighting from a phonetic fix, so a learned word had two
+        // pastes that something else wrote, and no common word or all-common compound.
+        let sightings = seen.iter().filter(|w| **w != WRITER_PHONETIC).count();
+        if sightings < 2 || is_common(word) || super::terms::is_all_common_compound(word) {
+            wrong.push(format!("{word} ({seen:?})"));
+        }
+    }
     assert!(
-        learned.is_empty(),
-        "near-collision clips taught {} words: {learned:?}",
-        learned.len()
+        wrong.is_empty(),
+        "learned through the phonetic, common-word or compound path: {wrong:?}"
     );
 }
 

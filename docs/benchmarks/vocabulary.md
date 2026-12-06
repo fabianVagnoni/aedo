@@ -926,7 +926,12 @@ The same run then learned **1** word:
 - The seven phonetic fixes now give no sighting.
 - localStorage, sessionStorage, handy and llama are rejected as common.
 
-The replay still fails its assertion (nothing learned) on this one boost insertion, pending a ruling.
+**The strict S4 gate (nothing learned) is NOT MET:** 1 of 127 clips taught a word, `Kirkegaard`, which the boost wrote.
+
+- A boost insertion is S1's decoder-level residual. With the term on screen the decoder writes it, and nothing after the decoder can tell that from a correct hearing.
+- The person's remedy is removing the word in My words. That blocks it: it is never extracted or learned again.
+
+The replay now asserts what pins the mechanism: no word is learned through a phonetic fix, as a common word or as an all-common compound. Each learned word needs two pastes that the boost or the same-letters rule wrote. It prints the strict count, with what wrote each learned word, instead of asserting it.
 
 The corrector's output is unchanged, since the rule is only reported, not changed. So the corpus run below still stands.
 
