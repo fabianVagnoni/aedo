@@ -23,8 +23,11 @@
 //! In a browser, before the focused field or any text is read, a scan of the window's first 40
 //! elements looks for a button or text named like the private-browsing indicator
 //! ([`private_browsing_marker`]): Chrome doesn't mark an incognito window's title beyond the
-//! new-tab page. A scan that finds it, or that can't finish (the budget ran out, a call failed),
-//! ends the capture with nothing ([`private_window_suspected`]). The scan keeps no text.
+//! new-tab page. The capture gives nothing ([`private_window_suspected`]) unless the scan
+//! visited all 40 with every call answered and every property read, found no indicator, and the
+//! window doesn't cover its monitor (fullscreen hides the toolbar). So a tree that is still being
+//! built (fewer than 40 elements), a budget that ran out or a failed call all give nothing. The
+//! scan keeps no text, and the title joins the result only after the window is cleared.
 //!
 //! The focused element is fetched only after the window passed the exclusions, so capture never
 //! calls into a password manager.
@@ -141,15 +144,79 @@ pub(crate) fn private_browsing_marker(exe: &str, elements: &[(String, i32)]) -> 
         .any(|(name, _)| is_private_marker(name))
 }
 
-/// Whether a capture of a browser window must give nothing after its scan: the indicator was
-/// found, or the scan is incomplete (`complete` false: it neither covered the first 40 elements
-/// nor reached the end of the window without a failed call). Fails closed. Other apps proceed.
-pub(crate) fn private_window_suspected(
-    exe: &str,
-    elements: &[(String, i32)],
-    complete: bool,
-) -> bool {
-    is_browser(exe) && (!complete || private_browsing_marker(exe, elements))
+/// What a browser window's private-window scan saw. Names and control types only, for the
+/// check; never kept as text.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct BrowserScan {
+    /// The elements the scan visited, in order, as (name, UIA control type).
+    pub elements: Vec<(String, i32)>,
+    /// A walker call failed or a property couldn't be read, so something may have gone unseen.
+    pub failed: bool,
+    /// The window covers its whole monitor (fullscreen hides the toolbar and its indicator), or
+    /// that couldn't be told.
+    pub covers_monitor: bool,
+}
+
+impl BrowserScan {
+    /// Notes one visited element from what could be read of it (`None`: the read failed).
+    /// Returns whether the walk goes into it: only when it is known to be on screen and not a
+    /// password. An unknown answer is a failure, since the subtree it skips could hold the
+    /// indicator.
+    pub(crate) fn note(
+        &mut self,
+        name: Option<String>,
+        control_type: Option<i32>,
+        offscreen: Option<bool>,
+        password: Option<bool>,
+    ) -> bool {
+        self.failed |=
+            name.is_none() || control_type.is_none() || offscreen.is_none() || password.is_none();
+        self.elements
+            .push((name.unwrap_or_default(), control_type.unwrap_or(0)));
+        offscreen == Some(false) && password == Some(false)
+    }
+
+    /// A walker call failed: the elements it would have given went unseen.
+    pub(crate) fn call_failed(&mut self) {
+        self.failed = true;
+    }
+
+    /// Whether the scan saw enough to clear the window: the first 40 elements, every call
+    /// answered. A shorter tree doesn't clear it even when it ended cleanly: Chrome builds its
+    /// tree on the first query, so a sparse tree can lack the toolbar.
+    fn complete(&self) -> bool {
+        self.elements.len() >= MARKER_SCAN && !self.failed
+    }
+}
+
+/// Whether a capture of a browser window must give nothing after its scan: the window covers its
+/// monitor, the scan is incomplete ([`BrowserScan::complete`]), or the indicator was found.
+/// Fails closed. Other apps proceed.
+pub(crate) fn private_window_suspected(exe: &str, scan: &BrowserScan) -> bool {
+    is_browser(exe)
+        && (scan.covers_monitor || !scan.complete() || private_browsing_marker(exe, &scan.elements))
+}
+
+/// A screen rectangle in pixels, right and bottom exclusive (as Win32's `RECT`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Rect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+/// Whether `window` covers all of `monitor`, as a fullscreen window does. A maximized window
+/// leaves the taskbar uncovered. A monitor rectangle with no area can't be judged and counts as
+/// covered: fail closed.
+pub(crate) fn covers_monitor(window: Rect, monitor: Rect) -> bool {
+    if monitor.right <= monitor.left || monitor.bottom <= monitor.top {
+        return true;
+    }
+    window.left <= monitor.left
+        && window.top <= monitor.top
+        && window.right >= monitor.right
+        && window.bottom >= monitor.bottom
 }
 
 fn is_browser(exe: &str) -> bool {
@@ -189,7 +256,10 @@ mod windows_capture {
 
     use log::{debug, warn};
     use windows::core::BSTR;
-    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONULL,
+    };
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
     use windows::Win32::UI::Accessibility::{
         IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationTextPattern,
@@ -200,11 +270,14 @@ mod windows_capture {
         UIA_ValuePatternId, UIA_ValueValuePropertyId, UIA_CONTROLTYPE_ID,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId, InternalGetWindowText,
+        GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText,
     };
 
     use super::super::extract::{Captured, Source};
-    use super::{excluded, is_browser, private_window_suspected, window_key, MARKER_SCAN};
+    use super::{
+        covers_monitor, excluded, is_browser, private_window_suspected, window_key, BrowserScan,
+        Rect, MARKER_SCAN,
+    };
 
     /// How long after the press the walk may read. The caller's limit is 150 ms; the rest is
     /// for picking the words.
@@ -574,16 +647,14 @@ mod windows_capture {
         if excluded(&title, &exe) {
             return None;
         }
+        // A fullscreen browser shows no toolbar to scan: nothing, before any UIA call.
+        let browser = is_browser(&exe);
+        let fullscreen = browser && window_covers_monitor(hwnd);
+        if fullscreen {
+            return None;
+        }
         let mut window_pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut window_pid));
-
-        let mut captured = Captured {
-            window: Some(window_key(hwnd.0 as usize, &exe)),
-            ..Default::default()
-        };
-        if !title.trim().is_empty() {
-            captured.parts.push((Source::Title, title));
-        }
 
         // 2. The focused element, fetched only now, if it is this window's process.
         let focused = focus().filter(|element| {
@@ -608,17 +679,29 @@ mod windows_capture {
                 .ok()
         });
 
-        // 3. A browser's private-window scan, before anything else is read. Fails closed.
-        if is_browser(&exe) {
-            let complete = match (walk.as_mut(), root.as_ref()) {
-                (Some(walk), Some(root)) => walk.scan(root),
-                _ => false,
+        // 3. A browser's private-window scan, before anything else is read. Fails closed: no
+        //    walker or root scans nothing, which can't clear the window.
+        if browser {
+            let mut scan = BrowserScan {
+                covers_monitor: fullscreen,
+                ..Default::default()
             };
-            let scanned = walk.as_ref().map_or(&[][..], |walk| &walk.first[..]);
-            if private_window_suspected(&exe, scanned, complete) {
+            if let (Some(walk), Some(root)) = (walk.as_mut(), root.as_ref()) {
+                walk.scan(root, &mut scan);
+            }
+            if private_window_suspected(&exe, &scan) {
                 stats.elements = walk.as_ref().map_or(0, |walk| walk.elements);
                 return None;
             }
+        }
+
+        // The window is cleared: its title is the first thing the result holds.
+        let mut captured = Captured {
+            window: Some(window_key(hwnd.0 as usize, &exe)),
+            ..Default::default()
+        };
+        if !title.trim().is_empty() {
+            captured.parts.push((Source::Title, title));
         }
 
         // 4. The focused field, around the caret.
@@ -666,6 +749,34 @@ mod windows_capture {
         DOCUMENT_ONLY_APPS
             .iter()
             .any(|app| exe.eq_ignore_ascii_case(app))
+    }
+
+    /// Whether `hwnd` covers its whole monitor, as a fullscreen window does. Anything that can't
+    /// be read (the window's rectangle, its monitor, the monitor's rectangle) counts as covered:
+    /// fail closed.
+    unsafe fn window_covers_monitor(hwnd: HWND) -> bool {
+        let mut window = RECT::default();
+        if GetWindowRect(hwnd, &mut window).is_err() {
+            return true;
+        }
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL);
+        if monitor.is_invalid() {
+            return true;
+        }
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return true;
+        }
+        let rect = |r: RECT| Rect {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+        };
+        covers_monitor(rect(window), rect(info.rcMonitor))
     }
 
     fn non_empty(captured: Captured) -> Option<Captured> {
@@ -739,12 +850,25 @@ mod windows_capture {
     }
 
     /// What a walk does with each element it visits.
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    enum Mode {
-        /// Records names and control types for the browser check; keeps no text.
-        Scan,
+    enum Mode<'s> {
+        /// Notes names and control types for the browser check; keeps no text.
+        Scan(&'s mut BrowserScan),
         /// Keeps the text of visible elements.
         Read,
+    }
+
+    /// Notes an element in the browser scan from its cached properties. Returns whether the walk
+    /// goes into it ([`BrowserScan::note`]).
+    unsafe fn note(scan: &mut BrowserScan, element: &IUIAutomationElement) -> bool {
+        scan.note(
+            element
+                .CachedName()
+                .ok()
+                .map(|name| String::from_utf16_lossy(&name)),
+            element.CachedControlType().ok().map(|kind| kind.0),
+            element.CachedIsOffscreen().ok().map(|o| o.as_bool()),
+            element.CachedIsPassword().ok().map(|p| p.as_bool()),
+        )
     }
 
     /// The budget and what the walks read so far.
@@ -757,8 +881,6 @@ mod windows_capture {
         elements: usize,
         chars: usize,
         text: String,
-        /// The first elements visited, as (name, control type), for the browser check.
-        first: Vec<(String, i32)>,
     }
 
     impl<'a> Walk<'a> {
@@ -790,7 +912,6 @@ mod windows_capture {
                 elements: 0,
                 chars: 0,
                 text: String::new(),
-                first: Vec::new(),
             })
         }
 
@@ -834,23 +955,16 @@ mod windows_capture {
                 .is_ok_and(|same| same.as_bool())
         }
 
-        /// The browser scan: the window's first 40 elements, names and control types only, kept
-        /// in `first` for the check and never as text. Whether it is complete: it covered 40
-        /// elements, or reached the end of the window with no failed call.
-        unsafe fn scan(&mut self, root: &IUIAutomationElement) -> bool {
-            let before = self.elements;
-            let ended_cleanly = self.run(
-                &mut Bfs::new(root.clone(), None),
-                before + MARKER_SCAN,
-                Mode::Scan,
-            );
-            self.elements - before >= MARKER_SCAN || ended_cleanly
+        /// The browser scan: the window's first 40 elements, names and control types only, noted
+        /// in `scan` for the check and never kept as text. [`BrowserScan`] judges whether it saw
+        /// enough: here a failed walker call or an unreadable property is noted as a failure.
+        unsafe fn scan(&mut self, root: &IUIAutomationElement, scan: &mut BrowserScan) {
+            let limit = self.elements + MARKER_SCAN;
+            self.run(&mut Bfs::new(root.clone(), None), limit, Mode::Scan(scan));
         }
 
         /// Walks `bfs` until `limit` elements have been visited in all, or the budget ends.
-        /// Returns whether it reached the end of the tree with every call answered.
-        unsafe fn run(&mut self, bfs: &mut Bfs, limit: usize, mode: Mode) -> bool {
-            let mut failed = false;
+        unsafe fn run(&mut self, bfs: &mut Bfs, limit: usize, mut mode: Mode) {
             while self.elements < limit && self.has_budget() {
                 let next = match bfs.current.take() {
                     Some(current) => self
@@ -860,7 +974,7 @@ mod windows_capture {
                         Some(parent) => self
                             .walker
                             .GetFirstChildElementBuildCache(&parent, &self.cache),
-                        None => return !failed,
+                        None => return,
                     },
                 };
                 // No more children, or the call failed: go on with the next parent. A null
@@ -868,7 +982,9 @@ mod windows_capture {
                 let element = match next {
                     Ok(element) => element,
                     Err(e) => {
-                        failed |= e.code().is_err();
+                        if let (Mode::Scan(scan), true) = (&mut mode, e.code().is_err()) {
+                            scan.call_failed();
+                        }
                         continue;
                     }
                 };
@@ -879,27 +995,20 @@ mod windows_capture {
                         continue;
                     }
                 }
-                if mode == Mode::Scan {
-                    self.note(&element);
-                }
-                if self.visible(&element) {
-                    if mode == Mode::Read {
-                        self.read(&element);
+                let go_in = match &mut mode {
+                    Mode::Scan(scan) => note(scan, &element),
+                    Mode::Read => {
+                        let visible = self.visible(&element);
+                        if visible {
+                            self.read(&element);
+                        }
+                        visible
                     }
+                };
+                if go_in {
                     bfs.queue.push_back(element);
                 }
             }
-            false
-        }
-
-        /// Records an element's name and control type for the browser check.
-        unsafe fn note(&mut self, element: &IUIAutomationElement) {
-            let kind = element.CachedControlType().unwrap_or(UIA_CONTROLTYPE_ID(0));
-            let name = element
-                .CachedName()
-                .map(|name| String::from_utf16_lossy(&name))
-                .unwrap_or_default();
-            self.first.push((name, kind.0));
         }
 
         unsafe fn is_document_or_pane(&self, element: &IUIAutomationElement) -> bool {

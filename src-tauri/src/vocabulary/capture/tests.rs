@@ -103,26 +103,152 @@ fn incognito_marker_in_browser_chrome_excludes() {
     assert!(!private_browsing_marker("chrome.exe", &[]));
 }
 
+/// `count` plain toolbar elements, none of them the indicator.
+fn plain_elements(count: usize) -> Vec<(String, i32)> {
+    (0..count)
+        .map(|i| (format!("Button {i}"), BUTTON_CONTROL_TYPE))
+        .collect()
+}
+
+fn scan(elements: Vec<(String, i32)>, failed: bool, covers_monitor: bool) -> BrowserScan {
+    BrowserScan {
+        elements,
+        failed,
+        covers_monitor,
+    }
+}
+
 #[test]
 fn an_incomplete_browser_scan_excludes() {
-    let plain = elements(&[
-        ("Back", BUTTON_CONTROL_TYPE),
-        ("Reload", BUTTON_CONTROL_TYPE),
-    ]);
-    let marked = elements(&[("Incognito", BUTTON_CONTROL_TYPE)]);
+    let mut marked = plain_elements(MARKER_SCAN);
+    marked[3] = ("Incognito".to_string(), BUTTON_CONTROL_TYPE);
     for exe in ["chrome.exe", "msedge.exe", "brave.exe", "FIREFOX.EXE"] {
-        // Incomplete (budget ran out, a call failed): nothing, even with nothing seen.
-        assert!(private_window_suspected(exe, &[], false), "{exe}");
-        assert!(private_window_suspected(exe, &plain, false), "{exe}");
-        // Complete: only the indicator stops it.
-        assert!(!private_window_suspected(exe, &plain, true), "{exe}");
-        assert!(private_window_suspected(exe, &marked, true), "{exe}");
+        // Nothing seen (no walker, no root, no budget): nothing.
+        assert!(
+            private_window_suspected(exe, &scan(Vec::new(), false, false)),
+            "{exe}"
+        );
+        // A short tree that ended with every call answered: still nothing. Chrome builds its
+        // tree on the first query, so a sparse tree can hide the toolbar.
+        for short in [1, 2, 10, MARKER_SCAN - 1] {
+            assert!(
+                private_window_suspected(exe, &scan(plain_elements(short), false, false)),
+                "{exe} {short}"
+            );
+        }
+        // A failed call or an unreadable property: nothing, however far the scan got.
+        assert!(
+            private_window_suspected(exe, &scan(plain_elements(MARKER_SCAN), true, false)),
+            "{exe}"
+        );
+        assert!(
+            private_window_suspected(exe, &scan(plain_elements(MARKER_SCAN + 5), true, false)),
+            "{exe}"
+        );
+        // The first 40 elements, every call answered, no indicator: captured.
+        assert!(
+            !private_window_suspected(exe, &scan(plain_elements(MARKER_SCAN), false, false)),
+            "{exe}"
+        );
+        // The indicator among them: nothing.
+        assert!(
+            private_window_suspected(exe, &scan(marked.clone(), false, false)),
+            "{exe}"
+        );
+        // Fullscreen hides the toolbar: nothing, even after a clean scan.
+        assert!(
+            private_window_suspected(exe, &scan(plain_elements(MARKER_SCAN), false, true)),
+            "{exe}"
+        );
     }
-    // Other apps proceed whether or not a scan ran.
+    // Other apps proceed whatever the scan saw.
     for exe in ["notepad.exe", "Code.exe", "OUTLOOK.EXE"] {
-        assert!(!private_window_suspected(exe, &[], false), "{exe}");
-        assert!(!private_window_suspected(exe, &marked, false), "{exe}");
+        assert!(
+            !private_window_suspected(exe, &scan(Vec::new(), true, true)),
+            "{exe}"
+        );
+        assert!(
+            !private_window_suspected(exe, &scan(marked.clone(), false, false)),
+            "{exe}"
+        );
     }
+}
+
+#[test]
+fn an_unreadable_element_in_the_scan_excludes() {
+    let clean = || {
+        let mut scan = BrowserScan::default();
+        for i in 0..MARKER_SCAN {
+            let go_in = scan.note(
+                Some(format!("Button {i}")),
+                Some(BUTTON_CONTROL_TYPE),
+                Some(false),
+                Some(false),
+            );
+            assert!(go_in);
+        }
+        scan
+    };
+    assert!(!private_window_suspected("chrome.exe", &clean()));
+
+    // Any property that couldn't be read is a failure, and the walk doesn't go into the
+    // element: its subtree (the toolbar, say) goes unseen.
+    let unreadable: [(Option<String>, Option<i32>, Option<bool>, Option<bool>); 4] = [
+        (None, Some(BUTTON_CONTROL_TYPE), Some(false), Some(false)),
+        (Some("Pane".into()), None, Some(false), Some(false)),
+        (Some("Pane".into()), Some(50033), None, Some(false)),
+        (Some("Pane".into()), Some(50033), Some(false), None),
+    ];
+    for (name, kind, offscreen, password) in unreadable {
+        let mut scan = clean();
+        let go_in = scan.note(name, kind, offscreen, password);
+        assert!(scan.failed);
+        assert!(private_window_suspected("chrome.exe", &scan));
+        if offscreen.is_none() || password.is_none() {
+            assert!(!go_in);
+        }
+    }
+
+    // Off-screen or password elements are skipped with their subtrees, without a failure.
+    let mut scan = clean();
+    assert!(!scan.note(Some("Menu".into()), Some(50009), Some(true), Some(false)));
+    assert!(!scan.note(Some("Field".into()), Some(50004), Some(false), Some(true)));
+    assert!(!scan.failed);
+    assert!(!private_window_suspected("chrome.exe", &scan));
+
+    // A walker call that failed, after 40 clean elements: still nothing.
+    let mut scan = clean();
+    scan.call_failed();
+    assert!(private_window_suspected("chrome.exe", &scan));
+}
+
+#[test]
+fn a_window_covering_its_monitor_is_fullscreen() {
+    let rect = |left, top, right, bottom| Rect {
+        left,
+        top,
+        right,
+        bottom,
+    };
+    let monitor = rect(0, 0, 1920, 1080);
+    // Fullscreen: the window is the monitor, or larger.
+    assert!(covers_monitor(rect(0, 0, 1920, 1080), monitor));
+    assert!(covers_monitor(rect(-8, -8, 1928, 1088), monitor));
+    // A second monitor to the left, at negative coordinates.
+    let left = rect(-2560, 0, 0, 1440);
+    assert!(covers_monitor(rect(-2560, 0, 0, 1440), left));
+    assert!(!covers_monitor(rect(0, 0, 1920, 1080), left));
+    // Maximized above the taskbar (invisible borders past the edges), or not maximized.
+    assert!(!covers_monitor(rect(-8, -8, 1928, 1040), monitor));
+    assert!(!covers_monitor(rect(0, 0, 1920, 1079), monitor));
+    assert!(!covers_monitor(rect(1, 0, 1920, 1080), monitor));
+    assert!(!covers_monitor(rect(100, 100, 900, 700), monitor));
+    // A monitor rectangle that makes no sense: can't tell, so it counts as fullscreen.
+    assert!(covers_monitor(rect(100, 100, 900, 700), rect(0, 0, 0, 0)));
+    assert!(covers_monitor(
+        rect(100, 100, 900, 700),
+        rect(1920, 1080, 0, 0)
+    ));
 }
 
 #[cfg(windows)]
@@ -841,12 +967,20 @@ mod on_device {
     #[ignore = "on-device: shows small windows of their own, without focus"]
     fn browser_scan_fails_closed_on_device() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        let plain = names_window(Duration::ZERO);
+        // Fewer than 40 elements, as a browser tree still being built.
+        let short = names_window(Duration::ZERO);
+        // A list gives the scan its 40 elements.
+        let plain = TestWindow::open(
+            "Capture test",
+            vec![Control::Edit(NAMES.to_string()), Control::ListBox(80)],
+            Duration::ZERO,
+        );
         let marked = TestWindow::open(
             "Capture test",
             vec![
                 Control::Label("Incognito".to_string()),
                 Control::Edit(NAMES.to_string()),
+                Control::ListBox(80),
             ],
             Duration::ZERO,
         );
@@ -857,8 +991,10 @@ mod on_device {
             let generous = || Instant::now() + Duration::from_secs(2);
             {
                 let _chrome = PassFor::exe("chrome.exe");
-                // A scan that ran to the end of a plain window: captured.
+                // 40 elements scanned, every call answered, no indicator: captured.
                 assert!(read(&plain, generous()).is_some());
+                // A short tree that ended cleanly: nothing, fail closed.
+                assert!(read(&short, generous()).is_none());
                 // The indicator among the first elements: nothing.
                 assert!(read(&marked, generous()).is_none());
                 // No budget left for the scan: nothing, fail closed.
@@ -867,8 +1003,9 @@ mod on_device {
             {
                 let _notepad = PassFor::exe("notepad.exe");
                 // Other apps don't scan: the title still comes back with no budget left.
-                let captured = read(&plain, Instant::now()).expect("title");
+                let captured = read(&short, Instant::now()).expect("title");
                 assert_eq!(captured.parts.len(), 1);
+                assert!(read(&short, generous()).is_some());
                 assert!(read(&marked, generous()).is_some());
             }
         });
