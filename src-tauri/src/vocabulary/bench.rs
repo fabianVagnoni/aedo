@@ -106,6 +106,14 @@ fn manifest() -> Manifest {
                 clip.id
             );
         }
+        // A listed term the clip does not say is from its own half too, so no half's terms
+        // leak into another's lists. The others are near-collision words from the corrector
+        // tests ("Handy", "README"), in no half.
+        for term in &clip.listed {
+            if let Some(half) = half_of.get(term.as_str()) {
+                assert_eq!(half, &clip.half.as_str(), "{}: {term}", clip.id);
+            }
+        }
     }
     manifest
 }
@@ -154,7 +162,8 @@ fn grid() -> Vec<Params> {
 }
 
 /// `max_key_distance_long` 0 or 1, four spelling bounds, and with keys one edit apart, three
-/// tighter spelling bounds (never looser than the main one).
+/// tighter spelling bounds (never looser than the main one). The known-word guard is off, as it
+/// was in iterations 1-4, so the grid reproduces them.
 fn threshold_grid() -> Vec<Params> {
     let mut grid = Vec::new();
     for max_key_distance_long in [0, 1] {
@@ -172,6 +181,7 @@ fn threshold_grid() -> Vec<Params> {
                     max_key_distance_long,
                     max_spelling_distance,
                     max_spelling_distance_near_key: near.min(max_spelling_distance),
+                    min_known_zipf: f64::INFINITY,
                     ..DEFAULT_PARAMS
                 });
             }
@@ -710,6 +720,13 @@ fn said_as_common_words(text: &str, term: &str) -> bool {
     }
     let said: Vec<String> = words(text).iter().map(|w| fold(&w.norm)).collect();
     said.windows(parts.len()).any(|w| w == parts.as_slice())
+}
+
+/// The manifest's own checks: every clip's terms, said or only listed, keep to its half.
+#[test]
+fn the_manifest_keeps_its_halves_apart() {
+    let manifest = manifest();
+    assert!(manifest.clips.iter().any(|c| !c.listed.is_empty()));
 }
 
 #[test]
