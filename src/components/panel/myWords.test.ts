@@ -26,7 +26,7 @@ assert.deepEqual(list, ["a", "b"]);
 
 // Duplicates ignore case and accents both ways.
 assert.equal(addWord(["Zyphrex"], "ZYPHREX").error, "duplicate");
-assert.equal(addWord(["nunez"], "NÚÑEZ").error, "duplicate");
+assert.equal(addWord(["nunez"], "NÚñEZ").error, "duplicate");
 assert.equal(addWord(["Ångström"], "angstrom").error, "duplicate");
 assert.equal(addWord(["Łódź"], "łodz").error, "duplicate");
 assert.equal(addWord(["Zyphrex"], "Zyphrex  2").error, undefined);
@@ -41,10 +41,15 @@ assert.equal(normalizeWord("   "), null);
 // space and - _ . '.
 assert.equal(normalizeWord("O'Neill"), "O'Neill");
 assert.equal(normalizeWord("snake_case.v2-x"), "snake_case.v2-x");
-assert.equal(normalizeWord("Åsa Ñandú Çağrı Łódź"), "Åsa Ñandú Çağrı Łódź");
-assert.equal(normalizeWord("ÿ"), "ÿ"); // U+00FF, the last Latin-1 letter
+assert.equal(normalizeWord("Åsa ñandú Çelik Łódź"), "Åsa ñandú Çelik Łódź");
+assert.equal(normalizeWord("þ"), null); // U+00FE: Parakeet cannot write it
+assert.equal(normalizeWord("ý"), "ý"); // U+00FD, the last Latin-1 letter it can write
 assert.equal(normalizeWord("Ā"), "Ā"); // U+0100
-assert.equal(normalizeWord("ſ"), "ſ"); // U+017F
+assert.equal(normalizeWord("ž"), "ž"); // U+017E
+// Letters Parakeet cannot write, as the backend's UNWRITABLE.
+assert.equal(normalizeWord("ESPAÑA"), null); // U+00D1, though ñ is fine
+assert.equal(normalizeWord("Çağrı"), null); // U+011F, U+0131
+assert.equal(normalizeWord("ſ"), null); // U+017F
 // Not allowed: the signs between the Latin-1 letters, the curly apostrophe, symbols,
 // anything beyond Latin Extended-A, CJK.
 assert.equal(normalizeWord("a×b"), null); // U+00D7

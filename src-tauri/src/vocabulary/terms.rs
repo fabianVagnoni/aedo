@@ -21,12 +21,27 @@ fn parse_list(raw: &'static str) -> HashSet<&'static str> {
 /// Longest valid term, in chars (not bytes).
 const MAX_TERM_CHARS: usize = 40;
 
+/// Latin-1 and Latin Extended-A letters Parakeet's tokenizer has no piece for, so the decoder
+/// would skip a term holding one (with a log line quoting it). Found by
+/// `vocabulary::bench::allowed_chars_tokenize_on_device`. Sorted, for `binary_search`.
+const UNWRITABLE: [char; 64] = [
+    '\u{CB}', '\u{CF}', '\u{D0}', '\u{D1}', '\u{D2}', '\u{D9}', '\u{DB}', '\u{DE}', '\u{F0}',
+    '\u{FE}', '\u{FF}', '\u{108}', '\u{109}', '\u{110}', '\u{114}', '\u{115}', '\u{11C}',
+    '\u{11D}', '\u{11E}', '\u{11F}', '\u{124}', '\u{125}', '\u{128}', '\u{129}', '\u{12C}',
+    '\u{12D}', '\u{130}', '\u{131}', '\u{132}', '\u{133}', '\u{134}', '\u{135}', '\u{138}',
+    '\u{139}', '\u{13F}', '\u{140}', '\u{149}', '\u{14A}', '\u{14B}', '\u{14C}', '\u{14D}',
+    '\u{14E}', '\u{14F}', '\u{154}', '\u{156}', '\u{157}', '\u{15C}', '\u{15D}', '\u{15E}',
+    '\u{15F}', '\u{162}', '\u{163}', '\u{166}', '\u{167}', '\u{168}', '\u{169}', '\u{16C}',
+    '\u{16D}', '\u{174}', '\u{175}', '\u{176}', '\u{177}', '\u{178}', '\u{17F}',
+];
+
 /// A letter a term may contain: ASCII, the Latin-1 Supplement letters (`À` to `ÿ`, which
-/// leaves out `×` and `÷`) and Latin Extended-A.
+/// leaves out `×` and `÷`) and Latin Extended-A, less the ones Parakeet cannot write.
 fn is_term_letter(c: char) -> bool {
-    c.is_ascii_alphabetic()
+    let in_range = c.is_ascii_alphabetic()
         || (('\u{C0}'..='\u{FF}').contains(&c) && c != '×' && c != '÷')
-        || ('\u{100}'..='\u{17F}').contains(&c)
+        || ('\u{100}'..='\u{17F}').contains(&c);
+    in_range && (c.is_ascii() || UNWRITABLE.binary_search(&c).is_err())
 }
 
 fn is_term_char(c: char) -> bool {
@@ -181,6 +196,12 @@ mod tests {
         for bad in ["a×b", "a÷b", "a/b", "a@b", "a,b", "a:b", "a\u{301}", "ß→"] {
             assert_eq!(normalize_term(bad), None, "{bad}");
         }
+        // Letters Parakeet cannot write are out (Ñ, but not ñ; ğ, ı, ÿ, ſ).
+        for bad in ["ESPAÑA", "Çağrı", "ÿ", "ſ", "Ŀ"] {
+            assert_eq!(normalize_term(bad), None, "{bad}");
+        }
+        assert!(normalize_term("España").is_some());
+        assert!(UNWRITABLE.windows(2).all(|w| w[0] < w[1]));
         // A term needs a letter, however long the rest is.
         assert_eq!(normalize_term("-_.'"), None);
         assert_eq!(normalize_term("5070 -"), None);

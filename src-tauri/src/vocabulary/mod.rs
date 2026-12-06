@@ -8,6 +8,9 @@ pub mod correct;
 pub mod phonetic;
 pub mod terms;
 
+#[cfg(test)]
+mod bench;
+
 // Crate-visible: they take `AppSettings`, which the crate doesn't export.
 pub(crate) use active::{active_terms, correction_terms_at_stop, decoder_terms};
 pub use active::{

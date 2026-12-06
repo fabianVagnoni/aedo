@@ -12,14 +12,28 @@ export const MAX_USED_WORDS = 65;
 
 const WHITESPACE = /\p{White_Space}+/u;
 
-/** A letter: ASCII, Latin-1 Supplement without × and ÷, and Latin Extended-A. */
+/** Letters Parakeet cannot write: the backend's `UNWRITABLE` in `terms.rs`. */
+const UNWRITABLE = new Set([
+  0xcb, 0xcf, 0xd0, 0xd1, 0xd2, 0xd9, 0xdb, 0xde, 0xf0, 0xfe, 0xff, 0x108,
+  0x109, 0x110, 0x114, 0x115, 0x11c, 0x11d, 0x11e, 0x11f, 0x124, 0x125, 0x128,
+  0x129, 0x12c, 0x12d, 0x130, 0x131, 0x132, 0x133, 0x134, 0x135, 0x138, 0x139,
+  0x13f, 0x140, 0x149, 0x14a, 0x14b, 0x14c, 0x14d, 0x14e, 0x14f, 0x154, 0x156,
+  0x157, 0x15c, 0x15d, 0x15e, 0x15f, 0x162, 0x163, 0x166, 0x167, 0x168, 0x169,
+  0x16c, 0x16d, 0x174, 0x175, 0x176, 0x177, 0x178, 0x17f,
+]);
+
+/**
+ * A letter: ASCII, Latin-1 Supplement without × and ÷, and Latin Extended-A, less the
+ * letters Parakeet cannot write.
+ */
 const isLetter = (c: string): boolean => {
   const n = c.codePointAt(0) ?? 0;
   return (
     (n >= 0x41 && n <= 0x5a) ||
     (n >= 0x61 && n <= 0x7a) ||
-    (n >= 0xc0 && n <= 0xff && n !== 0xd7 && n !== 0xf7) ||
-    (n >= 0x100 && n <= 0x17f)
+    (((n >= 0xc0 && n <= 0xff && n !== 0xd7 && n !== 0xf7) ||
+      (n >= 0x100 && n <= 0x17f)) &&
+      !UNWRITABLE.has(n))
   );
 };
 
@@ -46,7 +60,7 @@ export const isUsedWord = (word: string): boolean =>
 /**
  * Lowercase with accents removed, for telling duplicates. Rust's `fold` spells out each
  * letter; NFKD, dropping the combining marks, then lowercasing gives the same result for
- * every letter a term can hold (ſ, Ĳ, Ŀ, ŉ and İ included: NFKD splits them as Rust does).
+ * every letter a term can hold.
  */
 export function fold(s: string): string {
   return s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();

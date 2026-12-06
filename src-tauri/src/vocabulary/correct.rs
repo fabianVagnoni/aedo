@@ -9,6 +9,7 @@
 use super::phonetic::{english_keys, key_distance};
 use super::terms::{fold, is_common, normalize_term, spoken_parts};
 use std::collections::HashMap;
+use std::ops::Range;
 
 /// The thresholds. Task 6 sweeps them without relinking.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -319,13 +320,32 @@ impl Corrector {
         }
     }
 
+    /// The corrected text: `text` with every [`replacements`](Self::replacements) applied.
     pub fn apply(&self, text: &str) -> String {
-        if self.terms.is_empty() {
+        let replacements = self.replacements(text);
+        if replacements.is_empty() {
             return text.to_string();
+        }
+        let mut out = String::with_capacity(text.len() + 16);
+        let mut at = 0;
+        for (range, replacement) in replacements {
+            out.push_str(&text[at..range.start]);
+            out.push_str(&replacement);
+            at = range.end;
+        }
+        out.push_str(&text[at..]);
+        out
+    }
+
+    /// What `apply` would change, left to right and never overlapping: the byte range of each
+    /// replaced span and what goes there.
+    pub fn replacements(&self, text: &str) -> Vec<(Range<usize>, String)> {
+        if self.terms.is_empty() {
+            return Vec::new();
         }
         let tokens = tokenize(text);
         if tokens.is_empty() {
-            return text.to_string();
+            return Vec::new();
         }
         let core = |t: &Token| &text[t.start..t.core_end];
         let common: Vec<bool> = tokens.iter().map(|t| token_is_common(core(t))).collect();
@@ -368,7 +388,7 @@ impl Corrector {
             }
         }
         if candidates.is_empty() {
-            return text.to_string();
+            return Vec::new();
         }
 
         // Lowest score, then most tokens, then leftmost; the sort is stable so list order
@@ -391,21 +411,19 @@ impl Corrector {
         }
         chosen.sort_by_key(|c| c.first);
 
-        let mut out = String::with_capacity(text.len() + 16);
-        let mut at = 0;
-        for c in chosen {
-            let head = &tokens[c.first];
-            let tail = &tokens[c.first + c.tokens - 1];
-            out.push_str(&text[at..head.start]);
-            out.push_str(&self.terms[c.term].text);
-            // The possessive goes back after the term, unless the term has its own.
-            if c.keep_suffix {
-                out.push_str(&text[tail.core_end..tail.end]);
-            }
-            at = tail.end;
-        }
-        out.push_str(&text[at..]);
-        out
+        chosen
+            .into_iter()
+            .map(|c| {
+                let head = &tokens[c.first];
+                let tail = &tokens[c.first + c.tokens - 1];
+                let mut replacement = self.terms[c.term].text.clone();
+                // The possessive goes back after the term, unless the term has its own.
+                if c.keep_suffix {
+                    replacement.push_str(&text[tail.core_end..tail.end]);
+                }
+                (head.start..tail.end, replacement)
+            })
+            .collect()
     }
 }
 
