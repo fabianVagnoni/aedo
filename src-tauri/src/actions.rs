@@ -604,7 +604,7 @@ impl ShortcutAction for TranscribeAction {
         };
         let live = live_decode(expected_model, settings.long_form_chunking);
         // Local Voice: this dictation's vocabulary ticket.
-        let vocab = crate::vocabulary::begin(app);
+        let vocab = crate::vocabulary::begin(app, settings.screen_words_enabled);
         if live != LiveDecode::None {
             tm.start_stream(Some(vocab));
         }
@@ -699,6 +699,7 @@ impl ShortcutAction for TranscribeAction {
             // Starting failed (for example due to blocked microphone permissions).
             // Revert UI state so we don't stay stuck in the recording overlay.
             tm.cancel_stream();
+            crate::vocabulary::on_cancel(app); // Local Voice: no stale ticket.
             set_tray_state(app, TrayIconState::Idle);
             if let Some(err) = recording_error {
                 notices::raise(

@@ -11,11 +11,13 @@
 use std::collections::HashSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager};
 
 use super::correct::{Corrector, DEFAULT_PARAMS};
+use super::extract::{extract, Captured};
 use super::terms::{fold, normalize_term};
 use crate::settings::AppSettings;
 
@@ -25,12 +27,17 @@ pub const MAX_SCREEN_TERMS: usize = 20;
 pub const MAX_RECENT_TERMS: usize = 15;
 /// The whole list, for the decoder and the corrector.
 pub const MAX_ACTIVE_TERMS: usize = 100;
+/// A screen capture that finishes later than this after the press is dropped (spec 5.3).
+pub const SCREEN_CAPTURE_LIMIT: Duration = Duration::from_millis(150);
 
 /// One dictation's vocabulary handle, shared by everything that reads it.
 /// Lock order: `stop_terms` may be held while locking `screen`, never the reverse.
 pub struct Ticket {
     /// Which dictation this is; a capture for an older generation is discarded.
     pub generation: u64,
+    /// When the shortcut was pressed; screen words that come later than
+    /// [`SCREEN_CAPTURE_LIMIT`] after it are dropped.
+    pub pressed_at: Instant,
     /// Words picked from the screen when the dictation began (filled by capture, S2). Read
     /// without blocking: an empty slot means no screen words yet.
     pub screen: Mutex<Option<Vec<String>>>,
@@ -44,6 +51,7 @@ impl Ticket {
     fn new(generation: u64) -> Self {
         Self {
             generation,
+            pressed_at: Instant::now(),
             screen: Mutex::new(None),
             stop_terms: Mutex::new(None),
         }
@@ -59,8 +67,48 @@ impl Ticket {
 /// and learned (S4) words join it later.
 #[derive(Default)]
 pub struct VocabularyState {
-    pending: Mutex<Option<TicketRef>>,
+    /// Shared with screen captures still running, which check it before filling a ticket.
+    /// Lock order: `slots` may be held while locking a ticket's `screen`, never the reverse.
+    slots: Arc<Mutex<Slots>>,
     generation: AtomicU64,
+}
+
+#[derive(Default)]
+struct Slots {
+    /// The dictation that is recording.
+    pending: Option<TicketRef>,
+    /// The generation the stop path took last, until a cancel.
+    taken: Option<u64>,
+}
+
+/// Which ticket generations a screen capture may still fill: the pending one and the one the
+/// stop path took. A cancel clears both.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CaptureTargets {
+    pub pending: Option<u64>,
+    pub taken: Option<u64>,
+}
+
+impl Slots {
+    fn targets(&self) -> CaptureTargets {
+        CaptureTargets {
+            pending: self.pending.as_ref().map(|ticket| ticket.generation),
+            taken: self.taken,
+        }
+    }
+}
+
+/// Whether screen words captured for the ticket of `generation`, pressed at `pressed_at`, may
+/// fill it `now`: no later than [`SCREEN_CAPTURE_LIMIT`] after the press, and only while the
+/// ticket is pending or taken by the stop path. A cancelled or replaced ticket gets nothing.
+pub fn accept_capture(
+    pressed_at: Instant,
+    now: Instant,
+    generation: u64,
+    targets: CaptureTargets,
+) -> bool {
+    now.saturating_duration_since(pressed_at) <= SCREEN_CAPTURE_LIMIT
+        && (targets.pending == Some(generation) || targets.taken == Some(generation))
 }
 
 impl VocabularyState {
@@ -68,19 +116,40 @@ impl VocabularyState {
     pub fn begin(&self) -> TicketRef {
         let generation = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
         let ticket = Arc::new(Ticket::new(generation));
-        let older = lock(&self.pending).replace(Arc::clone(&ticket));
+        let older = lock(&self.slots).pending.replace(Arc::clone(&ticket));
         drop(older);
+        ticket
+    }
+
+    /// [`begin`](Self::begin), then a screen capture for the new ticket when `screen_words` is
+    /// on. Never waits for the capture.
+    pub fn begin_capturing(&self, screen_words: bool) -> TicketRef {
+        let ticket = self.begin();
+        if screen_words {
+            let slots = Arc::clone(&self.slots);
+            let target = Arc::downgrade(&ticket);
+            super::capture::start_capture(move |captured| on_captured(&slots, &target, captured));
+        }
         ticket
     }
 
     /// The pending ticket, which the stop path then owns.
     pub fn take_ticket(&self) -> Option<TicketRef> {
-        lock(&self.pending).take()
+        let mut slots = lock(&self.slots);
+        let ticket = slots.pending.take();
+        if let Some(ticket) = &ticket {
+            slots.taken = Some(ticket.generation);
+        }
+        ticket
     }
 
-    /// Drops the pending ticket.
+    /// Drops the pending ticket. A screen capture still running fills nothing afterwards.
     pub fn cancel(&self) {
-        let pending = lock(&self.pending).take();
+        let pending = {
+            let mut slots = lock(&self.slots);
+            slots.taken = None;
+            slots.pending.take()
+        };
         drop(pending);
     }
 
@@ -101,11 +170,42 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Picks the screen words of a finished capture and fills the ticket with them, if it may
+/// still take them ([`accept_capture`]). Runs on the capture worker. Logs counts and times only.
+fn on_captured(slots: &Mutex<Slots>, target: &Weak<Ticket>, captured: Option<Captured>) {
+    let Some(captured) = captured else {
+        return;
+    };
+    let Some(ticket) = target.upgrade() else {
+        return;
+    };
+    let terms = extract(
+        &captured,
+        // S3: memory's recent pastes, so the app's own output isn't taken for screen words.
+        &[],
+        // S4: the words the person blocked.
+        &|_| false,
+    );
+    let slots = lock(slots);
+    let now = Instant::now();
+    let after = now.saturating_duration_since(ticket.pressed_at).as_millis();
+    if accept_capture(ticket.pressed_at, now, ticket.generation, slots.targets()) {
+        log::debug!(
+            "[vocabulary] {} screen words, {after} ms after the press",
+            terms.len()
+        );
+        *lock(&ticket.screen) = Some(terms);
+    } else {
+        log::debug!("[vocabulary] screen words dropped: {after} ms after the press, or cancelled");
+    }
+}
+
 /// The dictation shortcut was pressed: creates its ticket and keeps it as pending, replacing
-/// any older one.
-pub fn begin(app: &AppHandle) -> TicketRef {
+/// any older one. With `screen_words` on, it also starts reading the window being dictated
+/// into, without waiting for it.
+pub fn begin(app: &AppHandle, screen_words: bool) -> TicketRef {
     match app.try_state::<VocabularyState>() {
-        Some(state) => state.begin(),
+        Some(state) => state.begin_capturing(screen_words),
         None => Arc::new(Ticket::new(0)),
     }
 }
@@ -477,5 +577,116 @@ mod tests {
         let _third = state.begin();
         state.cancel();
         assert!(state.take_ticket().is_none());
+    }
+
+    fn targets(state: &VocabularyState) -> CaptureTargets {
+        lock(&state.slots).targets()
+    }
+
+    #[test]
+    fn a_capture_fills_only_a_live_ticket_in_time() {
+        let pressed = Instant::now();
+        let soon = pressed + Duration::from_millis(40);
+        let state = VocabularyState::default();
+
+        // Pending, in time: accepted. At exactly 150 ms still; later: dropped.
+        let ticket = state.begin();
+        assert!(accept_capture(
+            pressed,
+            soon,
+            ticket.generation,
+            targets(&state)
+        ));
+        let limit = pressed + SCREEN_CAPTURE_LIMIT;
+        assert!(accept_capture(
+            pressed,
+            limit,
+            ticket.generation,
+            targets(&state)
+        ));
+        let late = limit + Duration::from_millis(1);
+        assert!(!accept_capture(
+            pressed,
+            late,
+            ticket.generation,
+            targets(&state)
+        ));
+
+        // Taken by the stop path, in time: accepted; late: dropped.
+        let taken = state.take_ticket().expect("pending ticket");
+        assert!(accept_capture(
+            pressed,
+            soon,
+            taken.generation,
+            targets(&state)
+        ));
+        assert!(!accept_capture(
+            pressed,
+            late,
+            taken.generation,
+            targets(&state)
+        ));
+
+        // After a cancel: dropped, pending or taken.
+        state.cancel();
+        assert!(!accept_capture(
+            pressed,
+            soon,
+            taken.generation,
+            targets(&state)
+        ));
+        let cancelled = state.begin();
+        state.cancel();
+        assert!(!accept_capture(
+            pressed,
+            soon,
+            cancelled.generation,
+            targets(&state)
+        ));
+
+        // An older generation, replaced by a newer press: dropped; the newer one is accepted.
+        let older = state.begin();
+        let newer = state.begin();
+        assert!(!accept_capture(
+            pressed,
+            soon,
+            older.generation,
+            targets(&state)
+        ));
+        assert!(accept_capture(
+            pressed,
+            soon,
+            newer.generation,
+            targets(&state)
+        ));
+    }
+
+    #[test]
+    fn a_finished_capture_fills_the_ticket_unless_cancelled() {
+        let captured = Captured {
+            parts: vec![(
+                super::super::extract::Source::Field,
+                "Call Okonkwo about Zyphrex.".to_string(),
+            )],
+        };
+        let state = VocabularyState::default();
+        let ticket = state.begin();
+        on_captured(
+            &state.slots,
+            &Arc::downgrade(&ticket),
+            Some(captured.clone()),
+        );
+        let screen = lock(&ticket.screen).clone().expect("screen words");
+        assert!(screen.contains(&"Okonkwo".to_string()), "{screen:?}");
+
+        let cancelled = state.begin();
+        state.cancel();
+        on_captured(&state.slots, &Arc::downgrade(&cancelled), Some(captured));
+        assert!(lock(&cancelled.screen).is_none());
+
+        // No capture, or a dropped ticket: nothing happens.
+        let empty = state.begin();
+        on_captured(&state.slots, &Arc::downgrade(&empty), None);
+        assert!(lock(&empty.screen).is_none());
     }
 }

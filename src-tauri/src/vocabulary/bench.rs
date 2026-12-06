@@ -1268,6 +1268,7 @@ async fn vocabulary_pipeline_on_device() {
                 cleaned_count += 1;
                 let ticket = Ticket {
                     generation: 1,
+                    pressed_at: std::time::Instant::now(),
                     screen: Mutex::new(None),
                     stop_terms: Mutex::new(Some(list.clone())),
                 };

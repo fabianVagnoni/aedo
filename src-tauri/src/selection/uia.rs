@@ -158,7 +158,7 @@ fn run(inbox: Receiver<Request>, ready: SyncSender<bool>) {
     unsafe { CoUninitialize() };
 }
 
-unsafe fn create_automation() -> windows::core::Result<IUIAutomation> {
+pub(crate) unsafe fn create_automation() -> windows::core::Result<IUIAutomation> {
     let automation: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
     if let Ok(automation) = automation.cast::<IUIAutomation2>() {
         let _ = automation.SetConnectionTimeout(UIA_PROVIDER_TIMEOUT_MS);

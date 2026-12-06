@@ -1,0 +1,1005 @@
+use super::*;
+
+fn elements(items: &[(&str, i32)]) -> Vec<(String, i32)> {
+    items
+        .iter()
+        .map(|(name, kind)| (name.to_string(), *kind))
+        .collect()
+}
+
+#[test]
+fn private_and_password_manager_windows_are_excluded() {
+    for title in [
+        "Nueva pestaña - Perfil 1 - Microsoft Edge (InPrivate)",
+        "New Incognito tab - Google Chrome",
+        "Mozilla Firefox Private Browsing",
+        "Navegación privada - Mozilla Firefox",
+        "Nueva pestaña - Navegación InPrivate - Microsoft Edge",
+        "Pestaña nueva - Google Chrome (Incógnito)",
+        "Ventana privada - Firefox",
+    ] {
+        assert!(excluded(title, "browser.exe"), "{title}");
+    }
+    for exe in [
+        "KeePassXC.exe",
+        "1password.exe",
+        "BITWARDEN.EXE",
+        "ProtonPass.exe",
+    ] {
+        assert!(excluded("Vault", exe), "{exe}");
+    }
+    // The app itself (a stand-in name under test).
+    assert!(excluded("Local Voice", "HANDY.exe"));
+
+    assert!(!excluded("Inbox - Outlook", "notepad.exe"));
+    assert!(!excluded("Inbox - Outlook", "OUTLOOK.EXE"));
+    assert!(!excluded("", ""));
+    // A password manager's name in a title is not an exclusion: only its executable is.
+    assert!(!excluded(
+        "KeePassXC release notes - Google Chrome",
+        "chrome.exe"
+    ));
+}
+
+#[test]
+fn incognito_marker_in_browser_chrome_excludes() {
+    const BUTTON: i32 = BUTTON_CONTROL_TYPE;
+    const TEXT: i32 = TEXT_CONTROL_TYPE;
+    const PANE: i32 = 50033;
+    const TAB_ITEM: i32 = 50019;
+    let toolbar = |marker: (&str, i32)| {
+        let mut list = elements(&[
+            ("Google Chrome", PANE),
+            ("New Tab", TAB_ITEM),
+            ("Back", BUTTON),
+            ("Reload", BUTTON),
+            ("Address and search bar", 50004),
+        ]);
+        list.push((marker.0.to_string(), marker.1));
+        list
+    };
+
+    for marker in [
+        ("Incognito", BUTTON),
+        ("Incógnito", BUTTON),
+        ("InPrivate", TEXT),
+        ("Private browsing", BUTTON),
+        ("incognito (2)", BUTTON),
+        ("  InPrivate ", BUTTON),
+    ] {
+        for exe in ["chrome.exe", "MSEDGE.EXE", "brave.exe", "firefox.exe"] {
+            assert!(
+                private_browsing_marker(exe, &toolbar(marker)),
+                "{exe} {marker:?}"
+            );
+        }
+    }
+
+    // Not a browser, not a button or text, a longer name, or past the first 40: no marker.
+    assert!(!private_browsing_marker(
+        "notepad.exe",
+        &toolbar(("Incognito", BUTTON))
+    ));
+    assert!(!private_browsing_marker(
+        "chrome.exe",
+        &toolbar(("Incognito", TAB_ITEM))
+    ));
+    assert!(!private_browsing_marker(
+        "chrome.exe",
+        &toolbar(("Open Incognito window", BUTTON))
+    ));
+    assert!(!private_browsing_marker(
+        "chrome.exe",
+        &toolbar(("Profile 1", BUTTON))
+    ));
+    let mut late = vec![("Tab".to_string(), TAB_ITEM); 40];
+    late.push(("Incognito".to_string(), BUTTON));
+    assert!(!private_browsing_marker("chrome.exe", &late));
+    late.swap(39, 40);
+    assert!(private_browsing_marker("chrome.exe", &late));
+    assert!(!private_browsing_marker("chrome.exe", &[]));
+}
+
+#[cfg(windows)]
+mod on_device {
+    //! Ignored tests that open small windows of their own near the bottom-right corner of the
+    //! screen. They are shown without activation (`SW_SHOWNOACTIVATE`, `WS_EX_NOACTIVATE`),
+    //! never take focus, send no input and are destroyed at the end of each test.
+    //!
+    //! Run: `cargo test --lib vocabulary::capture -- --ignored --nocapture --test-threads=1`.
+
+    use super::super::super::active::VocabularyState;
+    use super::super::super::extract::{extract, Captured};
+    use super::super::start_capture;
+    use super::super::windows_capture::{
+        capture, capture_counted, Stats, ABANDON_AFTER, IN_FLIGHT, MAX_ELEMENTS, MAX_IN_FLIGHT,
+        TEST_WINDOW, WALK_BUDGET,
+    };
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{mpsc, Arc, Mutex};
+    use std::thread;
+    use std::time::{Duration, Instant};
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::Accessibility::IUIAutomation;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, GetSystemMetrics,
+        PostThreadMessageW, SendMessageW, ShowWindow, TranslateMessage, ES_MULTILINE, ES_READONLY,
+        HMENU, MSG, SM_CXSCREEN, SM_CYSCREEN, SW_SHOWNOACTIVATE, WINDOW_STYLE, WM_QUIT, WS_CAPTION,
+        WS_CHILD, WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
+        WS_VSCROLL,
+    };
+
+    /// Edit and list box messages (`Win32_UI_Controls`, not a feature we enable).
+    const EM_SETPASSWORDCHAR: u32 = 0x00CC;
+    const LB_ADDSTRING: u32 = 0x0180;
+    const LB_INITSTORAGE: u32 = 0x01A8;
+    const LBS_NOINTEGRALHEIGHT: u32 = 0x0100;
+
+    /// The tests share the capture worker, and one of them hangs it on purpose.
+    static SERIAL: Mutex<()> = Mutex::new(());
+
+    const WIDTH: i32 = 360;
+    const HEIGHT: i32 = 260;
+
+    enum Control {
+        Edit(String),
+        ListBox(usize),
+    }
+
+    /// A small top-level window on its own thread, shown without activation. With `stall`
+    /// the thread sleeps before serving messages, as a hung app does.
+    struct TestWindow {
+        hwnd: isize,
+        controls: Vec<isize>,
+        thread_id: u32,
+        thread: Option<thread::JoinHandle<()>>,
+    }
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(Some(0)).collect()
+    }
+
+    impl TestWindow {
+        fn open(title: &str, controls: Vec<Control>, stall: Duration) -> Self {
+            let title = wide(title);
+            let (tx, rx) = mpsc::channel();
+            let thread = thread::spawn(move || unsafe {
+                let x = GetSystemMetrics(SM_CXSCREEN) - WIDTH - 24;
+                let y = GetSystemMetrics(SM_CYSCREEN) - HEIGHT - 72;
+                let hwnd = CreateWindowExW(
+                    WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                    w!("STATIC"),
+                    PCWSTR(title.as_ptr()),
+                    WS_POPUP | WS_CAPTION | WS_CLIPCHILDREN,
+                    x,
+                    y,
+                    WIDTH,
+                    HEIGHT,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .expect("create test window");
+                let count = controls.len().max(1) as i32;
+                let height = (HEIGHT - 40) / count;
+                let mut handles = Vec::new();
+                for (i, control) in controls.iter().enumerate() {
+                    let top = 4 + i as i32 * height;
+                    let id = Some(HMENU((100 + i) as *mut _));
+                    let child = match control {
+                        Control::Edit(text) => {
+                            let text = wide(text);
+                            CreateWindowExW(
+                                Default::default(),
+                                w!("EDIT"),
+                                PCWSTR(text.as_ptr()),
+                                WS_CHILD
+                                    | WS_VISIBLE
+                                    | WS_VSCROLL
+                                    | WINDOW_STYLE((ES_MULTILINE | ES_READONLY) as u32),
+                                4,
+                                top,
+                                WIDTH - 16,
+                                height - 4,
+                                Some(hwnd),
+                                id,
+                                None,
+                                None,
+                            )
+                        }
+                        Control::ListBox(items) => {
+                            let list = CreateWindowExW(
+                                Default::default(),
+                                w!("LISTBOX"),
+                                w!(""),
+                                WS_CHILD
+                                    | WS_VISIBLE
+                                    | WS_VSCROLL
+                                    | WINDOW_STYLE(LBS_NOINTEGRALHEIGHT),
+                                4,
+                                top,
+                                WIDTH - 16,
+                                height - 4,
+                                Some(hwnd),
+                                id,
+                                None,
+                                None,
+                            );
+                            if let Ok(list) = list {
+                                SendMessageW(
+                                    list,
+                                    LB_INITSTORAGE,
+                                    Some(WPARAM(*items)),
+                                    Some(LPARAM((*items * 16) as isize)),
+                                );
+                                for item in 0..*items {
+                                    let text = wide(&format!("Entry {item}"));
+                                    SendMessageW(
+                                        list,
+                                        LB_ADDSTRING,
+                                        None,
+                                        Some(LPARAM(text.as_ptr() as isize)),
+                                    );
+                                }
+                            }
+                            list
+                        }
+                    }
+                    .expect("create control");
+                    handles.push(child.0 as isize);
+                }
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                tx.send((hwnd.0 as isize, handles, GetCurrentThreadId()))
+                    .unwrap();
+                thread::sleep(stall);
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                let _ = DestroyWindow(hwnd);
+            });
+            let (hwnd, controls, thread_id) = rx.recv().expect("test window");
+            Self {
+                hwnd,
+                controls,
+                thread_id,
+                thread: Some(thread),
+            }
+        }
+
+        fn hwnd(&self) -> HWND {
+            HWND(self.hwnd as *mut _)
+        }
+    }
+
+    impl Drop for TestWindow {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0));
+            }
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
+        }
+    }
+
+    /// Runs `f` with a UI Automation client on this thread, as the worker has.
+    fn with_automation<T>(f: impl FnOnce(&IUIAutomation) -> T) -> T {
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
+            .ok()
+            .expect("COM");
+        let automation =
+            unsafe { crate::selection::uia::create_automation() }.expect("UI Automation");
+        let result = f(&automation);
+        drop(automation);
+        unsafe { CoUninitialize() };
+        result
+    }
+
+    /// Captures `window` through the worker, as a dictation does: the result and how long it
+    /// took to arrive.
+    fn capture_through_worker(window: isize) -> (Option<Captured>, Duration) {
+        TEST_WINDOW.store(window, Ordering::SeqCst);
+        let (tx, rx) = mpsc::channel();
+        let started = Instant::now();
+        start_capture(move |captured| {
+            let _ = tx.send((captured, started.elapsed()));
+        });
+        rx.recv_timeout(ABANDON_AFTER * 2)
+            .expect("the capture finishes")
+    }
+
+    /// Starts the worker, as the first dictation after the switch goes on does (that one may
+    /// get nothing: a cold start can outlast the budget). Returns how long each try took.
+    fn warm_worker(window: isize) -> Vec<f64> {
+        let mut tries = Vec::new();
+        for _ in 0..5 {
+            let (captured, took) = capture_through_worker(window);
+            tries.push(ms(took));
+            if captured.is_some() {
+                return tries;
+            }
+        }
+        panic!("the worker never captured: {tries:?} ms");
+    }
+
+    fn terms_of(captured: &Captured) -> Vec<String> {
+        extract(captured, &[], &|_| false)
+    }
+
+    /// Whether some term holds `name` as a word ("Okonkwo" in "Adaeze Okonkwo").
+    fn has_name(terms: &[String], name: &str) -> bool {
+        terms
+            .iter()
+            .any(|term| term.split([' ', '-']).any(|word| word == name))
+    }
+
+    fn ms(duration: Duration) -> f64 {
+        duration.as_secs_f64() * 1000.0
+    }
+
+    const NAMES: &str = "Call Okonkwo about Zyphrex";
+
+    fn names_window(stall: Duration) -> TestWindow {
+        TestWindow::open(
+            "Capture test",
+            vec![Control::Edit(NAMES.to_string())],
+            stall,
+        )
+    }
+
+    #[test]
+    #[ignore = "on-device: shows a small window of its own, without focus"]
+    fn capture_on_device() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let window = names_window(Duration::ZERO);
+        with_automation(|automation| unsafe {
+            let started = Instant::now();
+            let (captured, stats) = capture_counted(
+                window.hwnd(),
+                None,
+                automation,
+                Instant::now() + Duration::from_secs(2),
+            );
+            let first = started.elapsed();
+            let started = Instant::now();
+            let warm = capture(
+                window.hwnd(),
+                None,
+                automation,
+                Instant::now() + WALK_BUDGET,
+            );
+            println!(
+                "capture: first {:.1} ms, warm {:.1} ms, {} elements, {} characters",
+                ms(first),
+                ms(started.elapsed()),
+                stats.elements,
+                stats.walk_chars
+            );
+            let terms = terms_of(&captured.expect("the window was read"));
+            assert!(has_name(&terms, "Okonkwo"), "{} terms", terms.len());
+            assert!(has_name(&terms, "Zyphrex"), "{} terms", terms.len());
+            assert!(warm.is_some());
+
+            // The same edit as a password field, focused: nothing at all is read.
+            let edit = HWND(window.controls[0] as *mut _);
+            SendMessageW(edit, EM_SETPASSWORDCHAR, Some(WPARAM('*' as usize)), None);
+            let element = automation.ElementFromHandle(edit).expect("edit element");
+            assert!(element.CurrentIsPassword().expect("password").as_bool());
+            let captured = capture(
+                window.hwnd(),
+                Some(element),
+                automation,
+                Instant::now() + Duration::from_secs(2),
+            );
+            assert!(captured.is_none(), "{captured:?}");
+        });
+    }
+
+    #[test]
+    #[ignore = "on-device: shows small windows of its own, one of them hung for 3 s"]
+    fn a_hung_window_costs_one_dropped_capture() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let normal = names_window(Duration::ZERO);
+        // Warm the worker, as after the first dictation.
+        let warm_took = warm_worker(normal.hwnd);
+
+        let hung = names_window(Duration::from_secs(3));
+        let (tx, rx) = mpsc::channel();
+        let started = Instant::now();
+        TEST_WINDOW.store(hung.hwnd, Ordering::SeqCst);
+        start_capture(move |captured| {
+            let _ = tx.send((captured.is_some(), started.elapsed()));
+        });
+
+        // A dictation while it hangs gets nothing at once; the caller never waits.
+        thread::sleep(Duration::from_millis(50));
+        let asked = Instant::now();
+        let (skip_tx, skip_rx) = mpsc::channel();
+        start_capture(move |captured| {
+            let _ = skip_tx.send(captured.is_some());
+        });
+        let skipped_in = asked.elapsed();
+        assert_eq!(skip_rx.try_recv(), Ok(false));
+        assert!(skipped_in < Duration::from_millis(10), "{skipped_in:?}");
+
+        let (hung_some, hung_took) = rx.recv_timeout(Duration::from_secs(10)).expect("hung");
+        let dropped = !hung_some || hung_took > Duration::from_millis(150);
+        println!(
+            "hung: warm-up {:?} ms; hung capture {} after {:.0} ms; skip answered in {:.2} ms",
+            warm_took,
+            if hung_some { "had text" } else { "empty" },
+            ms(hung_took),
+            ms(skipped_in)
+        );
+        assert!(dropped, "the hung capture would have been used");
+
+        let (later, later_took) = capture_through_worker(normal.hwnd);
+        println!("hung: next capture {:.1} ms", ms(later_took));
+        let terms = terms_of(&later.expect("the next capture works"));
+        assert!(has_name(&terms, "Zyphrex"));
+        assert!(later_took <= Duration::from_millis(150), "{later_took:?}");
+        drop(hung);
+    }
+
+    #[test]
+    #[ignore = "on-device: shows a small window of its own, without focus"]
+    fn rapid_captures_never_overlap() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let window = names_window(Duration::ZERO);
+        println!("warm-up: {:?} ms", warm_worker(window.hwnd));
+        TEST_WINDOW.store(window.hwnd, Ordering::SeqCst);
+        MAX_IN_FLIGHT.store(0, Ordering::SeqCst);
+        let (tx, rx) = mpsc::channel();
+        let started = Instant::now();
+        for _ in 0..100 {
+            let tx = tx.clone();
+            start_capture(move |captured| {
+                let _ = tx.send(captured.is_some());
+            });
+        }
+        let calls_took = started.elapsed();
+        let results: Vec<bool> = (0..100)
+            .map(|_| rx.recv_timeout(Duration::from_secs(10)).expect("result"))
+            .collect();
+        let read = results.iter().filter(|some| **some).count();
+        println!(
+            "rapid: 100 calls in {:.1} ms; {read} read, {} skipped; at most {} at once",
+            ms(calls_took),
+            100 - read,
+            MAX_IN_FLIGHT.load(Ordering::SeqCst)
+        );
+        assert!(MAX_IN_FLIGHT.load(Ordering::SeqCst) <= 1);
+        assert_eq!(IN_FLIGHT.load(Ordering::SeqCst), 0);
+        assert!(read >= 1);
+    }
+
+    #[test]
+    #[ignore = "on-device: shows a small window of its own, without focus"]
+    fn a_huge_window_stays_in_budget() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        // 50,000 list box items: each is a UI Automation element. (50,000 child windows would
+        // pass the 10,000 window handles a process may own.)
+        let opened = Instant::now();
+        let window = TestWindow::open(
+            "Capture test",
+            vec![Control::Edit(NAMES.to_string()), Control::ListBox(50_000)],
+            Duration::ZERO,
+        );
+        println!("huge: window built in {:.0} ms", ms(opened.elapsed()));
+        with_automation(|automation| unsafe {
+            let mut runs: Vec<(Duration, Stats)> = Vec::new();
+            for _ in 0..3 {
+                let started = Instant::now();
+                let (captured, stats) =
+                    capture_counted(window.hwnd(), None, automation, started + WALK_BUDGET);
+                runs.push((started.elapsed(), stats));
+                assert!(captured.is_some());
+            }
+            for (i, (took, stats)) in runs.iter().enumerate() {
+                println!(
+                    "huge: capture {} took {:.1} ms, {} elements, {} characters",
+                    i + 1,
+                    ms(*took),
+                    stats.elements,
+                    stats.walk_chars
+                );
+                assert!(stats.elements <= MAX_ELEMENTS);
+                assert!(*took <= Duration::from_millis(150), "{took:?}");
+            }
+        });
+    }
+
+    #[test]
+    #[ignore = "on-device: shows a small window of its own, without focus"]
+    fn toggling_during_capture_is_safe() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let window = names_window(Duration::ZERO);
+        println!("warm-up: {:?} ms", warm_worker(window.hwnd));
+        TEST_WINDOW.store(window.hwnd, Ordering::SeqCst);
+        // The "Use words on screen" switch, as `begin` reads it at each press.
+        static SWITCH: AtomicBool = AtomicBool::new(true);
+        let state = VocabularyState::default();
+        let mut taken = Vec::new();
+        let mut cancelled = Vec::new();
+        for i in 0..50u64 {
+            SWITCH.store(true, Ordering::SeqCst);
+            let ticket = state.begin_capturing(SWITCH.load(Ordering::SeqCst));
+            SWITCH.store(false, Ordering::SeqCst);
+            thread::sleep(Duration::from_millis(i % 7));
+            SWITCH.store(true, Ordering::SeqCst);
+            thread::sleep(Duration::from_millis(i % 5));
+            if i % 2 == 0 {
+                taken.push(state.take_ticket().expect("pending ticket"));
+            } else {
+                state.cancel();
+                cancelled.push(Arc::clone(&ticket));
+            }
+            // S3: memory::clear leaves recently seen empty here (Task 11 adds the assertion).
+        }
+        thread::sleep(Duration::from_millis(500));
+        let filled = |tickets: &[Arc<super::super::super::active::Ticket>]| {
+            tickets
+                .iter()
+                .filter(|t| t.screen.lock().map(|s| s.is_some()).unwrap_or(false))
+                .count()
+        };
+        println!(
+            "toggle: {} of {} taken tickets and {} of {} cancelled ones hold screen words",
+            filled(&taken),
+            taken.len(),
+            filled(&cancelled),
+            cancelled.len()
+        );
+        assert_eq!(IN_FLIGHT.load(Ordering::SeqCst), 0);
+    }
+
+    /// The synthetic junk gate (spec 7.6 S2) until the owner agrees to real pages: an email
+    /// thread and a code file in one window, with planted names.
+    const EMAIL: &str = "From: Adaeze Okonkwo <adaeze.okonkwo@brintell.example>\r\n\
+To: Torvald Halvorsen; Mireille Vasquez-Doyle\r\n\
+Subject: Re: Zyphrex pilot schedule\r\n\
+\r\n\
+Hi Torvald,\r\n\
+\r\n\
+Thanks for the update. I spoke with Mireille this morning and we agreed to move the Zyphrex \
+pilot to the second week of March. The Kestrava team still needs two more days to finish the \
+data import, and I would rather not start before their numbers are ready.\r\n\
+\r\n\
+Could you ask Ingrid Solbakken whether the Brintell contract covers the extra licences? If it \
+does, we can invite the Lisbon office as well.\r\n\
+\r\n\
+Best,\r\n\
+Adaeze\r\n\
+\r\n\
+On Tuesday, Torvald Halvorsen wrote:\r\n\
+> Adaeze, the Zyphrex build is ready for testing. I have shared the install notes with the \
+Kestrava team and with Ingrid. Let me know if the pilot should start on Monday or wait until \
+after the review.\r\n\
+> Torvald\r\n";
+
+    const CODE: &str = "// kestrava_sync.rs\r\n\
+use crate::brintell::{BrintellClient, InvoiceBatch};\r\n\
+\r\n\
+pub struct KestravaSync {\r\n\
+    client: BrintellClient,\r\n\
+    retries: u32,\r\n\
+}\r\n\
+\r\n\
+impl KestravaSync {\r\n\
+    pub fn new(client: BrintellClient) -> Self {\r\n\
+        Self { client, retries: 3 }\r\n\
+    }\r\n\
+\r\n\
+    /// Pulls the open invoices and pushes them to Zyphrex.\r\n\
+    pub async fn run(&self) -> Result<usize, SyncError> {\r\n\
+        let batch: InvoiceBatch = self.client.fetch_open_invoices().await?;\r\n\
+        let pushed = zyphrex_push(&batch, self.retries).await?;\r\n\
+        Ok(pushed)\r\n\
+    }\r\n\
+}\r\n";
+
+    const TITLE: &str = "Re: Zyphrex pilot schedule - Mail";
+
+    /// Planted names: each must be among the 20 terms.
+    const PLANTED: [&str; 6] = [
+        "Okonkwo",
+        "Halvorsen",
+        "Zyphrex",
+        "Kestrava",
+        "Brintell",
+        "Solbakken",
+    ];
+
+    /// Every other name, identifier and keyword written into the page, fixed before the first
+    /// run: a person would call each a name or a term. Anything else among the 20 is junk.
+    const OTHER_TERMS: [&str; 33] = [
+        "Adaeze",
+        "Torvald",
+        "Mireille",
+        "Vasquez-Doyle",
+        "Ingrid",
+        "Lisbon",
+        "kestrava_sync",
+        "crate",
+        "brintell",
+        "BrintellClient",
+        "InvoiceBatch",
+        "pub",
+        "struct",
+        "KestravaSync",
+        "u32",
+        "impl",
+        "fn",
+        "Self",
+        "async",
+        "usize",
+        "SyncError",
+        "fetch_open_invoices",
+        "await",
+        "zyphrex_push",
+        "Ok",
+        "Result",
+        "retries",
+        "client",
+        "self",
+        "batch",
+        "pushed",
+        "run",
+        "use",
+    ];
+
+    /// Junk among `terms`: a term none of whose words is a planted name or another term.
+    fn junk(terms: &[String]) -> Vec<&String> {
+        let known = |word: &str| {
+            PLANTED
+                .iter()
+                .chain(OTHER_TERMS.iter())
+                .any(|k| k.eq_ignore_ascii_case(word))
+        };
+        terms
+            .iter()
+            .filter(|term| !known(term.as_str()) && !term.split(' ').all(&known))
+            .collect()
+    }
+
+    #[test]
+    #[ignore = "on-device: shows a small window of its own, without focus"]
+    fn synthetic_page_meets_the_junk_gate() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let window = TestWindow::open(
+            TITLE,
+            vec![
+                Control::Edit(EMAIL.to_string()),
+                Control::Edit(CODE.to_string()),
+            ],
+            Duration::ZERO,
+        );
+        with_automation(|automation| unsafe {
+            let (captured, stats) = capture_counted(
+                window.hwnd(),
+                None,
+                automation,
+                Instant::now() + Duration::from_secs(2),
+            );
+            let terms = terms_of(&captured.expect("the window was read"));
+            let junk = junk(&terms);
+            let missing: Vec<_> = PLANTED
+                .iter()
+                .filter(|name| !has_name(&terms, name))
+                .collect();
+            println!(
+                "junk: {} elements, {} characters; {} terms, {} junk, planted missing {:?}",
+                stats.elements,
+                stats.walk_chars,
+                terms.len(),
+                junk.len(),
+                missing
+            );
+            // Synthetic text, so printing it breaks no privacy rule; it shows what was judged.
+            println!("junk: terms {terms:?}");
+            println!("junk: judged junk {junk:?}");
+            assert!(missing.is_empty(), "{missing:?}");
+            assert!(junk.len() <= 5, "{junk:?}");
+        });
+    }
+
+    // --- Step 6 and 7: the owner's open apps -------------------------------------------------
+
+    use windows::Win32::Foundation::{CloseHandle, FILETIME, RECT};
+    use windows::Win32::System::ProcessStatus::{
+        K32EnumProcesses, K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
+    use windows::Win32::System::Threading::{
+        GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
+    };
+    use windows::Win32::UI::Accessibility::{
+        IUIAutomationElement, TreeScope_Descendants, UIA_ControlTypePropertyId,
+        UIA_DocumentControlTypeId,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, GetWindow, GetWindowRect, IsIconic, IsWindowVisible, GW_OWNER,
+    };
+
+    /// explorer.exe also owns the taskbar, the desktop and other shell windows: only a File
+    /// Explorer window counts.
+    const FILE_EXPLORER_CLASS: &str = "CabinetWClass";
+
+    /// The configured executables, from `LOCAL_VOICE_CAPTURE_EXES`.
+    fn configured_exes() -> Vec<String> {
+        std::env::var("LOCAL_VOICE_CAPTURE_EXES")
+            .unwrap_or_else(|_| "chrome.exe,msedge.exe,Code.exe,explorer.exe,notepad.exe".into())
+            .split(',')
+            .map(str::trim)
+            .filter(|exe| !exe.is_empty())
+            .map(str::to_string)
+            .collect()
+    }
+
+    unsafe extern "system" fn collect_window(hwnd: HWND, list: LPARAM) -> windows::core::BOOL {
+        let list = &mut *(list.0 as *mut Vec<isize>);
+        list.push(hwnd.0 as isize);
+        true.into()
+    }
+
+    /// The app's largest visible top-level window, found without activating anything, and
+    /// whether it is minimized.
+    fn find_window(exe: &str) -> Option<(HWND, bool)> {
+        let mut all: Vec<isize> = Vec::new();
+        unsafe {
+            let _ = EnumWindows(Some(collect_window), LPARAM(&mut all as *mut _ as isize));
+        }
+        let mut best: Option<(HWND, bool, i64)> = None;
+        for raw in all {
+            let hwnd = HWND(raw as *mut _);
+            unsafe {
+                if !IsWindowVisible(hwnd).as_bool()
+                    || GetWindow(hwnd, GW_OWNER).is_ok_and(|owner| !owner.is_invalid())
+                {
+                    continue;
+                }
+                let name = crate::selection::windows_desktop::exe_name(hwnd).unwrap_or_default();
+                if !name.eq_ignore_ascii_case(exe)
+                    || (exe.eq_ignore_ascii_case("explorer.exe")
+                        && window_class(hwnd) != FILE_EXPLORER_CLASS)
+                {
+                    continue;
+                }
+                let minimized = IsIconic(hwnd).as_bool();
+                let mut rect = RECT::default();
+                let _ = GetWindowRect(hwnd, &mut rect);
+                let area = if minimized {
+                    0
+                } else {
+                    (rect.right - rect.left) as i64 * (rect.bottom - rect.top) as i64
+                };
+                if best.as_ref().is_none_or(|(_, _, a)| area > *a) {
+                    best = Some((hwnd, minimized, area));
+                }
+            }
+        }
+        best.map(|(hwnd, minimized, _)| (hwnd, minimized))
+    }
+
+    /// The window's class: the app's own constant, never what it shows.
+    fn window_class(hwnd: HWND) -> String {
+        let mut class = [0u16; 256];
+        let len = unsafe { GetClassNameW(hwnd, &mut class) }.max(0) as usize;
+        String::from_utf16_lossy(&class[..len])
+    }
+
+    /// Working set (bytes) and CPU time (100 ns units) summed over every process of `exe`,
+    /// and how many processes could be read.
+    fn process_totals(exe: &str) -> (u64, u64, usize) {
+        let mut pids = vec![0u32; 4096];
+        let mut needed = 0u32;
+        unsafe {
+            let _ = K32EnumProcesses(pids.as_mut_ptr(), (pids.len() * 4) as u32, &mut needed);
+        }
+        pids.truncate(needed as usize / 4);
+        let (mut memory, mut cpu, mut count) = (0u64, 0u64, 0usize);
+        for pid in pids {
+            unsafe {
+                let Ok(process) = OpenProcess(
+                    PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ,
+                    false,
+                    pid,
+                ) else {
+                    continue;
+                };
+                let mut path = [0u16; 1024];
+                let mut len = path.len() as u32;
+                let named = QueryFullProcessImageNameW(
+                    process,
+                    PROCESS_NAME_WIN32,
+                    windows::core::PWSTR(path.as_mut_ptr()),
+                    &mut len,
+                )
+                .is_ok()
+                    && String::from_utf16_lossy(&path[..len as usize])
+                        .rsplit('\\')
+                        .next()
+                        .is_some_and(|name| name.eq_ignore_ascii_case(exe));
+                if named {
+                    let mut counters = PROCESS_MEMORY_COUNTERS::default();
+                    if K32GetProcessMemoryInfo(
+                        process,
+                        &mut counters,
+                        std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+                    )
+                    .as_bool()
+                    {
+                        memory += counters.WorkingSetSize as u64;
+                    }
+                    let (mut a, mut b, mut kernel, mut user) = (
+                        FILETIME::default(),
+                        FILETIME::default(),
+                        FILETIME::default(),
+                        FILETIME::default(),
+                    );
+                    if GetProcessTimes(process, &mut a, &mut b, &mut kernel, &mut user).is_ok() {
+                        let time = |t: FILETIME| {
+                            ((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64
+                        };
+                        cpu += time(kernel) + time(user);
+                    }
+                    count += 1;
+                }
+                let _ = CloseHandle(process);
+            }
+        }
+        (memory, cpu, count)
+    }
+
+    /// The app's CPU use over `window`, as a percentage of the whole machine.
+    fn cpu_percent(exe: &str, window: Duration) -> f64 {
+        let (_, before, _) = process_totals(exe);
+        thread::sleep(window);
+        let (_, after, _) = process_totals(exe);
+        let cores = thread::available_parallelism().map_or(1, |n| n.get()) as f64;
+        (after.saturating_sub(before) as f64 / 1e7) / window.as_secs_f64() / cores * 100.0
+    }
+
+    fn mb(bytes: u64) -> f64 {
+        bytes as f64 / (1024.0 * 1024.0)
+    }
+
+    /// The window's first Document, standing in for the focused element: in an app the person
+    /// dictates into, focus is in the page. (Test only: `FindFirst` is unbounded.)
+    unsafe fn first_document(
+        automation: &IUIAutomation,
+        hwnd: HWND,
+    ) -> Option<IUIAutomationElement> {
+        let root = automation.ElementFromHandle(hwnd).ok()?;
+        let condition = automation
+            .CreatePropertyCondition(
+                UIA_ControlTypePropertyId,
+                &windows::Win32::System::Variant::VARIANT::from(UIA_DocumentControlTypeId.0),
+            )
+            .ok()?;
+        root.FindFirst(TreeScope_Descendants, &condition).ok()
+    }
+
+    fn percentile(sorted: &[f64], p: f64) -> f64 {
+        let rank = ((p * sorted.len() as f64).ceil() as usize).clamp(1, sorted.len());
+        sorted[rank - 1]
+    }
+
+    fn median(values: &mut [usize]) -> usize {
+        values.sort_unstable();
+        values.get(values.len() / 2).copied().unwrap_or(0)
+    }
+
+    /// Spec 5.3 and 7.6 S2: the cost of capture in apps the owner already has open
+    /// (`LOCAL_VOICE_CAPTURE_EXES=chrome.exe,msedge.exe,Code.exe,...`). It finds each app's
+    /// largest window without activating it, measures the app's memory and CPU for 10 s,
+    /// captures once, measures again, then times 20 captures. Prints counts only: no text,
+    /// titles or terms; nothing is kept.
+    #[test]
+    #[ignore = "on-device: reads windows the owner has open (counts only)"]
+    fn capture_cost_on_device() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        const WINDOW: Duration = Duration::from_secs(10);
+        for exe in configured_exes() {
+            let Some((hwnd, minimized)) = find_window(&exe) else {
+                println!("cost {exe}: no window open");
+                continue;
+            };
+            let class = window_class(hwnd);
+            let (memory_start, _, processes) = process_totals(&exe);
+            let cpu_before = cpu_percent(&exe, WINDOW);
+            let (memory_before, _, _) = process_totals(&exe);
+            let (first_took, first_stats) = with_automation(|automation| unsafe {
+                let started = Instant::now();
+                let (_, stats) = capture_counted(hwnd, None, automation, started + WALK_BUDGET);
+                (started.elapsed(), stats)
+            });
+            thread::sleep(Duration::from_secs(3));
+            let (memory_after, _, _) = process_totals(&exe);
+            let cpu_after = cpu_percent(&exe, WINDOW);
+            let (memory_end, _, _) = process_totals(&exe);
+
+            let (times, mut elements, mut chars, mut terms, focused, mut totals) =
+                with_automation(|automation| unsafe {
+                    let document = first_document(automation, hwnd);
+                    let focused = document.is_some();
+                    let (mut times, mut elements, mut chars, mut terms, mut totals) =
+                        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+                    for _ in 0..20 {
+                        let started = Instant::now();
+                        let (captured, stats) = capture_counted(
+                            hwnd,
+                            document.clone(),
+                            automation,
+                            started + WALK_BUDGET,
+                        );
+                        times.push(ms(started.elapsed()));
+                        elements.push(stats.elements);
+                        chars.push(stats.walk_chars + stats.field_chars);
+                        terms.push(captured.as_ref().map_or(0, |c| terms_of(c).len()));
+                        totals.push(ms(started.elapsed()));
+                    }
+                    (times, elements, chars, terms, focused, totals)
+                });
+            let mut sorted = times.clone();
+            sorted.sort_by(f64::total_cmp);
+            totals.sort_by(f64::total_cmp);
+            println!(
+                "cost {exe}: class {class}, {processes} processes, minimized {minimized}, document {focused}; \
+                 first capture {:.1} ms ({} elements); 20 captures p50 {:.1} ms, p95 {:.1} ms, \
+                 max {:.1} ms; with picking the words p95 {:.1} ms; median {} elements, {} characters, {} terms; \
+                 working set {:.0} -> {:.0} before, {:.0} 3 s after, {:.0} 13 s after (MB; {:+.0} MB over the capture); CPU {:.2}% -> {:.2}% over {} s",
+                ms(first_took),
+                first_stats.elements,
+                percentile(&sorted, 0.5),
+                percentile(&sorted, 0.95),
+                sorted.last().copied().unwrap_or(0.0),
+                percentile(&totals, 0.95),
+                median(&mut elements),
+                median(&mut chars),
+                median(&mut terms),
+                mb(memory_start),
+                mb(memory_before),
+                mb(memory_after),
+                mb(memory_end),
+                mb(memory_after) - mb(memory_before),
+                cpu_before,
+                cpu_after,
+                WINDOW.as_secs()
+            );
+        }
+    }
+
+    /// Step 7 (spec 7.6 S2): term lists from real windows, for the junk count and the
+    /// over-correction corpus. **Requires the owner's consent**: it reads term lists from the
+    /// owner's real windows. Writes the extracted terms only, one list per line, to
+    /// `.bench/vocab/real_lists.txt` (git-ignored); delete it after use.
+    #[test]
+    #[ignore = "on-device: needs the owner's consent; writes real term lists to .bench"]
+    fn capture_terms_to_file_on_device() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.bench/vocab");
+        std::fs::create_dir_all(&dir).expect("bench dir");
+        let mut lines = Vec::new();
+        for exe in configured_exes() {
+            let Some((hwnd, _)) = find_window(&exe) else {
+                continue;
+            };
+            let terms = with_automation(|automation| unsafe {
+                let document = first_document(automation, hwnd);
+                capture(hwnd, document, automation, Instant::now() + WALK_BUDGET)
+                    .map(|captured| terms_of(&captured))
+                    .unwrap_or_default()
+            });
+            println!("lists {exe}: {} terms", terms.len());
+            lines.push(terms.join("\t"));
+        }
+        std::fs::write(dir.join("real_lists.txt"), lines.join("\n") + "\n").expect("write");
+    }
+}

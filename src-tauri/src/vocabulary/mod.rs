@@ -4,6 +4,7 @@
 //! Submodules are declared as they land.
 
 pub mod active;
+pub mod capture;
 pub mod correct;
 pub mod extract;
 pub mod phonetic;
