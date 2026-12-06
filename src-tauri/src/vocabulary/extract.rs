@@ -1,0 +1,726 @@
+//! Picks up to 20 rare words and names from text captured off the screen (spec 5.4).
+//!
+//! Pure text in, terms out: no capture, no I/O, no logging of what was read. The cost is
+//! linear in the size of the text. It tokenizes each part once, finds candidates in one pass,
+//! counts them in a second pass with hash lookups, and sorts the candidates once.
+//!
+//! **Counting.** The score and the paste exclusion count occurrences of the emitted term as a
+//! whole word, case-sensitive: a token (or a run of up to 3 capitalized tokens separated by
+//! single spaces) that equals the term. Tokens are cut at anything that is not a letter,
+//! digit, `_` or `-`, so `Zyphrex` counts inside `(Zyphrex)` and `Zyphrex, Inc`, but not
+//! inside `Zyphrexa` or `Zyphrex-based`. Text inside an email address or URL is not counted.
+//! Counting a part of a run ("Halcyra" inside "Halcyra Health") is deliberate: the term
+//! `Halcyra` is a candidate only when it stands alone somewhere, but then all its
+//! occurrences count.
+//!
+//! **Score across sources.** A term found in several parts keeps one entry. Its score is the
+//! sum over parts of `weight * (1 + ln count in that part)`, not the max, so a word that shows
+//! in both the field and the window outranks one that shows in the field alone.
+//!
+//! **Case.** Terms differing only in case or accents (`Cifrex`, `cifrex`) keep the better
+//! ranked one.
+
+use std::collections::{HashMap, HashSet};
+use std::time::Instant;
+
+use super::terms::{fold, is_all_common_compound, is_common, normalize_term};
+
+/// The most terms returned.
+pub const MAX_TERMS: usize = 20;
+/// Tokens longer than this, in chars, are noise (hashes, tokens, paths).
+const MAX_TOKEN_CHARS: usize = 30;
+/// Most capitalized tokens in one name ("Halcyra Health").
+const MAX_RUN: usize = 3;
+/// A rare lowercase word, or one at the start of a sentence, needs this many letters.
+const MIN_RARE_LETTERS: usize = 4;
+/// Top-level domains that make a bare `name.tld` token a link.
+const TLDS: [&str; 18] = [
+    "com", "org", "net", "io", "dev", "app", "ai", "co", "es", "edu", "gov", "info", "me", "tv",
+    "us", "uk", "de", "fr",
+];
+
+/// Where a piece of captured text came from. The weight is its say in the ranking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// The text field being dictated into.
+    Field,
+    /// The window title.
+    Title,
+    /// The rest of the window.
+    Window,
+}
+
+impl Source {
+    fn weight(self) -> f64 {
+        match self {
+            Source::Field | Source::Title => 2.0,
+            Source::Window => 1.0,
+        }
+    }
+}
+
+/// Text read off the screen, in the order it was captured. Ties in the ranking go to the
+/// earlier part, then the earlier position in the part.
+#[derive(Debug, Clone, Default)]
+pub struct Captured {
+    pub parts: Vec<(Source, String)>,
+}
+
+/// What a token is for the purposes of candidates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Class {
+    /// Dropped: common, too long, too many digits, single letter, ALL-CAPS over 6 letters, ...
+    /// It still breaks a run of capitalized words.
+    Skip,
+    /// A capitalized common word ("Health"). Never a name, but a run may end in one.
+    CommonCap,
+    /// A capitalized word that is not common ("Zyphrex", "RTX5070").
+    Name,
+    /// A word that starts lowercase and is not common.
+    Lower,
+    /// snake_case, kebab-case, camelCase or PascalCase that is not an all-common compound.
+    Ident,
+}
+
+#[derive(Clone, Copy)]
+struct Tok<'a> {
+    text: &'a str,
+    class: Class,
+    letters: usize,
+    has_digits: bool,
+    upper_first: bool,
+    /// First token of the part, or after `.`, `!`, `?` or a newline.
+    sentence_start: bool,
+    /// Follows the previous token after exactly one space, with no punctuation between.
+    glue: bool,
+}
+
+/// Up to 20 terms worth teaching the recognizer, best first. Every term passes
+/// `normalize_term`. `recent_pastes` is the text this app pasted lately: a word that shows no
+/// more often on screen than in them is the app's own output coming back, so it is dropped.
+/// `blocked` says which terms the person turned down.
+pub fn extract(
+    captured: &Captured,
+    recent_pastes: &[String],
+    blocked: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
+    let started = Instant::now();
+    let parsed: Vec<(f64, Vec<Tok>)> = captured
+        .parts
+        .iter()
+        .map(|(source, text)| (source.weight(), tokenize(text)))
+        .collect();
+
+    // Candidates, numbered in order of first occurrence.
+    let mut index: HashMap<String, usize> = HashMap::new();
+    let mut terms: Vec<String> = Vec::new();
+    for (_, toks) in &parsed {
+        collect_candidates(toks, &mut |raw| {
+            if index.contains_key(raw) {
+                return;
+            }
+            if let Some(term) = normalize_term(raw) {
+                if !index.contains_key(&term) {
+                    index.insert(term.clone(), terms.len());
+                    terms.push(term);
+                }
+            }
+        });
+    }
+
+    // Occurrences per part (for the score) and in all parts (for the paste exclusion).
+    let n = terms.len();
+    let mut score = vec![0.0f64; n];
+    let mut total = vec![0u32; n];
+    let mut local = vec![0u32; n];
+    let mut touched: Vec<usize> = Vec::new();
+    for (weight, toks) in &parsed {
+        for_each_ngram(toks, &mut |key| {
+            if let Some(&k) = index.get(key) {
+                if local[k] == 0 {
+                    touched.push(k);
+                }
+                local[k] += 1;
+            }
+        });
+        for k in touched.drain(..) {
+            score[k] += weight * (1.0 + f64::from(local[k]).ln());
+            total[k] += local[k];
+            local[k] = 0;
+        }
+    }
+    let mut pasted = vec![0u32; n];
+    for paste in recent_pastes {
+        for_each_ngram(&tokenize(paste), &mut |key| {
+            if let Some(&k) = index.get(key) {
+                pasted[k] += 1;
+            }
+        });
+    }
+
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&a, &b| {
+        score[b]
+            .partial_cmp(&score[a])
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(a.cmp(&b))
+    });
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for k in order {
+        if out.len() >= MAX_TERMS {
+            break;
+        }
+        let term = &terms[k];
+        if total[k] <= pasted[k] || blocked(term) || !seen.insert(fold(term)) {
+            continue;
+        }
+        out.push(term.clone());
+    }
+    log::debug!(
+        "Screen words: {} parts, {} candidates, {} picked in {} ms",
+        parsed.len(),
+        n,
+        out.len(),
+        started.elapsed().as_millis()
+    );
+    out
+}
+
+/// Calls `emit` with each candidate string. The same string may come more than once.
+fn collect_candidates(toks: &[Tok], emit: &mut dyn FnMut(&str)) {
+    let mut i = 0;
+    while i < toks.len() {
+        let tok = &toks[i];
+        match tok.class {
+            Class::Ident => emit(tok.text),
+            Class::Lower if tok.letters >= MIN_RARE_LETTERS => emit(tok.text),
+            Class::Name => {
+                // A run of capitalized, not-common tokens, ending early at one common one.
+                let mut end = i;
+                while end + 1 < toks.len() && end - i + 1 < MAX_RUN && toks[end + 1].glue {
+                    match toks[end + 1].class {
+                        Class::Name => end += 1,
+                        Class::CommonCap => {
+                            end += 1;
+                            break;
+                        }
+                        _ => break,
+                    }
+                }
+                if end > i {
+                    let run: Vec<&str> = toks[i..=end].iter().map(|t| t.text).collect();
+                    emit(&run.join(" "));
+                } else if !tok.sentence_start || tok.letters >= MIN_RARE_LETTERS || tok.has_digits {
+                    emit(tok.text);
+                }
+                i = end;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+}
+
+/// Calls `f` with every token that can be a candidate, and every run of 2 or 3 glued
+/// capitalized tokens that starts with a name, joined by single spaces. These are the strings
+/// that can equal a term.
+fn for_each_ngram(toks: &[Tok], f: &mut dyn FnMut(&str)) {
+    for (i, tok) in toks.iter().enumerate() {
+        if !matches!(tok.class, Class::Name | Class::Lower | Class::Ident) {
+            continue;
+        }
+        f(tok.text);
+        if tok.class != Class::Name {
+            continue;
+        }
+        let mut key = String::new();
+        let mut j = i;
+        while j + 1 < toks.len()
+            && j - i + 1 < MAX_RUN
+            && toks[j + 1].glue
+            && toks[j + 1].upper_first
+        {
+            if key.is_empty() {
+                key.push_str(tok.text);
+            }
+            key.push(' ');
+            key.push_str(toks[j + 1].text);
+            f(&key);
+            j += 1;
+        }
+    }
+}
+
+/// Splits a part into tokens and classifies them. Whitespace-separated chunks come first, so
+/// an email or URL can be dropped whole, then each chunk is cut into words. One pass over the
+/// characters finds the chunks, their words and whether a chunk could be a link.
+fn tokenize(text: &str) -> Vec<Tok<'_>> {
+    let mut state = Tokenizer {
+        toks: Vec::new(),
+        seen: HashMap::new(),
+        sentence_start: true,
+        can_glue: false,
+    };
+    // Word spans of the chunk being read, relative to its start.
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    let mut chunk_start = 0;
+    let mut in_chunk = false;
+    let mut run_start: Option<usize> = None;
+    let mut link_hint = false;
+    let (mut gap_chars, mut gap_is_space, mut gap_newline) = (0usize, false, false);
+    // A final space closes the last chunk.
+    for (i, c) in text
+        .char_indices()
+        .chain(std::iter::once((text.len(), ' ')))
+    {
+        if c.is_whitespace() {
+            if in_chunk {
+                if let Some(s) = run_start.take() {
+                    runs.push((s - chunk_start, i - chunk_start));
+                }
+                let single_space = gap_chars == 1 && gap_is_space;
+                state.chunk(
+                    &text[chunk_start..i],
+                    &runs,
+                    link_hint,
+                    single_space,
+                    gap_newline,
+                );
+                in_chunk = false;
+                gap_chars = 0;
+                gap_newline = false;
+            }
+            gap_chars += 1;
+            gap_is_space = c == ' ';
+            gap_newline |= c == '\n' || c == '\r';
+            continue;
+        }
+        if !in_chunk {
+            in_chunk = true;
+            chunk_start = i;
+            runs.clear();
+            link_hint = false;
+        }
+        let word = if c.is_ascii() {
+            c.is_ascii_alphanumeric() || c == '_' || c == '-'
+        } else {
+            c.is_alphanumeric()
+        };
+        if word {
+            run_start.get_or_insert(i);
+        } else {
+            if let Some(s) = run_start.take() {
+                runs.push((s - chunk_start, i - chunk_start));
+            }
+            link_hint |= matches!(c, '.' | '@' | ':');
+        }
+    }
+    state.toks
+}
+
+struct Tokenizer<'a> {
+    toks: Vec<Tok<'a>>,
+    /// Words repeat a lot, and classifying one costs two list lookups.
+    seen: HashMap<&'a str, Tok<'a>>,
+    sentence_start: bool,
+    /// The previous chunk ended with a token and nothing after it.
+    can_glue: bool,
+}
+
+impl<'a> Tokenizer<'a> {
+    /// Adds the tokens of one chunk. `runs` are its word spans; `link_hint` says it holds a
+    /// `.`, `@` or `:`, the only way a link can look.
+    fn chunk(
+        &mut self,
+        chunk: &'a str,
+        runs: &[(usize, usize)],
+        link_hint: bool,
+        single_space: bool,
+        after_newline: bool,
+    ) {
+        if after_newline {
+            self.sentence_start = true;
+        }
+        let ends_sentence = ends_sentence(chunk);
+        if link_hint && is_link(chunk) {
+            self.can_glue = false;
+            self.sentence_start |= ends_sentence;
+            return;
+        }
+        let glue_first = self.can_glue && single_space;
+        self.can_glue = false;
+        let mut first = true;
+        for &(s, e) in runs {
+            let word = chunk[s..e].trim_matches('-');
+            if word.is_empty() {
+                continue;
+            }
+            let mut tok = *self.seen.entry(word).or_insert_with(|| classify(word));
+            tok.sentence_start = self.sentence_start;
+            tok.glue = first && glue_first && s == 0;
+            self.sentence_start = false;
+            first = false;
+            self.can_glue = e == chunk.len();
+            self.toks.push(tok);
+        }
+        self.sentence_start |= ends_sentence;
+    }
+}
+
+/// Whether the chunk closes a sentence: `.`, `!`, `?` or `…`, maybe followed by closing
+/// brackets or quotes.
+fn ends_sentence(chunk: &str) -> bool {
+    chunk
+        .chars()
+        .rev()
+        .find(|c| {
+            !matches!(
+                c,
+                ')' | ']' | '}' | '"' | '\'' | '\u{201D}' | '\u{2019}' | '\u{BB}' | '*'
+            )
+        })
+        .is_some_and(|c| matches!(c, '.' | '!' | '?' | '\u{2026}'))
+}
+
+/// Email addresses and URLs, whole (spec 5.4): anything with a scheme, `www.`, `mailto:`, an
+/// `@` between two letters or digits, or a bare `name.tld`.
+fn is_link(chunk: &str) -> bool {
+    // Only called for chunks holding a `.`, `@` or `:`, which every link has.
+    if chunk.contains("://") {
+        return true;
+    }
+    let starts_with_ci = |prefix: &str| {
+        chunk
+            .get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+    };
+    if starts_with_ci("www.") || starts_with_ci("mailto:") {
+        return true;
+    }
+    for (i, _) in chunk.match_indices('@') {
+        let before = chunk[..i].chars().next_back();
+        let after = chunk[i + 1..].chars().next();
+        if before.is_some_and(char::is_alphanumeric) && after.is_some_and(char::is_alphanumeric) {
+            return true;
+        }
+    }
+    let core = chunk.trim_matches(|c: char| !c.is_alphanumeric());
+    let host = core.split(['/', '?', '#', ':']).next().unwrap_or("");
+    let mut labels = host.split('.').peekable();
+    let mut count = 0;
+    let mut last = "";
+    while let Some(label) = labels.next() {
+        if label.is_empty() || !label.chars().all(|c| c.is_alphanumeric() || c == '-') {
+            return false;
+        }
+        count += 1;
+        if labels.peek().is_none() {
+            last = label;
+        }
+    }
+    count >= 2 && TLDS.iter().any(|tld| last.eq_ignore_ascii_case(tld))
+}
+
+/// Applies the drop rules (spec 5.4) and decides what kind of token this is.
+fn classify(text: &str) -> Tok<'_> {
+    let mut tok = Tok {
+        text,
+        class: Class::Skip,
+        letters: 0,
+        has_digits: false,
+        upper_first: text.chars().next().is_some_and(char::is_uppercase),
+        sentence_start: false,
+        glue: false,
+    };
+    if text.chars().count() > MAX_TOKEN_CHARS {
+        return tok;
+    }
+    // Five digits anywhere, or digits that are not a short run at the end, mark a code, an
+    // account number or a password; `RTX5070` is a model name and stays.
+    let digits = text.chars().filter(char::is_ascii_digit).count();
+    if digits >= 5 {
+        return tok;
+    }
+    let body = text.trim_end_matches(|c: char| c.is_ascii_digit());
+    if body.chars().any(|c| c.is_ascii_digit()) {
+        return tok;
+    }
+    let letters = body.chars().filter(|c| c.is_alphabetic()).count();
+    if letters < 2 {
+        return tok;
+    }
+    if letters > 6 && !body.chars().any(char::is_lowercase) {
+        return tok;
+    }
+    tok.letters = letters;
+    tok.has_digits = digits > 0;
+
+    let mut after_first = body.chars().skip(1);
+    let ident = body.contains(['_', '-'])
+        || (body.chars().any(char::is_lowercase) && after_first.any(char::is_uppercase));
+    if ident {
+        if !is_all_common_compound(text) {
+            tok.class = Class::Ident;
+        }
+        return tok;
+    }
+    let common = is_common(text);
+    tok.class = match (tok.upper_first, common) {
+        (true, true) => Class::CommonCap,
+        (true, false) => Class::Name,
+        (false, true) => Class::Skip,
+        (false, false) => Class::Lower,
+    };
+    tok
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vocabulary::terms;
+
+    fn window(text: &str) -> Captured {
+        Captured {
+            parts: vec![(Source::Window, text.to_string())],
+        }
+    }
+
+    fn pick(text: &str) -> Vec<String> {
+        extract(&window(text), &[], &|_| false)
+    }
+
+    fn set(terms: Vec<String>) -> HashSet<String> {
+        terms.into_iter().collect()
+    }
+
+    fn strings(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| s.to_string()).collect()
+    }
+
+    const MEETING: &str =
+        "Meeting notes: Zyphrex seed round with Okonkwo and Halcyra Health. The team will review.";
+
+    #[test]
+    fn picks_names_and_skips_common_words() {
+        assert_eq!(
+            set(pick(MEETING)),
+            set(strings(&["Zyphrex", "Okonkwo", "Halcyra Health"]))
+        );
+    }
+
+    #[test]
+    fn rare_words_count_even_at_sentence_start() {
+        assert_eq!(pick("Brightloom raised money."), strings(&["Brightloom"]));
+        assert_eq!(pick("Meeting at noon."), Vec::<String>::new());
+    }
+
+    #[test]
+    fn drops_sensitive_and_noisy_tokens() {
+        let text = "Card 4111111111111111 IBAN ES9121000418450200051332 pass Hunter2xyz \
+                    mail me at ana@ejemplo.com https://brightloom.io CONFIDENTIAL";
+        assert_eq!(pick(text), Vec::<String>::new());
+    }
+
+    #[test]
+    fn keeps_trailing_digit_models() {
+        assert_eq!(pick("We ordered the RTX5070 units"), strings(&["RTX5070"]));
+    }
+
+    #[test]
+    fn drops_all_common_identifiers_but_keeps_rare_ones() {
+        assert_eq!(
+            pick("useEffect getData useZyphrex bench_stt"),
+            strings(&["useZyphrex", "bench_stt"])
+        );
+    }
+
+    #[test]
+    fn own_pastes_are_excluded() {
+        let captured = Captured {
+            parts: vec![(Source::Field, "Mañana con Cifrex".to_string())],
+        };
+        let pastes = strings(&["Mañana con Cifrex"]);
+        assert_eq!(
+            extract(&captured, &pastes, &|_| false),
+            Vec::<String>::new()
+        );
+        // Without the paste it would be picked.
+        assert_eq!(extract(&captured, &[], &|_| false), strings(&["Cifrex"]));
+    }
+
+    #[test]
+    fn blocked_words_are_skipped() {
+        let got = extract(&window(MEETING), &[], &|t| t == "Okonkwo");
+        assert_eq!(set(got), set(strings(&["Zyphrex", "Halcyra Health"])));
+    }
+
+    /// Distinct letter-only names, 5 letters, none common.
+    fn fake_names(count: usize) -> Vec<String> {
+        (0..count)
+            .map(|i| {
+                let a = (b'a' + (i % 6) as u8) as char;
+                let b = (b'a' + (i / 6) as u8) as char;
+                format!("zq{a}x{b}")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn caps_at_20_ranked_by_source() {
+        let names = fake_names(30);
+        for name in &names {
+            assert!(name.chars().all(|c| c.is_ascii_lowercase()));
+            assert!(name.len() >= 4 && !terms::is_common(name));
+            assert_eq!(terms::normalize_term(name).as_deref(), Some(name.as_str()));
+        }
+        let favourite = names[25].clone();
+        let captured = Captured {
+            parts: vec![
+                (Source::Window, names.join(" ")),
+                (
+                    Source::Field,
+                    format!("{favourite} {favourite} {favourite}"),
+                ),
+            ],
+        };
+        let got = extract(&captured, &[], &|_| false);
+        assert_eq!(got.len(), 20);
+        assert_eq!(got[0], favourite);
+        // The rest keep their order of appearance: equal scores go to the first seen.
+        let expected_rest: Vec<String> = names
+            .iter()
+            .filter(|n| **n != favourite)
+            .take(19)
+            .cloned()
+            .collect();
+        assert_eq!(got[1..], expected_rest[..]);
+    }
+
+    #[test]
+    fn a_run_absorbs_its_parts() {
+        // "Halcyra" shows once, inside the run, so it is not a term on its own.
+        assert_eq!(
+            pick("We met Halcyra Health yesterday."),
+            strings(&["Halcyra Health"])
+        );
+        // A run takes at most 3 capitalized tokens.
+        let got = pick("then Qxal Vroz Mintu Brelk spoke");
+        assert_eq!(got, strings(&["Qxal Vroz Mintu", "Brelk"]));
+    }
+
+    #[test]
+    fn short_names_need_a_sentence_middle() {
+        assert!(!terms::is_common("qux"));
+        assert_eq!(pick("Qux went home."), Vec::<String>::new());
+        assert_eq!(pick("Done. Qux went home."), Vec::<String>::new());
+        assert_eq!(pick("Then Qux went home."), strings(&["Qux"]));
+        assert_eq!(pick("Name: Qux went home."), strings(&["Qux"]));
+        assert_eq!(pick("Name,\nQux went home."), Vec::<String>::new());
+    }
+
+    #[test]
+    fn drops_letters_the_engine_cannot_write() {
+        assert_eq!(pick("Then Ñoquis arrived"), Vec::<String>::new());
+        assert_eq!(pick("Then Peñazqx arrived"), strings(&["Peñazqx"]));
+    }
+
+    #[test]
+    fn drops_long_caps_single_letters_and_long_tokens() {
+        let long = "x".repeat(31);
+        let text = format!("Then ABCDEFG and QZ a {long} KUBERNETES abc12345 Zyphrex2");
+        assert_eq!(pick(&text), strings(&["QZ", "Zyphrex2"]));
+    }
+
+    #[test]
+    fn pastes_are_counted_by_whole_word() {
+        let captured = Captured {
+            parts: vec![(Source::Field, "see Cifrex, Cifrex and Cifrex".to_string())],
+        };
+        // Three on screen, one pasted: kept. Three pasted: dropped. "Cifrexo" is another word.
+        assert_eq!(
+            extract(&captured, &strings(&["Cifrex"]), &|_| false),
+            strings(&["Cifrex"])
+        );
+        assert_eq!(
+            extract(&captured, &strings(&["Cifrex Cifrex (Cifrex)"]), &|_| false),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            extract(&captured, &strings(&["Cifrexo Cifrexo Cifrexo"]), &|_| {
+                false
+            }),
+            strings(&["Cifrex"])
+        );
+    }
+
+    #[test]
+    fn urls_and_emails_are_dropped_whole() {
+        let text = "Then see www.zyphrexcorp.com or zyphrexcorp.io/about or mail \
+                    okonkwo.zyphrex@halcyra.es (https://halcyra.example/Brightloom?x=1) done";
+        assert_eq!(pick(text), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_term_in_two_sources_outranks_one_in_a_single_source() {
+        let captured = Captured {
+            parts: vec![
+                (Source::Title, "zqaxa".to_string()),
+                (Source::Window, "zqbxb zqaxa".to_string()),
+            ],
+        };
+        assert_eq!(
+            extract(&captured, &[], &|_| false),
+            strings(&["zqaxa", "zqbxb"])
+        );
+    }
+
+    #[test]
+    fn large_windows_extract_quickly() {
+        terms::load_word_lists();
+        let common = [
+            "the", "team", "will", "review", "notes", "meeting", "with", "about", "round", "money",
+        ];
+        let names = fake_names(300);
+        let mut text = String::new();
+        let mut i = 0usize;
+        while text.len() < 100_000 {
+            text.push_str(common[i % common.len()]);
+            text.push(' ');
+            if i.is_multiple_of(7) {
+                text.push_str(&names[i % names.len()]);
+                text.push(' ');
+            }
+            if i.is_multiple_of(11) {
+                let name = &names[(i / 11) % names.len()];
+                text.push_str(&format!(
+                    "{}{} Health. ",
+                    name[..1].to_uppercase(),
+                    &name[1..]
+                ));
+            }
+            if i.is_multiple_of(13) {
+                text.push_str(&format!("use{}Thing get_{} 4111111{} ", i % 50, i % 40, i));
+            }
+            if i.is_multiple_of(17) {
+                text.push_str(&format!(
+                    "https://example.com/p/{i} user{i}@mail.example.org\n"
+                ));
+            }
+            i += 1;
+        }
+        assert!(text.len() >= 100_000);
+        let captured = window(&text);
+        let started = Instant::now();
+        let got = extract(&captured, &[], &|_| false);
+        let elapsed = started.elapsed();
+        println!(
+            "extract: {} bytes, {} terms in {:?}",
+            text.len(),
+            got.len(),
+            elapsed
+        );
+        assert_eq!(got.len(), MAX_TERMS);
+        assert!(elapsed.as_millis() < 50, "took {elapsed:?}");
+    }
+}

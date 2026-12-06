@@ -5,6 +5,7 @@
 
 pub mod active;
 pub mod correct;
+pub mod extract;
 pub mod phonetic;
 pub mod terms;
 
