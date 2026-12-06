@@ -2,7 +2,7 @@
 
 Date: 2026-12-06. Revision 4, after the Task 6 benchmark. Revision 3 came after two adversarial reviews against the code.
 
-Revision 4: section 5.7 now describes the corrector that ships. The Task 6 benchmark added four rules, marked **[rev 4]**: a short common onset, one long key, numbers compared with their letters, and two common words run together counting as ordinary. It also added the known-word guard. The reasons and the data behind each rule are in [docs/benchmarks/vocabulary.md](../../benchmarks/vocabulary.md#deviations-from-the-spec). The onset and short-key rules loosen gates, so they are to be re-evaluated on real-voice clips (7.5). The onset rule caused the holdout2 insertion "La Chepelle" → Lachapelle.
+Revision 4: section 5.6 learns only from the decoder's own evidence and never learns common words. The S4 replay learned 8 near-collision insertions that the phonetic rule repeats, such as Marjanac → Marjanovic. The before and after are in [docs/benchmarks/vocabulary.md](../../benchmarks/vocabulary.md#s4-learning-replay). Section 5.7 now describes the corrector that ships. The Task 6 benchmark added four rules, marked **[rev 4]**: a short common onset, one long key, numbers compared with their letters, and two common words run together counting as ordinary. It also added the known-word guard. The reasons and the data behind each rule are in [docs/benchmarks/vocabulary.md](../../benchmarks/vocabulary.md#deviations-from-the-spec). The onset and short-key rules loosen gates, so they are to be re-evaluated on real-voice clips (7.5). The onset rule caused the holdout2 insertion "La Chepelle" → Lachapelle.
 
 Status: the owner made the builder the lead for this feature ("write the spec, read it and critique it, iterate"). Choices the owner made are marked **[owner]**. Choices the builder made are marked **[builder call]**.
 
@@ -269,9 +269,10 @@ Input is the captured text, tagged by source (field, title or window). Output is
 A term is learned after a paste when all of these hold [builder call]:
 
 - it is a screen word, from this dictation or recently seen;
-- it appears as a whole word in the pasted text of at least 2 different dictations since the app started. The count is kept in memory, and it doesn't matter whether the decoder or the corrector produced it;
+- it appears as a whole word in the pasted text of at least 2 different dictations since the app started. The count is kept in memory. **[rev 4]** A dictation counts only when the term reached the paste without the corrector's phonetic rule: the decoder or boost wrote it, or the same-letters rule restored its spelling. If the phonetic rule wrote the term anywhere in that dictation (the first pass or cleanup's second pass), the dictation doesn't count for it. Phonetic fixes have only S1's insertion precision, and permanent state needs the decoder's own evidence;
 - each of those dictations was in a different window, or at least 10 minutes apart. Repeating one sentence in one place doesn't count twice;
-- it is not in My words, learned words or blocked words.
+- it is not in My words, learned words or blocked words;
+- **[rev 4]** it is not a common word or an all-common compound. Extraction already drops those (5.4), but learning checks again rather than rely on it.
 
 This keeps the owner's example working: the word helps right away through recently seen, and is saved once it has come up again. A single wrong correction is never stored. Because a wrong correction can repeat, the S4 gate replays near-collision clips repeatedly to check that nothing is learned from them.
 

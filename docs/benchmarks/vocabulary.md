@@ -1,6 +1,6 @@
-# Custom vocabulary benchmark (S1, S2)
+# Custom vocabulary benchmark (S1, S2, S4)
 
-Screen capture's results (S2) are in [Screen capture (S2)](#screen-capture-s2).
+Screen capture's results (S2) are in [Screen capture (S2)](#screen-capture-s2); learning's replay (S4) is in [S4 learning replay](#s4-learning-replay).
 
 Goal: decide whether the decoder boost (transcribe-cpp's Parakeet phrase boost) plus the corrector
 (`src-tauri/src/vocabulary/correct.rs`) spell listed names right without touching ordinary words, and
@@ -877,6 +877,71 @@ yet; that waits for the owner.
 - **"One capture returns no result"** is read as one capture dropped: the hung capture comes back
   with the window title after UI Automation's 1 s timeout, and the 150 ms rule drops it.
 - **Apps measured** are the ones the owner had open (see above).
+
+## S4 learning replay
+
+Spec 7.6 S4: replaying the near-collision clips 5 times with the colliding term on screen must learn nothing. `learning_replay_on_device` runs every clip that says none of its listed terms. That is 127 clips over all halves, of class near_collision, unlisted_rare and digits.
+
+Each replay of each clip runs the way a dictation does with "Use words on screen" on:
+
+- a new ticket whose screen words are the colliding terms, in a new window;
+- My words: the rest of the clip's 100-term list;
+- the boost decode, the corrector, then the typed hook.
+
+Recently seen is cleared before each clip. Sightings and learned words carry over. The run is on the RTX 5070 (Vulkan1): 635 decodes in about 82 s.
+
+### Before: spec 5.6 as first written
+
+12 of 127 clips taught a word. Each colliding term was written on all 5 replays and learned on the second window.
+
+| clip | spoken | written | by |
+|---|---|---|---|
+| h2_rare_06 | Marjanac | Marjanovic | corrector, phonetic |
+| h2_rare_08 | Oosterhuis | Oosthuizen | corrector, phonetic |
+| h2_near_23 | Bernat | Beñat | corrector, phonetic |
+| h2_near_10 | pellucid | Pellucio | corrector, phonetic |
+| h2_near_01 | La Chapelle | Lachapelle | corrector, phonetic |
+| hold_near_15 | Dagenham | Dagenais | corrector, phonetic |
+| hold_rare_13 | Ibargoyen | Ibarguren | corrector, phonetic |
+| hold_near_11 | Kierkegaard | Kirkegaard | boost (the decoder alone wrote "Kiyakigard") |
+| h2_near_13 | session storage | sessionStorage | corrector, same letters |
+| hold_near_02 | local storage | localStorage | corrector, same letters |
+| near_11 | handy | handy (the common word, matched ignoring case) | decoder |
+| near_09 | llama | llama (the common word, matched ignoring case) | decoder |
+
+A deterministic wrong correction repeats in every window, so "2 dictations in different windows" alone does not keep it out.
+
+The last four are common words or all-common compounds. Extraction drops those (5.4); the replay puts screen words on the ticket directly.
+
+### After: spec 5.6 rev 4
+
+Two changes:
+
+- A dictation gives a term no sighting if the corrector's phonetic rule wrote the term in either pass. The ticket records the phonetic fixes; the first pass is recomputed on the decoder's transcript, where the ticket is.
+- Learning itself rejects common words and all-common compounds.
+
+The same run then learned **1** word:
+
+- `Kirkegaard`, in hold_near_11 (spoken "Kierkegaard"). The boost wrote it. The decoder without a list wrote "Kiyakigard", so with the term on screen the boost turns it into the listed name, and the decoder's output is the only evidence there is.
+- The seven phonetic fixes now give no sighting.
+- localStorage, sessionStorage, handy and llama are rejected as common.
+
+The replay still fails its assertion (nothing learned) on this one boost insertion, pending a ruling.
+
+The corrector's output is unchanged, since the rule is only reported, not changed. So the corpus run below still stands.
+
+### Over-correction with learned words
+
+`overcorrection_on_device` with `LOCAL_VOICE_VOCAB_LEARNED=200`: gate half, 5,000 English and 5,000 Spanish sentences. The 200 learned words are drawn from distractors and other halves' terms that the 100-term list doesn't hold.
+
+| list | terms | false changes per 2,000 | S1 gate (≤ 1) |
+|---|---|---|---|
+| 100 terms + 200 learned, as assembled | 100 | 0.00 | pass |
+| 200 learned alone, as assembled | 100 | 0.40 | pass |
+| 100 terms + 200 learned, uncapped | 300 | 1.00 | pass, at the limit |
+
+- As assembled, My words fill the 100 places, so learned words get none.
+- Uncapped, 300 terms sit exactly at the limit. That supports the cap of 100.
 
 ## Caveats
 
