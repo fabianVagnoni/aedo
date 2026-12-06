@@ -3,4 +3,5 @@
 //! Design: docs/superpowers/specs/2026-12-06-custom-vocabulary-design.md.
 //! Submodules are declared as they land.
 
+pub mod phonetic;
 pub mod terms;
