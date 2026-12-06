@@ -4,12 +4,12 @@
 
 Every number here is from synthetic speech (Kokoro), measured on the RTX 5070. Real voices (spec 7.5) are not measured yet, and that is the evidence that decides S1.
 
-| Stage                         | Result                                                                                                                                                                                                                                                                                            |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| S1: boost and corrector       | **NOT MET** on the synthetic holdout2. English recall 78.8% (bar 85%), Spanish 61.7% (bar 70%), 5 wrong insertions (bar 0), non-term WER +0.54 (bar +0.5). Corpus and speed pass. The bars were not moved.                                                                                        |
-| S2: screen capture            | **Partly measured.** Capture time is under 150 ms (p95) where measured (Chrome, Cursor, test windows); the synthetic page passes (6 of 6 names, 5 junk); stress tests pass. Real-page junk rate, the corpus with real lists, five apps' time and a clean Chrome memory figure wait for the owner. |
-| S3: recently seen             | **Met.** A name seen on one page is still spelled right on another; expiry and clearing pass with an injected clock.                                                                                                                                                                              |
-| S4: learned and blocked words | **Strict replay NOT MET:** 1 of 127 clips taught a word (a boost insertion), where the gate says none. The rule tests, the block list, the remove-versus-learn race and the over-correction run with 200 learned words pass.                                                                      |
+| Stage                         | Result                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1: boost and corrector       | **NOT MET** on the synthetic holdout2. English recall 78.8% (bar 85%), Spanish 61.7% (bar 70%), 5 wrong insertions (bar 0), non-term WER +0.54 (bar +0.5). Corpus and speed pass. The bars were not moved.                                                                                                                                                        |
+| S2: screen capture            | **Partly measured.** Capture time is under 150 ms (p95) where measured (Chrome, Cursor, test windows); the synthetic page passes (6 of 6 names, 5 junk); stress tests pass. Real-page junk rate, the corpus with real lists, the time in seven apps (Edge, VS Code, Notepad, Explorer, Word, Slack, Discord) and a clean Chrome memory figure wait for the owner. |
+| S3: recently seen             | **Met.** A name seen on one page is still spelled right on another; expiry and clearing pass with an injected clock.                                                                                                                                                                                                                                              |
+| S4: learned and blocked words | **Strict replay NOT MET:** 1 of 127 clips taught a word (a boost insertion), where the gate says none. The rule tests, the block list, the remove-versus-learn race and the over-correction run with 200 learned words pass.                                                                                                                                      |
 
 What follows the summary is the full record: S1 first, then S2 and S4, then [what is still pending](#still-pending-needs-the-owner).
 
@@ -763,13 +763,13 @@ Measured on 2026-12-06 with `src-tauri/src/vocabulary/capture.rs` (Task 9), in a
 capture is UI Automation calls into other processes, so the build hardly changes its time; only
 picking the words (`extract`) is Rust-heavy.
 
-| S2 gate (spec 7.6)                                                       | Result                                                                                         |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Capture at most 150 ms (p95) in Notepad, Edge, Chrome, VS Code, Explorer | **Met where measured** (Chrome, Cursor, test windows); 5 apps unmeasured                       |
-| On the on-device test page: every planted name in the 20, at most 5 junk | **Met** (synthetic page): 6 of 6 planted, 5 junk (strict), at the 120 ms budget                |
-| Junk rate on 5 real pages                                                | **Pending**: needs the owner's consent                                                         |
-| Over-correction corpus with lists from real captures                     | **Pending**: needs the owner's consent                                                         |
-| Accessibility cost measured and documented                               | Chrome, Cursor measured (Chrome's memory lost in noise); Edge, VS Code, Slack, Discord pending |
+| S2 gate (spec 7.6)                                                       | Result                                                                                                                            |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Capture at most 150 ms (p95) in Notepad, Edge, Chrome, VS Code, Explorer | **Met where measured** (Chrome, Cursor, test windows); 7 apps unmeasured (Edge, VS Code, Notepad, Explorer, Word, Slack, Discord) |
+| On the on-device test page: every planted name in the 20, at most 5 junk | **Met** (synthetic page): 6 of 6 planted, 5 junk (strict), at the 120 ms budget                                                   |
+| Junk rate on 5 real pages                                                | **Pending**: needs the owner's consent                                                                                            |
+| Over-correction corpus with lists from real captures                     | **Pending**: needs the owner's consent                                                                                            |
+| Accessibility cost measured and documented                               | Chrome, Cursor measured (Chrome's memory lost in noise); Edge, VS Code, Notepad, Explorer, Word, Slack, Discord pending           |
 
 ### Capture time and accessibility cost
 
@@ -1029,7 +1029,7 @@ These need the owner's windows, voice or an away session, and are not done:
 
 1. **Real-window term lists** for S2's junk rate on 5 real pages, and the over-correction corpus with lists from real captures (`capture_terms_to_file_on_device`, then `overcorrection_on_device` with `LOCAL_VOICE_VOCAB_LISTS`). It reads term lists from the owner's own windows, so it needs consent.
 2. **Real incognito and InPrivate titles.** The title markers and the toolbar scan are written and unit-tested; no real private window was opened (it would take focus), so the markers and the profile button's position (the 29th of 40 elements in a normal Chrome window) are not confirmed on a real private window.
-3. **A clean Chrome memory measurement.** Run 1 showed +333 MB, over the 300 MB line, on a Chrome the owner was using; the others were -501 and +0 MB. A fresh Chrome with a fixed set of tabs gives a figure that is not noise.
+3. **A clean Chrome memory measurement.** Run 1 showed +333 MB, over the 300 MB line, on a Chrome the owner was using; the others were -501, +0 and +2 MB. A fresh Chrome with a fixed set of tabs gives a figure that is not noise.
 4. **Real-voice clips (spec 7.5):** 30 to 50 clips of real speakers reading prepared sentences. They are the evidence that decides S1 and re-evaluates the onset and short-key rules.
 5. **The live end to end run, while the owner is away (spec 7.8, Task 13 Step 3).** Fixture audio through the microphone loopback into Notepad with `HoldTrial` (`scripts/ondevice/OnDevice.cs`) and the screen switch on. It injects keys and plays audio, so it was not run. It also covers starting the GUI under a malformed `vocabulary.json` and a read-only data directory.
 6. **Capture time and accessibility cost in Edge, VS Code, Notepad, Explorer, Word, Slack and Discord.** None had a window open. Cursor stands in for VS Code, and the test windows for Notepad's EDIT control.
