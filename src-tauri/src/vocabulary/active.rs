@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use tauri::{AppHandle, Manager};
 
-use super::correct::{Corrector, DEFAULT_PARAMS};
+use super::correct::{Corrector, Rule, DEFAULT_PARAMS};
 use super::extract::{extract, Captured};
 use super::learn::{self, Learner};
 use super::memory::Memory;
@@ -34,7 +34,8 @@ pub const MAX_ACTIVE_TERMS: usize = 100;
 pub const SCREEN_CAPTURE_LIMIT: Duration = Duration::from_millis(150);
 
 /// One dictation's vocabulary handle, shared by everything that reads it.
-/// Lock order: `stop_terms` may be held while locking `screen`, never the reverse.
+/// Lock order: `stop_terms` may be held while locking `screen`, never the reverse. `phonetic`
+/// is a leaf: held for one insert or one clone, never while taking another lock.
 pub struct Ticket {
     /// Which dictation this is; a capture for an older generation is discarded.
     pub generation: u64,
@@ -50,6 +51,10 @@ pub struct Ticket {
     /// and executable), set with them. Learning counts a word's sightings per window (S4).
     /// Memory only, never logged. Unset: no capture filled this ticket.
     pub window: OnceLock<u64>,
+    /// The terms the corrector's phonetic rule wrote in this dictation, in either pass, folded.
+    /// A phonetic fix is not evidence that the person said the term, so learning gives these no
+    /// sighting from this dictation (spec 5.6).
+    pub phonetic: Mutex<HashSet<String>>,
 }
 
 pub type TicketRef = Arc<Ticket>;
@@ -62,7 +67,32 @@ impl Ticket {
             screen: Mutex::new(None),
             stop_terms: Mutex::new(None),
             window: OnceLock::new(),
+            phonetic: Mutex::new(HashSet::new()),
         }
+    }
+
+    /// Notes the terms `corrector`'s phonetic rule writes into `text`. A possessive the
+    /// corrector put back after a term is noted both with and without it.
+    fn note_phonetic(&self, corrector: &Corrector, text: &str) {
+        let mut written = Vec::new();
+        for (_, term, rule) in corrector.replacements_by_rule(text) {
+            if rule != Rule::Phonetic {
+                continue;
+            }
+            let key = fold(&term);
+            if let Some(bare) = key.strip_suffix("'s").or_else(|| key.strip_suffix("’s")) {
+                written.push(bare.to_string());
+            }
+            written.push(key);
+        }
+        if !written.is_empty() {
+            lock(&self.phonetic).extend(written);
+        }
+    }
+
+    /// The terms the phonetic rule wrote so far, cloned under a brief lock.
+    fn phonetic_terms(&self) -> HashSet<String> {
+        lock(&self.phonetic).clone()
     }
 
     /// The stop list, computed by `compute` on the first call only.
@@ -246,6 +276,7 @@ impl VocabularyState {
         still_on: &dyn Fn() -> bool,
     ) -> learn::LearnOutcome {
         let screen = ticket.map(screen_words_waiting).unwrap_or_default();
+        let phonetic = ticket.map(Ticket::phonetic_terms).unwrap_or_default();
         let recent = {
             let mut memory = lock(&self.memory);
             if !still_on() {
@@ -257,7 +288,7 @@ impl VocabularyState {
         };
         let window = ticket.and_then(|ticket| ticket.window.get().copied());
         learn::on_typed_if(
-            self, text, &screen, &recent, my_words, window, wall, still_on,
+            self, text, &screen, &recent, my_words, &phonetic, window, wall, still_on,
         )
     }
 
@@ -627,6 +658,24 @@ pub(super) fn correction_terms_from(
     }
 }
 
+/// The first correction pass is about to run over `text`, the decoder's transcript, with
+/// `terms`, the stop list: notes on the ticket which terms its phonetic rule will write, so
+/// learning doesn't count them (spec 5.6). The pass itself runs where the ticket isn't, so this
+/// runs the same corrector over the same input (the Chinese script conversion before it leaves
+/// Latin letters alone). A panic notes nothing: the pass then fails open too, and pastes the
+/// decoder's text.
+pub fn note_first_pass(ticket: Option<&Ticket>, text: &str, terms: &[String]) {
+    let Some(ticket) = ticket else {
+        return;
+    };
+    if terms.is_empty() || text.trim().is_empty() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        ticket.note_phonetic(&Corrector::new(terms, DEFAULT_PARAMS), text);
+    }));
+}
+
 /// Corrects cleanup's output with the stop list, as the transcript was before it (spec 5.7).
 /// Does nothing unless cleanup produced a text (`post_processed_text` is set) and a stop list
 /// was fixed, so history and the paste never diverge. Fails open: a corrector panic leaves the
@@ -646,6 +695,12 @@ pub fn second_pass(
         return;
     }
     let corrector = Corrector::new(&terms, DEFAULT_PARAMS);
+    // What the phonetic rule writes here is no evidence for learning either. A panic notes
+    // nothing; the pass below then keeps the text as it was.
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        ticket.note_phonetic(&corrector, final_text);
+        ticket.note_phonetic(&corrector, cleaned);
+    }));
     *final_text = fail_open(final_text, |text| corrector.apply(text));
     *cleaned = fail_open(cleaned, |text| corrector.apply(text));
 }
@@ -1497,5 +1552,79 @@ mod tests {
         let screen = lock(&ticket.screen).clone().expect("screen words");
         assert!(!screen.iter().any(|t| fold(t) == "okonkwo"), "{screen:?}");
         assert!(screen.contains(&"Zyphrex".to_string()), "{screen:?}");
+    }
+
+    /// One dictation in window `window` showing `screen`, whose decoder wrote `decoded`: the stop
+    /// list is fixed, the first pass is noted and applied, and the paste is typed. Returns the
+    /// paste.
+    fn dictate(state: &VocabularyState, screen: &[&str], window: u64, decoded: &str) -> String {
+        let settings = AppSettings::default();
+        let ticket = ticket_showing(state, screen);
+        ticket.window.set(window).unwrap();
+        let terms = correction_terms_from(Some(state), Some(&ticket), &settings);
+        note_first_pass(Some(&ticket), decoded, &terms);
+        let pasted = super::super::correct::correct(decoded, &terms);
+        state.on_typed_with(
+            Some(&ticket),
+            &pasted,
+            &settings.custom_words,
+            Instant::now(),
+            SystemTime::now(),
+            &|| true,
+        );
+        pasted
+    }
+
+    #[test]
+    fn phonetic_fixes_are_not_learned() {
+        // Xyphrex -> Zyphrex by the phonetic rule, in two windows: not learned.
+        let state = VocabularyState::default();
+        for window in [1, 2] {
+            let pasted = dictate(&state, &["Zyphrex"], window, "founders of Xyphrex about");
+            assert_eq!(pasted, "founders of Zyphrex about");
+        }
+        assert!(state.learned().is_empty());
+        // A phonetic fix in one window and the decoder's own Zyphrex in another: one sighting.
+        dictate(&state, &["Zyphrex"], 3, "founders of Zyphrex about");
+        assert!(state.learned().is_empty());
+        // A second dictation the decoder wrote it in: learned.
+        dictate(&state, &["Zyphrex"], 4, "founders of Zyphrex about");
+        assert_eq!(state.learned(), list(&["Zyphrex"]));
+
+        // Cleanup's second pass counts too: a phonetic fix there is noted on the ticket.
+        let ticket = VocabularyState::default().begin();
+        ticket.stop_terms_or(|| list(&["Zyphrex"]));
+        let mut final_text = "founders of Zyphrex about".to_string();
+        let mut cleaned = Some("The founders of Xyphrex, about.".to_string());
+        second_pass(&ticket, &mut final_text, &mut cleaned);
+        assert_eq!(cleaned.as_deref(), Some("The founders of Zyphrex, about."));
+        assert!(ticket.phonetic_terms().contains("zyphrex"));
+    }
+
+    #[test]
+    fn decoder_written_terms_are_learned() {
+        let state = VocabularyState::default();
+        for window in [1, 2] {
+            let pasted = dictate(&state, &["Zyphrex"], window, "founders of Zyphrex about");
+            assert_eq!(pasted, "founders of Zyphrex about");
+        }
+        assert_eq!(state.learned(), list(&["Zyphrex"]));
+    }
+
+    #[test]
+    fn same_letters_fixes_count() {
+        // "ZYPHREX" -> "Zyphrex" changes only the case: the same-letters rule, which counts.
+        let state = VocabularyState::default();
+        for window in [1, 2] {
+            let pasted = dictate(&state, &["Zyphrex"], window, "Call ZYPHREX today");
+            assert_eq!(pasted, "Call Zyphrex today");
+        }
+        assert_eq!(state.learned(), list(&["Zyphrex"]));
+        // Only as a screen word: with something else on screen, nothing is learned.
+        let state = VocabularyState::default();
+        for window in [1, 2] {
+            dictate(&state, &["Okonkwo"], window, "Call ZYPHREX today");
+        }
+        assert!(state.learned().is_empty());
     }
 }

@@ -6,6 +6,12 @@
 //! learning skip it from then on. The block list keeps a salted SHA-256 of the folded word,
 //! never the word itself.
 //!
+//! A sighting needs the decoder's own evidence: a term the corrector's phonetic rule wrote in a
+//! dictation (either pass) gets no sighting from it, because a phonetic fix has the precision
+//! of an S1 insertion and learned words are permanent. The decoder or boost writing the term, or
+//! the same-letters rule restoring its spelling, counts. Common words and all-common compounds
+//! are never learned, whatever extraction let through.
+//!
 //! "Separate" means two dictations in different windows, or in one window at least 10 minutes
 //! apart, so repeating a sentence in one place doesn't count twice. The sightings are kept in
 //! memory only; a window is known by a key capture computes (a hash of its handle and
@@ -25,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::active::VocabularyState;
-use super::terms::{fold, normalize_term};
+use super::terms::{fold, is_all_common_compound, is_common, normalize_term};
 
 /// The file, in the app data directory.
 pub const FILE_NAME: &str = "vocabulary.json";
@@ -225,12 +231,14 @@ impl Learner {
     }
 
     /// Spec 5.6, after a paste. See [`on_typed`].
+    #[allow(clippy::too_many_arguments)]
     fn on_typed(
         &mut self,
         pasted: &str,
         ticket_screen: &[String],
         recent: &[String],
         my_words: &[String],
+        phonetic: &HashSet<String>,
         window_key: Option<u64>,
         now: SystemTime,
     ) -> LearnOutcome {
@@ -271,6 +279,9 @@ impl Learner {
             if !considered.insert(key.clone())
                 || !said(&text, &key)
                 || mine.contains(&key)
+                || phonetic.contains(&key)
+                || is_common(&term)
+                || is_all_common_compound(&term)
                 || self.learned.iter().any(|entry| fold(&entry.term) == key)
                 || blocked.hashes.contains(&hash(&blocked.salt, &key))
             {
@@ -450,17 +461,21 @@ fn hash(salt: &[u8], key: &str) -> String {
 ///
 /// A candidate is in `ticket_screen` (this dictation's screen words) or `recent` (recently
 /// seen), appears as a whole word in `pasted` ignoring case and accents, and is not in
-/// `my_words`, learned or blocked. Each paste that says it is a sighting at (window, minute);
+/// `my_words`, learned or blocked. It is not in `phonetic` either (folded terms the corrector's
+/// phonetic rule wrote in this dictation: no evidence the person said them), and is neither a
+/// common word nor an all-common compound. Each paste that says it is a sighting at (window, minute);
 /// `window_key` `None` (no captured window) is a place of its own. The term is learned on its
 /// second sighting in another place, or in the same place at least 10 minutes from an earlier
 /// one. Learned words the paste says get `now` as their last use, in memory; the file is written
 /// only when the list changes.
+#[allow(clippy::too_many_arguments)]
 pub fn on_typed(
     state: &VocabularyState,
     pasted: &str,
     ticket_screen: &[String],
     recent: &[String],
     my_words: &[String],
+    phonetic: &HashSet<String>,
     window_key: Option<u64>,
     now: SystemTime,
 ) -> LearnOutcome {
@@ -470,6 +485,7 @@ pub fn on_typed(
         ticket_screen,
         recent,
         my_words,
+        phonetic,
         window_key,
         now,
         &|| true,
@@ -486,6 +502,7 @@ pub(super) fn on_typed_if(
     ticket_screen: &[String],
     recent: &[String],
     my_words: &[String],
+    phonetic: &HashSet<String>,
     window_key: Option<u64>,
     now: SystemTime,
     still_on: &dyn Fn() -> bool,
@@ -494,7 +511,15 @@ pub(super) fn on_typed_if(
     if !still_on() {
         return LearnOutcome::default();
     }
-    let outcome = learner.on_typed(pasted, ticket_screen, recent, my_words, window_key, now);
+    let outcome = learner.on_typed(
+        pasted,
+        ticket_screen,
+        recent,
+        my_words,
+        phonetic,
+        window_key,
+        now,
+    );
     if outcome.learned > 0 {
         log::info!(
             "[vocabulary] learned {} words from the screen; {} learned in all",
@@ -515,6 +540,11 @@ mod tests {
 
     const T0: u64 = 1_800_000_000;
 
+    /// No phonetic fixes in the dictation.
+    fn none() -> HashSet<String> {
+        HashSet::new()
+    }
+
     fn at(secs: u64) -> SystemTime {
         UNIX_EPOCH + Duration::from_secs(secs)
     }
@@ -531,7 +561,7 @@ mod tests {
         window: Option<u64>,
         secs: u64,
     ) -> LearnOutcome {
-        learner.on_typed(pasted, &list(screen), &[], &[], window, at(secs))
+        learner.on_typed(pasted, &list(screen), &[], &[], &none(), window, at(secs))
     }
 
     #[test]
@@ -583,9 +613,25 @@ mod tests {
 
         // A recently seen word counts like a screen word, and accents and case fold.
         let mut learner = Learner::default();
-        learner.on_typed("Núñez called", &[], &list(&["Núñez"]), &[], Some(1), at(T0));
-        learner.on_typed("nunez called", &[], &list(&["Núñez"]), &[], Some(2), at(T0));
-        assert_eq!(learner.list(), list(&["Núñez"]));
+        learner.on_typed(
+            "Etxeberría called",
+            &[],
+            &list(&["Etxeberría"]),
+            &[],
+            &none(),
+            Some(1),
+            at(T0),
+        );
+        learner.on_typed(
+            "etxeberria called",
+            &[],
+            &list(&["Etxeberría"]),
+            &[],
+            &none(),
+            Some(2),
+            at(T0),
+        );
+        assert_eq!(learner.list(), list(&["Etxeberría"]));
 
         // Two dictations without a captured window are two places.
         let mut learner = Learner::default();
@@ -633,6 +679,7 @@ mod tests {
                 &screen,
                 &[],
                 &mine,
+                &none(),
                 Some(window),
                 at(T0 + 60),
             );
@@ -640,6 +687,54 @@ mod tests {
             assert_eq!(outcome.refreshed, 1);
         }
         assert_eq!(learner.list(), list(&["Kowalczyk"]));
+    }
+
+    #[test]
+    fn never_learns_common_words_or_compounds() {
+        // Common words ("handy", "llama") and compounds of them ("localStorage") are never
+        // learned, even when a caller hands them over as screen words in many windows.
+        let mut learner = Learner::default();
+        let screen = [
+            "Handy",
+            "Llama",
+            "localStorage",
+            "sessionStorage",
+            "Zyphrex",
+        ];
+        for window in 1..5 {
+            typed(
+                &mut learner,
+                "handy, llama, localStorage, sessionStorage and Zyphrex",
+                &screen,
+                Some(window),
+                T0,
+            );
+        }
+        assert_eq!(learner.list(), list(&["Zyphrex"]));
+    }
+
+    #[test]
+    fn phonetic_terms_get_no_sighting() {
+        // The paste says Zyphrex in two windows, but the phonetic rule wrote it each time.
+        let mut learner = Learner::default();
+        let phonetic: HashSet<String> = [fold("Zyphrex")].into_iter().collect();
+        for window in 1..4 {
+            let outcome = learner.on_typed(
+                "Call Zyphrex",
+                &list(&["Zyphrex"]),
+                &[],
+                &[],
+                &phonetic,
+                Some(window),
+                at(T0),
+            );
+            assert_eq!(outcome.sighted, 0);
+        }
+        assert!(learner.list().is_empty());
+        // Only the dictation it was written in loses the sighting: two others still count.
+        typed(&mut learner, "Call Zyphrex", &["Zyphrex"], Some(5), T0);
+        typed(&mut learner, "Call Zyphrex", &["Zyphrex"], Some(6), T0);
+        assert_eq!(learner.list(), list(&["Zyphrex"]));
     }
 
     #[test]
@@ -690,6 +785,7 @@ mod tests {
                 &list(&["Okonkwo"]),
                 &[],
                 &[],
+                &none(),
                 Some(1),
                 at(T0),
             );
@@ -699,6 +795,7 @@ mod tests {
                 &list(&["Okonkwo"]),
                 &[],
                 &[],
+                &none(),
                 Some(2),
                 at(T0),
             );
@@ -715,6 +812,7 @@ mod tests {
                             &list(&["Zyphrex"]),
                             &[],
                             &[],
+                            &none(),
                             Some(window),
                             at(T0 + 60),
                         );
@@ -798,7 +896,7 @@ mod tests {
         assert!(!learned.contains(&name(0)));
         // Using a word keeps it: name(1) is said again, then one more word is learned, and
         // name(2), now the least recently used, goes instead.
-        learner.on_typed(&name(1), &[], &[], &[], Some(1), at(T0 + 60 * 300));
+        learner.on_typed(&name(1), &[], &[], &[], &none(), Some(1), at(T0 + 60 * 300));
         let late = name(MAX_LEARNED + 1);
         typed(&mut learner, &late, &[&late], Some(1), T0 + 60 * 301);
         typed(&mut learner, &late, &[&late], Some(2), T0 + 60 * 301);

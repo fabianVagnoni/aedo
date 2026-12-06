@@ -1057,6 +1057,8 @@ impl TranscriptionManager {
             .setup
             .spoken_language(outcome.model_detected_language.as_deref());
         let terms = crate::vocabulary::correction_terms_at_stop(&self.app_handle, vocab, &settings);
+        // Local Voice: learning skips what the first pass's phonetic rule writes.
+        crate::vocabulary::note_first_pass(vocab, &outcome.text, &terms);
         let final_result = finish_text(outcome, &settings, &terms);
 
         let translation_note = if settings.translate_to_english {

@@ -76,6 +76,16 @@ struct Token {
     core_end: usize,
 }
 
+/// Which rule wrote a replacement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rule {
+    /// Same letters and digits as the term: only the form changed ("Use Effect" to
+    /// `useEffect`, "ZYPHREX" to `Zyphrex`).
+    SameLetters,
+    /// A sound-alike: the letters changed ("Xyphrex" to `Zyphrex`).
+    Phonetic,
+}
+
 struct Candidate {
     score: f64,
     tokens: usize,
@@ -83,6 +93,7 @@ struct Candidate {
     term: usize,
     /// Put the text's `'s` back after the term (the term did not match it).
     keep_suffix: bool,
+    rule: Rule,
 }
 
 /// Where a span sits.
@@ -404,6 +415,7 @@ impl Corrector {
                     first: ctx.first,
                     term: t,
                     keep_suffix,
+                    rule: Rule::SameLetters,
                 });
             }
         }
@@ -443,6 +455,7 @@ impl Corrector {
                     first: ctx.first,
                     term: t,
                     keep_suffix,
+                    rule: Rule::Phonetic,
                 });
             }
         }
@@ -468,6 +481,15 @@ impl Corrector {
     /// What `apply` would change, left to right and never overlapping: the byte range of each
     /// replaced span and what goes there.
     pub fn replacements(&self, text: &str) -> Vec<(Range<usize>, String)> {
+        self.replacements_by_rule(text)
+            .into_iter()
+            .map(|(range, written, _)| (range, written))
+            .collect()
+    }
+
+    /// [`replacements`](Self::replacements), each with the rule that wrote it. Learning needs
+    /// this: a phonetic fix is not evidence that the person said the term (spec 5.6).
+    pub fn replacements_by_rule(&self, text: &str) -> Vec<(Range<usize>, String, Rule)> {
         if self.terms.is_empty() {
             return Vec::new();
         }
@@ -556,7 +578,7 @@ impl Corrector {
                 if c.keep_suffix {
                     replacement.push_str(&text[tail.core_end..tail.end]);
                 }
-                (head.start..tail.end, replacement)
+                (head.start..tail.end, replacement, c.rule)
             })
             .collect()
     }
@@ -862,6 +884,34 @@ mod tests {
         assert_eq!(correct(s, &list(&["", "名前"])), s);
         // So is a list with nothing to correct.
         assert_eq!(correct(s, &base_terms()), s);
+    }
+
+    #[test]
+    fn replacements_name_their_rule() {
+        let terms = base_terms();
+        let corrector = Corrector::new(&terms, DEFAULT_PARAMS);
+        let rules: Vec<(String, Rule)> = corrector
+            .replacements_by_rule("founders of Xyphrex and ZYPHREX, the Use Effect hook")
+            .into_iter()
+            .map(|(_, written, rule)| (written, rule))
+            .collect();
+        assert_eq!(
+            rules,
+            vec![
+                ("Zyphrex".to_string(), Rule::Phonetic),
+                ("Zyphrex".to_string(), Rule::SameLetters),
+                ("useEffect".to_string(), Rule::SameLetters),
+            ]
+        );
+        // The plain list is the same replacements without the rule.
+        let text = "copy Akonquo on";
+        let plain: Vec<_> = corrector.replacements(text);
+        let ruled: Vec<_> = corrector
+            .replacements_by_rule(text)
+            .into_iter()
+            .map(|(range, written, _)| (range, written))
+            .collect();
+        assert_eq!(plain, ruled);
     }
 
     #[test]

@@ -1251,8 +1251,9 @@ fn learned_lists(manifest: &Manifest, list: &[String], count: usize) -> Vec<(Str
 /// dictation does with "Use words on screen" on: the boost decode, the corrector and the typed
 /// hook, with the colliding term as the ticket's screen word, the rest of the clip's 100-term list
 /// as My words, and a new window every time. Each clip starts with an empty recently-seen memory;
-/// sightings and learned words carry over. Nothing may be learned: a word written into a
-/// near-collision clip twice would be. Env as the bench; `LOCAL_VOICE_VOCAB_HALF` defaults to
+/// sightings and learned words carry over. The first pass's phonetic fixes are noted on the
+/// ticket as the app does, so they give no sighting (spec 5.6 rev 4). Nothing may be learned.
+/// Env as the bench; `LOCAL_VOICE_VOCAB_HALF` defaults to
 /// `all`.
 #[test]
 #[ignore]
@@ -1313,6 +1314,7 @@ fn learning_replay_on_device() {
             );
             let decoded = run(&mut session, pcm, &boost);
             let terms = correction_terms_from(Some(&state), Some(&ticket), &settings);
+            super::active::note_first_pass(Some(&ticket), &decoded, &terms);
             let pasted = super::correct::correct(&decoded, &terms);
             let outcome = state.on_typed_with(
                 Some(&ticket),
@@ -1328,13 +1330,16 @@ fn learning_replay_on_device() {
                 .filter(|t| count_term(&fold(&pasted), &fold(t)) > 0)
                 .collect();
             if !hits.is_empty() {
+                let phonetic = ticket.phonetic.lock().unwrap().clone();
                 let by = if hits
                     .iter()
                     .any(|t| count_term(&fold(&decoded), &fold(t)) > 0)
                 {
                     "boost"
+                } else if hits.iter().any(|t| phonetic.contains(&fold(t))) {
+                    "corrector (phonetic)"
                 } else {
-                    "corrector"
+                    "corrector (same letters)"
                 };
                 said.entry(clip.id.clone()).or_default().push(format!(
                     "replay {replay}: {hits:?} written by the {by}; learned {}\n      decoded: {decoded}\n      pasted:  {pasted}",
@@ -1482,6 +1487,7 @@ async fn vocabulary_pipeline_on_device() {
                     screen: Mutex::new(None),
                     stop_terms: Mutex::new(Some(list.clone())),
                     window: std::sync::OnceLock::new(),
+                    phonetic: Mutex::new(Default::default()),
                 };
                 let mut final_text = corrected.clone();
                 let mut post = Some(cleaned);
