@@ -8,10 +8,10 @@
 //!
 //! The term lists are computed where the app handle exists and passed down as plain slices.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError, Weak};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager};
@@ -124,11 +124,23 @@ impl VocabularyState {
     /// [`begin`](Self::begin), then a screen capture for the new ticket when `screen_words` is
     /// on. Never waits for the capture.
     pub fn begin_capturing(&self, screen_words: bool) -> TicketRef {
+        self.begin_with(screen_words, super::capture::start_capture)
+    }
+
+    /// [`begin_capturing`](Self::begin_capturing) with the capture starter given, so tests can
+    /// watch whether one starts. `start` gets the callback that fills the new ticket.
+    fn begin_with(
+        &self,
+        screen_words: bool,
+        start: impl FnOnce(Box<dyn FnOnce(Option<Captured>) + Send>),
+    ) -> TicketRef {
         let ticket = self.begin();
         if screen_words {
             let slots = Arc::clone(&self.slots);
             let target = Arc::downgrade(&ticket);
-            super::capture::start_capture(move |captured| on_captured(&slots, &target, captured));
+            start(Box::new(move |captured| {
+                on_captured(&slots, &target, captured)
+            }));
         }
         ticket
     }
@@ -251,10 +263,21 @@ pub struct Sources<'a> {
 
 /// The active list (spec 5.2): screen words (up to 20), recently seen (up to 15), My words
 /// newest first, then learned words. Invalid terms are dropped, duplicates removed ignoring
-/// case and accents (the first place wins), and the total capped at 100.
+/// case and accents (the first place wins, spelled as My words spell it if they hold the term:
+/// the user's choice beats what the screen shows), and the total capped at 100.
 pub fn assemble(sources: &Sources) -> Vec<String> {
     let mut terms = Vec::new();
     let mut seen = HashSet::new();
+    // My words' spelling of each term, the newest one when they hold it twice.
+    let mut mine = HashMap::new();
+    for term in sources
+        .my_words
+        .iter()
+        .rev()
+        .filter_map(|raw| normalize_term(raw))
+    {
+        mine.entry(fold(&term)).or_insert(term);
+    }
     let mut take = |source: &mut dyn Iterator<Item = &String>, limit: usize| {
         let mut taken = 0;
         for raw in source {
@@ -264,8 +287,9 @@ pub fn assemble(sources: &Sources) -> Vec<String> {
             let Some(term) = normalize_term(raw) else {
                 continue;
             };
-            if seen.insert(fold(&term)) {
-                terms.push(term);
+            let key = fold(&term);
+            if seen.insert(key.clone()) {
+                terms.push(mine.get(&key).cloned().unwrap_or(term));
                 taken += 1;
             }
         }
@@ -294,9 +318,19 @@ pub(crate) fn decoder_terms(
     settings: &AppSettings,
     kind: ModelKind,
 ) -> Vec<String> {
+    let state = app.try_state::<VocabularyState>();
+    decoder_terms_from(state.as_deref(), ticket, settings, kind)
+}
+
+pub(super) fn decoder_terms_from(
+    state: Option<&VocabularyState>,
+    ticket: Option<&Ticket>,
+    settings: &AppSettings,
+    kind: ModelKind,
+) -> Vec<String> {
     match kind {
         ModelKind::Prompt => my_words_only(&settings.custom_words),
-        ModelKind::PhraseBoost => boost_terms(active_terms(app, ticket, settings)),
+        ModelKind::PhraseBoost => boost_terms(terms_from(state, ticket, settings)),
     }
 }
 
@@ -327,14 +361,23 @@ pub(crate) fn active_terms(
     terms_from(state.as_deref(), ticket, settings)
 }
 
+/// The ticket's screen words, read without waiting: a fill in progress (the capture worker holds
+/// the lock only to store them) reads as no screen words yet.
+fn screen_words(ticket: &Ticket) -> Vec<String> {
+    let slot = match ticket.screen.try_lock() {
+        Ok(slot) => slot,
+        Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+        Err(TryLockError::WouldBlock) => return Vec::new(),
+    };
+    slot.clone().unwrap_or_default()
+}
+
 fn terms_from(
     state: Option<&VocabularyState>,
     ticket: Option<&Ticket>,
     settings: &AppSettings,
 ) -> Vec<String> {
-    let screen = ticket
-        .and_then(|ticket| lock(&ticket.screen).clone())
-        .unwrap_or_default();
+    let screen = ticket.map(screen_words).unwrap_or_default();
     let (recent, learned) = state
         .map(|state| (state.recent(), state.learned()))
         .unwrap_or_default();
@@ -353,9 +396,18 @@ pub(crate) fn correction_terms_at_stop(
     ticket: Option<&Ticket>,
     settings: &AppSettings,
 ) -> Vec<String> {
+    let state = app.try_state::<VocabularyState>();
+    correction_terms_from(state.as_deref(), ticket, settings)
+}
+
+pub(super) fn correction_terms_from(
+    state: Option<&VocabularyState>,
+    ticket: Option<&Ticket>,
+    settings: &AppSettings,
+) -> Vec<String> {
     match ticket {
-        Some(ticket) => ticket.stop_terms_or(|| active_terms(app, Some(ticket), settings)),
-        None => active_terms(app, None, settings),
+        Some(ticket) => ticket.stop_terms_or(|| terms_from(state, Some(ticket), settings)),
+        None => terms_from(state, None, settings),
     }
 }
 
@@ -441,15 +493,43 @@ mod tests {
         assert_eq!(terms[35], "Zyphrex");
         assert!(!terms.contains(&"Learnedword".to_string()));
 
-        // A word on screen and in My words appears once, at the screen place, as the screen
-        // spells it. Invalid terms are dropped.
+        // A word on screen and in My words appears once, at the screen place, spelled as My
+        // words spell it (the user's choice wins). Invalid terms are dropped.
         let terms = assemble(&Sources {
             screen: &list(&["Zyphrex", "<bad>"]),
             recent: &list(&["  "]),
             my_words: &list(&["Qwen", "zyphrex"]),
             learned: &list(&["Llama", "QWEN"]),
         });
-        assert_eq!(terms, list(&["Zyphrex", "Qwen", "Llama"]));
+        assert_eq!(terms, list(&["zyphrex", "Qwen", "Llama"]));
+    }
+
+    #[test]
+    fn my_words_spelling_wins_over_the_screens() {
+        // The newest My-words spelling of a term the screen also shows.
+        let terms = assemble(&Sources {
+            screen: &list(&["ZYPHREX", "Okonkwo"]),
+            recent: &[],
+            my_words: &list(&["Zyphrex", "zyphrex", "Núñez"]),
+            learned: &[],
+        });
+        assert_eq!(terms, list(&["zyphrex", "Okonkwo", "Núñez"]));
+        // Folded the same: accents and case.
+        let terms = assemble(&Sources {
+            screen: &list(&["nunez"]),
+            recent: &[],
+            my_words: &list(&["Núñez"]),
+            learned: &[],
+        });
+        assert_eq!(terms, list(&["Núñez"]));
+        // A screen word that is not in My words keeps its own spelling.
+        let terms = assemble(&Sources {
+            screen: &list(&["ZYPHREX"]),
+            recent: &[],
+            my_words: &list(&["Qwen"]),
+            learned: &[],
+        });
+        assert_eq!(terms, list(&["ZYPHREX", "Qwen"]));
     }
 
     #[test]
@@ -688,5 +768,159 @@ mod tests {
         let empty = state.begin();
         on_captured(&state.slots, &Arc::downgrade(&empty), None);
         assert!(lock(&empty.screen).is_none());
+    }
+
+    fn captured_text(text: &str) -> Captured {
+        Captured {
+            parts: vec![(super::super::extract::Source::Field, text.to_string())],
+        }
+    }
+
+    #[test]
+    fn screen_words_lead_and_are_capped_at_20() {
+        let settings = AppSettings {
+            custom_words: numbered("Mine", 120),
+            ..Default::default()
+        };
+        let state = VocabularyState::default();
+        let ticket = state.begin();
+        let screen = numbered("Screen", 30);
+        *lock(&ticket.screen) = Some(screen.clone());
+        let terms = terms_from(Some(&state), Some(&ticket), &settings);
+        // The first 20 screen words lead, in the order they came; the 10 after are cut.
+        assert_eq!(&terms[..MAX_SCREEN_TERMS], &screen[..MAX_SCREEN_TERMS]);
+        assert!(!terms.contains(&"Screen021".to_string()));
+        // My words follow, newest first, and the whole list stays at 100.
+        assert_eq!(terms[MAX_SCREEN_TERMS], "Mine120");
+        assert_eq!(terms.len(), MAX_ACTIVE_TERMS);
+        // Fewer words than the cap: all of them.
+        *lock(&ticket.screen) = Some(numbered("Few", 3));
+        let terms = terms_from(Some(&state), Some(&ticket), &settings);
+        assert_eq!(&terms[..3], &numbered("Few", 3)[..]);
+        assert_eq!(terms[3], "Mine120");
+    }
+
+    #[test]
+    fn reading_the_screen_words_never_blocks() {
+        let settings = AppSettings {
+            custom_words: list(&["Qwen"]),
+            ..Default::default()
+        };
+        let state = VocabularyState::default();
+        let ticket = state.begin();
+        *lock(&ticket.screen) = Some(list(&["Screenword"]));
+        {
+            // A fill in progress: the read returns at once, without the screen words.
+            let _filling = lock(&ticket.screen);
+            assert_eq!(
+                terms_from(Some(&state), Some(&ticket), &settings),
+                list(&["Qwen"])
+            );
+        }
+        assert_eq!(
+            terms_from(Some(&state), Some(&ticket), &settings),
+            list(&["Screenword", "Qwen"])
+        );
+    }
+
+    #[test]
+    fn a_cancelled_or_replaced_ticket_never_gets_late_screen_words() {
+        let captured = captured_text("Call Okonkwo about Zyphrex.");
+        let state = VocabularyState::default();
+
+        // Replaced by a newer press: a late fill for the old generation changes nothing, and
+        // the new ticket's screen stays empty.
+        let old = state.begin();
+        let new = state.begin();
+        on_captured(&state.slots, &Arc::downgrade(&old), Some(captured.clone()));
+        assert!(lock(&old.screen).is_none());
+        assert!(lock(&new.screen).is_none());
+
+        // Cancelled: nothing, whether the ticket was pending or taken by the stop path.
+        state.cancel();
+        on_captured(&state.slots, &Arc::downgrade(&new), Some(captured.clone()));
+        assert!(lock(&new.screen).is_none());
+        state.begin();
+        let taken = state.take_ticket().expect("pending ticket");
+        state.cancel();
+        on_captured(
+            &state.slots,
+            &Arc::downgrade(&taken),
+            Some(captured.clone()),
+        );
+        assert!(lock(&taken.screen).is_none());
+
+        // The live ticket of the newest press still gets its own words.
+        let live = state.begin();
+        on_captured(&state.slots, &Arc::downgrade(&live), Some(captured));
+        assert!(lock(&live.screen).is_some());
+        assert!(lock(&new.screen).is_none());
+    }
+
+    #[test]
+    fn switch_off_means_no_capture() {
+        let state = VocabularyState::default();
+        let mut starts = 0;
+        let off = state.begin_with(false, |_| starts += 1);
+        assert_eq!(starts, 0);
+        assert!(lock(&off.screen).is_none());
+
+        // On: one capture, whose result fills this press's ticket and no other.
+        let mut done = None;
+        let on = state.begin_with(true, |on_done| done = Some(on_done));
+        let on_done = done.expect("a capture started");
+        on_done(Some(captured_text("Call Okonkwo about Zyphrex.")));
+        assert!(lock(&on.screen).is_some());
+        assert!(lock(&off.screen).is_none());
+
+        // The switch off for the next press: nothing started, nothing filled.
+        let mut starts = 0;
+        let next = state.begin_with(false, |_| starts += 1);
+        assert_eq!(starts, 0);
+        assert!(lock(&next.screen).is_none());
+    }
+
+    #[test]
+    fn screen_words_reach_boost_models_only() {
+        let settings = AppSettings {
+            custom_words: list(&["Qwen"]),
+            ..Default::default()
+        };
+        let state = VocabularyState::default();
+        let ticket = state.begin();
+        *lock(&ticket.screen) = Some(list(&["Okonkwo", "serde_json", "Qwen3"]));
+
+        // A prompt model gets My words only.
+        let prompt = decoder_terms_from(Some(&state), Some(&ticket), &settings, ModelKind::Prompt);
+        assert_eq!(prompt, list(&["Qwen"]));
+
+        // A boost model gets the screen words first, less what its tokenizer or the boost's
+        // number pull rule keeps out.
+        let boost = decoder_terms_from(
+            Some(&state),
+            Some(&ticket),
+            &settings,
+            ModelKind::PhraseBoost,
+        );
+        assert_eq!(boost, list(&["Okonkwo", "Qwen"]));
+
+        // The corrector gets all of them, and the list is fixed at the first call.
+        let at_stop = correction_terms_from(Some(&state), Some(&ticket), &settings);
+        assert_eq!(at_stop, list(&["Okonkwo", "serde_json", "Qwen3", "Qwen"]));
+        *lock(&ticket.screen) = Some(list(&["Late"]));
+        assert_eq!(
+            correction_terms_from(Some(&state), Some(&ticket), &settings),
+            at_stop
+        );
+
+        // Without a ticket, no path sees screen words.
+        assert_eq!(
+            decoder_terms_from(Some(&state), None, &settings, ModelKind::PhraseBoost),
+            list(&["Qwen"])
+        );
+        assert_eq!(
+            correction_terms_from(Some(&state), None, &settings),
+            list(&["Qwen"])
+        );
     }
 }

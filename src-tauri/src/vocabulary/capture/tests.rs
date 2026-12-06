@@ -628,6 +628,117 @@ mod on_device {
         assert_eq!(IN_FLIGHT.load(Ordering::SeqCst), 0);
     }
 
+    /// Screen words end to end (Task 10): a window showing a made-up company name is captured
+    /// into a ticket, and the spike-style clip "...the founders of Zyphrex..." is decoded on the
+    /// NVIDIA GPU with the ticket's boost list, then corrected with its stop list.
+    ///
+    /// Needs `LOCAL_VOICE_MODEL` (the Parakeet GGUF) and the clips of
+    /// `scripts/make_vocab_fixtures.py` in `.bench/vocab/clips`. Fixture text only; the test
+    /// window is shown without activation and receives no input.
+    #[test]
+    #[ignore = "on-device: shows a small window of its own, without focus; decodes on the GPU"]
+    fn screen_words_end_to_end_on_device() {
+        use super::super::super::active::{
+            correction_terms_from, decoder_terms_from, ModelKind, MAX_SCREEN_TERMS,
+        };
+        use super::super::super::bench::{load_model, read_wav, run, vocab_dir};
+        use super::super::super::correct::{Corrector, DEFAULT_PARAMS};
+        use crate::settings::AppSettings;
+
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        // The clip: a `term`-class clip of the manifest that says Zyphrex.
+        let manifest_path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/vocab_fixtures.json");
+        let manifest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(manifest_path).expect("manifest"))
+                .expect("the manifest parses");
+        let clip = manifest["clips"]
+            .as_array()
+            .expect("clips")
+            .iter()
+            .find(|clip| {
+                clip["class"] == "term"
+                    && clip["lang"] == "en"
+                    && clip["terms"] == serde_json::json!(["Zyphrex"])
+            })
+            .expect("a term clip that says Zyphrex");
+        let id = clip["id"].as_str().expect("clip id");
+        let text = clip["text"].as_str().expect("clip text");
+        let screen_text = clip["screen"].as_str().expect("the clip's screen text");
+        println!("clip {id}: \"{text}\"; the window shows \"{screen_text}\"");
+        let pcm = read_wav(&vocab_dir().join("clips").join(format!("{id}.wav")));
+
+        // The window, captured into a ticket as a press does. The worker may need a try to warm.
+        let window = TestWindow::open(
+            "Capture test",
+            vec![Control::Edit(screen_text.to_string())],
+            Duration::ZERO,
+        );
+        println!("warm-up: {:?} ms", warm_worker(window.hwnd));
+        TEST_WINDOW.store(window.hwnd, Ordering::SeqCst);
+        let state = VocabularyState::default();
+        let mut ticket = None;
+        for attempt in 1..=5 {
+            let candidate = state.begin_capturing(true);
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while candidate
+                .screen
+                .lock()
+                .map(|s| s.is_none())
+                .unwrap_or(false)
+                && Instant::now() < deadline
+                && candidate.pressed_at.elapsed() <= Duration::from_millis(200)
+            {
+                thread::sleep(Duration::from_millis(2));
+            }
+            if candidate
+                .screen
+                .lock()
+                .map(|s| s.is_some())
+                .unwrap_or(false)
+            {
+                println!("captured on attempt {attempt}");
+                ticket = Some(candidate);
+                break;
+            }
+            state.cancel();
+        }
+        let ticket = ticket.expect("screen words reached the ticket in time");
+
+        // Without My words, so everything here comes from the screen.
+        let settings = AppSettings::default();
+        let decoder = decoder_terms_from(
+            Some(&state),
+            Some(&ticket),
+            &settings,
+            ModelKind::PhraseBoost,
+        );
+        let prompt = decoder_terms_from(Some(&state), Some(&ticket), &settings, ModelKind::Prompt);
+        let at_stop = correction_terms_from(Some(&state), Some(&ticket), &settings);
+        println!(
+            "terms: {} for the boost, {} for a prompt model, {} for the corrector (cap {})",
+            decoder.len(),
+            prompt.len(),
+            at_stop.len(),
+            MAX_SCREEN_TERMS
+        );
+        assert!(decoder.iter().any(|t| t == "Zyphrex"));
+        assert!(at_stop.iter().any(|t| t == "Zyphrex"));
+        assert!(prompt.is_empty(), "a prompt model never gets screen words");
+
+        // Decode on the NVIDIA GPU (`load_model` fails rather than fall back).
+        let model = load_model();
+        let mut session = model.session().expect("a session");
+        run(&mut session, &pcm, &[]); // warm-up
+        let plain = run(&mut session, &pcm, &[]);
+        let boosted = run(&mut session, &pcm, &decoder);
+        let corrected = Corrector::new(&at_stop, DEFAULT_PARAMS).apply(&boosted);
+        println!("without a list: \"{plain}\"");
+        println!("boosted:        \"{boosted}\"");
+        println!("corrected:      \"{corrected}\"");
+        assert!(corrected.contains("Zyphrex"), "{corrected}");
+    }
+
     /// Sets the executable test windows pass for, until dropped.
     struct PassFor;
 

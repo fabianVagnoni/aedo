@@ -118,7 +118,7 @@ fn manifest() -> Manifest {
     manifest
 }
 
-fn vocab_dir() -> PathBuf {
+pub(super) fn vocab_dir() -> PathBuf {
     std::env::var_os("LOCAL_VOICE_VOCAB_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("../.bench/vocab"))
@@ -291,7 +291,7 @@ fn key_of(device: &Device) -> String {
 
 /// Loads Parakeet on the NVIDIA GPU (or `LOCAL_VOICE_DEVICE`), the way `bench_stt` does for a
 /// saved GPU choice: `Backend::Auto` plus that exact device. Panics rather than fall back.
-fn load_model() -> Model {
+pub(super) fn load_model() -> Model {
     let path = std::env::var("LOCAL_VOICE_MODEL").expect("set LOCAL_VOICE_MODEL to the GGUF");
     transcribe_cpp::init_backends_default().expect("transcribe.cpp backends initialize");
     let gpus: Vec<Device> = transcribe_cpp::devices()
@@ -339,7 +339,7 @@ fn load_model() -> Model {
     model
 }
 
-fn read_wav(path: &Path) -> Vec<f32> {
+pub(super) fn read_wav(path: &Path) -> Vec<f32> {
     let mut reader = hound::WavReader::open(path).unwrap_or_else(|e| {
         panic!(
             "{}: {e}; run scripts/make_vocab_fixtures.py first",
@@ -359,7 +359,7 @@ fn read_wav(path: &Path) -> Vec<f32> {
         .collect()
 }
 
-fn run(session: &mut Session, pcm: &[f32], vocabulary: &[String]) -> String {
+pub(super) fn run(session: &mut Session, pcm: &[f32], vocabulary: &[String]) -> String {
     let options = RunOptions {
         vocabulary: vocabulary.to_vec(),
         ..Default::default()
