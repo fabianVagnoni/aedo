@@ -20,9 +20,14 @@
 //!    characters or 120 ms after the press. It checks the budget between calls and never starts
 //!    unbounded work such as `FindAll`.
 //!
-//! In a browser the walk first reads the window's first 40 elements, and a button or text named
-//! like the private-browsing indicator ([`private_browsing_marker`]) ends the capture with
-//! nothing: Chrome doesn't mark an incognito window's title beyond the new-tab page.
+//! In a browser, before the focused field or any text is read, a scan of the window's first 40
+//! elements looks for a button or text named like the private-browsing indicator
+//! ([`private_browsing_marker`]): Chrome doesn't mark an incognito window's title beyond the
+//! new-tab page. A scan that finds it, or that can't finish (the budget ran out, a call failed),
+//! ends the capture with nothing ([`private_window_suspected`]). The scan keeps no text.
+//!
+//! The focused element is fetched only after the window passed the exclusions, so capture never
+//! calls into a password manager.
 //!
 //! The caller drops a result that arrives more than 150 ms after the press (`active.rs`).
 //! Nothing read is logged: counts and times only, never text, titles or executable names. UIA
@@ -72,8 +77,12 @@ const BUTTON_CONTROL_TYPE: i32 = 50000;
 const TEXT_CONTROL_TYPE: i32 = 50020;
 
 /// Whether a window gives no screen words: private browsing by its title, a password manager by
-/// its executable, or this app itself. Case-insensitive.
+/// its executable, this app itself, or an executable that couldn't be found (empty `exe`).
+/// Case-insensitive.
 pub fn excluded(title: &str, exe: &str) -> bool {
+    if exe.trim().is_empty() {
+        return true;
+    }
     let title = title.to_lowercase();
     PRIVATE_TITLE_MARKERS
         .iter()
@@ -110,10 +119,7 @@ fn own_exe() -> Option<&'static str> {
 /// text. A name matches when it is the marker, or the marker with a count ("Incognito (2)"),
 /// ignoring case.
 pub(crate) fn private_browsing_marker(exe: &str, elements: &[(String, i32)]) -> bool {
-    if !BROWSERS
-        .iter()
-        .any(|browser| exe.eq_ignore_ascii_case(browser))
-    {
+    if !is_browser(exe) {
         return false;
     }
     elements
@@ -123,6 +129,23 @@ pub(crate) fn private_browsing_marker(exe: &str, elements: &[(String, i32)]) -> 
             *control_type == BUTTON_CONTROL_TYPE || *control_type == TEXT_CONTROL_TYPE
         })
         .any(|(name, _)| is_private_marker(name))
+}
+
+/// Whether a capture of a browser window must give nothing after its scan: the indicator was
+/// found, or the scan is incomplete (`complete` false: it neither covered the first 40 elements
+/// nor reached the end of the window without a failed call). Fails closed. Other apps proceed.
+pub(crate) fn private_window_suspected(
+    exe: &str,
+    elements: &[(String, i32)],
+    complete: bool,
+) -> bool {
+    is_browser(exe) && (!complete || private_browsing_marker(exe, elements))
+}
+
+fn is_browser(exe: &str) -> bool {
+    BROWSERS
+        .iter()
+        .any(|browser| exe.eq_ignore_ascii_case(browser))
 }
 
 fn is_private_marker(name: &str) -> bool {
@@ -171,7 +194,7 @@ mod windows_capture {
     };
 
     use super::super::extract::{Captured, Source};
-    use super::{excluded, private_browsing_marker, BROWSERS, MARKER_SCAN};
+    use super::{excluded, is_browser, private_window_suspected, MARKER_SCAN};
 
     /// How long after the press the walk may read. The caller's limit is 150 ms; the rest is
     /// for picking the words.
@@ -221,6 +244,36 @@ mod windows_capture {
     #[cfg(test)]
     pub(super) static MAX_IN_FLIGHT: std::sync::atomic::AtomicUsize =
         std::sync::atomic::AtomicUsize::new(0);
+    /// The executable the tests' windows pass for (they belong to the test binary).
+    #[cfg(test)]
+    pub(super) static TEST_EXE: Mutex<Option<String>> = Mutex::new(None);
+    /// How long the next job blocks before it captures, in ms (tests only; 0: no block).
+    #[cfg(test)]
+    pub(super) static TEST_BLOCK_MS: std::sync::atomic::AtomicU64 =
+        std::sync::atomic::AtomicU64::new(0);
+    /// A shorter abandonment threshold for tests, in ms (0: [`ABANDON_AFTER`]).
+    #[cfg(test)]
+    pub(super) static TEST_ABANDON_MS: std::sync::atomic::AtomicU64 =
+        std::sync::atomic::AtomicU64::new(0);
+
+    fn abandon_after() -> Duration {
+        #[cfg(test)]
+        {
+            let ms = TEST_ABANDON_MS.load(std::sync::atomic::Ordering::SeqCst);
+            if ms != 0 {
+                return Duration::from_millis(ms);
+            }
+        }
+        ABANDON_AFTER
+    }
+
+    /// The running worker's generation and whether it is busy (tests only).
+    #[cfg(test)]
+    pub(super) fn worker_state() -> Option<(u64, bool)> {
+        lock(&WORKER)
+            .as_ref()
+            .map(|worker| (worker.generation, worker.busy_since.is_some()))
+    }
 
     fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         mutex
@@ -247,7 +300,7 @@ mod windows_capture {
     fn submit(job: Job, now: Instant) -> Option<Job> {
         let mut slot = lock(&WORKER);
         if let Some(since) = slot.as_ref().and_then(|worker| worker.busy_since) {
-            if now.saturating_duration_since(since) < ABANDON_AFTER {
+            if now.saturating_duration_since(since) < abandon_after() {
                 debug!("[vocabulary] screen capture skipped: the previous one is still running");
                 return Some(job);
             }
@@ -363,6 +416,10 @@ mod windows_capture {
             use std::sync::atomic::Ordering;
             let now = IN_FLIGHT.fetch_add(1, Ordering::SeqCst) + 1;
             MAX_IN_FLIGHT.fetch_max(now, Ordering::SeqCst);
+            let block = TEST_BLOCK_MS.swap(0, Ordering::SeqCst);
+            if block != 0 {
+                thread::sleep(Duration::from_millis(block));
+            }
         }
         let started = Instant::now();
         // A job that waited past its deadline (a cold worker) touches no app.
@@ -401,8 +458,9 @@ mod windows_capture {
         if hwnd.is_invalid() {
             return None;
         }
-        let focused = automation.GetFocusedElement().ok();
-        capture(hwnd, focused, automation, deadline)
+        // Fetched only once the window passed the exclusions.
+        let focus = || automation.GetFocusedElement().ok();
+        capture_with(hwnd, focus, automation, deadline)
     }
 
     /// How the focused field was read, for the log.
@@ -426,14 +484,29 @@ mod windows_capture {
     /// Reads `hwnd`, with `focused` as its focused element if known. `None` when the window is
     /// excluded, the focused element is a password field, a browser shows private browsing, or
     /// nothing could be read.
+    /// For tests, which pass a window they own; the worker goes through [`capture_with`], which
+    /// fetches the focused element only after the exclusions.
+    #[cfg(test)]
     pub(super) unsafe fn capture(
         hwnd: HWND,
         focused: Option<IUIAutomationElement>,
         automation: &IUIAutomation,
         deadline: Instant,
     ) -> Option<Captured> {
+        capture_with(hwnd, move || focused, automation, deadline)
+    }
+
+    /// Reads `hwnd` as [`capture`] does, with the focused element fetched by `focus` only after
+    /// the exclusions. Logs counts and times.
+    unsafe fn capture_with(
+        hwnd: HWND,
+        focus: impl FnOnce() -> Option<IUIAutomationElement>,
+        automation: &IUIAutomation,
+        deadline: Instant,
+    ) -> Option<Captured> {
         let started = Instant::now();
-        let (captured, stats) = capture_counted(hwnd, focused, automation, deadline);
+        let mut stats = Stats::default();
+        let captured = read_window(hwnd, focus, automation, deadline, &mut stats);
         match &captured {
             Some(captured) => debug!(
                 "[vocabulary] screen capture: field {:?} {} characters, {} elements, {} characters, {} parts, {} ms",
@@ -454,6 +527,7 @@ mod windows_capture {
     }
 
     /// [`capture`], with what it read counted.
+    #[cfg(test)]
     pub(super) unsafe fn capture_counted(
         hwnd: HWND,
         focused: Option<IUIAutomationElement>,
@@ -461,23 +535,32 @@ mod windows_capture {
         deadline: Instant,
     ) -> (Option<Captured>, Stats) {
         let mut stats = Stats::default();
-        let captured = read_window(hwnd, focused, automation, deadline, &mut stats);
+        let captured = read_window(hwnd, move || focused, automation, deadline, &mut stats);
         (captured, stats)
+    }
+
+    /// The window's executable file name; `None` when it can't be found.
+    unsafe fn window_exe(hwnd: HWND) -> Option<String> {
+        #[cfg(test)]
+        if let Some(exe) = lock(&TEST_EXE).clone() {
+            return Some(exe);
+        }
+        crate::selection::windows_desktop::exe_name(hwnd).filter(|exe| !exe.is_empty())
     }
 
     unsafe fn read_window(
         hwnd: HWND,
-        focused: Option<IUIAutomationElement>,
+        focus: impl FnOnce() -> Option<IUIAutomationElement>,
         automation: &IUIAutomation,
         deadline: Instant,
         stats: &mut Stats,
     ) -> Option<Captured> {
         // 1. Title and executable. `InternalGetWindowText` sends no message, so a hung window
-        //    can't block it.
+        //    can't block it. An executable that can't be found counts as excluded.
         let mut buffer = [0u16; MAX_TITLE];
         let len = InternalGetWindowText(hwnd, &mut buffer).max(0) as usize;
         let title = String::from_utf16_lossy(&buffer[..len.min(MAX_TITLE)]);
-        let exe = crate::selection::windows_desktop::exe_name(hwnd).unwrap_or_default();
+        let exe = window_exe(hwnd).unwrap_or_default();
         if excluded(&title, &exe) {
             return None;
         }
@@ -489,17 +572,44 @@ mod windows_capture {
             captured.parts.push((Source::Title, title));
         }
 
-        // 2. The focused element, if it is this window's process.
-        let focused = focused.filter(|element| {
+        // 2. The focused element, fetched only now, if it is this window's process.
+        let focused = focus().filter(|element| {
             element
                 .CurrentProcessId()
                 .is_ok_and(|pid| pid as u32 == window_pid && window_pid != 0)
         });
+        // An unknown answer counts as a password: nothing is read then.
         if let Some(element) = &focused {
-            // An unknown answer counts as a password: nothing is read then.
             if element.CurrentIsPassword().map_or(true, |p| p.as_bool()) {
                 return None;
             }
+        }
+
+        let mut walk = Walk::new(automation, deadline, focused.clone());
+        let root = walk.as_ref().and_then(|walk| {
+            if Instant::now() >= deadline {
+                return None;
+            }
+            automation
+                .ElementFromHandleBuildCache(hwnd, &walk.cache)
+                .ok()
+        });
+
+        // 3. A browser's private-window scan, before anything else is read. Fails closed.
+        if is_browser(&exe) {
+            let complete = match (walk.as_mut(), root.as_ref()) {
+                (Some(walk), Some(root)) => walk.scan(root),
+                _ => false,
+            };
+            let scanned = walk.as_ref().map_or(&[][..], |walk| &walk.first[..]);
+            if private_window_suspected(&exe, scanned, complete) {
+                stats.elements = walk.as_ref().map_or(0, |walk| walk.elements);
+                return None;
+            }
+        }
+
+        // 4. The focused field, around the caret.
+        if let Some(element) = &focused {
             if Instant::now() < deadline {
                 if let Some(text) = read_field(element, stats) {
                     stats.field_chars = text.chars().count();
@@ -508,39 +618,23 @@ mod windows_capture {
             }
         }
 
-        // 3. Visible text.
+        // 5. Visible text: the focused Document or Pane first, then the rest of the window.
+        let (Some(mut walk), Some(root)) = (walk, root) else {
+            return non_empty(captured);
+        };
         if Instant::now() >= deadline {
+            stats.elements = walk.elements;
             return non_empty(captured);
         }
-        let Some(mut walk) = Walk::new(automation, deadline, focused.clone()) else {
-            return non_empty(captured);
-        };
-        let root = automation
-            .ElementFromHandleBuildCache(hwnd, &walk.cache)
-            .ok();
-        let start = match (&focused, &root) {
-            (Some(element), Some(root)) => walk.document_ancestor(element, root),
-            _ => None,
-        };
-        let mut window = root.map(|root| Bfs::new(root, start.clone()));
-        let is_browser = BROWSERS.iter().any(|b| exe.eq_ignore_ascii_case(b));
-        if is_browser {
-            if let Some(window) = window.as_mut() {
-                walk.run(window, MARKER_SCAN);
-            }
-            if private_browsing_marker(&exe, &walk.first) {
-                stats.elements = walk.elements;
-                return None;
-            }
-        }
-        if let Some(start) = start {
-            walk.read(&start);
-            walk.run(&mut Bfs::new(start, None), MAX_ELEMENTS);
+        let start = focused
+            .as_ref()
+            .and_then(|element| walk.document_ancestor(element, &root));
+        if let Some(start) = &start {
+            walk.read(start);
+            walk.run(&mut Bfs::new(start.clone(), None), MAX_ELEMENTS, Mode::Read);
         }
         if !walk_document_only(&exe) {
-            if let Some(window) = window.as_mut() {
-                walk.run(window, MAX_ELEMENTS);
-            }
+            walk.run(&mut Bfs::new(root, start), MAX_ELEMENTS, Mode::Read);
         }
         stats.elements = walk.elements;
         stats.walk_chars = walk.chars;
@@ -631,6 +725,15 @@ mod windows_capture {
         }
     }
 
+    /// What a walk does with each element it visits.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Mode {
+        /// Records names and control types for the browser check; keeps no text.
+        Scan,
+        /// Keeps the text of visible elements.
+        Read,
+    }
+
     /// The budget and what the walks read so far.
     struct Walk<'a> {
         automation: &'a IUIAutomation,
@@ -718,8 +821,23 @@ mod windows_capture {
                 .is_ok_and(|same| same.as_bool())
         }
 
+        /// The browser scan: the window's first 40 elements, names and control types only, kept
+        /// in `first` for the check and never as text. Whether it is complete: it covered 40
+        /// elements, or reached the end of the window with no failed call.
+        unsafe fn scan(&mut self, root: &IUIAutomationElement) -> bool {
+            let before = self.elements;
+            let ended_cleanly = self.run(
+                &mut Bfs::new(root.clone(), None),
+                before + MARKER_SCAN,
+                Mode::Scan,
+            );
+            self.elements - before >= MARKER_SCAN || ended_cleanly
+        }
+
         /// Walks `bfs` until `limit` elements have been visited in all, or the budget ends.
-        unsafe fn run(&mut self, bfs: &mut Bfs, limit: usize) {
+        /// Returns whether it reached the end of the tree with every call answered.
+        unsafe fn run(&mut self, bfs: &mut Bfs, limit: usize, mode: Mode) -> bool {
+            let mut failed = false;
             while self.elements < limit && self.has_budget() {
                 let next = match bfs.current.take() {
                     Some(current) => self
@@ -729,11 +847,18 @@ mod windows_capture {
                         Some(parent) => self
                             .walker
                             .GetFirstChildElementBuildCache(&parent, &self.cache),
-                        None => return,
+                        None => return !failed,
                     },
                 };
-                // No more children (or the call failed): go on with the next parent.
-                let Ok(element) = next else { continue };
+                // No more children, or the call failed: go on with the next parent. A null
+                // answer is an error with code 0; any other code is a failure.
+                let element = match next {
+                    Ok(element) => element,
+                    Err(e) => {
+                        failed |= e.code().is_err();
+                        continue;
+                    }
+                };
                 self.elements += 1;
                 bfs.current = Some(element.clone());
                 if let Some(skip) = &bfs.skip {
@@ -741,11 +866,27 @@ mod windows_capture {
                         continue;
                     }
                 }
+                if mode == Mode::Scan {
+                    self.note(&element);
+                }
                 if self.visible(&element) {
-                    self.read(&element);
+                    if mode == Mode::Read {
+                        self.read(&element);
+                    }
                     bfs.queue.push_back(element);
                 }
             }
+            false
+        }
+
+        /// Records an element's name and control type for the browser check.
+        unsafe fn note(&mut self, element: &IUIAutomationElement) {
+            let kind = element.CachedControlType().unwrap_or(UIA_CONTROLTYPE_ID(0));
+            let name = element
+                .CachedName()
+                .map(|name| String::from_utf16_lossy(&name))
+                .unwrap_or_default();
+            self.first.push((name, kind.0));
         }
 
         unsafe fn is_document_or_pane(&self, element: &IUIAutomationElement) -> bool {
@@ -768,9 +909,6 @@ mod windows_capture {
                 .CachedName()
                 .map(|name| String::from_utf16_lossy(&name))
                 .unwrap_or_default();
-            if self.first.len() < MARKER_SCAN {
-                self.first.push((name.clone(), kind.0));
-            }
             self.keep(&name);
             if kind == UIA_EditControlTypeId || kind == UIA_DocumentControlTypeId {
                 // The focused field was read around its caret already.

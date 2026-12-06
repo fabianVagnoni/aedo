@@ -33,7 +33,10 @@ fn private_and_password_manager_windows_are_excluded() {
 
     assert!(!excluded("Inbox - Outlook", "notepad.exe"));
     assert!(!excluded("Inbox - Outlook", "OUTLOOK.EXE"));
-    assert!(!excluded("", ""));
+    assert!(!excluded("", "notepad.exe"));
+    // An executable that couldn't be found: excluded, whatever the title.
+    assert!(excluded("Inbox - Outlook", ""));
+    assert!(excluded("", "  "));
     // A password manager's name in a title is not an exclusion: only its executable is.
     assert!(!excluded(
         "KeePassXC release notes - Google Chrome",
@@ -100,6 +103,28 @@ fn incognito_marker_in_browser_chrome_excludes() {
     assert!(!private_browsing_marker("chrome.exe", &[]));
 }
 
+#[test]
+fn an_incomplete_browser_scan_excludes() {
+    let plain = elements(&[
+        ("Back", BUTTON_CONTROL_TYPE),
+        ("Reload", BUTTON_CONTROL_TYPE),
+    ]);
+    let marked = elements(&[("Incognito", BUTTON_CONTROL_TYPE)]);
+    for exe in ["chrome.exe", "msedge.exe", "brave.exe", "FIREFOX.EXE"] {
+        // Incomplete (budget ran out, a call failed): nothing, even with nothing seen.
+        assert!(private_window_suspected(exe, &[], false), "{exe}");
+        assert!(private_window_suspected(exe, &plain, false), "{exe}");
+        // Complete: only the indicator stops it.
+        assert!(!private_window_suspected(exe, &plain, true), "{exe}");
+        assert!(private_window_suspected(exe, &marked, true), "{exe}");
+    }
+    // Other apps proceed whether or not a scan ran.
+    for exe in ["notepad.exe", "Code.exe", "OUTLOOK.EXE"] {
+        assert!(!private_window_suspected(exe, &[], false), "{exe}");
+        assert!(!private_window_suspected(exe, &marked, false), "{exe}");
+    }
+}
+
 #[cfg(windows)]
 mod on_device {
     //! Ignored tests that open small windows of their own near the bottom-right corner of the
@@ -112,8 +137,8 @@ mod on_device {
     use super::super::super::extract::{extract, Captured};
     use super::super::start_capture;
     use super::super::windows_capture::{
-        capture, capture_counted, Stats, ABANDON_AFTER, IN_FLIGHT, MAX_ELEMENTS, MAX_IN_FLIGHT,
-        TEST_WINDOW, WALK_BUDGET,
+        capture, capture_counted, worker_state, Stats, ABANDON_AFTER, IN_FLIGHT, MAX_ELEMENTS,
+        MAX_IN_FLIGHT, TEST_ABANDON_MS, TEST_BLOCK_MS, TEST_EXE, TEST_WINDOW, WALK_BUDGET,
     };
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{mpsc, Arc, Mutex};
@@ -147,6 +172,8 @@ mod on_device {
     enum Control {
         Edit(String),
         ListBox(usize),
+        /// A static text: UI Automation's Text control type.
+        Label(String),
     }
 
     /// A small top-level window on its own thread, shown without activation. With `stall`
@@ -164,6 +191,15 @@ mod on_device {
 
     impl TestWindow {
         fn open(title: &str, controls: Vec<Control>, stall: Duration) -> Self {
+            Self::open_with(title, controls, stall, true)
+        }
+
+        /// A window that is never shown: nothing on it is on screen, and it can't be seen.
+        fn open_hidden(title: &str) -> Self {
+            Self::open_with(title, Vec::new(), Duration::ZERO, false)
+        }
+
+        fn open_with(title: &str, controls: Vec<Control>, stall: Duration, shown: bool) -> Self {
             let title = wide(title);
             let (tx, rx) = mpsc::channel();
             let thread = thread::spawn(move || unsafe {
@@ -201,6 +237,23 @@ mod on_device {
                                     | WS_VISIBLE
                                     | WS_VSCROLL
                                     | WINDOW_STYLE((ES_MULTILINE | ES_READONLY) as u32),
+                                4,
+                                top,
+                                WIDTH - 16,
+                                height - 4,
+                                Some(hwnd),
+                                id,
+                                None,
+                                None,
+                            )
+                        }
+                        Control::Label(text) => {
+                            let text = wide(text);
+                            CreateWindowExW(
+                                Default::default(),
+                                w!("STATIC"),
+                                PCWSTR(text.as_ptr()),
+                                WS_CHILD | WS_VISIBLE,
                                 4,
                                 top,
                                 WIDTH - 16,
@@ -252,7 +305,9 @@ mod on_device {
                     .expect("create control");
                     handles.push(child.0 as isize);
                 }
-                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                if shown {
+                    let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                }
                 tx.send((hwnd.0 as isize, handles, GetCurrentThreadId()))
                     .unwrap();
                 thread::sleep(stall);
@@ -522,24 +577,32 @@ mod on_device {
         let window = names_window(Duration::ZERO);
         println!("warm-up: {:?} ms", warm_worker(window.hwnd));
         TEST_WINDOW.store(window.hwnd, Ordering::SeqCst);
-        // The "Use words on screen" switch, as `begin` reads it at each press.
+        // The switch enters a dictation only at its press: the start path passes
+        // `settings.screen_words_enabled` to `begin`, which hands it to `begin_capturing`.
+        // Toggling it is therefore presses with it on and off, racing the take, the cancel and
+        // the captures of earlier presses still running.
         static SWITCH: AtomicBool = AtomicBool::new(true);
         let state = VocabularyState::default();
         let mut taken = Vec::new();
         let mut cancelled = Vec::new();
+        let mut switched_off = Vec::new();
         for i in 0..50u64 {
-            SWITCH.store(true, Ordering::SeqCst);
-            let ticket = state.begin_capturing(SWITCH.load(Ordering::SeqCst));
-            SWITCH.store(false, Ordering::SeqCst);
+            SWITCH.store(i % 3 != 2, Ordering::SeqCst);
+            let on = SWITCH.load(Ordering::SeqCst);
+            let ticket = state.begin_capturing(on);
+            if !on {
+                switched_off.push(Arc::clone(&ticket));
+            }
+            // The person flips the switch while this press's capture (if any) runs.
+            SWITCH.store(!on, Ordering::SeqCst);
             thread::sleep(Duration::from_millis(i % 7));
-            SWITCH.store(true, Ordering::SeqCst);
-            thread::sleep(Duration::from_millis(i % 5));
             if i % 2 == 0 {
                 taken.push(state.take_ticket().expect("pending ticket"));
             } else {
                 state.cancel();
                 cancelled.push(Arc::clone(&ticket));
             }
+            thread::sleep(Duration::from_millis(i % 5));
             // S3: memory::clear leaves recently seen empty here (Task 11 adds the assertion).
         }
         thread::sleep(Duration::from_millis(500));
@@ -550,13 +613,132 @@ mod on_device {
                 .count()
         };
         println!(
-            "toggle: {} of {} taken tickets and {} of {} cancelled ones hold screen words",
+            "toggle: {} of {} taken tickets, {} of {} cancelled ones and {} of {} pressed with \
+             the switch off hold screen words",
             filled(&taken),
             taken.len(),
             filled(&cancelled),
-            cancelled.len()
+            cancelled.len(),
+            filled(&switched_off),
+            switched_off.len()
         );
+        // A press with the switch off gets no screen words, even while an earlier press's
+        // capture finishes.
+        assert_eq!(filled(&switched_off), 0);
         assert_eq!(IN_FLIGHT.load(Ordering::SeqCst), 0);
+    }
+
+    /// Sets the executable test windows pass for, until dropped.
+    struct PassFor;
+
+    impl PassFor {
+        fn exe(exe: &str) -> Self {
+            *TEST_EXE.lock().unwrap_or_else(|e| e.into_inner()) = Some(exe.to_string());
+            PassFor
+        }
+    }
+
+    impl Drop for PassFor {
+        fn drop(&mut self) {
+            *TEST_EXE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+    }
+
+    #[test]
+    #[ignore = "on-device: shows small windows of their own, without focus"]
+    fn browser_scan_fails_closed_on_device() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let plain = names_window(Duration::ZERO);
+        let marked = TestWindow::open(
+            "Capture test",
+            vec![
+                Control::Label("Incognito".to_string()),
+                Control::Edit(NAMES.to_string()),
+            ],
+            Duration::ZERO,
+        );
+        with_automation(|automation| unsafe {
+            let read = |window: &TestWindow, deadline: Instant| {
+                capture(window.hwnd(), None, automation, deadline)
+            };
+            let generous = || Instant::now() + Duration::from_secs(2);
+            {
+                let _chrome = PassFor::exe("chrome.exe");
+                // A scan that ran to the end of a plain window: captured.
+                assert!(read(&plain, generous()).is_some());
+                // The indicator among the first elements: nothing.
+                assert!(read(&marked, generous()).is_none());
+                // No budget left for the scan: nothing, fail closed.
+                assert!(read(&plain, Instant::now()).is_none());
+            }
+            {
+                let _notepad = PassFor::exe("notepad.exe");
+                // Other apps don't scan: the title still comes back with no budget left.
+                let captured = read(&plain, Instant::now()).expect("title");
+                assert_eq!(captured.parts.len(), 1);
+                assert!(read(&marked, generous()).is_some());
+            }
+        });
+    }
+
+    /// A worker stuck past the abandonment threshold is replaced, and the old worker's late
+    /// finish leaves the new worker's state alone. Uses a window that is never shown.
+    #[test]
+    fn an_abandoned_worker_is_replaced() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let window = TestWindow::open_hidden("Capture test");
+        TEST_WINDOW.store(window.hwnd, Ordering::SeqCst);
+        let on_worker = || thread::current().name() == Some("vocabulary-uia");
+        let start = || {
+            let (tx, rx) = mpsc::channel();
+            start_capture(move |captured| {
+                let _ = tx.send((captured.is_some(), on_worker()));
+            });
+            rx
+        };
+        warm_worker(window.hwnd);
+        let (old, _) = worker_state().expect("a worker");
+
+        // The next job blocks for 1 s; past 300 ms the worker counts as stuck.
+        TEST_ABANDON_MS.store(300, Ordering::SeqCst);
+        TEST_BLOCK_MS.store(1_000, Ordering::SeqCst);
+        let stuck = start();
+        thread::sleep(Duration::from_millis(400));
+        let (fresh_tx, fresh) = mpsc::channel();
+        let asked = Instant::now();
+        start_capture(move |captured| {
+            let _ = fresh_tx.send((captured.is_some(), on_worker(), asked.elapsed()));
+        });
+        TEST_ABANDON_MS.store(0, Ordering::SeqCst);
+        let (_, ran_on_worker, took) = fresh.recv_timeout(Duration::from_secs(5)).expect("fresh");
+        let (new, _) = worker_state().expect("a new worker");
+        println!("abandon: replacement answered in {:.1} ms", ms(took));
+        assert!(ran_on_worker, "the capture was turned away instead of run");
+        assert!(new > old, "no new worker: {old} -> {new}");
+
+        // Keep the new worker busy while the stuck one finishes late.
+        TEST_BLOCK_MS.store(1_000, Ordering::SeqCst);
+        let busy = start();
+        thread::sleep(Duration::from_millis(50));
+        let (_, stuck_on_worker) = stuck.recv_timeout(Duration::from_secs(5)).expect("stuck");
+        assert!(stuck_on_worker);
+        // Its `finish` runs right after its `on_done`.
+        thread::sleep(Duration::from_millis(50));
+        assert_eq!(
+            worker_state(),
+            Some((new, true)),
+            "the late finish cleared the new slot"
+        );
+        // So a capture now is turned away, on the caller's thread.
+        let (read, ran_on_worker) = start().recv_timeout(Duration::from_secs(1)).expect("skip");
+        assert!(!read && !ran_on_worker);
+
+        // Once the new worker is free, captures succeed on it.
+        busy.recv_timeout(Duration::from_secs(5)).expect("busy");
+        let (read, _) = start().recv_timeout(Duration::from_secs(5)).expect("after");
+        assert!(read, "the new worker captures");
+        assert_eq!(worker_state(), Some((new, false)));
+        TEST_WINDOW.store(0, Ordering::SeqCst);
     }
 
     /// The synthetic junk gate (spec 7.6 S2) until the owner agrees to real pages: an email
@@ -616,9 +798,10 @@ impl KestravaSync {\r\n\
         "Solbakken",
     ];
 
-    /// Every other name, identifier and keyword written into the page, fixed before the first
-    /// run: a person would call each a name or a term. Anything else among the 20 is junk.
-    const OTHER_TERMS: [&str; 33] = [
+    /// Every other name and project identifier written into the page. Strict: ordinary English
+    /// words (`retries`, `client`, `Result`) and language keywords and types (`struct`, `impl`,
+    /// `usize`) are not here, so among the 20 they count as junk.
+    const OTHER_TERMS: [&str; 14] = [
         "Adaeze",
         "Torvald",
         "Mireille",
@@ -626,32 +809,13 @@ impl KestravaSync {\r\n\
         "Ingrid",
         "Lisbon",
         "kestrava_sync",
-        "crate",
         "brintell",
         "BrintellClient",
         "InvoiceBatch",
-        "pub",
-        "struct",
         "KestravaSync",
-        "u32",
-        "impl",
-        "fn",
-        "Self",
-        "async",
-        "usize",
         "SyncError",
         "fetch_open_invoices",
-        "await",
         "zyphrex_push",
-        "Ok",
-        "Result",
-        "retries",
-        "client",
-        "self",
-        "batch",
-        "pushed",
-        "run",
-        "use",
     ];
 
     /// Junk among `terms`: a term none of whose words is a planted name or another term.
@@ -685,7 +849,7 @@ impl KestravaSync {\r\n\
                 window.hwnd(),
                 None,
                 automation,
-                Instant::now() + Duration::from_secs(2),
+                Instant::now() + WALK_BUDGET,
             );
             let terms = terms_of(&captured.expect("the window was read"));
             let junk = junk(&terms);
