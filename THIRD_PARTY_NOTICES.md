@@ -12,7 +12,7 @@ and in [docs/benchmarks/](docs/benchmarks/).
 | tts-rs (from Parrot)        | MIT                   | vendored source, compiled into the app                                          |
 | transcribe.cpp, ggml, miniz | MIT                   | speech recognition: `transcribe.dll` and the `ggml*.dll` files in the installer |
 | Silero VAD v6.2             | MIT                   | model file in the installer (speech detection)                                  |
-| wordfreq word lists         | CC-BY-SA-4.0          | word lists in the installer (common and known English and Spanish words)        |
+| wordfreq word lists         | CC-BY-SA-4.0          | word lists compiled into the app (common and known English and Spanish words)   |
 | Parakeet TDT 0.6B v3        | CC-BY-4.0             | speech model, downloaded on first use                                           |
 | Qwen3-4B-Instruct-2507      | Apache-2.0            | clean-up model, downloaded after the first dictation                            |
 | llama.cpp `llama-server`    | MIT                   | runs the clean-up model, downloaded, run as a separate program                  |
@@ -58,9 +58,10 @@ Other Rust crates and npm packages that the app is built from are listed in `src
 
 - Data: the 30,000 most frequent English and Spanish words from wordfreq 3.1.1 by Robyn Speer and
   contributors (<https://github.com/rspeer/wordfreq>), lowercased and accent-folded, one list per
-  language, in `common_words_en.txt` and `common_words_es.txt` in the installer's `resources` folder;
-  and the rarer English and Spanish words (Zipf frequency 2.0 or more, 5 letters or more, not in those
-  lists), lowercased and accent-folded and grouped by frequency, in `known_words.txt`
+  language, in `common_words_en.txt` and `common_words_es.txt`; and the rarer English and Spanish
+  words (Zipf frequency 2.0 or more, 5 letters or more, not in those lists), lowercased and
+  accent-folded and grouped by frequency, in `known_words.txt`. All three are compiled into the app's
+  executable; the installer also copies them, unused, to its `resources` folder
 - License: Creative Commons Attribution-ShareAlike 4.0 International (CC-BY-SA-4.0,
   <https://creativecommons.org/licenses/by-sa/4.0/>). wordfreq's own code is Apache License 2.0 and is
   not shipped.

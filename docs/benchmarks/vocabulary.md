@@ -874,8 +874,11 @@ windows.
 Capture checks both the title markers of spec 5.3 and, in Chrome, Edge, Brave and Firefox, the
 toolbar: a button or text named "Incognito", "Incógnito", "InPrivate" or "Private browsing" among
 the window's first 40 elements ends the capture with nothing. That scan runs before the focused
-field or any text is read, keeps no text, and fails closed: if it can't cover 40 elements or reach
-the end of the window (the budget ran out, a call failed), the capture gives nothing. The focused
+field or any text is read, keeps no text, and fails closed: unless it visited all 40 elements with
+every call answered and every property read, the capture gives nothing. So does a tree with fewer
+than 40 elements, even one that ended cleanly (Chrome builds its tree on the first query, so a
+sparse tree can lack the toolbar), and a browser window that covers its monitor (fullscreen hides
+the toolbar). The title joins the result only after the window is cleared. The focused
 element is fetched only after the exclusions, and an executable that can't be found counts as
 excluded. In a normal Chrome window the profile
 button, which reads "Incognito" in an incognito window, is the 29th element of that walk. No real
