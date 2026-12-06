@@ -9,6 +9,9 @@
 //!   and writes `results.csv`.
 //! - `overcorrection_on_device`: the corrector alone over the Tatoeba sentences; every change
 //!   is a false one unless the sentence holds a listed term spelled differently.
+//! - `learning_replay_on_device`: S4. Every near-collision clip, 5 times, through decode,
+//!   correct and the typed hook with the colliding term on screen in a new window each time;
+//!   nothing may be learned.
 //! - `vocabulary_pipeline_on_device`: end to end, boost and corrector output through the real
 //!   cleanup server and the second pass; scores both stages, and cleanup must keep the terms.
 //! - `allowed_chars_tokenize_on_device`: every allowed non-ASCII letter through Parakeet's
@@ -30,6 +33,8 @@
 //!   known-word guard's; `LOCAL_VOICE_VOCAB_GRID=thresholds` sweeps the other thresholds.
 //! - `LOCAL_VOICE_VOCAB_LISTS=<file>`: corpus run with these lists, one per line, terms
 //!   separated by tabs or commas (S2 uses lists from real captures).
+//! - `LOCAL_VOICE_VOCAB_LEARNED=<n>`: corpus run with `n` learned words beside the 100-term list
+//!   (S4): as the app assembles them, learned words alone, and all of them uncapped.
 //!
 //! Run: `cargo test --lib vocabulary::bench::<name> -- --ignored --nocapture`.
 
@@ -1096,6 +1101,19 @@ fn overcorrection_on_device() {
             )]
         }
     };
+    // S4: learned words beside the list. Labeled lists are gated one by one.
+    let learned_count: usize = std::env::var("LOCAL_VOICE_VOCAB_LEARNED")
+        .map(|n| n.parse().expect("LOCAL_VOICE_VOCAB_LEARNED is a count"))
+        .unwrap_or(0);
+    let labeled: Vec<(String, Vec<String>)> = if learned_count > 0 && from_file.is_none() {
+        learned_lists(&manifest, &lists[0], learned_count)
+    } else {
+        lists
+            .iter()
+            .enumerate()
+            .map(|(i, list)| (format!("list {}", i + 1), list.clone()))
+            .collect()
+    };
     let params_set = match std::env::var("LOCAL_VOICE_VOCAB_PARAMS").as_deref() {
         Ok("grid") => grid(),
         _ => vec![DEFAULT_PARAMS],
@@ -1115,10 +1133,12 @@ fn overcorrection_on_device() {
         .collect();
     println!(
         "{} list(s) of {} terms ({}), {} + {} sentences",
-        lists.len(),
-        lists.iter().map(Vec::len).max().unwrap_or(0),
+        labeled.len(),
+        labeled.iter().map(|(_, l)| l.len()).max().unwrap_or(0),
         if from_file.is_some() {
             "from file".to_string()
+        } else if learned_count > 0 {
+            format!("{half} half + distractors, {learned_count} learned")
         } else {
             format!("{half} half + distractors")
         },
@@ -1129,8 +1149,10 @@ fn overcorrection_on_device() {
         let mut total_false = 0;
         let mut total_sentences = 0;
         let mut times_us = Vec::new();
-        for list in &lists {
+        for (label, list) in &labeled {
             let corrector = Corrector::new(list, *params);
+            let mut list_false = 0;
+            let mut list_sentences = 0;
             for (lang, sentences) in &corpora {
                 let mut false_count = 0;
                 for sentence in sentences {
@@ -1152,6 +1174,17 @@ fn overcorrection_on_device() {
                 );
                 total_false += false_count;
                 total_sentences += sentences.len();
+                list_false += false_count;
+                list_sentences += sentences.len();
+            }
+            if labeled.len() > 1 {
+                let rate = list_false as f64 * 2000.0 / list_sentences as f64;
+                println!(
+                    "{label} ({} terms): {list_false} false changes in {list_sentences} sentences = \
+                     {rate:.2} per 2,000 (gate <= 1: {})",
+                    list.len(),
+                    if rate <= 1.0 { "PASS" } else { "FAIL" }
+                );
             }
         }
         let rate = total_false as f64 * 2000.0 / total_sentences as f64;
@@ -1163,6 +1196,183 @@ fn overcorrection_on_device() {
             p95(&mut times_us)
         );
     }
+}
+
+/// S4's corpus lists: `count` learned words (distractors and terms of any half that the 100-term
+/// `list` doesn't hold, in a seeded shuffle) beside `list`, three ways: as the app assembles them
+/// (My words first, capped at 100, so the learned words get no room), learned words alone (the
+/// newest 100 make the list), and all of them uncapped (what a raised cap would correct toward).
+fn learned_lists(manifest: &Manifest, list: &[String], count: usize) -> Vec<(String, Vec<String>)> {
+    use super::active::{assemble, Sources};
+    let mut pool: Vec<String> = manifest
+        .distractors
+        .iter()
+        .chain(manifest.terms.iter().map(|t| &t.term))
+        .filter(|t| !list.iter().any(|l| fold(l) == fold(t)))
+        .cloned()
+        .collect();
+    pool.sort();
+    pool.dedup_by(|a, b| fold(a) == fold(b));
+    Rng(SEED + 1).shuffle(&mut pool);
+    assert!(
+        pool.len() >= count,
+        "{} words for {count} learned",
+        pool.len()
+    );
+    let learned: Vec<String> = pool.into_iter().take(count).collect();
+    let assembled = assemble(&Sources {
+        screen: &[],
+        recent: &[],
+        my_words: list,
+        learned: &learned,
+    });
+    let alone = assemble(&Sources {
+        screen: &[],
+        recent: &[],
+        my_words: &[],
+        learned: &learned,
+    });
+    let uncapped: Vec<String> = list.iter().chain(&learned).cloned().collect();
+    vec![
+        (
+            format!("{} terms + {count} learned, as assembled", list.len()),
+            assembled,
+        ),
+        (format!("{count} learned alone, as assembled"), alone),
+        (
+            format!("{} terms + {count} learned, uncapped", list.len()),
+            uncapped,
+        ),
+    ]
+}
+
+/// Spec 7.6 S4: every near-collision clip (one that says none of its listed terms: the
+/// colliding term is on screen, the speech is the real word) replayed 5 times through what a
+/// dictation does with "Use words on screen" on: the boost decode, the corrector and the typed
+/// hook, with the colliding term as the ticket's screen word, the rest of the clip's 100-term list
+/// as My words, and a new window every time. Each clip starts with an empty recently-seen memory;
+/// sightings and learned words carry over. Nothing may be learned: a word written into a
+/// near-collision clip twice would be. Env as the bench; `LOCAL_VOICE_VOCAB_HALF` defaults to
+/// `all`.
+#[test]
+#[ignore]
+fn learning_replay_on_device() {
+    use super::active::{correction_terms_from, decoder_terms_from, ModelKind, VocabularyState};
+    use crate::settings::AppSettings;
+    use std::time::SystemTime;
+    const REPLAYS: usize = 5;
+
+    let manifest = manifest();
+    let half = half_filter("all");
+    let lists = clip_lists(&manifest);
+    let clips: Vec<&Clip> = manifest
+        .clips
+        .iter()
+        .filter(|c| in_half(&c.half, &half) && c.terms.is_empty() && !c.listed.is_empty())
+        .collect();
+    println!(
+        "half: {half}, {} near-collision clips, {REPLAYS} replays",
+        clips.len()
+    );
+    let pcms: Vec<Vec<f32>> = clips
+        .iter()
+        .map(|c| read_wav(&vocab_dir().join("clips").join(format!("{}.wav", c.id))))
+        .collect();
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let state = VocabularyState::with_data_dir(dir.path());
+    let model = load_model();
+    let mut session = model.session().expect("a session");
+    run(&mut session, &pcms[0], &[]); // warm-up
+
+    // Clip id to the replays whose paste said a listed term.
+    let mut said: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut window = 0u64;
+    let started = Instant::now();
+    for replay in 1..=REPLAYS {
+        for (clip, pcm) in clips.iter().zip(&pcms) {
+            state.clear_recent_only();
+            let listed: Vec<String> = clip.listed.iter().map(|t| fold(t)).collect();
+            let settings = AppSettings {
+                custom_words: lists[&clip.id][&GATE_SIZE]
+                    .iter()
+                    .filter(|t| !listed.contains(&fold(t)))
+                    .cloned()
+                    .collect(),
+                screen_words_enabled: true,
+                ..Default::default()
+            };
+            let ticket = state.begin();
+            *ticket.screen.lock().unwrap() = Some(clip.listed.clone());
+            window += 1;
+            ticket.window.set(window).unwrap();
+            let boost = decoder_terms_from(
+                Some(&state),
+                Some(&ticket),
+                &settings,
+                ModelKind::PhraseBoost,
+            );
+            let decoded = run(&mut session, pcm, &boost);
+            let terms = correction_terms_from(Some(&state), Some(&ticket), &settings);
+            let pasted = super::correct::correct(&decoded, &terms);
+            let outcome = state.on_typed_with(
+                Some(&ticket),
+                &pasted,
+                &settings.custom_words,
+                Instant::now(),
+                SystemTime::now(),
+                &|| true,
+            );
+            let hits: Vec<&String> = clip
+                .listed
+                .iter()
+                .filter(|t| count_term(&fold(&pasted), &fold(t)) > 0)
+                .collect();
+            if !hits.is_empty() {
+                let by = if hits
+                    .iter()
+                    .any(|t| count_term(&fold(&decoded), &fold(t)) > 0)
+                {
+                    "boost"
+                } else {
+                    "corrector"
+                };
+                said.entry(clip.id.clone()).or_default().push(format!(
+                    "replay {replay}: {hits:?} written by the {by}; learned {}\n      decoded: {decoded}\n      pasted:  {pasted}",
+                    outcome.learned
+                ));
+            }
+        }
+    }
+    println!(
+        "{} decodes in {:.0} s",
+        REPLAYS * clips.len(),
+        started.elapsed().as_secs_f64()
+    );
+
+    let learned = state.learned();
+    println!("\nClips whose paste said a colliding term:");
+    for clip in &clips {
+        if let Some(lines) = said.get(&clip.id) {
+            println!(
+                "{} [{} {} {}] listed {:?}\n    ref: {}",
+                clip.id, clip.class, clip.lang, clip.half, clip.listed, clip.text
+            );
+            for line in lines {
+                println!("    {line}");
+            }
+        }
+    }
+    println!(
+        "\n{} of {} clips said a colliding term at least once; learned {}: {learned:?}",
+        said.len(),
+        clips.len(),
+        learned.len()
+    );
+    assert!(
+        learned.is_empty(),
+        "near-collision clips taught {} words: {learned:?}",
+        learned.len()
+    );
 }
 
 /// One stage's totals in `vocabulary_pipeline_on_device`.
@@ -1271,6 +1481,7 @@ async fn vocabulary_pipeline_on_device() {
                     pressed_at: std::time::Instant::now(),
                     screen: Mutex::new(None),
                     stop_terms: Mutex::new(Some(list.clone())),
+                    window: std::sync::OnceLock::new(),
                 };
                 let mut final_text = corrected.clone();
                 let mut post = Some(cleaned);

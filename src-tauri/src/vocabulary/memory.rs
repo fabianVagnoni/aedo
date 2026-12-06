@@ -77,6 +77,12 @@ impl Memory {
         self.pastes.iter().cloned().collect()
     }
 
+    /// Forgets one recently seen word, in any case or accents (the person removed it).
+    pub fn forget(&mut self, term: &str) {
+        let key = fold(normalize_term(term).as_deref().unwrap_or(term.trim()));
+        self.seen.retain(|(known, _)| fold(known) != key);
+    }
+
     /// Forgets everything.
     pub fn clear(&mut self) {
         self.seen.clear();

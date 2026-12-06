@@ -10,14 +10,16 @@
 
 use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, TryLockError, Weak};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, TryLockError, Weak};
+use std::time::{Duration, Instant, SystemTime};
 
 use tauri::{AppHandle, Manager};
 
 use super::correct::{Corrector, DEFAULT_PARAMS};
 use super::extract::{extract, Captured};
+use super::learn::{self, Learner};
 use super::memory::Memory;
 use super::terms::{fold, normalize_term};
 use crate::settings::AppSettings;
@@ -44,6 +46,10 @@ pub struct Ticket {
     pub screen: Mutex<Option<Vec<String>>>,
     /// The list read at stop, so the corrector, cleanup's second pass and learning agree.
     pub stop_terms: Mutex<Option<Vec<String>>>,
+    /// Which window the screen words came from, as capture's key (a hash of the window's handle
+    /// and executable), set with them. Learning counts a word's sightings per window (S4).
+    /// Memory only, never logged. Unset: no capture filled this ticket.
+    pub window: OnceLock<u64>,
 }
 
 pub type TicketRef = Arc<Ticket>;
@@ -55,6 +61,7 @@ impl Ticket {
             pressed_at: Instant::now(),
             screen: Mutex::new(None),
             stop_terms: Mutex::new(None),
+            window: OnceLock::new(),
         }
     }
 
@@ -64,19 +71,26 @@ impl Ticket {
     }
 }
 
-/// App state for vocabulary: the pending ticket, the generation counter and what was seen and
-/// pasted lately (S3). Learned (S4) words join it later.
+/// App state for vocabulary: the pending ticket, the generation counter, what was seen and
+/// pasted lately (S3), and the learned and blocked words (S4).
 ///
 /// Lock order: `slots` may be held while locking a ticket's `screen`, and `stop_terms` while
-/// locking `screen`, never the reverse. `memory` is a leaf: it is held for one call of its own,
-/// never while taking `slots`, `screen` or `stop_terms`, and never across a capture, a UI
-/// Automation call or `extract` (a reader clones what it needs and lets go).
+/// locking `screen`, never the reverse. `memory` and `learn` are leaves: each is held for one
+/// call of its own, never while taking any other of these locks (`slots`, `screen`,
+/// `stop_terms`, `memory`, `learn`), and neither is taken while one of the others is held. Neither
+/// is held across a capture, a UI Automation call or `extract` (a reader clones what it needs and
+/// lets go). A path that needs both takes `memory`, lets go, then takes `learn`. The file write
+/// of `vocabulary.json` happens under `learn`, so a remove and a learn can't lose each other's
+/// change.
 #[derive(Default)]
 pub struct VocabularyState {
     /// Shared with screen captures still running, which check it before filling a ticket.
     slots: Arc<Mutex<Slots>>,
     /// Recently seen words and recent pastes. Shared with captures, which read the pastes.
     memory: Arc<Mutex<Memory>>,
+    /// Learned and blocked words, the sightings that lead to learning, and their file (S4).
+    /// Shared with captures, which clone the block list.
+    learn: Arc<Mutex<Learner>>,
     generation: AtomicU64,
 }
 
@@ -119,6 +133,25 @@ pub fn accept_capture(
 }
 
 impl VocabularyState {
+    /// A state whose learned and blocked words live in `dir/vocabulary.json`.
+    pub fn with_data_dir(dir: &Path) -> Self {
+        let state = Self::default();
+        state.use_data_dir(dir);
+        state
+    }
+
+    /// Loads the learned and blocked words from `dir/vocabulary.json`, where they are kept from
+    /// now on. Called once at startup; until then they live in memory only.
+    pub fn use_data_dir(&self, dir: &Path) {
+        let learner = Learner::open(dir);
+        *lock(&self.learn) = learner;
+    }
+
+    /// The learn lock. A leaf: see the lock order above.
+    pub(super) fn learner(&self) -> MutexGuard<'_, Learner> {
+        lock(&self.learn)
+    }
+
     /// A new ticket, kept as pending in place of any older one.
     pub fn begin(&self) -> TicketRef {
         let generation = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
@@ -145,9 +178,10 @@ impl VocabularyState {
         if screen_words {
             let slots = Arc::clone(&self.slots);
             let memory = Arc::clone(&self.memory);
+            let learn = Arc::clone(&self.learn);
             let target = Arc::downgrade(&ticket);
             start(Box::new(move |captured| {
-                on_captured(&slots, &memory, &target, captured)
+                on_captured(&slots, &memory, &learn, &target, captured)
             }));
         }
         ticket
@@ -189,24 +223,77 @@ impl VocabularyState {
         lock(&self.memory).recent_pastes()
     }
 
-    /// A dictation was typed at `now`: remembers its screen words and its text. The screen words
-    /// are read with a blocking lock held for one clone, and let go before the memory is taken.
+    /// A dictation was typed at `now`, with the switch on and no My words: see
+    /// [`on_typed_with`](Self::on_typed_with).
+    #[cfg(test)]
     pub(super) fn on_typed_at(&self, ticket: Option<&Ticket>, text: &str, now: Instant) {
-        let screen = ticket.map(screen_words_waiting).unwrap_or_default();
-        let mut memory = lock(&self.memory);
-        memory.note_seen(&screen, now);
-        memory.note_pasted(text);
+        self.on_typed_with(ticket, text, &[], now, SystemTime::now(), &|| true);
     }
 
-    /// Forgets recently seen words and recent pastes.
+    /// A dictation was typed at `now` (`wall` on the clock learning uses): remembers its screen
+    /// words and its text, then lets learning count the screen words it said (S4). Does nothing
+    /// unless `still_on()` holds once each lock is taken (see [`on_dictation_typed`]).
+    ///
+    /// The screen words are read with a blocking lock held for one clone, and let go before the
+    /// memory is taken; the memory is let go before the learn lock is taken.
+    pub(super) fn on_typed_with(
+        &self,
+        ticket: Option<&Ticket>,
+        text: &str,
+        my_words: &[String],
+        now: Instant,
+        wall: SystemTime,
+        still_on: &dyn Fn() -> bool,
+    ) -> learn::LearnOutcome {
+        let screen = ticket.map(screen_words_waiting).unwrap_or_default();
+        let recent = {
+            let mut memory = lock(&self.memory);
+            if !still_on() {
+                return learn::LearnOutcome::default();
+            }
+            memory.note_seen(&screen, now);
+            memory.note_pasted(text);
+            memory.recent(now)
+        };
+        let window = ticket.and_then(|ticket| ticket.window.get().copied());
+        learn::on_typed_if(
+            self, text, &screen, &recent, my_words, window, wall, still_on,
+        )
+    }
+
+    /// Forgets recently seen words, recent pastes and the sightings learning counts. Learned and
+    /// blocked words stay: the person manages those in My words.
     pub(super) fn clear_memory(&self) {
+        lock(&self.memory).clear();
+        lock(&self.learn).clear_sightings();
+    }
+
+    /// Forgets recently seen words and recent pastes, keeping learning's sightings: the learning
+    /// replay keeps each clip's list to its own screen word while sightings add up.
+    #[cfg(test)]
+    pub(super) fn clear_recent_only(&self) {
         lock(&self.memory).clear();
     }
 
     /// Learned words, most recently used first (S4).
-    fn learned(&self) -> Vec<String> {
-        Vec::new()
+    pub(super) fn learned(&self) -> Vec<String> {
+        lock(&self.learn).list()
     }
+
+    /// Removes a learned word and blocks it (saved before this returns), then forgets it from
+    /// recently seen words, so the next dictation's list doesn't have it either. One lock at a
+    /// time.
+    pub(super) fn remove_learned(&self, word: &str) -> Result<(), String> {
+        let saved = lock(&self.learn).remove(word);
+        lock(&self.memory).forget(word);
+        saved
+    }
+}
+
+/// Whether what the screen shows may be remembered and learned from: "Use words on screen" is
+/// on. The typed path checks it before it starts and again under each lock it writes under.
+pub(crate) fn screen_memory_on(settings: &AppSettings) -> bool {
+    settings.screen_words_enabled
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -220,6 +307,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 fn on_captured(
     slots: &Mutex<Slots>,
     memory: &Mutex<Memory>,
+    learn: &Mutex<Learner>,
     target: &Weak<Ticket>,
     captured: Option<Captured>,
 ) {
@@ -229,14 +317,15 @@ fn on_captured(
     let Some(ticket) = target.upgrade() else {
         return;
     };
-    // Cloned under a brief lock, so the memory is free while `extract` runs.
+    // Each cloned under a brief lock of its own, so neither is held while `extract` runs.
     let pastes = lock(memory).recent_pastes();
+    let blocked = lock(learn).blocked_check();
     let terms = extract(
         &captured,
         // The app's own output isn't taken for screen words.
         &pastes,
-        // S4: the words the person blocked.
-        &|_| false,
+        // S4: the words the person removed from the learned ones.
+        &|term| blocked.contains(term),
     );
     let slots = lock(slots);
     let now = Instant::now();
@@ -246,6 +335,10 @@ fn on_captured(
             "[vocabulary] {} screen words, {after} ms after the press",
             terms.len()
         );
+        // Set before the words are stored, so whoever reads the words finds the window too.
+        if let Some(window) = captured.window {
+            let _ = ticket.window.set(window);
+        }
         *lock(&ticket.screen) = Some(terms);
     } else {
         log::debug!("[vocabulary] screen words dropped: {after} ms after the press, or cancelled");
@@ -269,18 +362,64 @@ pub fn take_ticket(app: &AppHandle) -> Option<TicketRef> {
 }
 
 /// A dictation was typed, after every cancel check and a successful paste: remembers its screen
-/// words (for 4 hours) and its text (so it is never taken for screen words). Does nothing while
-/// "Use words on screen" is off, so nothing builds up that the switch would then have to clear.
+/// words (for 4 hours) and its text (so it is never taken for screen words), and learns the
+/// screen words it said a second time (S4). Does nothing while "Use words on screen" is off, so
+/// nothing builds up that the switch would then have to clear, and nothing is learned.
+///
+/// The switch can be turned off while this runs. It writes the setting before it clears, and
+/// this checks the setting again under the memory lock and under the learn lock, so either it
+/// sees the switch off or what it wrote is wiped by the clear.
+///
+/// Pastes typed while the switch is off are not remembered, so after it is turned back on they
+/// are not excluded from screen words: a misrecognition the app typed then can be picked up from
+/// the screen like any other word.
 pub fn on_dictation_typed(app: &AppHandle, ticket: Option<&Ticket>, text: &str) {
-    if !crate::settings::get_settings(app).screen_words_enabled {
+    let settings = crate::settings::get_settings(app);
+    if !screen_memory_on(&settings) {
         return;
     }
     if let Some(state) = app.try_state::<VocabularyState>() {
-        state.on_typed_at(ticket, text, Instant::now());
+        let still_on = || screen_memory_on(&crate::settings::get_settings(app));
+        state.on_typed_with(
+            ticket,
+            text,
+            &settings.custom_words,
+            Instant::now(),
+            SystemTime::now(),
+            &still_on,
+        );
     }
 }
 
-/// Turns off what the switch learned: forgets recently seen words and recent pastes.
+/// The person removed a learned word in My words: it is blocked from being learned again.
+pub fn remove_learned_word(app: &AppHandle, word: &str) -> Result<(), String> {
+    match app.try_state::<VocabularyState>() {
+        Some(state) => state.remove_learned(word),
+        None => Err("vocabulary state is not ready".to_string()),
+    }
+}
+
+/// Learned words, most recently used first.
+pub fn learned_words(app: &AppHandle) -> Vec<String> {
+    app.try_state::<VocabularyState>()
+        .map(|state| state.learned())
+        .unwrap_or_default()
+}
+
+/// Keeps the learned and blocked words in the app data directory from now on. Called once at
+/// startup.
+pub fn use_data_dir(app: &AppHandle) {
+    let Some(state) = app.try_state::<VocabularyState>() else {
+        return;
+    };
+    match crate::portable::app_data_dir(app) {
+        Ok(dir) => state.use_data_dir(&dir),
+        Err(e) => log::warn!("No app data directory; learned words stay in memory: {e}"),
+    }
+}
+
+/// Turns off what the switch learned: forgets recently seen words, recent pastes and the
+/// sightings learning counts.
 pub fn clear_memory(app: &AppHandle) {
     if let Some(state) = app.try_state::<VocabularyState>() {
         state.clear_memory();
@@ -821,6 +960,7 @@ mod tests {
     #[test]
     fn a_finished_capture_fills_the_ticket_unless_cancelled() {
         let captured = Captured {
+            window: None,
             parts: vec![(
                 super::super::extract::Source::Field,
                 "Call Okonkwo about Zyphrex.".to_string(),
@@ -831,6 +971,7 @@ mod tests {
         on_captured(
             &state.slots,
             &state.memory,
+            &state.learn,
             &Arc::downgrade(&ticket),
             Some(captured.clone()),
         );
@@ -842,6 +983,7 @@ mod tests {
         on_captured(
             &state.slots,
             &state.memory,
+            &state.learn,
             &Arc::downgrade(&cancelled),
             Some(captured),
         );
@@ -849,12 +991,19 @@ mod tests {
 
         // No capture, or a dropped ticket: nothing happens.
         let empty = state.begin();
-        on_captured(&state.slots, &state.memory, &Arc::downgrade(&empty), None);
+        on_captured(
+            &state.slots,
+            &state.memory,
+            &state.learn,
+            &Arc::downgrade(&empty),
+            None,
+        );
         assert!(lock(&empty.screen).is_none());
     }
 
     fn captured_text(text: &str) -> Captured {
         Captured {
+            window: None,
             parts: vec![(super::super::extract::Source::Field, text.to_string())],
         }
     }
@@ -951,6 +1100,7 @@ mod tests {
         on_captured(
             &state.slots,
             &state.memory,
+            &state.learn,
             &Arc::downgrade(&old),
             Some(captured.clone()),
         );
@@ -962,6 +1112,7 @@ mod tests {
         on_captured(
             &state.slots,
             &state.memory,
+            &state.learn,
             &Arc::downgrade(&new),
             Some(captured.clone()),
         );
@@ -972,6 +1123,7 @@ mod tests {
         on_captured(
             &state.slots,
             &state.memory,
+            &state.learn,
             &Arc::downgrade(&taken),
             Some(captured.clone()),
         );
@@ -982,6 +1134,7 @@ mod tests {
         on_captured(
             &state.slots,
             &state.memory,
+            &state.learn,
             &Arc::downgrade(&live),
             Some(captured),
         );
@@ -1130,6 +1283,7 @@ mod tests {
         on_captured(
             &state.slots,
             &state.memory,
+            &state.learn,
             &Arc::downgrade(&ticket),
             Some(captured_text("Call Okonkwo about the Cifrex project.")),
         );
@@ -1180,5 +1334,168 @@ mod tests {
             correction_terms_from(Some(&state), None, &settings),
             list(&["Qwen"])
         );
+    }
+
+    #[test]
+    fn the_switch_gates_memory_and_learning() {
+        // The gate is the setting, nothing else.
+        let off = AppSettings::default();
+        assert!(!screen_memory_on(&off));
+        let on = AppSettings {
+            screen_words_enabled: true,
+            ..Default::default()
+        };
+        assert!(screen_memory_on(&on));
+
+        // Off once the locks are taken (turned off on the way): nothing remembered or learned.
+        let state = VocabularyState::default();
+        let now = Instant::now();
+        for window in [1, 2] {
+            let ticket = ticket_showing(&state, &["Zyphrex"]);
+            ticket.window.set(window).unwrap();
+            let outcome = state.on_typed_with(
+                Some(&ticket),
+                "Call Zyphrex",
+                &[],
+                now,
+                SystemTime::now(),
+                &|| screen_memory_on(&off),
+            );
+            assert_eq!(outcome, learn::LearnOutcome::default());
+        }
+        assert!(state.recent_at(now).is_empty());
+        assert!(state.recent_pastes().is_empty());
+        assert!(state.learned().is_empty());
+
+        // Turned off between the memory and the learn lock: remembered, then not learned.
+        let state = VocabularyState::default();
+        for window in [1, 2] {
+            let ticket = ticket_showing(&state, &["Zyphrex"]);
+            ticket.window.set(window).unwrap();
+            let checks = std::cell::Cell::new(0);
+            state.on_typed_with(
+                Some(&ticket),
+                "Call Zyphrex",
+                &[],
+                now,
+                SystemTime::now(),
+                &|| {
+                    checks.set(checks.get() + 1);
+                    checks.get() == 1
+                },
+            );
+            assert_eq!(checks.get(), 2, "checked under each lock");
+        }
+        assert_eq!(state.recent_at(now), list(&["Zyphrex"]));
+        assert!(state.learned().is_empty());
+
+        // Switching off forgets the sightings too: one before, one after, never two.
+        let state = VocabularyState::default();
+        let first = ticket_showing(&state, &["Zyphrex"]);
+        first.window.set(1).unwrap();
+        state.on_typed_at(Some(&first), "Call Zyphrex", now);
+        state.clear_memory();
+        let second = ticket_showing(&state, &["Zyphrex"]);
+        second.window.set(2).unwrap();
+        state.on_typed_at(Some(&second), "Call Zyphrex", now);
+        assert!(state.learned().is_empty());
+    }
+
+    #[test]
+    fn the_capture_window_reaches_learning() {
+        let state = VocabularyState::default();
+        let page = |window| Captured {
+            parts: vec![(
+                super::super::extract::Source::Field,
+                "Call Okonkwo about Zyphrex.".to_string(),
+            )],
+            window,
+        };
+        // Two dictations in one captured window, a minute apart: one place, not learned.
+        let ticket = state.begin();
+        on_captured(
+            &state.slots,
+            &state.memory,
+            &state.learn,
+            &Arc::downgrade(&ticket),
+            Some(page(Some(42))),
+        );
+        assert_eq!(ticket.window.get(), Some(&42));
+        state.on_typed_at(Some(&ticket), "Okonkwo said yes", Instant::now());
+        let again = state.begin();
+        on_captured(
+            &state.slots,
+            &state.memory,
+            &state.learn,
+            &Arc::downgrade(&again),
+            Some(page(Some(42))),
+        );
+        state.on_typed_at(Some(&again), "Okonkwo said yes", Instant::now());
+        assert!(state.learned().is_empty());
+        // Another window: learned. It joins the list after My words.
+        let other = state.begin();
+        on_captured(
+            &state.slots,
+            &state.memory,
+            &state.learn,
+            &Arc::downgrade(&other),
+            Some(page(Some(7))),
+        );
+        state.on_typed_at(Some(&other), "Okonkwo said yes", Instant::now());
+        assert_eq!(state.learned(), list(&["Okonkwo"]));
+        state.clear_memory();
+        let settings = AppSettings {
+            custom_words: list(&["Qwen"]),
+            ..Default::default()
+        };
+        assert_eq!(
+            terms_from(Some(&state), None, &settings),
+            list(&["Qwen", "Okonkwo"])
+        );
+
+        // A cancelled ticket gets no window either.
+        let cancelled = state.begin();
+        state.cancel();
+        on_captured(
+            &state.slots,
+            &state.memory,
+            &state.learn,
+            &Arc::downgrade(&cancelled),
+            Some(page(Some(9))),
+        );
+        assert!(cancelled.window.get().is_none());
+    }
+
+    #[test]
+    fn removed_words_leave_the_screen_words_and_the_list() {
+        let state = VocabularyState::default();
+        // Learned from two windows, and recently seen.
+        for window in [1, 2] {
+            let ticket = ticket_showing(&state, &["Okonkwo"]);
+            ticket.window.set(window).unwrap();
+            state.on_typed_at(Some(&ticket), "Okonkwo said yes", Instant::now());
+        }
+        assert_eq!(state.learned(), list(&["Okonkwo"]));
+        state.remove_learned("okonkwo").unwrap();
+        assert!(state.learned().is_empty());
+        // Gone from recently seen too, so no list has it.
+        assert!(state.recent_at(Instant::now()).is_empty());
+        let settings = AppSettings::default();
+        assert!(terms_from(Some(&state), None, &settings).is_empty());
+        // A capture skips it now; another name on the same page still comes through. (Shown
+        // more often than the app typed it, so only the block keeps it out.)
+        let ticket = state.begin();
+        on_captured(
+            &state.slots,
+            &state.memory,
+            &state.learn,
+            &Arc::downgrade(&ticket),
+            Some(captured_text(
+                "Okonkwo, Okonkwo and Okonkwo again: call Okonkwo about Zyphrex.",
+            )),
+        );
+        let screen = lock(&ticket.screen).clone().expect("screen words");
+        assert!(!screen.iter().any(|t| fold(t) == "okonkwo"), "{screen:?}");
+        assert!(screen.contains(&"Zyphrex".to_string()), "{screen:?}");
     }
 }

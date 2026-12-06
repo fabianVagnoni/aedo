@@ -70,6 +70,10 @@ impl Source {
 #[derive(Clone, Default)]
 pub struct Captured {
     pub parts: Vec<(Source, String)>,
+    /// Which window it was read from: a hash of the window's handle and executable, for
+    /// learning's count of separate windows (spec 5.6). Memory only, never logged, and not shown
+    /// by `Debug`.
+    pub window: Option<u64>,
 }
 
 /// Prints how many parts there are and how long each is, never what is in them: a stray
@@ -569,6 +573,7 @@ mod tests {
 
     fn window(text: &str) -> Captured {
         Captured {
+            window: None,
             parts: vec![(Source::Window, text.to_string())],
         }
     }
@@ -625,6 +630,7 @@ mod tests {
     #[test]
     fn own_pastes_are_excluded() {
         let captured = Captured {
+            window: None,
             parts: vec![(Source::Field, "Mañana con Cifrex".to_string())],
         };
         let pastes = strings(&["Mañana con Cifrex"]);
@@ -665,6 +671,7 @@ mod tests {
         }
         let favourite = names[25].clone();
         let captured = Captured {
+            window: None,
             parts: vec![
                 (Source::Window, names.join(" ")),
                 (
@@ -724,6 +731,7 @@ mod tests {
     #[test]
     fn pastes_are_counted_by_whole_word() {
         let captured = Captured {
+            window: None,
             parts: vec![(Source::Field, "see Cifrex, Cifrex and Cifrex".to_string())],
         };
         // Three on screen, one pasted: kept. Three pasted: dropped. "Cifrexo" is another word.
@@ -753,6 +761,7 @@ mod tests {
     #[test]
     fn a_term_in_two_sources_outranks_one_in_a_single_source() {
         let captured = Captured {
+            window: None,
             parts: vec![
                 (Source::Title, "zqaxa".to_string()),
                 (Source::Window, "zqbxb zqaxa".to_string()),
@@ -831,6 +840,7 @@ mod tests {
     #[test]
     fn debug_output_never_shows_the_text() {
         let captured = Captured {
+            window: None,
             parts: vec![(Source::Field, "Zyphrex secret".to_string())],
         };
         let shown = format!("{captured:?}");

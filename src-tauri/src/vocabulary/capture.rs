@@ -93,6 +93,16 @@ pub fn excluded(title: &str, exe: &str) -> bool {
         || own_exe().is_some_and(|own| exe.eq_ignore_ascii_case(own))
 }
 
+/// Which window a capture read, for learning's count of separate windows (spec 5.6): its handle
+/// and executable (case-insensitive), hashed. It stays in memory and is never logged.
+pub(crate) fn window_key(handle: usize, exe: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    handle.hash(&mut hasher);
+    exe.to_lowercase().hash(&mut hasher);
+    hasher.finish()
+}
+
 /// This app's executable file name.
 #[cfg(not(test))]
 fn own_exe() -> Option<&'static str> {
@@ -194,7 +204,7 @@ mod windows_capture {
     };
 
     use super::super::extract::{Captured, Source};
-    use super::{excluded, is_browser, private_window_suspected, MARKER_SCAN};
+    use super::{excluded, is_browser, private_window_suspected, window_key, MARKER_SCAN};
 
     /// How long after the press the walk may read. The caller's limit is 150 ms; the rest is
     /// for picking the words.
@@ -567,7 +577,10 @@ mod windows_capture {
         let mut window_pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut window_pid));
 
-        let mut captured = Captured::default();
+        let mut captured = Captured {
+            window: Some(window_key(hwnd.0 as usize, &exe)),
+            ..Default::default()
+        };
         if !title.trim().is_empty() {
             captured.parts.push((Source::Title, title));
         }

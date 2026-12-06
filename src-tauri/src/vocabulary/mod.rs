@@ -7,6 +7,7 @@ pub mod active;
 pub mod capture;
 pub mod correct;
 pub mod extract;
+pub mod learn;
 pub mod memory;
 pub mod phonetic;
 pub mod terms;
@@ -18,12 +19,14 @@ mod bench;
 pub(crate) use active::{active_terms, correction_terms_at_stop, decoder_terms};
 pub use active::{
     begin, model_kind, my_words_only, on_cancel, on_dictation_typed, second_pass, take_ticket,
-    Ticket, TicketRef, VocabularyState,
+    use_data_dir, Ticket, TicketRef, VocabularyState,
 };
 pub use correct::correct;
 
-/// Turns "Use words on screen" on or off. Turning it off also forgets what was learned from the
-/// screen, so nothing lingers after the person said no.
+/// Turns "Use words on screen" on or off. Turning it off also forgets what was seen on screen
+/// (recently seen words, recent pastes, learning's sightings), so nothing lingers after the
+/// person said no. Learned words stay: they are listed in My words, where the person removes
+/// them. The setting is written before the clear: the typed path relies on that order.
 #[tauri::command]
 #[specta::specta]
 pub fn change_screen_words_enabled_setting(
@@ -37,6 +40,23 @@ pub fn change_screen_words_enabled_setting(
         active::clear_memory(&app);
     }
     Ok(())
+}
+
+/// Learned words, most recently used first: screen words the person said in two separate
+/// dictations (spec 5.6). My words shows them with a "learned" tag.
+#[tauri::command]
+#[specta::specta]
+pub fn list_learned_words(app: tauri::AppHandle) -> Vec<String> {
+    active::learned_words(&app)
+}
+
+/// Removes a learned word and blocks it from being learned again. The block keeps a salted hash
+/// of the word, never the word. The panel calls this, never a whole-list write, so it can't
+/// overwrite a word learned meanwhile.
+#[tauri::command]
+#[specta::specta]
+pub fn remove_learned_word(app: tauri::AppHandle, word: String) -> Result<(), String> {
+    active::remove_learned_word(&app, &word)
 }
 
 /// Parses the word lists on a background thread, so no dictation waits for them. Called once

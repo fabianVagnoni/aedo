@@ -436,12 +436,34 @@ async changeCleanupEnabledSetting(enabled: boolean) : Promise<Result<null, strin
 }
 },
 /**
- * Turns "Use words on screen" on or off. Turning it off also forgets what was learned from the
- * screen, so nothing lingers after the person said no.
+ * Turns "Use words on screen" on or off. Turning it off also forgets what was seen on screen
+ * (recently seen words, recent pastes, learning's sightings), so nothing lingers after the
+ * person said no. Learned words stay: they are listed in My words, where the person removes
+ * them. The setting is written before the clear: the typed path relies on that order.
  */
 async changeScreenWordsEnabledSetting(enabled: boolean) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("change_screen_words_enabled_setting", { enabled }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Learned words, most recently used first: screen words the person said in two separate
+ * dictations (spec 5.6). My words shows them with a "learned" tag.
+ */
+async listLearnedWords() : Promise<string[]> {
+    return await TAURI_INVOKE("list_learned_words");
+},
+/**
+ * Removes a learned word and blocks it from being learned again. The block keeps a salted hash
+ * of the word, never the word. The panel calls this, never a whole-list write, so it can't
+ * overwrite a word learned meanwhile.
+ */
+async removeLearnedWord(word: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("remove_learned_word", { word }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
