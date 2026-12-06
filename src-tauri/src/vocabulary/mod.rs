@@ -7,6 +7,7 @@ pub mod active;
 pub mod capture;
 pub mod correct;
 pub mod extract;
+pub mod memory;
 pub mod phonetic;
 pub mod terms;
 
@@ -16,8 +17,8 @@ mod bench;
 // Crate-visible: they take `AppSettings`, which the crate doesn't export.
 pub(crate) use active::{active_terms, correction_terms_at_stop, decoder_terms};
 pub use active::{
-    begin, model_kind, my_words_only, on_cancel, second_pass, take_ticket, Ticket, TicketRef,
-    VocabularyState,
+    begin, model_kind, my_words_only, on_cancel, on_dictation_typed, second_pass, take_ticket,
+    Ticket, TicketRef, VocabularyState,
 };
 pub use correct::correct;
 
@@ -33,7 +34,7 @@ pub fn change_screen_words_enabled_setting(
     settings.screen_words_enabled = enabled;
     crate::settings::write_settings(&app, settings);
     if !enabled {
-        // S3: memory::clear(&app);
+        active::clear_memory(&app);
     }
     Ok(())
 }

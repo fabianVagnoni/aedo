@@ -18,6 +18,7 @@ use tauri::{AppHandle, Manager};
 
 use super::correct::{Corrector, DEFAULT_PARAMS};
 use super::extract::{extract, Captured};
+use super::memory::Memory;
 use super::terms::{fold, normalize_term};
 use crate::settings::AppSettings;
 
@@ -63,13 +64,19 @@ impl Ticket {
     }
 }
 
-/// App state for vocabulary: the pending ticket and the generation counter. Recently seen (S3)
-/// and learned (S4) words join it later.
+/// App state for vocabulary: the pending ticket, the generation counter and what was seen and
+/// pasted lately (S3). Learned (S4) words join it later.
+///
+/// Lock order: `slots` may be held while locking a ticket's `screen`, and `stop_terms` while
+/// locking `screen`, never the reverse. `memory` is a leaf: it is held for one call of its own,
+/// never while taking `slots`, `screen` or `stop_terms`, and never across a capture, a UI
+/// Automation call or `extract` (a reader clones what it needs and lets go).
 #[derive(Default)]
 pub struct VocabularyState {
     /// Shared with screen captures still running, which check it before filling a ticket.
-    /// Lock order: `slots` may be held while locking a ticket's `screen`, never the reverse.
     slots: Arc<Mutex<Slots>>,
+    /// Recently seen words and recent pastes. Shared with captures, which read the pastes.
+    memory: Arc<Mutex<Memory>>,
     generation: AtomicU64,
 }
 
@@ -137,9 +144,10 @@ impl VocabularyState {
         let ticket = self.begin();
         if screen_words {
             let slots = Arc::clone(&self.slots);
+            let memory = Arc::clone(&self.memory);
             let target = Arc::downgrade(&ticket);
             start(Box::new(move |captured| {
-                on_captured(&slots, &target, captured)
+                on_captured(&slots, &memory, &target, captured)
             }));
         }
         ticket
@@ -165,9 +173,34 @@ impl VocabularyState {
         drop(pending);
     }
 
-    /// Recently seen words, newest first (S3).
+    /// Recently seen words, newest first, as of now (S3).
     fn recent(&self) -> Vec<String> {
-        Vec::new()
+        self.recent_at(Instant::now())
+    }
+
+    /// [`recent`](Self::recent) with the clock given, for tests.
+    pub(super) fn recent_at(&self, now: Instant) -> Vec<String> {
+        lock(&self.memory).recent(now)
+    }
+
+    /// The texts this app typed lately, newest first. A brief lock and a clone.
+    #[cfg(test)]
+    pub(super) fn recent_pastes(&self) -> Vec<String> {
+        lock(&self.memory).recent_pastes()
+    }
+
+    /// A dictation was typed at `now`: remembers its screen words and its text. The screen words
+    /// are read with a blocking lock held for one clone, and let go before the memory is taken.
+    pub(super) fn on_typed_at(&self, ticket: Option<&Ticket>, text: &str, now: Instant) {
+        let screen = ticket.map(screen_words_waiting).unwrap_or_default();
+        let mut memory = lock(&self.memory);
+        memory.note_seen(&screen, now);
+        memory.note_pasted(text);
+    }
+
+    /// Forgets recently seen words and recent pastes.
+    pub(super) fn clear_memory(&self) {
+        lock(&self.memory).clear();
     }
 
     /// Learned words, most recently used first (S4).
@@ -184,17 +217,24 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Picks the screen words of a finished capture and fills the ticket with them, if it may
 /// still take them ([`accept_capture`]). Runs on the capture worker. Logs counts and times only.
-fn on_captured(slots: &Mutex<Slots>, target: &Weak<Ticket>, captured: Option<Captured>) {
+fn on_captured(
+    slots: &Mutex<Slots>,
+    memory: &Mutex<Memory>,
+    target: &Weak<Ticket>,
+    captured: Option<Captured>,
+) {
     let Some(captured) = captured else {
         return;
     };
     let Some(ticket) = target.upgrade() else {
         return;
     };
+    // Cloned under a brief lock, so the memory is free while `extract` runs.
+    let pastes = lock(memory).recent_pastes();
     let terms = extract(
         &captured,
-        // S3: memory's recent pastes, so the app's own output isn't taken for screen words.
-        &[],
+        // The app's own output isn't taken for screen words.
+        &pastes,
         // S4: the words the person blocked.
         &|_| false,
     );
@@ -226,6 +266,25 @@ pub fn begin(app: &AppHandle, screen_words: bool) -> TicketRef {
 pub fn take_ticket(app: &AppHandle) -> Option<TicketRef> {
     app.try_state::<VocabularyState>()
         .and_then(|state| state.take_ticket())
+}
+
+/// A dictation was typed, after every cancel check and a successful paste: remembers its screen
+/// words (for 4 hours) and its text (so it is never taken for screen words). Does nothing while
+/// "Use words on screen" is off, so nothing builds up that the switch would then have to clear.
+pub fn on_dictation_typed(app: &AppHandle, ticket: Option<&Ticket>, text: &str) {
+    if !crate::settings::get_settings(app).screen_words_enabled {
+        return;
+    }
+    if let Some(state) = app.try_state::<VocabularyState>() {
+        state.on_typed_at(ticket, text, Instant::now());
+    }
+}
+
+/// Turns off what the switch learned: forgets recently seen words and recent pastes.
+pub fn clear_memory(app: &AppHandle) {
+    if let Some(state) = app.try_state::<VocabularyState>() {
+        state.clear_memory();
+    }
 }
 
 /// The dictation was cancelled: drops its pending ticket.
@@ -771,6 +830,7 @@ mod tests {
         let ticket = state.begin();
         on_captured(
             &state.slots,
+            &state.memory,
             &Arc::downgrade(&ticket),
             Some(captured.clone()),
         );
@@ -779,12 +839,17 @@ mod tests {
 
         let cancelled = state.begin();
         state.cancel();
-        on_captured(&state.slots, &Arc::downgrade(&cancelled), Some(captured));
+        on_captured(
+            &state.slots,
+            &state.memory,
+            &Arc::downgrade(&cancelled),
+            Some(captured),
+        );
         assert!(lock(&cancelled.screen).is_none());
 
         // No capture, or a dropped ticket: nothing happens.
         let empty = state.begin();
-        on_captured(&state.slots, &Arc::downgrade(&empty), None);
+        on_captured(&state.slots, &state.memory, &Arc::downgrade(&empty), None);
         assert!(lock(&empty.screen).is_none());
     }
 
@@ -883,19 +948,30 @@ mod tests {
         // ticket, so the new one's slot is empty by construction.
         let old = state.begin();
         let new = state.begin();
-        on_captured(&state.slots, &Arc::downgrade(&old), Some(captured.clone()));
+        on_captured(
+            &state.slots,
+            &state.memory,
+            &Arc::downgrade(&old),
+            Some(captured.clone()),
+        );
         assert!(lock(&old.screen).is_none());
         assert!(lock(&new.screen).is_none());
 
         // Cancelled: nothing, whether the ticket was pending or taken by the stop path.
         state.cancel();
-        on_captured(&state.slots, &Arc::downgrade(&new), Some(captured.clone()));
+        on_captured(
+            &state.slots,
+            &state.memory,
+            &Arc::downgrade(&new),
+            Some(captured.clone()),
+        );
         assert!(lock(&new.screen).is_none());
         state.begin();
         let taken = state.take_ticket().expect("pending ticket");
         state.cancel();
         on_captured(
             &state.slots,
+            &state.memory,
             &Arc::downgrade(&taken),
             Some(captured.clone()),
         );
@@ -903,7 +979,12 @@ mod tests {
 
         // The live ticket of the newest press still gets its own words.
         let live = state.begin();
-        on_captured(&state.slots, &Arc::downgrade(&live), Some(captured));
+        on_captured(
+            &state.slots,
+            &state.memory,
+            &Arc::downgrade(&live),
+            Some(captured),
+        );
         assert!(lock(&live.screen).is_some());
         assert!(lock(&new.screen).is_none());
     }
@@ -929,6 +1010,132 @@ mod tests {
         let next = state.begin_with(false, |_| starts += 1);
         assert_eq!(starts, 0);
         assert!(lock(&next.screen).is_none());
+    }
+
+    /// A ticket whose screen words are `words`, without a state (the screen slot is public).
+    fn ticket_showing(state: &VocabularyState, words: &[&str]) -> TicketRef {
+        let ticket = state.begin();
+        *lock(&ticket.screen) = Some(list(words));
+        ticket
+    }
+
+    #[test]
+    fn t_then_t_plus_1() {
+        // Page p shows Zyphrex; the dictation there is typed.
+        let settings = AppSettings::default();
+        let state = VocabularyState::default();
+        ticket_showing(&state, &["Zyphrex"]);
+        let at_p = state.take_ticket().expect("pending");
+        state.on_typed_at(Some(&at_p), "Call Zyphrex today", Instant::now());
+
+        // Page k shows nothing, but the name is still on the list, in the corrector's too.
+        let at_k = state.begin();
+        assert!(lock(&at_k.screen).is_none());
+        assert_eq!(
+            terms_from(Some(&state), Some(&at_k), &settings),
+            list(&["Zyphrex"])
+        );
+        assert_eq!(
+            correction_terms_from(Some(&state), Some(&at_k), &settings),
+            list(&["Zyphrex"])
+        );
+        // A prompt model still gets My words only.
+        assert!(
+            decoder_terms_from(Some(&state), Some(&at_k), &settings, ModelKind::Prompt).is_empty()
+        );
+
+        // 4 hours later it is gone (the clock is injected).
+        let later = Instant::now() + Duration::from_secs(4 * 3600 + 1);
+        assert!(state.recent_at(later).is_empty());
+
+        // Screen words still lead, and a word on both is listed once.
+        *lock(&at_k.screen) = Some(list(&["Okonkwo", "zyphrex"]));
+        assert_eq!(
+            terms_from(Some(&state), Some(&at_k), &settings),
+            list(&["Okonkwo", "zyphrex"])
+        );
+    }
+
+    #[test]
+    fn cancel_adds_nothing_to_recent() {
+        let state = VocabularyState::default();
+        let _ticket = ticket_showing(&state, &["Zyphrex"]);
+        // Cancelled at any point: no typed hook runs, so nothing is remembered.
+        state.cancel();
+        assert!(state.recent_at(Instant::now()).is_empty());
+        assert!(state.recent_pastes().is_empty());
+        ticket_showing(&state, &["Zyphrex"]);
+        let taken = state.take_ticket().expect("pending ticket");
+        state.cancel();
+        drop(taken);
+        assert!(state.recent_at(Instant::now()).is_empty());
+        assert!(state.recent_pastes().is_empty());
+    }
+
+    #[test]
+    fn typing_remembers_the_screen_words_and_the_paste() {
+        let state = VocabularyState::default();
+        let ticket = ticket_showing(&state, &["Zyphrex", "Okonkwo"]);
+        let now = Instant::now();
+        state.on_typed_at(Some(&ticket), "Call Zyphrex", now);
+        assert_eq!(state.recent_at(now), list(&["Zyphrex", "Okonkwo"]));
+        assert_eq!(state.recent_pastes(), list(&["Call Zyphrex"]));
+        // No ticket (or no screen words yet): the paste is remembered, the words are not.
+        state.on_typed_at(None, "Second text", now);
+        assert_eq!(state.recent_at(now), list(&["Zyphrex", "Okonkwo"]));
+        assert_eq!(
+            state.recent_pastes(),
+            list(&["Second text", "Call Zyphrex"])
+        );
+        // A fill in progress does not lose the words: the typed hook waits for the store.
+        let filling = state.begin();
+        let writer = {
+            let filling = Arc::clone(&filling);
+            let (locked_tx, locked_rx) = std::sync::mpsc::channel();
+            let handle = std::thread::spawn(move || {
+                let mut slot = lock(&filling.screen);
+                locked_tx.send(()).unwrap();
+                std::thread::sleep(Duration::from_millis(50));
+                *slot = Some(list(&["Late"]));
+            });
+            locked_rx.recv().unwrap();
+            handle
+        };
+        state.on_typed_at(Some(&filling), "Third", now);
+        writer.join().unwrap();
+        assert_eq!(state.recent_at(now)[0], "Late");
+    }
+
+    #[test]
+    fn clearing_forgets_words_and_pastes() {
+        let state = VocabularyState::default();
+        let ticket = ticket_showing(&state, &["Zyphrex"]);
+        let now = Instant::now();
+        state.on_typed_at(Some(&ticket), "Call Zyphrex", now);
+        state.clear_memory();
+        assert!(state.recent_at(now).is_empty());
+        assert!(state.recent_pastes().is_empty());
+        let settings = AppSettings::default();
+        let next = state.begin();
+        assert!(terms_from(Some(&state), Some(&next), &settings).is_empty());
+    }
+
+    #[test]
+    fn the_apps_own_pastes_never_become_screen_words() {
+        // The app typed "Cifrex" (a misrecognition); a page now shows it once. It is the app's own
+        // output coming back, so it is not a screen word. A name the app never typed still is.
+        let state = VocabularyState::default();
+        state.on_typed_at(None, "the Cifrex project", Instant::now());
+        let ticket = state.begin();
+        on_captured(
+            &state.slots,
+            &state.memory,
+            &Arc::downgrade(&ticket),
+            Some(captured_text("Call Okonkwo about the Cifrex project.")),
+        );
+        let screen = lock(&ticket.screen).clone().expect("screen words");
+        assert!(screen.contains(&"Okonkwo".to_string()), "{screen:?}");
+        assert!(!screen.contains(&"Cifrex".to_string()), "{screen:?}");
     }
 
     #[test]

@@ -597,13 +597,22 @@ mod on_device {
             SWITCH.store(!on, Ordering::SeqCst);
             thread::sleep(Duration::from_millis(i % 7));
             if i % 2 == 0 {
-                taken.push(state.take_ticket().expect("pending ticket"));
+                let ticket = state.take_ticket().expect("pending ticket");
+                // Typed: the memory takes the screen words the ticket holds by now.
+                state.on_typed_at(Some(&ticket), NAMES, Instant::now());
+                taken.push(ticket);
             } else {
                 state.cancel();
                 cancelled.push(Arc::clone(&ticket));
             }
             thread::sleep(Duration::from_millis(i % 5));
-            // S3: memory::clear leaves recently seen empty here (Task 11 adds the assertion).
+            // Turning the switch off clears the memory, whatever the captures of earlier presses
+            // are doing.
+            if !on {
+                state.clear_memory();
+                assert!(state.recent_at(Instant::now()).is_empty());
+                assert!(state.recent_pastes().is_empty());
+            }
         }
         thread::sleep(Duration::from_millis(500));
         let filled = |tickets: &[Arc<super::super::super::active::Ticket>]| {
@@ -685,33 +694,37 @@ mod on_device {
         }
         let _forget = ForgetWindow;
         let state = VocabularyState::default();
-        let mut ticket = None;
-        for attempt in 1..=5 {
-            let candidate = state.begin_capturing(true);
-            let deadline = Instant::now() + Duration::from_secs(2);
-            while candidate
-                .screen
-                .lock()
-                .map(|s| s.is_none())
-                .unwrap_or(false)
-                && Instant::now() < deadline
-                && candidate.pressed_at.elapsed() <= Duration::from_millis(200)
-            {
-                thread::sleep(Duration::from_millis(2));
+        /// A press with the switch on, until its screen words reach the ticket in time.
+        fn capture_ticket(state: &VocabularyState) -> Arc<super::super::super::active::Ticket> {
+            let mut ticket = None;
+            for attempt in 1..=5 {
+                let candidate = state.begin_capturing(true);
+                let deadline = Instant::now() + Duration::from_secs(2);
+                while candidate
+                    .screen
+                    .lock()
+                    .map(|s| s.is_none())
+                    .unwrap_or(false)
+                    && Instant::now() < deadline
+                    && candidate.pressed_at.elapsed() <= Duration::from_millis(200)
+                {
+                    thread::sleep(Duration::from_millis(2));
+                }
+                if candidate
+                    .screen
+                    .lock()
+                    .map(|s| s.is_some())
+                    .unwrap_or(false)
+                {
+                    println!("captured on attempt {attempt}");
+                    ticket = Some(candidate);
+                    break;
+                }
+                state.cancel();
             }
-            if candidate
-                .screen
-                .lock()
-                .map(|s| s.is_some())
-                .unwrap_or(false)
-            {
-                println!("captured on attempt {attempt}");
-                ticket = Some(candidate);
-                break;
-            }
-            state.cancel();
+            ticket.expect("screen words reached the ticket in time")
         }
-        let ticket = ticket.expect("screen words reached the ticket in time");
+        let ticket = capture_ticket(&state);
 
         // Without My words, so everything here comes from the screen.
         let settings = AppSettings::default();
@@ -745,6 +758,67 @@ mod on_device {
         println!("boosted:        \"{boosted}\"");
         println!("corrected:      \"{corrected}\"");
         assert!(corrected.contains("Zyphrex"), "{corrected}");
+
+        // Phase 2 (Task 11): the dictation above is typed, then the person dictates on a page
+        // that does not show the name, and says it. It is still spelled right.
+        let taken = state.take_ticket().expect("the first dictation's ticket");
+        state.on_typed_at(Some(&taken), &corrected, Instant::now());
+        let other_text = "Quarterly budget review, Halvorsen Associates, Thursday";
+        let other = TestWindow::open(
+            "Capture test",
+            vec![Control::Edit(other_text.to_string())],
+            Duration::ZERO,
+        );
+        TEST_WINDOW.store(other.hwnd, Ordering::SeqCst);
+        println!("second window shows \"{other_text}\"");
+        let second = capture_ticket(&state);
+        let on_screen = second.screen.lock().expect("screen").clone().unwrap();
+        assert!(
+            !on_screen.iter().any(|t| t.contains("Zyphrex")),
+            "the second page does not show the name"
+        );
+        let decoder = decoder_terms_from(
+            Some(&state),
+            Some(&second),
+            &settings,
+            ModelKind::PhraseBoost,
+        );
+        let at_stop = correction_terms_from(Some(&state), Some(&second), &settings);
+        println!(
+            "second ticket: {} screen words, {} for the boost, {} for the corrector",
+            on_screen.len(),
+            decoder.len(),
+            at_stop.len()
+        );
+        assert!(
+            decoder.iter().any(|t| t == "Zyphrex"),
+            "the memory fed the boost"
+        );
+        assert!(at_stop.iter().any(|t| t == "Zyphrex"));
+        // For contrast: a press with no memory of the first page.
+        let fresh = VocabularyState::default();
+        let fresh_list = decoder_terms_from(
+            Some(&fresh),
+            Some(&second),
+            &settings,
+            ModelKind::PhraseBoost,
+        );
+        let without_memory = run(&mut session, &pcm, &fresh_list);
+        let boosted = run(&mut session, &pcm, &decoder);
+        let corrected = Corrector::new(&at_stop, DEFAULT_PARAMS).apply(&boosted);
+        println!("second page, without the memory: \"{without_memory}\"");
+        println!("second page, boosted:            \"{boosted}\"");
+        println!("second page, corrected:          \"{corrected}\"");
+        assert!(corrected.contains("Zyphrex"), "{corrected}");
+        // Cleared (the switch off): the name is gone from the list.
+        state.clear_memory();
+        let cleared = decoder_terms_from(
+            Some(&state),
+            Some(&second),
+            &settings,
+            ModelKind::PhraseBoost,
+        );
+        assert!(!cleared.iter().any(|t| t == "Zyphrex"));
     }
 
     /// Sets the executable test windows pass for, until dropped.

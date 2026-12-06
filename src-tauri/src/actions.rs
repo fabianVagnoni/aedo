@@ -939,6 +939,8 @@ impl ShortcutAction for TranscribeAction {
                                 let post_process_failed = processed.post_process_failed;
                                 let cleanup_notice = processed.cleanup_notice;
                                 let rm_for_paste = Arc::clone(&rm);
+                                // Local Voice: `paste` takes the text, the memory keeps a copy.
+                                let typed_text = final_text.clone();
                                 // Taken before the paste thread exists, and so
                                 // before the next session can start.
                                 let session = RECORDING_SESSION.load(Ordering::SeqCst);
@@ -1027,6 +1029,11 @@ impl ShortcutAction for TranscribeAction {
                                         // once dictation works.
                                         if outcome == TranscriptionOutcome::Typed {
                                             crate::cleanup::download::on_dictation_typed(&ah_clone);
+                                            crate::vocabulary::on_dictation_typed(
+                                                &ah_clone,
+                                                vocab.as_deref(),
+                                                &typed_text,
+                                            );
                                         }
                                     })
                                     .map(|_| ())
