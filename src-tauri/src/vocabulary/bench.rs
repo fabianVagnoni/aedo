@@ -9,8 +9,8 @@
 //!   and writes `results.csv`.
 //! - `overcorrection_on_device`: the corrector alone over the Tatoeba sentences; every change
 //!   is a false one unless the sentence holds a listed term spelled differently.
-//! - `vocabulary_pipeline_on_device`: boost and corrector output through the real cleanup
-//!   server and the second pass; cleanup must keep the terms.
+//! - `vocabulary_pipeline_on_device`: end to end, boost and corrector output through the real
+//!   cleanup server and the second pass; scores both stages, and cleanup must keep the terms.
 //! - `allowed_chars_tokenize_on_device`: every allowed non-ASCII letter through Parakeet's
 //!   tokenizer.
 //!
@@ -1148,9 +1148,43 @@ fn overcorrection_on_device() {
     }
 }
 
-/// Spec 7.4: term clips of `LOCAL_VOICE_VOCAB_HALF` (default gate), boost plus corrector at
-/// 100 terms, then the real cleanup server (as `cleanup_pipeline_on_device` starts it) and
-/// `second_pass`. Every term the corrected transcript has must still be there after cleanup.
+/// One stage's totals in `vocabulary_pipeline_on_device`.
+#[derive(Default)]
+struct StageAgg {
+    en: (usize, usize),
+    es_nh: (usize, usize),
+    ins_neutral: usize,
+    by_design: usize,
+    nonterm_errors: usize,
+    nonterm_words: usize,
+}
+
+impl StageAgg {
+    fn add(&mut self, p: &PreparedClip, s: &Score) {
+        for (o, &hit) in p.occurrences.iter().zip(&s.hits) {
+            let h = usize::from(hit);
+            if p.clip.lang == "en" {
+                self.en.0 += h;
+                self.en.1 += 1;
+            } else if !o.homophone {
+                self.es_nh.0 += h;
+                self.es_nh.1 += 1;
+            }
+        }
+        if p.clip.terms.is_empty() {
+            self.ins_neutral += s.insertions;
+            self.by_design += s.by_design;
+        }
+        self.nonterm_errors += s.nonterm_errors;
+        self.nonterm_words += s.nonterm_words;
+    }
+}
+
+/// Spec 7.4, end to end: every clip of `LOCAL_VOICE_VOCAB_HALF` (default gate) through what the
+/// user gets, boost plus corrector at 100 terms, then the real cleanup server (as
+/// `cleanup_pipeline_on_device` starts it) and `second_pass`. Scores both stages, after the
+/// first correction and after cleanup plus the second pass, and lists what cleanup recovered,
+/// lost or inserted. Every term the corrected transcript has must still be there at the end.
 /// Env as the bench, plus `LOCAL_VOICE_DATA` (app data dir with the cleanup assets) and
 /// `LOCAL_VOICE_GPU`.
 #[tokio::test]
@@ -1166,7 +1200,13 @@ async fn vocabulary_pipeline_on_device() {
     let clips: Vec<&Clip> = manifest
         .clips
         .iter()
-        .filter(|c| in_half(&c.half, &half) && !c.terms.is_empty())
+        .filter(|c| in_half(&c.half, &half))
+        .collect();
+    let homophones: Vec<&str> = manifest
+        .terms
+        .iter()
+        .filter(|t| t.homophone)
+        .map(|t| t.term.as_str())
         .collect();
     let decoded = decode_clips(&clips, &lists);
 
@@ -1188,9 +1228,13 @@ async fn vocabulary_pipeline_on_device() {
     drop(first);
 
     let (mut kept, mut checked, mut cleaned_count) = (0, 0, 0);
+    let (mut corrected_stage, mut final_stage) = (StageAgg::default(), StageAgg::default());
+    let (mut words_fixed, mut words_broken) = (0, 0);
     let mut lost: Vec<String> = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
     for clip in &clips {
         let list = &lists[&clip.id][&GATE_SIZE];
+        let p = prepare(clip, &decoded[&clip.id].base, &homophones);
         let corrected =
             Corrector::new(list, DEFAULT_PARAMS).apply(&decoded[&clip.id].boosted[&GATE_SIZE]);
         let session = engine.running_session().expect("the server is up");
@@ -1201,28 +1245,54 @@ async fn vocabulary_pipeline_on_device() {
             cleanup_timeout(corrected.chars().count()),
         )
         .await;
-        let DictationCleanup::Cleaned(cleaned) = result else {
-            println!("{}: cleanup did not run ({result:?})", clip.id);
-            continue;
+        // As in the app: without a cleanup, the corrected transcript is what is pasted.
+        let after = match result {
+            DictationCleanup::Cleaned(cleaned) => {
+                cleaned_count += 1;
+                let ticket = Ticket {
+                    generation: 1,
+                    screen: Mutex::new(None),
+                    stop_terms: Mutex::new(Some(list.clone())),
+                };
+                let mut final_text = corrected.clone();
+                let mut post = Some(cleaned);
+                second_pass(&ticket, &mut final_text, &mut post);
+                post.expect("second pass keeps the cleaned text")
+            }
+            other => {
+                notes.push(format!("{}: cleanup did not run ({other:?})", clip.id));
+                corrected.clone()
+            }
         };
-        cleaned_count += 1;
-        let ticket = Ticket {
-            generation: 1,
-            screen: Mutex::new(None),
-            stop_terms: Mutex::new(Some(list.clone())),
-        };
-        let mut final_text = corrected.clone();
-        let mut post = Some(cleaned.clone());
-        second_pass(&ticket, &mut final_text, &mut post);
-        let after = post.expect("second pass keeps the cleaned text");
+        let (a, b) = (score(&p, &corrected, list), score(&p, &after, list));
+        corrected_stage.add(&p, &a);
+        final_stage.add(&p, &b);
+        for ((o, &ha), &hb) in p.occurrences.iter().zip(&a.hits).zip(&b.hits) {
+            if ha != hb {
+                let what = if hb { "recovered" } else { "lost" };
+                notes.push(format!(
+                    "{}: cleanup {what} {:?}\n    corrected: {corrected}\n    final:     {after}",
+                    clip.id, o.term
+                ));
+            }
+        }
+        if b.insertions > a.insertions && clip.terms.is_empty() {
+            notes.push(format!(
+                "{}: cleanup inserted a listed term\n    corrected: {corrected}\n    final:     {after}",
+                clip.id
+            ));
+        }
+        // Words outside the terms that cleanup made right or wrong.
+        let ok_a = align(&p.reference, &words(&corrected)).ok;
+        let ok_b = align(&p.reference, &words(&after)).ok;
+        for (i, &term) in p.term_word.iter().enumerate() {
+            if !term {
+                words_fixed += usize::from(!ok_a[i] && ok_b[i]);
+                words_broken += usize::from(ok_a[i] && !ok_b[i]);
+            }
+        }
         for term in list.iter().filter(|t| count_term(&corrected, t) > 0) {
             checked += 1;
-            if count_term(&cleaned, term) < count_term(&corrected, term) {
-                println!(
-                    "{}: cleanup changed {term:?}\n    in:  {corrected}\n    out: {cleaned}\n    second pass: {after}",
-                    clip.id
-                );
-            }
             if count_term(&after, term) >= count_term(&corrected, term) {
                 kept += 1;
             } else {
@@ -1230,9 +1300,32 @@ async fn vocabulary_pipeline_on_device() {
             }
         }
     }
+    for note in &notes {
+        println!("{note}");
+    }
     println!(
-        "{cleaned_count}/{} clips cleaned; {kept}/{checked} terms kept after cleanup and the second pass",
+        "\nEnd to end, half {half}, boost+correct at {GATE_SIZE} terms ({cleaned_count}/{} clips cleaned):",
         clips.len()
+    );
+    println!(
+        "{:<28} {:<28} {:<28} {:>6} {:>10} {:>8}",
+        "stage", "EN recall", "ES recall w/o homophones", "insN", "by design", "ntWER%"
+    );
+    for (name, s) in [
+        ("after correct", &corrected_stage),
+        ("after cleanup + 2nd pass", &final_stage),
+    ] {
+        println!(
+            "{name:<28} {:<28} {:<28} {:>6} {:>10} {:>8.2}",
+            pct(s.en.0, s.en.1),
+            pct(s.es_nh.0, s.es_nh.1),
+            s.ins_neutral,
+            s.by_design,
+            100.0 * s.nonterm_errors as f64 / s.nonterm_words.max(1) as f64
+        );
+    }
+    println!(
+        "non-term words cleanup fixed: {words_fixed}, broke: {words_broken}; {kept}/{checked} terms in the corrected text kept to the end"
     );
     assert!(lost.is_empty(), "terms lost:\n{}", lost.join("\n"));
 }
