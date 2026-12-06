@@ -13,9 +13,10 @@
 //! are never learned, whatever extraction let through.
 //!
 //! "Separate" means two dictations in different windows, or in one window at least 10 minutes
-//! apart, so repeating a sentence in one place doesn't count twice. The sightings are kept in
-//! memory only; a window is known by a key capture computes (a hash of its handle and
-//! executable), which is never logged or stored.
+//! apart, so repeating a sentence in one place doesn't count twice. Dictations with no captured
+//! window count as one place of their own, since they may all be in one window. The sightings
+//! are kept in memory only; a window is known by a key capture computes (a hash of its handle
+//! and executable), which is never logged or stored.
 //!
 //! Both lists live in `vocabulary.json` in the app data directory. This module is its only
 //! writer: under `VocabularyState`'s learn lock, by atomic replace (`vocabulary.json.tmp`, then a
@@ -76,12 +77,12 @@ struct FileData {
     blocked: Vec<String>,
 }
 
-/// Where a sighting happened: a captured window, or a dictation with no captured window, which
-/// counts as a place of its own.
+/// Where a sighting happened: a captured window, or a dictation with no captured window
+/// (excluded, or capture gave nothing). Those may all be in one window, so they are one place.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Place {
     Window(u64),
-    Alone(u64),
+    Alone,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -104,11 +105,9 @@ pub struct Learner {
     learned: Vec<LearnedEntry>,
     /// Hashes, oldest first.
     blocked: Vec<String>,
-    /// Folded term to its sightings. All of a term's sightings are in one window within 10
+    /// Folded term to its sightings. All of a term's sightings are in one place within 10
     /// minutes: anything more and it would have been learned.
     sightings: HashMap<String, HashSet<Sighting>>,
-    /// Hands each dictation without a captured window a place of its own.
-    alone: u64,
     /// A change the file doesn't have yet: the last write failed. The next learn or remove
     /// writes again.
     dirty: bool,
@@ -269,13 +268,7 @@ impl Learner {
             }
         }
 
-        let place = match window_key {
-            Some(key) => Place::Window(key),
-            None => {
-                self.alone += 1;
-                Place::Alone(self.alone)
-            }
-        };
+        let place = window_key.map_or(Place::Alone, Place::Window);
         let sighting = Sighting {
             place,
             minute: secs / 60,
@@ -323,10 +316,7 @@ impl Learner {
     /// and its sightings are dropped.
     fn sight(&mut self, key: &str, new: Sighting) -> bool {
         if let Some(seen) = self.sightings.get(key) {
-            let separate = seen.iter().any(|old| {
-                old.place != new.place || old.minute.abs_diff(new.minute) >= SAME_WINDOW_MINUTES
-            });
-            if separate {
+            if seen.iter().any(|old| separate(old, &new)) {
                 self.sightings.remove(key);
                 return true;
             }
@@ -409,6 +399,13 @@ impl Learner {
             }
         }
     }
+}
+
+/// Whether two sightings are in separate dictations (spec 5.6): different places, or one place
+/// at least 10 minutes apart. Dictations with no captured window are one place: they pair with a
+/// sighting in a known window, or with each other by the 10 minutes.
+fn separate(old: &Sighting, new: &Sighting) -> bool {
+    old.place != new.place || old.minute.abs_diff(new.minute) >= SAME_WINDOW_MINUTES
 }
 
 /// Reads the file, trying again a few times when another program holds it for a moment. A
@@ -666,18 +663,48 @@ mod tests {
         );
         assert_eq!(learner.list(), list(&["Etxeberría"]));
 
-        // Two dictations without a captured window are two places.
-        let mut learner = Learner::default();
-        typed(&mut learner, "Okonkwo here", &["Okonkwo"], None, T0);
-        typed(&mut learner, "Okonkwo here", &["Okonkwo"], None, T0);
-        assert_eq!(learner.list(), list(&["Okonkwo"]));
-
         // A word the paste doesn't say is never sighted, however often it is on screen.
         let mut learner = Learner::default();
         for window in 0..5 {
             typed(&mut learner, "nothing here", &["Zyphrex"], Some(window), T0);
         }
         assert!(learner.list().is_empty());
+    }
+
+    #[test]
+    fn uncaptured_dictations_are_one_place() {
+        // Dictations with no captured window (excluded, or capture gave nothing) may all be in
+        // one window: seconds apart they are one place, however many there are.
+        let mut learner = Learner::default();
+        typed(&mut learner, "Okonkwo here", &["Okonkwo"], None, T0);
+        typed(&mut learner, "Okonkwo here", &["Okonkwo"], None, T0 + 5);
+        typed(
+            &mut learner,
+            "Okonkwo here",
+            &["Okonkwo"],
+            None,
+            T0 + 9 * 60,
+        );
+        assert!(learner.list().is_empty());
+        // Ten minutes after the first, as in one window: learned.
+        typed(
+            &mut learner,
+            "Okonkwo here",
+            &["Okonkwo"],
+            None,
+            T0 + 10 * 60,
+        );
+        assert_eq!(learner.list(), list(&["Okonkwo"]));
+
+        // One with no captured window and one in a known window: two places.
+        let mut learner = Learner::default();
+        typed(&mut learner, "Okonkwo here", &["Okonkwo"], None, T0);
+        typed(&mut learner, "Okonkwo here", &["Okonkwo"], Some(3), T0 + 5);
+        assert_eq!(learner.list(), list(&["Okonkwo"]));
+        let mut learner = Learner::default();
+        typed(&mut learner, "Okonkwo here", &["Okonkwo"], Some(3), T0);
+        typed(&mut learner, "Okonkwo here", &["Okonkwo"], None, T0 + 5);
+        assert_eq!(learner.list(), list(&["Okonkwo"]));
     }
 
     #[test]
