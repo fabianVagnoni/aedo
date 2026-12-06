@@ -37,6 +37,10 @@ struct TermInfo {
     digits: String,
     /// Folded letters only.
     letters: String,
+    /// Folded letters and digits of each spoken part (`useEffect` gives `use`, `effect`).
+    parts: Vec<String>,
+    /// The term ends in `'s`, so a possessive in the text is part of what it matches.
+    possessive: bool,
     /// English Double Metaphone keys of the spoken parts, joined.
     keys: (String, String),
 }
@@ -62,6 +66,66 @@ struct Candidate {
     tokens: usize,
     first: usize,
     term: usize,
+    /// Put the text's `'s` back after the term (the term did not match it).
+    keep_suffix: bool,
+}
+
+/// Where a span sits.
+struct Context {
+    /// Tokens in the span.
+    n: usize,
+    /// Index of its first token, and whether that token is a common word.
+    first: usize,
+    first_common: bool,
+}
+
+/// What a span says, for one reading of its last token (with or without its possessive).
+struct View {
+    alnum: String,
+    digits: String,
+    letters: String,
+    joined: String,
+    /// Folded letters and digits of each token.
+    parts: Vec<String>,
+    /// Whether the last token is a common word.
+    last_common: bool,
+}
+
+impl View {
+    fn new(prefix: &[&str], last: &str, last_common: bool) -> View {
+        let mut view = View {
+            alnum: String::new(),
+            digits: String::new(),
+            letters: String::new(),
+            joined: String::new(),
+            parts: Vec::with_capacity(prefix.len() + 1),
+            last_common,
+        };
+        for piece in prefix.iter().copied().chain([last]) {
+            let alnum = alnum_of(piece);
+            view.alnum.push_str(&alnum);
+            view.parts.push(alnum);
+            view.digits.push_str(&digits_of(piece));
+            view.letters.push_str(&letters_of(piece));
+            view.joined.push_str(piece);
+        }
+        view
+    }
+}
+
+/// Whether a token is an ordinary word. Curly apostrophes count as straight ones, since the
+/// lists hold straight contractions. A hyphenated token is common when the whole is, or when
+/// every part is (`follow-up`, `e-mail`).
+fn token_is_common(token: &str) -> bool {
+    let token = token.replace(['’', '‘'], "'");
+    if is_common(&token) {
+        return true;
+    }
+    if !token.contains('-') {
+        return false;
+    }
+    let parts: Vec<&str> = token.split('-').filter(|p| !p.is_empty()).collect();
+    parts.len() > 1 && parts.iter().all(|p| is_common(p))
 }
 
 fn is_token_char(c: char) -> bool {
@@ -141,12 +205,15 @@ impl Corrector {
             let Some(text) = normalize_term(raw) else {
                 continue;
             };
-            let joined: String = spoken_parts(&text).concat();
+            let spoken = spoken_parts(&text);
+            let joined: String = spoken.concat();
             let alnum = alnum_of(&text);
             by_alnum.entry(alnum).or_default().push(infos.len());
             infos.push(TermInfo {
                 digits: digits_of(&text),
                 letters: letters_of(&text),
+                parts: spoken.iter().map(|p| alnum_of(p)).collect(),
+                possessive: text.ends_with("'s") || text.ends_with("'S"),
                 keys: english_keys(&joined),
                 text,
             });
@@ -185,6 +252,73 @@ impl Corrector {
         ok.then_some(min)
     }
 
+    /// Adds the candidates for one span reading. `possessive` limits it to terms that do
+    /// (`Some(true)`) or do not (`Some(false)`) end in `'s`.
+    fn consider(
+        &self,
+        view: &View,
+        ctx: &Context,
+        possessive: Option<bool>,
+        keep_suffix: bool,
+        out: &mut Vec<Candidate>,
+    ) {
+        let n = ctx.n;
+        let eligible = |term: &TermInfo| possessive.is_none_or(|p| term.possessive == p);
+        let mut same: Vec<usize> = Vec::new();
+        if let Some(ids) = self.by_alnum.get(&view.alnum) {
+            for &t in ids {
+                let term = &self.terms[t];
+                // More than one token must line up with the term's spoken parts, one to one,
+                // so "in a" is never "Ina" and "a 4" is never "A4".
+                if !eligible(term) || (n > 1 && term.parts != view.parts) {
+                    continue;
+                }
+                same.push(t);
+                // A single common word that differs from the term only in case or accents
+                // is the ordinary word, not the name.
+                if n == 1 && view.last_common && fold(&view.joined) == fold(&term.text) {
+                    continue;
+                }
+                out.push(Candidate {
+                    score: 0.0,
+                    tokens: n,
+                    first: ctx.first,
+                    term: t,
+                    keep_suffix,
+                });
+            }
+        }
+
+        let first_common = if n == 1 {
+            view.last_common
+        } else {
+            ctx.first_common
+        };
+        if first_common || view.last_common || view.letters.is_empty() {
+            return;
+        }
+        let mut span_keys: Option<(String, String)> = None;
+        for (t, term) in self.terms.iter().enumerate() {
+            if !eligible(term) || term.digits != view.digits || same.contains(&t) {
+                continue;
+            }
+            let spelling = spelling_distance(&view.letters, &term.letters);
+            if spelling > self.params.max_spelling_distance {
+                continue;
+            }
+            let keys = span_keys.get_or_insert_with(|| english_keys(&view.joined));
+            if let Some(distance) = self.key_gate(keys, &term.keys) {
+                out.push(Candidate {
+                    score: distance as f64 + spelling,
+                    tokens: n,
+                    first: ctx.first,
+                    term: t,
+                    keep_suffix,
+                });
+            }
+        }
+    }
+
     pub fn apply(&self, text: &str) -> String {
         if self.terms.is_empty() {
             return text.to_string();
@@ -194,14 +328,12 @@ impl Corrector {
             return text.to_string();
         }
         let core = |t: &Token| &text[t.start..t.core_end];
-        let common: Vec<bool> = tokens.iter().map(|t| is_common(core(t))).collect();
+        let common: Vec<bool> = tokens.iter().map(|t| token_is_common(core(t))).collect();
 
         let mut candidates: Vec<Candidate> = Vec::new();
         for first in 0..tokens.len() {
-            let mut alnum = String::new();
-            let mut digits = String::new();
-            let mut letters = String::new();
-            let mut joined = String::new();
+            // The tokens of the span before its last one, without possessives.
+            let mut prefix: Vec<&str> = Vec::new();
             for n in 1..=MAX_SPAN_TOKENS {
                 let last = first + n - 1;
                 if last >= tokens.len() {
@@ -214,53 +346,24 @@ impl Corrector {
                     if prev.core_end != prev.end || &text[prev.end..tokens[last].start] != " " {
                         break;
                     }
+                    prefix.push(core(prev));
                 }
-                let piece = core(&tokens[last]);
-                alnum.push_str(&alnum_of(piece));
-                digits.push_str(&digits_of(piece));
-                letters.push_str(&letters_of(piece));
-                joined.push_str(piece);
-
-                let mut same: &[usize] = &[];
-                if let Some(ids) = self.by_alnum.get(&alnum) {
-                    same = ids;
-                }
-                for &t in same {
-                    let term = &self.terms[t];
-                    // A single common word that differs from the term only in case or
-                    // accents is the ordinary word, not the name.
-                    if n == 1 && common[first] && fold(piece) == fold(&term.text) {
-                        continue;
-                    }
-                    candidates.push(Candidate {
-                        score: 0.0,
-                        tokens: n,
-                        first,
-                        term: t,
-                    });
-                }
-
-                if common[first] || common[last] || letters.is_empty() {
-                    continue;
-                }
-                let mut span_keys: Option<(String, String)> = None;
-                for (t, term) in self.terms.iter().enumerate() {
-                    if term.digits != digits || same.contains(&t) {
-                        continue;
-                    }
-                    let spelling = spelling_distance(&letters, &term.letters);
-                    if spelling > self.params.max_spelling_distance {
-                        continue;
-                    }
-                    let keys = span_keys.get_or_insert_with(|| english_keys(&joined));
-                    if let Some(distance) = self.key_gate(keys, &term.keys) {
-                        candidates.push(Candidate {
-                            score: distance as f64 + spelling,
-                            tokens: n,
-                            first,
-                            term: t,
-                        });
-                    }
+                let tok = &tokens[last];
+                let ctx = Context {
+                    n,
+                    first,
+                    first_common: common[first],
+                };
+                let core_view = View::new(&prefix, core(tok), common[last]);
+                if tok.core_end == tok.end {
+                    self.consider(&core_view, &ctx, None, false, &mut candidates);
+                } else {
+                    // A term that ends in `'s` matches the token whole; any other term
+                    // matches it without the possessive, which goes back after the term.
+                    self.consider(&core_view, &ctx, Some(false), true, &mut candidates);
+                    let full = &text[tok.start..tok.end];
+                    let full_view = View::new(&prefix, full, common[last] || token_is_common(full));
+                    self.consider(&full_view, &ctx, Some(true), false, &mut candidates);
                 }
             }
         }
@@ -295,8 +398,10 @@ impl Corrector {
             let tail = &tokens[c.first + c.tokens - 1];
             out.push_str(&text[at..head.start]);
             out.push_str(&self.terms[c.term].text);
-            // The possessive goes back after the term.
-            out.push_str(&text[tail.core_end..tail.end]);
+            // The possessive goes back after the term, unless the term has its own.
+            if c.keep_suffix {
+                out.push_str(&text[tail.core_end..tail.end]);
+            }
             at = tail.end;
         }
         out.push_str(&text[at..]);
@@ -378,6 +483,67 @@ mod tests {
         ] {
             assert_eq!(correct(input, &terms), input, "input: {input}");
         }
+    }
+
+    #[test]
+    fn common_phrases_are_not_read_as_a_listed_name() {
+        // Joined letters alone are not enough: the tokens must line up with the term's
+        // spoken parts, so these ordinary phrases stay as they are.
+        let terms = list(&["Enel", "Delos", "Aton", "Tobe", "Ina", "A4"]);
+        for input in [
+            "vivo en el centro",
+            "uno de los",
+            "a ton of work",
+            "to be",
+            "in a",
+            "a 4",
+        ] {
+            assert_eq!(correct(input, &terms), input, "input: {input}");
+        }
+        // Aligned spans still apply.
+        let terms = list(&["useEffect", "GPT-4", "getData", "Halcyra Health"]);
+        assert_eq!(correct("Use Effect", &terms), "useEffect");
+        assert_eq!(correct("GPT 4", &terms), "GPT-4");
+        assert_eq!(correct("get data", &terms), "getData");
+        assert_eq!(correct("Halcyra health", &terms), "Halcyra Health");
+        // A single token keeps the looser rule.
+        assert_eq!(correct("rtx5070", &list(&["RTX 5070"])), "RTX 5070");
+    }
+
+    #[test]
+    fn curly_contractions_and_hyphenated_words_are_common() {
+        assert!(token_is_common("don’t"));
+        assert!(token_is_common("can’t"));
+        assert!(token_is_common("I’ll"));
+        assert!(token_is_common("e-mail"));
+        assert!(token_is_common("follow-up"));
+        assert!(token_is_common("co-op"));
+        assert!(!token_is_common("Zyphrex-Quen"));
+        assert_eq!(correct("I don’t know.", &list(&["Dante"])), "I don’t know.");
+        assert_eq!(correct("I can’t go.", &list(&["Kent"])), "I can’t go.");
+        assert_eq!(
+            correct("Send an e-mail today.", &list(&["Emil"])),
+            "Send an e-mail today."
+        );
+        assert_eq!(
+            correct("a follow-up call", &list(&["Fallop"])),
+            "a follow-up call"
+        );
+    }
+
+    #[test]
+    fn terms_ending_in_s_are_stable() {
+        let terms = list(&["Applebee's"]);
+        assert_eq!(correct("Applebee's", &terms), "Applebee's");
+        assert_eq!(correct("Applebees", &terms), "Applebee's");
+        assert_eq!(correct("Applebee's", &terms), "Applebee's");
+        assert_eq!(
+            correct("at Applebee's today", &terms),
+            "at Applebee's today"
+        );
+        assert_eq!(correct("at Applebees today", &terms), "at Applebee's today");
+        // A term without the possessive still takes it from the text.
+        assert_eq!(correct("Pagnoni's code", &base_terms()), "Vagnoni's code");
     }
 
     #[test]
