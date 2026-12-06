@@ -1,6 +1,8 @@
 # Custom vocabulary and screen words: design spec
 
-Date: 2026-12-06. Revision 3, after two adversarial reviews against the code.
+Date: 2026-12-06. Revision 4, after the Task 6 benchmark. Revision 3 came after two adversarial reviews against the code.
+
+Revision 4: section 5.7 now describes the corrector that ships. The Task 6 benchmark added four rules, marked **[rev 4]**: a short common onset, one long key, numbers compared with their letters, and two common words run together counting as ordinary. It also added the known-word guard. The reasons and the data behind each rule are in [docs/benchmarks/vocabulary.md](../../benchmarks/vocabulary.md#deviations-from-the-spec). The onset and short-key rules loosen gates, so they are to be re-evaluated on real-voice clips (7.5). The onset rule caused the holdout2 insertion "La Chepelle" → Lachapelle.
 
 Status: the owner made the builder the lead for this feature ("write the spec, read it and critique it, iterate"). Choices the owner made are marked **[owner]**. Choices the builder made are marked **[builder call]**.
 
@@ -294,11 +296,17 @@ Handy's own post-processing path (`transcribe_with_post_process`) skips our clea
 
 1. **Tokenize** into words with their punctuation and spacing. Terms are split into spoken parts the same way (5.1).
 2. **Same letters, different form.** A span whose letters and digits equal a term's, ignoring case, spaces, hyphens and underscores ("Use Effect", "UseEffect", "use-effect"), is replaced by the term as spelled. Whether the term may be an all-common compound depends on its source (5.2).
-3. **Phonetic match.** For 1–3-word spans that do not start or end with a common word, and whose digits (if any) equal the term's digits exactly:
+3. **Phonetic match.** For 1–3-word spans that do not start or end with a common word, and whose numbers (if any) equal the term's:
+   - **Numbers [rev 4].** Each run of digits is compared together with the letters right after it: "4o" in GPT-4o, "2b" in Gemma 2B, "5070" in RTX 5070. So "GPT-4" never becomes GPT-4o.
+   - **Short common onset [rev 4].** A span of 2 or 3 words may start with a common word of at most 2 letters when the rest is not common and the whole span is within 0.2 in spelling distance ("PR Zybilski" for Przybylski). To be re-evaluated on real voices (7.5).
+   - **Two common words run together [rev 4].** For this rule, a token that is two common words of at least 4 letters each, run together, counts as common ("Superbase" for "super base"). The same-letters rule (2) still treats it as a name.
+   - **Known-word guard [rev 4].** A span the transcriber wrote as real words is never respelled by sound. That is a span where every token is common or known, and at least one is known. A token is known when it has no digits, at least 5 letters (`min_known_letters`), and a Zipf frequency of at least 2.0 (`min_known_zipf`) in the bundled lexicon `known_words.txt`. The lexicon holds wordfreq's English and Spanish words beyond the common lists.
    - English key: a Double Metaphone primary or alternate key per word, joined.
    - Spanish key: lowercase, accents folded, with b/v merged, c before e or i and z merged to s, h dropped, ll and y merged, qu and k merged, then repeated letters collapsed.
-   - The plan compares two variants on the evaluation: English keys only, and both languages. It keeps both only if Spanish recall improves without new false corrections.
-4. **Accept** when the edit distance between the keys is at most 1 for keys of 4 or more characters (0 for shorter keys), and the normalized spelling distance is at most 0.5. Thresholds are tuned on the tuning half of the evaluation and frozen by tests.
+   - The plan compares two variants on the evaluation: English keys only, and both languages. It keeps both only if Spanish recall improves without new false corrections. What ships uses English keys only (`phonetic.rs`).
+4. **Accept** when two conditions hold. Thresholds are tuned on the tuning half of the evaluation and frozen by tests.
+   - **Keys.** The edit distance between the keys is at most 1 when at least one of the two keys has 4 or more characters, and 0 when both are shorter. **[rev 4]** One long key is enough; before, both keys had to be long. To be re-evaluated on real voices (7.5).
+   - **Spelling.** The normalized spelling distance is at most 0.5. When the keys differ, it is at most 0.4 (`max_spelling_distance_near_key`, added by the benchmark).
 5. **Choose.** The closest match wins; on a tie, the span that covers more words. Spans never overlap or cross punctuation.
 6. **Spell exactly as listed**, with no case changes. The punctuation around the span stays.
 

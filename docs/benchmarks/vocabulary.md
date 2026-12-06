@@ -74,9 +74,10 @@ guard.
 5. **By design.** "session storage" became sessionStorage, the ruled My-words behavior. Reported, not
    gated.
 
-**End to end.** `vocabulary_pipeline_on_device` ran once on holdout2: all 149 clips, cached decodes,
-boost plus corrector at 100 terms, then the real cleanup server (Qwen3-4B-Instruct-2507) and the second
-pass. This is what the user gets.
+**End to end (fix round 3).** `vocabulary_pipeline_on_device` ran once on holdout2: all 149 clips
+(fix round 2's run took only the 89 that say a term), cached decodes, boost plus corrector at 100
+terms, then the real cleanup server (Qwen3-4B-Instruct-2507) and the second pass. This is what the
+user gets.
 
 | Stage                         | EN recall   | ES recall (no homophones) | Insertions | By design | Non-term WER |
 | ----------------------------- | ----------- | ------------------------- | ---------- | --------- | ------------ |
@@ -259,8 +260,10 @@ By error type (boost plus corrector):
   - English terms in Spanish sentences: Zephrel, Kubeflow, Logstash, Zigbee, Brzezinski, Olaniyan,
     Hallgrimsson, sessionStorage ("sesión storaje") and pytest ("pie test").
 - **Homophones, 4 of 6 missed:** Iratxe ×2 as "Hirache", and Etxaniz as "Chanis" and "Echanis".
-- **Full pipeline on holdout2:** 89 of 89 clips were cleaned, and 73 of 73 terms were kept after
-  cleanup and the second pass.
+- **Full pipeline on holdout2, fix round 2** (the 89 clips that say a term, the older pipeline
+  test): 89 of 89 clips were cleaned, and 73 of 73 terms were kept after cleanup and the second pass.
+  The fix round 3 end-to-end run took all 149 clips and kept 79 of 79 terms (see
+  [Where S1 stands](#where-s1-stands-fix-round-3)).
 
 ## Holdout 1 (fix round 1; history)
 
@@ -449,6 +452,8 @@ The same clips and thresholds as run G2, with digit and `_` terms now out of the
     listed, with no letter or digit on either side. Reported per language with a Wilson 95% interval.
   - _Wrong insertion_: a listed term that appears in the output more often than in the reference and
     in the unboosted decode. The gate counts them in clips that say no listed term.
+    In a neutral clip, a listed term that the unboosted decode already wrote is never counted, so the
+    metric undercounts the wrong terms a user sees.
   - _Non-term WER_: word errors over reference words outside the clip's terms, lowercased, with
     punctuation removed. An inserted word next to a term word counts against the term.
   - _Repaired_ and _damaged_: reference words wrong in the unboosted decode and right in the output,
@@ -463,8 +468,11 @@ The same clips and thresholds as run G2, with digit and `_` terms now out of the
     2,013,229 eligible sentences.
   - `spa_sentences.tsv.bz2`: SHA-256 `35488d8280f04d7a48eb3cdf490299bb14b6e8231a3b98701c04b0f99baf9161`,
     425,606 eligible sentences.
-  - `overcorrection_on_device` runs the corrector over both files with a 100-term list: the half's
-    terms plus distractors, seed 7. It uses the tune half while tuning and the gate half for the gate.
+  - `overcorrection_on_device` runs the corrector over both files with a 100-term list, seed 7. The
+    list is the terms of the half in `LOCAL_VOICE_VOCAB_HALF` (gate by default), filled with
+    distractors.
+  - The tuning runs used the tune half and the old gate the gate half. The guard's choice used dev.
+    Each holdout run used that holdout's terms plus distractors.
     A change counts as false unless the replaced span has the term's letters and digits in another
     form.
   - `LOCAL_VOICE_VOCAB_LISTS=<file>` runs it with other lists, one per line, for S2's real captures.
@@ -478,6 +486,46 @@ The same clips and thresholds as run G2, with digit and `_` terms now out of the
   keeps 5 entries, too few to matter (brief).
 - **Harness location.** `src-tauri/src/vocabulary/bench.rs`, not `examples/bench_vocab.rs` (brief).
 - **A fourth threshold.** `max_spelling_distance_near_key` was added in iteration 3; see below.
+
+**Corrector rules beyond spec 5.7.** The spec's revision 4 now describes them. Each has a unit test
+in `correct.rs`, and none was changed after a holdout ran.
+
+- **Numbers with their letters** (`numbers_with_letters_must_agree`).
+  - **Spec:** digits must be equal.
+  - **Now:** each digit run is compared together with the letters right after it ("4o", "2b",
+    "5070").
+  - **Reason:** the boost wrote "GPT-4" for "GPT-5", and the phonetic rule completed it to the listed
+    GPT-4o.
+  - **Data:** tune half, iteration 1 (iteration 2 in [Iterations](#iterations)).
+- **Two common words run together count as ordinary** (`two_common_words_run_together_are_common`).
+  - **Spec:** only common words block a span's ends.
+  - **Now:** so does a token that is two common words of 4 or more letters each.
+  - **Reason:** "super base" was written "Superbase" and then corrected to Supabase, a wrong
+    insertion.
+  - **Data:** gate run 1 failures, checked on the tune half (iteration 4).
+- **One long key is enough** (`keys_one_edit_apart_may_be_short_on_one_side`).
+  - **Spec:** a key edit distance of 1 needs keys of 4 or more characters, which was read as both
+    keys.
+  - **Now:** one key of 4 or more is enough.
+  - **Reason:** it recovers "Angozi" (ANKS) for Ngozi (NKS) and "ICIAR" (ASR) for Itziar (ATSR).
+  - **Data:** gate run 1 failures, checked on the tune half (iteration 4).
+  - **Re-evaluate on real voices (spec 7.5):** it loosens the key gate.
+- **A short common onset may start a span** (`a_short_common_onset_joins_a_close_span`).
+  - **Spec:** a phonetic span never starts with a common word.
+  - **Now:** a 2- or 3-word span may start with a common word of at most 2 letters, when the rest is
+    not common and the whole span is within 0.2 in spelling.
+  - **Reason:** it recovers "PR Zybilski" for Przybylski and "Su papase" for Supabase.
+  - **Data:** gate run 1 failures and the tune half's "Tu Bizarreta" (iteration 4).
+  - **Re-evaluate on real voices (spec 7.5):** it caused the holdout2 insertion "La Chepelle" →
+    Lachapelle. Removing it because of that would be tuning on the record, so it stays until real
+    voices measure it.
+- **The known-word guard** (`known_words_are_not_respelled`).
+  - **Spec:** not in it.
+  - **Now:** a span the decoder wrote as real words is never respelled by sound. The thresholds are
+    `min_known_zipf` 2.0 and `min_known_letters` 5.
+  - **Reason:** it cuts real-word respellings: the dev corpus fell from 1.00 to 0.20 per 2,000 with
+    no lost hit.
+  - **Data:** dev (tune plus gate halves), fix round 2; see [Known-word guard](#known-word-guard-fix-round-2).
 
 ## Earlier runs (tune and gate halves)
 
@@ -687,21 +735,24 @@ the RTX 5070) and then `second_pass`.
   `terms.rs` and `myWords.ts`. Among them are uppercase Ñ (U+00D1; lowercase ñ is fine), Ë, Ï, Ò, Ù,
   Û, ð, þ, ÿ, the Turkish ğ, ı, İ and ş, Ĳ, Ŀ, ŉ and ſ.
 - **The rerun.** All 126 letters left pass.
-- **Underscore.** Of the allowed ASCII punctuation, `_` cannot be written either. Every snake*case
-  term (`bench_stt`, `serde_json`) is skipped by the decoder, which logs a warning that quotes the
-  term. It is kept valid because the corrector's same-letters rule still spells "bench stt" as
+- **Underscore.** Of the allowed ASCII punctuation, `_` cannot be written either. Every term with an
+  underscore (`bench_stt`, `serde_json`) is skipped by the decoder, which logs a warning that quotes
+  the term. It is kept valid because the corrector's same-letters rule still spells "bench stt" as
   `bench_stt`. Spec section 6 says terms are never logged, so since fix round 1
-  `active::boost_terms` keeps terms with `*` from the decoder, and the engine never sees or logs
-  them.
+  `active::boost_terms` keeps terms with an underscore from the decoder, and the engine never sees
+  or logs them.
 
 ## Caveats
 
 - **Synthetic speech.** Every clip is Kokoro speech, one voice per clip, with no noise, no accent
   variety beyond six voices and no hesitations. Real-voice clips (spec 7.5) are still to come. Kokoro
   mispronounces some names in its own way: Polish names, Basque "tx", "Tadhg".
-- **Small samples.** The holdout has about 50 term occurrences per language, so a Wilson interval
-  spans about ±12 points. Spanish passes by one occurrence (33/47; 32/47 would be 68.1%). The old
-  halves have about 30 per language and half; a Wilson interval spans about
-  ±13 to ±18 points. The gates read the point estimates, as the spec says.
+- **Small samples.** Each holdout has about 50 term occurrences per language, so a Wilson interval
+  spans about ±12 points.
+  - On holdout2, the record, Spanish fails at 29/47 = 61.7%.
+  - On holdout 1, Spanish passed by one occurrence (33/47; 32/47 would have been 68.1%).
+  - The old halves have about 30 per language and half; a Wilson interval spans about ±13 to ±18
+    points.
+  - The gates read the point estimates, as the spec says.
 - **Debug build.** Recall, insertions and WER do not depend on the build. Only the timing does, and it
   is measured in release above.

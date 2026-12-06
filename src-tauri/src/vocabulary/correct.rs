@@ -16,7 +16,7 @@ use std::ops::Range;
 /// values it chose on its tune half (docs/benchmarks/vocabulary.md).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Params {
-    /// Largest key edit distance when both keys are at least `min_long_key` long.
+    /// Largest key edit distance when one of the two keys is at least `min_long_key` long.
     pub max_key_distance_long: usize,
     /// Keys must be equal unless one of them is at least this long.
     pub min_long_key: usize,
@@ -343,8 +343,8 @@ impl Corrector {
     }
 
     /// The smallest key distance over the four primary/alternate pairings, when it passes the
-    /// key gate: within `max_key_distance_long` if both keys of a pair achieving it are at
-    /// least `min_long_key` long, equal otherwise.
+    /// key gate: within `max_key_distance_long` if a pair achieving it has a key at least
+    /// `min_long_key` long, equal otherwise.
     fn key_gate(&self, span: &(String, String), term: &(String, String)) -> Option<usize> {
         if span.0.is_empty() || term.0.is_empty() {
             return None;
