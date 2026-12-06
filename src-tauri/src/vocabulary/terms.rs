@@ -39,6 +39,12 @@ pub(crate) fn known_word_tenths(letters: &str) -> Option<u8> {
     KNOWN_WORDS.get(letters).copied()
 }
 
+/// Parses the embedded word lists now (the common lists and `known_words.txt`), so the first
+/// dictation does not pay for it. Returns how many common and known words are loaded.
+pub fn load_word_lists() -> (usize, usize) {
+    (EN_WORDS.len() + ES_WORDS.len(), KNOWN_WORDS.len())
+}
+
 /// One word per line; lines starting with `#` are comments.
 fn parse_list(raw: &'static str) -> HashSet<&'static str> {
     raw.lines()
@@ -263,6 +269,34 @@ mod tests {
                 assert_eq!(fold(w), *w, "{name}: {w} is not folded");
             }
         }
+    }
+
+    #[test]
+    fn load_word_lists_loads_both() {
+        let (common, known) = load_word_lists();
+        assert!(common > 50_000, "{common} common words");
+        assert!(known > 100_000, "{known} known words");
+    }
+
+    /// The first-use parse cost of each list (Task 6, fix round 3). Run alone, in release:
+    /// `cargo test --release --lib vocabulary::terms::tests::word_list_parse_cost -- --ignored
+    /// --nocapture`.
+    #[test]
+    #[ignore]
+    fn word_list_parse_cost() {
+        use std::time::Instant;
+        let started = Instant::now();
+        let en = EN_WORDS.len();
+        let en_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let started = Instant::now();
+        let es = ES_WORDS.len();
+        let es_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let started = Instant::now();
+        let known = KNOWN_WORDS.len();
+        let known_ms = started.elapsed().as_secs_f64() * 1000.0;
+        println!(
+            "common en {en} words {en_ms:.1} ms, common es {es} words {es_ms:.1} ms, known {known} words {known_ms:.1} ms"
+        );
     }
 
     #[test]

@@ -18,3 +18,21 @@ pub use active::{
     VocabularyState,
 };
 pub use correct::correct;
+
+/// Parses the word lists on a background thread, so no dictation waits for them. Called once
+/// at startup. Logs counts and time only.
+pub fn warm_up_in_background() {
+    let spawned = std::thread::Builder::new()
+        .name("vocabulary-warm-up".into())
+        .spawn(|| {
+            let started = std::time::Instant::now();
+            let (common, known) = terms::load_word_lists();
+            log::info!(
+                "Vocabulary word lists ready: {common} common and {known} known words in {} ms",
+                started.elapsed().as_millis()
+            );
+        });
+    if let Err(e) = spawned {
+        log::warn!("Vocabulary warm-up thread did not start: {e}");
+    }
+}

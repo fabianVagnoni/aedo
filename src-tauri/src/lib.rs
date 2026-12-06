@@ -978,6 +978,7 @@ pub fn run(cli_args: CliArgs) {
         .manage(notices::NoticeStore::default())
         .manage(vocabulary::VocabularyState::default())
         .setup(move |app| {
+            vocabulary::warm_up_in_background();
             #[cfg(target_os = "windows")]
             log::info!(
                 "Vulkan layer policy: VK_LOADER_LAYERS_DISABLE={:?}, HANDY_KEEP_VULKAN_IMPLICIT_LAYERS={}",
