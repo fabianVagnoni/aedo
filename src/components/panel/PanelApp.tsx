@@ -16,6 +16,7 @@ import { SlidersHorizontal, Wrench } from "lucide-react";
 import { NavGroup, NavRow, PanelPage } from "./PanelPage";
 import { GeneralPage } from "./GeneralPage";
 import { AdvancedPage, INHERITED_LABELS } from "./AdvancedPage";
+import { MyWordsPage } from "./MyWordsPage";
 
 /**
  * A page of the panel: Home, Settings, its General and Advanced, or one of
@@ -26,6 +27,7 @@ export type PanelView =
   | "settings"
   | "settingsGeneral"
   | "settingsAdvanced"
+  | "myWords"
   | SidebarSection;
 
 interface PanelNav {
@@ -103,7 +105,17 @@ export const PanelApp: React.FC<PanelAppProps> = (debug) => {
   } else if (view === "settingsGeneral") {
     page = (
       <PanelPage title={t("sidebar.general")} onBack={back} scrollRef={scroll}>
-        <GeneralPage />
+        <GeneralPage onOpenMyWords={() => open("myWords")} />
+      </PanelPage>
+    );
+  } else if (view === "myWords") {
+    page = (
+      <PanelPage
+        title={t("settings.panel.myWords")}
+        onBack={back}
+        scrollRef={scroll}
+      >
+        <MyWordsPage />
       </PanelPage>
     );
   } else if (view === "settingsAdvanced") {

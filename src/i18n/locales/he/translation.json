@@ -448,7 +448,18 @@
       "voiceSpeedDescription": "How fast read aloud speaks.",
       "voiceSpeedValue": "{{speed}}×",
       "inheritedGeneral": "Dictation and sound",
-      "inheritedAdvanced": "App and output"
+      "inheritedAdvanced": "App and output",
+      "myWords": "My words",
+      "myWordsDetail_one": "Names and terms to spell right · {{count}} word",
+      "myWordsDetail_other": "Names and terms to spell right · {{count}} words",
+      "myWordsPlaceholder": "Add a word",
+      "myWordsAdd": "Add",
+      "myWordsEmpty": "Add names, products or jargon that dictation gets wrong.",
+      "myWordsInvalid": "Use letters, numbers, spaces and - _ . ' (up to 40).",
+      "myWordsDuplicate": "Already in your words.",
+      "myWordsRemove": "Remove {{word}}",
+      "myWordsOverflow": "With this many words, only your newest are used.",
+      "myWordsUnused": "Not used: unsupported characters"
     },
     "models": {
       "title": "מודלים",

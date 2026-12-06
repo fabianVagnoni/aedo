@@ -70,12 +70,14 @@ export const NavRow: React.FC<{
   label: string;
   /** Under the label, quieter. */
   detail?: string;
+  /** Inside a SettingsGroup, whose rows are inset 16px, not NavGroup's 14. */
+  inset?: boolean;
   onClick: () => void;
-}> = ({ icon, label, detail, onClick }) => (
+}> = ({ icon, label, detail, inset = false, onClick }) => (
   <button
     type="button"
     onClick={onClick}
-    className="flex min-h-[48px] w-full cursor-pointer items-center gap-[12px] px-[14px] py-[8px] text-start hover:bg-wash focus:outline-none focus-visible:bg-wash"
+    className={`flex min-h-[48px] w-full cursor-pointer items-center gap-[12px] ${inset ? "px-4" : "px-[14px]"} py-[8px] text-start hover:bg-wash focus:outline-none focus-visible:bg-wash`}
   >
     {icon && <span className="flex-none text-ink-2">{icon}</span>}
     <span className="min-w-0 flex-1">

@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import {
+  addWord,
+  displayOrder,
+  fold,
+  isUsedWord,
+  normalizeWord,
+  removeWord,
+} from "./myWords";
+
+// The brief's cases.
+assert.deepEqual(addWord([], " Zyphrex ").list, ["Zyphrex"]);
+assert.equal(addWord([], " Zyphrex ").error, undefined);
+assert.equal(addWord(["Núñez"], "nunez").error, "duplicate");
+assert.deepEqual(addWord(["Núñez"], "nunez").list, ["Núñez"]);
+assert.deepEqual(addWord([], "O'Neill").list, ["O'Neill"]);
+assert.equal(addWord([], "名前").error, "invalid");
+assert.deepEqual(addWord(["a"], "名前").list, ["a"]);
+assert.deepEqual(displayOrder(["a", "b"]), ["b", "a"]);
+
+// Appends at the end, and displayOrder does not mutate.
+const list = ["a", "b"];
+assert.deepEqual(addWord(list, "c").list, ["a", "b", "c"]);
+displayOrder(list);
+assert.deepEqual(list, ["a", "b"]);
+
+// Duplicates ignore case and accents both ways.
+assert.equal(addWord(["Zyphrex"], "ZYPHREX").error, "duplicate");
+assert.equal(addWord(["nunez"], "NÚÑEZ").error, "duplicate");
+assert.equal(addWord(["Ångström"], "angstrom").error, "duplicate");
+assert.equal(addWord(["Łódź"], "łodz").error, "duplicate");
+assert.equal(addWord(["Zyphrex"], "Zyphrex  2").error, undefined);
+
+// Whitespace is trimmed and collapsed, like normalize_term.
+assert.equal(normalizeWord("  RTX \t 5070 \n"), "RTX 5070");
+assert.equal(normalizeWord(" Zyphrex "), "Zyphrex");
+assert.equal(normalizeWord(""), null);
+assert.equal(normalizeWord("   "), null);
+
+// Allowed characters: ASCII letters and digits, Latin-1 and Latin Extended-A letters,
+// space and - _ . '.
+assert.equal(normalizeWord("O'Neill"), "O'Neill");
+assert.equal(normalizeWord("snake_case.v2-x"), "snake_case.v2-x");
+assert.equal(normalizeWord("Åsa Ñandú Çağrı Łódź"), "Åsa Ñandú Çağrı Łódź");
+assert.equal(normalizeWord("ÿ"), "ÿ"); // U+00FF, the last Latin-1 letter
+assert.equal(normalizeWord("Ā"), "Ā"); // U+0100
+assert.equal(normalizeWord("ſ"), "ſ"); // U+017F
+// Not allowed: the signs between the Latin-1 letters, the curly apostrophe, symbols,
+// anything beyond Latin Extended-A, CJK.
+assert.equal(normalizeWord("a×b"), null); // U+00D7
+assert.equal(normalizeWord("a÷b"), null); // U+00F7
+assert.equal(normalizeWord("AT&T"), null);
+assert.equal(normalizeWord("O’Neill"), null);
+assert.equal(normalizeWord("Ɓ"), null); // U+0181, Latin Extended-B
+assert.equal(normalizeWord("Привет"), null);
+assert.equal(normalizeWord("名前"), null);
+assert.equal(normalizeWord("a¡b"), null); // U+00A1, below the letters
+assert.equal(normalizeWord("a¿b"), null); // U+00BF
+assert.equal(normalizeWord("a,b"), null);
+
+// At least one letter.
+assert.equal(normalizeWord("123"), null);
+assert.equal(normalizeWord("- _ . '"), null);
+assert.equal(normalizeWord("5070 x"), "5070 x");
+
+// 1 to 40 characters, counted as code points, after collapsing.
+assert.equal(normalizeWord("a".repeat(40)), "a".repeat(40));
+assert.equal(normalizeWord("a".repeat(41)), null);
+assert.equal(normalizeWord("ñ".repeat(40)), "ñ".repeat(40));
+assert.equal(normalizeWord("ñ".repeat(41)), null);
+assert.equal(normalizeWord(`  ${"a ".repeat(20)} `), "a ".repeat(19) + "a"); // 39 once collapsed
+assert.equal(
+  normalizeWord(`${"a".repeat(20)}      ${"b".repeat(19)}`)?.length,
+  40,
+);
+// A decomposed accent is a combining mark, which is not allowed: it counts as invalid.
+assert.equal(normalizeWord("Núñez"), null);
+
+// Removing keeps the order and only the exact word goes.
+assert.deepEqual(removeWord(["a", "b", "c"], "b"), ["a", "c"]);
+assert.deepEqual(removeWord(["a", "A"], "a"), ["A"]);
+assert.deepEqual(removeWord(["a"], "z"), ["a"]);
+
+// Stored words the backend would drop are not "used".
+assert.equal(isUsedWord("Zyphrex"), true);
+assert.equal(isUsedWord("AT&T"), false);
+assert.equal(isUsedWord("名前"), false);
+assert.equal(isUsedWord(""), false);
+
+// fold, for the letters whose NFKD form is not just base + mark (it matches the Rust fold).
+assert.equal(fold("ß"), "ß");
+assert.equal(fold("ſ"), "s");
+assert.equal(fold("Ĳ"), "ij");
+assert.equal(fold("Ŀ"), "l·");
+assert.equal(fold("İ"), "i");
+assert.equal(fold("Ÿ"), "y");
+assert.equal(fold("Ø"), "ø");
+assert.equal(fold("Æ"), "æ");
+
+console.log("myWords tests passed");
