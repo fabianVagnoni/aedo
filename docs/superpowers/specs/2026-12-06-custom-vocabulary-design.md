@@ -20,18 +20,18 @@ Who it is for: the owner first, then friends. Local only. English and Spanish, w
 
 18 Kokoro-synthesized clips (12 English, 6 Spanish) were run through Parakeet TDT 0.6B v3 on the RTX 5070, with and without the 19 rare terms as `RunOptions::vocabulary`:
 
-| Clip | No list | With list |
-| --- | --- | --- |
-| Zyphrex | Xyphrex | Xyphrex |
-| Qwen / Llama | QN / LAMA | QN / **Llama** |
-| Okonkwo | Akonquo | Akonquo |
-| Tadhg | Tag | Tag |
-| useEffect / PanelApp | Use Effect / Panel app | **UseEffect** / **PanelApp** |
-| es: Zyphrex | Cifrex | Cifrex |
-| es: Nuvexa | Nubexa | Nubexa |
-| es: Vagnoni / Brightloom | Pagnoni / Brictloum | Pagnoni / **Brightloom** |
-| es: Qwen | Quen | Quen |
-| es: Xabier / Halcyra | Xavier / Alcira | Xavier / Alcira |
+| Clip                     | No list                | With list                    |
+| ------------------------ | ---------------------- | ---------------------------- |
+| Zyphrex                  | Xyphrex                | Xyphrex                      |
+| Qwen / Llama             | QN / LAMA              | QN / **Llama**               |
+| Okonkwo                  | Akonquo                | Akonquo                      |
+| Tadhg                    | Tag                    | Tag                          |
+| useEffect / PanelApp     | Use Effect / Panel app | **UseEffect** / **PanelApp** |
+| es: Zyphrex              | Cifrex                 | Cifrex                       |
+| es: Nuvexa               | Nubexa                 | Nubexa                       |
+| es: Vagnoni / Brightloom | Pagnoni / Brictloum    | Pagnoni / **Brightloom**     |
+| es: Qwen                 | Quen                   | Quen                         |
+| es: Xabier / Halcyra     | Xavier / Alcira        | Xavier / Alcira              |
 
 - **No harm to plain sentences.** Six control sentences came out identical with and without the list.
 - **The boost alone is not enough.** It fixed 4 of 14 errors. It only completes a term whose first token the model already picked. Most remaining errors sound like the term (Cifrex/Zyphrex, Nubexa/Nuvexa, Alcira/Halcyra, Quen/Qwen), so a sound-alike corrector is needed.
@@ -76,11 +76,13 @@ Anti-goals (failure even if it "works"):
 ## 3. Constraints and facts from the code
 
 **The engine.** transcribe-cpp 0.5.0 (GGUF, Vulkan).
+
 - Parakeet TDT takes `RunOptions::vocabulary` as a greedy phrase boost, with a fixed score of 3.0 applied after a term's first token.
 - Whisper-family models take the list as a prompt and truncate it from the end. A term that renders a control token fails the whole Whisper run (`transcribe-prompting.cpp`).
 - Parakeet logs any term it cannot tokenize, with its text, at WARN. That log reaches the app log through the engine worker.
 
 **Existing behavior to keep:**
+
 - `settings.custom_words` reaches the engine through `vocabulary_for_model` in `run_setup` (`managers/transcription.rs`).
 - `run_setup` is shared by dictation (batch, chunked, preview tails) and also by history re-transcribe, the CLI `--transcribe-file` and background file jobs.
 - Handy's fuzzy fallback (`audio_toolkit::text::apply_custom_words`) runs only when the words were not sent to the model.
@@ -90,6 +92,7 @@ Anti-goals (failure even if it "works"):
 **Settings writes.** Settings are read, modified and written whole, with no lock (`settings::get_settings` / `write_settings`). Writing settings from the paste thread races with the UI.
 
 **UI Automation.**
+
 - `selection/uia.rs` runs UIA on one worker with a 100 ms caller timeout. A cold start can block the caller for up to 2 s, and a timed-out worker is abandoned. That worker serves read aloud.
 - Querying Chromium or Electron through UIA turns on their accessibility tree for the rest of the process's life.
 - `FindAll` has no element limit.
@@ -117,21 +120,22 @@ Anti-goals (failure even if it "works"):
 
 All new logic lives in `src-tauri/src/vocabulary/` **[builder call]**. Submodules:
 
-| Submodule | Responsibility |
-| --- | --- |
-| `terms.rs` | Term validation and the common-word lists |
-| `correct.rs` | The corrector |
-| `active.rs` | The per-dictation list and its ticket |
-| `capture.rs` | UIA capture, Windows only |
-| `extract.rs` | Picking rare words from screen text |
-| `memory.rs` | Recently seen words and recent pastes |
-| `learn.rs` | Learned and blocked words |
+| Submodule    | Responsibility                            |
+| ------------ | ----------------------------------------- |
+| `terms.rs`   | Term validation and the common-word lists |
+| `correct.rs` | The corrector                             |
+| `active.rs`  | The per-dictation list and its ticket     |
+| `capture.rs` | UIA capture, Windows only                 |
+| `extract.rs` | Picking rare words from screen text       |
+| `memory.rs`  | Recently seen words and recent pastes     |
+| `learn.rs`   | Learned and blocked words                 |
 
 ### 5.1 Terms
 
 A term is a string spelled as the user or the screen spells it.
 
 **Valid terms** [builder call]:
+
 - 1–40 characters, after trimming and collapsing spaces.
 - Only ASCII letters, the Latin-1 and Latin Extended-A letters used by Western European languages, digits, spaces and `- _ . '`.
 - At least one letter.
@@ -139,17 +143,19 @@ A term is a string spelled as the user or the screen spells it.
 
 Anything else is rejected before it reaches the engine. This keeps out terms Parakeet would log and terms that would break Whisper prompts.
 
-**Common words.** A term or span is *common* if it is among the 30,000 most frequent English or Spanish words. The comparison is lowercase and accent-folded.
+**Common words.** A term or span is _common_ if it is among the 30,000 most frequent English or Spanish words. The comparison is lowercase and accent-folded.
+
 - Source: wordfreq or an equivalent frequency list. The plan confirms the license (CC-BY-SA 4.0 is acceptable for a bundled data file with attribution in THIRD_PARTY_NOTICES.md).
 - Shipped as a compressed resource and loaded once, lazily.
 
-**All-common compound.** A term is an *all-common compound* if every one of its spoken parts is common. Spoken parts come from splitting camelCase, PascalCase, snake_case, kebab-case and spaces. Examples: `getData`, `isOpen`, `README`, `TODO`, `LOGIN`, `panel app`.
+**All-common compound.** A term is an _all-common compound_ if every one of its spoken parts is common. Spoken parts come from splitting camelCase, PascalCase, snake_case, kebab-case and spaces. Examples: `getData`, `isOpen`, `README`, `TODO`, `LOGIN`, `panel app`.
 
 ### 5.2 The active list and the dictation ticket
 
 **The ticket.** When the dictation shortcut is pressed, `vocabulary::begin(app)` creates a ticket, `Arc<Ticket>`, with a generation number. It starts screen capture if the switch is on. The ticket's slot is filled when capture finishes, and an empty slot is read without blocking.
 
 The same handle reaches every reader of this dictation:
+
 - the live decoder, including preview tails and chunks (`start_stream`);
 - the final transcription (`transcribe_recording`);
 - `post_process_transcription_text`, which gains the list as a parameter, also for `job.rs`;
@@ -159,6 +165,7 @@ The same handle reaches every reader of this dictation:
 A cancel drops the ticket, and a capture that finishes for a dropped or older generation is discarded. Recently seen is updated from the ticket at stop, never on cancel.
 
 **When the list is read.** `active_terms(ticket, settings) -> Vec<String>` reads the ticket when it is called:
+
 - **Boost:** the decoder uses the list its run options were set up with. That is the preview's first tail decode, or a long dictation's first chunk, or the final batch decode.
 - **Corrector and learning:** they use the list read at stop. It is stored with the dictation and passed along explicitly.
 
@@ -176,6 +183,7 @@ The total is capped at 100 [builder call]. The evaluation tests 25, 50, 100 and 
 **Paths without a ticket.** History re-transcribe, the CLI and background file jobs use My words plus learned words only. They never use screen state.
 
 **Which words reach the decoder** [builder call]:
+
 - **Phrase-boost models (Parakeet TDT/RNN-T)** get the whole active list.
 - **Prompt models (Whisper and the other families that take the list as a prompt)** get My words only. Screen, recent and learned words go to the corrector only.
 
@@ -188,6 +196,7 @@ This keeps screen text out of prompts, where a silent clip could be answered wit
 ### 5.3 Screen capture (S2, Windows)
 
 **Worker.** Capture gets its own UIA worker thread, separate from read aloud's, with its own COM MTA and `CUIAutomation8`.
+
 - The worker is started lazily on the first capture after the switch is turned on. That first dictation may get no screen words.
 - If the previous capture is still running, the new dictation skips capture.
 - The shortcut thread never waits for it.
@@ -208,11 +217,13 @@ This keeps screen text out of prompts, where a silent clip could be answered wit
    - A worker that is still inside a call 5 s after its capture started is abandoned, and the next capture starts a new one. A target app that ignores UIA's timeouts can't stop capture for good.
 
 **Exclusions.** Capture returns nothing [builder call] when:
+
 - **Private browsing:** the title contains "InPrivate", "Incognito", "Incógnito", "Private Browsing", "Navegación privada", "Navegación InPrivate" or "Ventana privada". The plan verifies Edge, Chrome and Firefox titles in English and Spanish.
 - **A password manager:** the executable is `1Password.exe`, `Bitwarden.exe`, `KeePass.exe`, `KeePassXC.exe`, `Dashlane.exe`, `LastPass.exe`, `Enpass.exe`, `NordPass.exe` or `ProtonPass.exe`.
 - **The app itself.**
 
 **Accessibility cost.** The first capture in a Chromium or Electron app turns on its accessibility tree for that process. The plan measures that app's CPU and memory before and after the first capture (Chrome, Edge, VS Code, Slack or Discord if installed), and the docs record the result.
+
 - If the cost is large (over 10% CPU sustained or over 300 MB), visible text is limited to the focused element's nearest Document or Pane ancestor for those apps.
 - The switch's description says screen reading may make some apps use a little more memory.
 
@@ -223,11 +234,13 @@ This keeps screen text out of prompts, where a silent clip could be answered wit
 Input is the captured text, tagged by source (field, title or window). Output is up to 20 valid terms.
 
 **Candidates:**
+
 - Capitalized words, and runs of up to 3 capitalized words ("Halcyra Health"), not at the start of a sentence unless they recur elsewhere.
 - Identifiers: camelCase, PascalCase, snake_case and kebab-case.
 - Words of 4 or more letters that are not common.
 
 **Dropped:**
+
 - All-common compounds.
 - Common words.
 - Anything with 5 or more digits.
@@ -261,6 +274,7 @@ A term is learned after a paste when all of these hold [builder call]:
 This keeps the owner's example working: the word helps right away through recently seen, and is saved once it has come up again. A single wrong correction is never stored. Because a wrong correction can repeat, the S4 gate replays near-collision clips repeatedly to check that nothing is learned from them.
 
 **Storage.** Learned and blocked words live in their own file, `vocabulary.json` in the app data directory, owned by `learn.rs`. They are not in the settings struct.
+
 - `learn.rs` is the only writer: under a mutex, by atomic replace (write a temporary file, then rename).
 - The panel reads and changes them only through `learn.rs` commands (`list_learned_words`, `remove_learned_word`), never by writing a whole list. So the UI and learning can't overwrite each other.
 - Learned words: up to 200 terms; the least recently used fall off. Recency is tracked in memory and saved only when the list itself changes.
@@ -271,6 +285,7 @@ This keeps the owner's example working: the word helps right away through recent
 ### 5.7 The corrector (`correct`, S1)
 
 **Where it runs:**
+
 - On the final transcript of every dictation, with its stop list, and on ticketless paths with theirs.
 - At the point where Handy's `apply_custom_words` runs today, and in its place whenever it runs. Handy's `word_correction_threshold` setting stops having an effect.
 - A second time on the cleanup output. That result is what is pasted, and what history stores as `post_processed_text`.
@@ -292,6 +307,7 @@ Handy's own post-processing path (`transcribe_with_post_process`) skips our clea
 Settings › Dictation gets two rows.
 
 **"My words"** opens a sub-page.
+
 - Grey line: "Names and terms to spell right · N words".
 - Sub-page:
   - An input with an Add button. Enter adds. Apostrophes are allowed, and duplicates are checked case-insensitively.
@@ -301,19 +317,21 @@ Settings › Dictation gets two rows.
   - A grey note when the user has more words than the list can use: "Only your newest words are used."
 
 **"Use words on screen"** is a switch, off by default.
+
 - Grey line: "Spells names from the app you're dictating into and remembers them for a few hours. Never reads passwords. Nothing leaves this computer."
 - Turning it off clears recently seen.
 
 **Copy and screenshots.**
+
 - Copy is in English and Spanish. Other locales get the English text as placeholders if `check:translations` requires the keys.
 - Screenshots of every new state go in `docs/screenshots/`, at 100% and 150% scale and in dark mode.
 
 **Settings fields:**
 
-| Field | Change |
-| --- | --- |
-| `custom_words` | Existing, unchanged on disk |
-| `screen_words_enabled: bool` | New, default `false` |
+| Field                        | Change                      |
+| ---------------------------- | --------------------------- |
+| `custom_words`               | Existing, unchanged on disk |
+| `screen_words_enabled: bool` | New, default `false`        |
 
 Learned and blocked words live in `vocabulary.json` (5.6), not in settings. Handy's Advanced "Custom words" control still edits `custom_words`.
 
@@ -356,6 +374,7 @@ The preview gets the active list at its first tail decode. If capture is not don
 **Configurations:** none, boost only, corrector only, and boost plus corrector. Each runs at list sizes 25, 50, 100 and 200; extra terms are drawn from a pool of realistic distractors.
 
 **Metrics:**
+
 - term recall, exact spelling, reported separately for first-sound errors and common-word collisions;
 - wrong insertions per clip;
 - non-term WER;
@@ -365,6 +384,7 @@ The preview gets the active list at its first tail decode. If capture is not don
 ### 7.3 Over-correction corpus (text only)
 
 At least 5,000 English and 5,000 Spanish real sentences are run through `correct` with 100-term lists.
+
 - **Sentences:** a Tatoeba snapshot (CC-BY 2.0), downloaded once and kept in the git-ignored `.bench/`. The SHA-256 is recorded in the benchmark doc, because Tatoeba's exports change. The owner's local history transcripts are added if present. The run is local and never committed.
 - **Lists:** two kinds. Synthetic term lists, and lists extracted from real captures of pages the owner uses.
 
@@ -381,6 +401,7 @@ An on-device ignored test, `vocabulary_pipeline_on_device`, runs the clips throu
 ### 7.6 Gates
 
 **S1** passes on the gate half at list size 100 with boost plus corrector when:
+
 - English term recall is at least 85%;
 - Spanish term recall is at least 70%, excluding terms that collide with common words by design (reported separately);
 - there are 0 wrong insertions in neutral and control clips;
@@ -393,6 +414,7 @@ At 200 terms, wrong insertions must stay at 0. If they do not, the cap stays at 
 Recall is reported with 95% Wilson intervals. With about 35 term clips in the gate half, a recall figure is only good to about ±12 points, so the gates read the point estimate and the report shows the interval.
 
 **S2** passes when:
+
 - capture takes at most 150 ms (p95) in Notepad, Edge, Chrome, VS Code and Explorer, plus Word, Slack and Discord if installed; apps that miss it are listed in the docs;
 - for the pages in the on-device test, the 20 extracted terms include every planted name, and at most 5 of them are junk (a word a person would not consider a name or term);
 - on 5 real pages from apps the owner uses, the junk rate is reported;
@@ -400,10 +422,12 @@ Recall is reported with 95% Wilson intervals. With about 35 term clips in the ga
 - the accessibility cost has been measured and documented.
 
 **S3** passes when:
+
 - a simulated session (dictate on page p, which shows the term, then dictate on page k, which doesn't, saying it) recovers the term;
 - expiry and clearing work, tested with an injectable clock.
 
 **S4** passes when:
+
 - unit tests cover every learning rule, the block list (hashes only), and the UI removing a word while a paste learns one (neither change is lost);
 - replaying the near-collision clips 5 times with the colliding term on screen learns nothing ("Bagnoli" spoken with Vagnoni on screen);
 - the over-correction corpus run with learned lists still passes.
