@@ -1,4 +1,6 @@
-# Custom vocabulary benchmark (S1)
+# Custom vocabulary benchmark (S1, S2)
+
+Screen capture's results (S2) are in [Screen capture (S2)](#screen-capture-s2).
 
 Goal: decide whether the decoder boost (transcribe-cpp's Parakeet phrase boost) plus the corrector
 (`src-tauri/src/vocabulary/correct.rs`) spell listed names right without touching ordinary words, and
@@ -741,6 +743,129 @@ the RTX 5070) and then `second_pass`.
   `bench_stt`. Spec section 6 says terms are never logged, so since fix round 1
   `active::boost_terms` keeps terms with an underscore from the decoder, and the engine never sees
   or logs them.
+
+## Screen capture (S2)
+
+Measured on 2026-12-06 with `src-tauri/src/vocabulary/capture.rs` (Task 9), in a debug build. The
+capture is UI Automation calls into other processes, so the build hardly changes its time; only
+picking the words (`extract`) is Rust-heavy.
+
+| S2 gate (spec 7.6)                                                       | Result                                                                   |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| Capture at most 150 ms (p95) in Notepad, Edge, Chrome, VS Code, Explorer | **Met where measured** (Chrome, Cursor, test windows); 5 apps unmeasured |
+| On the on-device test page: every planted name in the 20, at most 5 junk | **Met** (synthetic page): 6 of 6 planted, 0 junk (5 on a strict reading) |
+| Junk rate on 5 real pages                                                | **Pending**: needs the owner's consent                                   |
+| Over-correction corpus with lists from real captures                     | **Pending**: needs the owner's consent                                   |
+| Accessibility cost measured and documented                               | **Measured**; Chrome's memory figure is lost in noise (below)            |
+
+### Capture time and accessibility cost
+
+`capture_cost_on_device` finds each app's largest window without activating it, samples the app's
+working set and CPU time (all its processes) over 10 s, captures once, samples again over 10 s,
+then times 20 captures. Focus can't be moved without stealing it, so the timed captures pass the
+window's first Document as the focused element, as when the person dictates into a page. It prints
+counts only. Apps: the ones the owner had open (`LOCAL_VOICE_CAPTURE_EXES`). Edge, VS Code, Notepad,
+File Explorer, Word, Slack and Discord had no window open and are **not measured**; Cursor, a VS
+Code fork on the same Electron and Monaco, stands in for VS Code. Notepad's classic EDIT control is
+covered by the test windows below.
+
+| App (run)    | First capture     | p50      | p95      | Max      | p95 with `extract` | Elements | Characters | Terms |
+| ------------ | ----------------- | -------- | -------- | -------- | ------------------ | -------- | ---------- | ----- |
+| chrome.exe 1 | 61.4 ms, 49 el.   | 120.4 ms | 120.8 ms | 121.2 ms | -                  | 200      | 4,738      | 20    |
+| chrome.exe 2 | 120.5 ms, 171 el. | 120.4 ms | 120.6 ms | 121.9 ms | -                  | 138      | 3,993      | 20    |
+| chrome.exe 3 | 120.5 ms, 177 el. | 120.5 ms | 124.5 ms | 128.3 ms | 130.7 ms           | 154      | 3,944      | 20    |
+| Cursor.exe 1 | 120.6 ms, 126 el. | 120.5 ms | 122.4 ms | 123.5 ms | -                  | 117      | 2,600      | 4     |
+| Cursor.exe 2 | 74.0 ms, 135 el.  | 83.2 ms  | 95.4 ms  | 104.8 ms | -                  | 135      | 2,707      | 4     |
+| Cursor.exe 3 | 120.9 ms, 126 el. | 79.4 ms  | 88.1 ms  | 90.9 ms  | 88.9 ms            | 132      | 2,670      | 4     |
+| Test EDIT    | 11–22 ms          | 5–10 ms  | -        | -        | -                  | 5        | 57         | -     |
+
+Elements, characters and terms are medians of the 20. "p95 with `extract`" (run 3 only) is press to
+picked words, what the 150 ms rule reads.
+
+- **Chrome always uses the whole 120 ms walk budget**, at about 0.6–0.8 ms an element, and reads 140
+  to 200 elements. The budget is checked between calls, so one slow call can overrun it: the worst
+  capture took 128 ms, and 131 ms (p95) with the words picked, under the 150 ms limit.
+- **Cursor** finishes its walk early in runs 2 and 3. It yields only 4 terms: the editor exposes
+  little text through UI Automation.
+
+| App (run)    | Working set (MB): start, before, 3 s after, 13 s after | Change over the capture | CPU before, after (10 s) |
+| ------------ | ------------------------------------------------------ | ----------------------- | ------------------------ |
+| chrome.exe 1 | 3,902 before, 4,235 after                              | +333 MB                 | 1.77%, 3.05%             |
+| chrome.exe 2 | 4,737, 3,449, 2,949, 2,972                             | −501 MB                 | 0.00%, 1.51%             |
+| chrome.exe 3 | 2,454, 2,453, 2,453, 2,183                             | +0 MB                   | 0.02%, 0.03%             |
+| Cursor.exe 1 | 2,699 before, 2,704 after                              | +4 MB                   | 1.63%, 2.38%             |
+| Cursor.exe 2 | 2,725, 2,714, 2,725, 2,704                             | +11 MB                  | 1.21%, 0.99%             |
+| Cursor.exe 3 | 2,732, 2,706, 2,713, 2,699                             | +7 MB                   | 1.15%, 1.91%             |
+
+CPU is a share of the whole machine (all logical cores).
+
+- **CPU stays far below 10%** in both apps, before and after.
+- **Chrome's memory can't be read on a live browser.** Run 1 rose 333 MB over the first capture, just
+  over spec 5.3's 300 MB line. But the owner was using Chrome (19, 31 and 14 processes across the
+  runs), and in run 2 its working set fell 1,288 MB in the 10 s before any capture. Run 1 may be
+  Chrome turning on its accessibility tree, or noise; runs 2 and 3 found it already on.
+- **No app's walk is restricted.** The spec's remedy keeps the walk inside the focused Document or
+  Pane (`DOCUMENT_ONLY_APPS` in `capture.rs`, empty). No measurement shows a cost over the line
+  beyond noise, and restricting would not lower this one: Chrome turns its accessibility tree on
+  when any client reads page content, which the Document walk does too. A clean figure needs a
+  freshly started Chrome with a fixed set of tabs, which waits for the owner.
+- **Cursor** (Electron) costs a few MB.
+
+### Stress tests (spec 7.7)
+
+Test windows are small, shown near the bottom-right corner without activation, and destroyed at the
+end; nothing takes focus. Last run, all passing:
+
+- **A hung window** (its thread sleeps 3 s before serving messages) costs one dropped capture. The
+  capture comes back after UI Automation's 1 s timeout (1,004 and 1,016 ms), and the caller drops it
+  as later than 150 ms. A dictation while it hangs is turned away in 0.06 ms. The next capture
+  takes 8–10 ms on the same worker: no cold start, no stall.
+- **100 rapid captures:** one ran, 99 were turned away, never more than one at a time.
+- **A huge window:** 50,000 list items. Each capture stops at the 120 ms budget, at 120.3–120.9 ms,
+  having visited 104–220 elements (300 at most).
+- **Switch toggled during capture,** 50 presses alternating stop and cancel: no panic. The few
+  tickets that hold screen words (8 of 50 in the last run; most presses found the worker still busy)
+  got them within 150 ms of their press; a cancelled one only before its cancel, which
+  `accept_capture`'s unit test covers. The assertion that turning the switch off clears recently
+  seen comes with S3.
+- **A password field** (`ES_PASSWORD`) passed as the focused element gives nothing at all.
+- **The worker's cold start** (COM and `CUIAutomation8`) took 7–32 ms; the first capture of a new
+  window, 11–22 ms.
+
+### Junk on the synthetic page
+
+`synthetic_page_meets_the_junk_gate` puts an email thread and a Rust source listing in one window,
+with 6 planted names (Okonkwo, Halvorsen, Zyphrex, Kestrava, Brintell, Solbakken). Every other name,
+identifier and keyword written into the page was listed before the first run; anything else among
+the 20 counts as junk.
+
+- **18 terms, all 6 planted names present, 0 junk.**
+- **Strict reading: 5.** The 18 include `retries` (a field name that reads as an English word) and
+  the Rust words `struct`, `impl`, `async`, `usize`. Counted as junk, they make 5, still within the
+  gate.
+
+The test text is synthetic, so the test prints the terms. The real-page junk rate and the corpus
+run with real lists (`capture_terms_to_file_on_device`, then `overcorrection_on_device` with
+`LOCAL_VOICE_VOCAB_LISTS`) wait for the owner's consent: they read term lists from the owner's own
+windows.
+
+### Private browsing
+
+Capture checks both the title markers of spec 5.3 and, in Chrome, Edge, Brave and Firefox, the
+toolbar: a button or text named "Incognito", "Incógnito", "InPrivate" or "Private browsing" among
+the window's first 40 elements ends the capture with nothing. In a normal Chrome window the profile
+button, which reads "Incognito" in an incognito window, is the 29th element of that walk. No real
+incognito or InPrivate window was opened (it would take focus), so their titles are not recorded
+yet; that waits for the owner.
+
+### Deviations
+
+- **50,000 elements as list items.** A process may own at most 10,000 window handles, so the huge
+  window holds a list box with 50,000 items, each a UI Automation element, instead of 50,000 child
+  windows.
+- **"One capture returns no result"** is read as one capture dropped: the hung capture comes back
+  with the window title after UI Automation's 1 s timeout, and the 150 ms rule drops it.
+- **Apps measured** are the ones the owner had open (see above).
 
 ## Caveats
 
