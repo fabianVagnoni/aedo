@@ -676,6 +676,14 @@ mod on_device {
         );
         println!("warm-up: {:?} ms", warm_worker(window.hwnd));
         TEST_WINDOW.store(window.hwnd, Ordering::SeqCst);
+        /// Forgets the test window when the test ends, however it ends.
+        struct ForgetWindow;
+        impl Drop for ForgetWindow {
+            fn drop(&mut self) {
+                TEST_WINDOW.store(0, Ordering::SeqCst);
+            }
+        }
+        let _forget = ForgetWindow;
         let state = VocabularyState::default();
         let mut ticket = None;
         for attempt in 1..=5 {

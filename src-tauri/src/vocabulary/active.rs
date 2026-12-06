@@ -264,7 +264,7 @@ pub struct Sources<'a> {
 /// The active list (spec 5.2): screen words (up to 20), recently seen (up to 15), My words
 /// newest first, then learned words. Invalid terms are dropped, duplicates removed ignoring
 /// case and accents (the first place wins, spelled as My words spell it if they hold the term:
-/// the user's choice beats what the screen shows), and the total capped at 100.
+/// the user's choice beats the spelling any other source shows), and the total capped at 100.
 pub fn assemble(sources: &Sources) -> Vec<String> {
     let mut terms = Vec::new();
     let mut seen = HashSet::new();
@@ -372,12 +372,28 @@ fn screen_words(ticket: &Ticket) -> Vec<String> {
     slot.clone().unwrap_or_default()
 }
 
+/// The ticket's screen words, waiting for a fill in progress. Only the stop path uses it: it
+/// fixes the list for the whole dictation, so it must not miss words that are being stored. The
+/// lock is held for one clone, and the writer (`on_captured`) holds it for one store, never
+/// while taking `stop_terms`, so this cannot deadlock.
+fn screen_words_waiting(ticket: &Ticket) -> Vec<String> {
+    lock(&ticket.screen).clone().unwrap_or_default()
+}
+
 fn terms_from(
     state: Option<&VocabularyState>,
     ticket: Option<&Ticket>,
     settings: &AppSettings,
 ) -> Vec<String> {
     let screen = ticket.map(screen_words).unwrap_or_default();
+    terms_with_screen(state, screen, settings)
+}
+
+fn terms_with_screen(
+    state: Option<&VocabularyState>,
+    screen: Vec<String>,
+    settings: &AppSettings,
+) -> Vec<String> {
     let (recent, learned) = state
         .map(|state| (state.recent(), state.learned()))
         .unwrap_or_default();
@@ -406,7 +422,9 @@ pub(super) fn correction_terms_from(
     settings: &AppSettings,
 ) -> Vec<String> {
     match ticket {
-        Some(ticket) => ticket.stop_terms_or(|| terms_from(state, Some(ticket), settings)),
+        // The stop list is fixed for the whole dictation, so it waits for a fill in progress.
+        Some(ticket) => ticket
+            .stop_terms_or(|| terms_with_screen(state, screen_words_waiting(ticket), settings)),
         None => terms_from(state, None, settings),
     }
 }
@@ -824,12 +842,45 @@ mod tests {
     }
 
     #[test]
+    fn the_stop_list_waits_for_the_screen_words() {
+        let settings = AppSettings {
+            custom_words: list(&["Qwen"]),
+            ..Default::default()
+        };
+        let state = VocabularyState::default();
+        let ticket = state.begin();
+        // A fill in progress on another thread when the stop list is read: it waits for the
+        // store and includes the words, and the list it fixes keeps them.
+        let (locked_tx, locked_rx) = std::sync::mpsc::channel();
+        let filler = {
+            let ticket = Arc::clone(&ticket);
+            std::thread::spawn(move || {
+                let mut slot = lock(&ticket.screen);
+                locked_tx.send(()).unwrap();
+                std::thread::sleep(Duration::from_millis(50));
+                *slot = Some(list(&["Screenword"]));
+            })
+        };
+        locked_rx.recv().unwrap();
+        let started = Instant::now();
+        let at_stop = correction_terms_from(Some(&state), Some(&ticket), &settings);
+        assert!(started.elapsed() >= Duration::from_millis(30), "it waited");
+        assert_eq!(at_stop, list(&["Screenword", "Qwen"]));
+        filler.join().unwrap();
+        assert_eq!(
+            correction_terms_from(Some(&state), Some(&ticket), &settings),
+            at_stop
+        );
+    }
+
+    #[test]
     fn a_cancelled_or_replaced_ticket_never_gets_late_screen_words() {
         let captured = captured_text("Call Okonkwo about Zyphrex.");
         let state = VocabularyState::default();
 
-        // Replaced by a newer press: a late fill for the old generation changes nothing, and
-        // the new ticket's screen stays empty.
+        // Replaced by a newer press: a late fill for the old generation is refused. The old
+        // ticket's slot staying empty is the real check; the callback only knows the old
+        // ticket, so the new one's slot is empty by construction.
         let old = state.begin();
         let new = state.begin();
         on_captured(&state.slots, &Arc::downgrade(&old), Some(captured.clone()));
