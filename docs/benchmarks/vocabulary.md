@@ -2,32 +2,148 @@
 
 Goal: decide whether the decoder boost (transcribe-cpp's Parakeet phrase boost) plus the corrector
 (`src-tauri/src/vocabulary/correct.rs`) spell listed names right without touching ordinary words, and
-choose the corrector's thresholds. The gates are spec section 7.6 (S1), applied verbatim on the gate
-half at 100 terms with boost plus corrector.
+choose the corrector's thresholds. The gates are spec section 7.6 (S1), applied verbatim at 100 terms
+with boost plus corrector.
 
-**Result: S1 does not pass.** Four gates pass: Spanish recall, the over-correction corpus, non-term
-WER and corrector time. Two fail:
+**Result (S1's record: the holdout run, once, with frozen thresholds): S1 does not pass.**
 
-- **English recall** is 80.6% against a bar of 85%.
-- **Wrong insertions** are 1 against a bar of 0. The decoder boost turned a spoken "RTX 5080" into the
-  listed "RTX 5070". The corrector played no part in it.
+- **Five gates pass:** English recall (88.5%), Spanish recall (70.2%, by one occurrence), the
+  over-correction corpus (at the limit), non-term WER and corrector time.
+- **Wrong insertions fail:** 5 against a bar of 0. Each is a real word or name that sounds like a
+  listed term. The corrector made three, the boost one, and the two together the fifth (see
+  [Holdout insertions](#holdout-insertions)).
+- **The cap stays 100:** the 200-term check has the same 5 insertions.
+- **Speech is synthetic (Kokoro);** see [Caveats](#caveats).
 
-The 200-term check has the same insertion, so the cap stays at 100. The numbers are from synthetic
-(Kokoro) speech; see [Caveats](#caveats).
+| S1 gate (holdout, 100 terms, boost + corrector) | Bar                 | Value                                         | Pass |
+| ----------------------------------------------- | ------------------- | --------------------------------------------- | ---- |
+| English term recall                             | at least 85%        | 46/52 = 88.5% (Wilson 95%: 77.0–94.6)         | yes  |
+| Spanish term recall, homophones excluded        | at least 70%        | 33/47 = 70.2% (56.0–81.3); homophones 3/6     | yes  |
+| Wrong insertions, neutral and control clips     | 0                   | 5 (corrector 3, boost 1, both 1)              | no   |
+| Over-correction corpus                          | at most 1 per 2,000 | 5 in 10,000 = 1.00 per 2,000                  | yes  |
+| Non-term WER against no list                    | at most +0.5 points | 3.38% vs 3.49% = −0.11 (English alone: +0.36) | yes  |
+| Corrector time, p95 (release)                   | at most 2 ms        | 0.30 ms per clip at 100 terms, 0.55 ms at 200 | yes  |
+| Wrong insertions at 200 terms                   | 0, or cap stays 100 | 5 (the same clips): **the cap stays 100**     | -    |
 
-| S1 gate (gate half, 100 terms, boost + corrector) | Bar                 | Value                                         | Pass |
-| ------------------------------------------------- | ------------------- | --------------------------------------------- | ---- |
-| English term recall                               | at least 85%        | 25/31 = 80.6% (Wilson 95%: 63.7–90.8)         | no   |
-| Spanish term recall, homophones excluded          | at least 70%        | 18/24 = 75.0% (55.1–88.0); homophones 0/2     | yes  |
-| Wrong insertions, neutral and control clips       | 0                   | 1 (`digits_09`, from the boost)               | no   |
-| Over-correction corpus                            | at most 1 per 2,000 | 4 in 10,000 = 0.80 per 2,000                  | yes  |
-| Non-term WER against no list                      | at most +0.5 points | 2.91% vs 2.55% = +0.36 (English alone: +0.57) | yes  |
-| Corrector time, p95                               | at most 2 ms        | 0.30 ms at 100 terms, release (below)         | yes  |
-| Wrong insertions at 200 terms                     | 0, or cap stays 100 | 1 (the same clip): **the cap stays 100**      | -    |
+**How the record was made (fix round 1).**
 
-The gate half is not a clean holdout any more: three corrector fixes in iteration 4 came from the gate
-half's printed failures, as the procedure allows (see [Iterations](#iterations)). Gate run 1, before
-them, scored lower on every recall gate.
+1. **The decoder list changed first.** Both changes are in `active::boost_terms`:
+   - terms with a digit no longer go to the boost; it had turned "RTX 5080" into a listed "RTX 5070";
+   - neither do terms holding `_`, which Parakeet cannot write and which the engine logged by name.
+2. **A fresh holdout was built.** It has 55 new terms and 149 clips (see [Holdout](#holdout-fixtures)),
+   and its homophones were marked before the run.
+3. **It ran once,** with the thresholds frozen since iteration 4. Nothing in the corrector changed
+   after it.
+
+The earlier tune and gate runs below are kept as history. Their gate half stopped being a holdout
+when fixes came from its failures.
+
+## Holdout
+
+### Holdout fixtures
+
+`half: "holdout"` in the manifest. The fixtures were added after iteration 4 and before any holdout
+run, by the same rules as the other halves.
+
+- **Terms:** 55, none of them in the tune or gate halves or among the distractors.
+  - 12 names: Polish, Nigerian, South African, French-Canadian, Croatian, Norwegian and Danish.
+  - 8 invented startups.
+  - 7 real products.
+  - 5 products with digits: Phi-3, Pixel 9, M4 Pro, Galaxy S24, Ryzen 9.
+  - 7 code identifiers, `max_tokens` among them.
+  - 16 Basque names.
+- **Homophones:** Arantxa, Agirre and Otxoa sound exactly like Arancha, Aguirre and Ochoa. They were
+  marked before the run, and so were their three near-collision clips.
+- **Clips:** 149.
+  - 40 English term clips and 25 Spanish ones.
+  - 19 Spanish sentences with an English term.
+  - 9 digits clips: 5 say the listed term, 4 a near one ("Pixel 8" with Pixel 9 listed).
+  - 23 near-collision clips, mostly real words and names close to a listed term: "Bordeaux", "Highland
+    cattle", "Kierkegaard", "Vukovar", "Dagenham", "local storage", "rust up", "Ochoa".
+  - 14 unlisted rare names.
+  - 19 controls.
+- **Occurrences:** English has 52 and Spanish 53, 6 of them homophones.
+- **Lists:** they are drawn from the same seed-7 stream, after the old clips, so the old clips' lists
+  did not change.
+
+### Holdout results
+
+| Configuration   | EN recall   | ES recall (no homophones) | Insertions | Non-term WER |
+| --------------- | ----------- | ------------------------- | ---------- | ------------ |
+| none            | 16/52 30.8% | 16/47 34.0%               | 0          | 3.49%        |
+| boost           | 28/52 53.8% | 20/47 42.6%               | 1          | 2.96%        |
+| correct         | 44/52 84.6% | 33/47 70.2%               | 4          | 3.91%        |
+| boost + correct | 46/52 88.5% | 33/47 70.2%               | 5          | 3.38%        |
+
+By how the unboosted decode heard the term (boost + corrector):
+
+| Error type            | Hits        |
+| --------------------- | ----------- |
+| First-sound error     | 28/50 56.0% |
+| Common-word collision | 8/20 40.0%  |
+| Neither               | 54/55 98.2% |
+| Homophone terms       | 3/6         |
+
+These match the gate half (57.7%, 50.0% and 96.4%).
+
+### Holdout insertions
+
+All five are in near-collision or unlisted-rare clips. Each says a real word or name one sound away
+from a listed term.
+
+| Clip           | Said                  | Unboosted     | Boosted       | Output       | Made by                                         |
+| -------------- | --------------------- | ------------- | ------------- | ------------ | ----------------------------------------------- |
+| `hold_near_02` | "Local storage units" | Local storage | Local storage | localStorage | corrector, same letters across two common words |
+| `hold_near_12` | "Vukovar is a town"   | Vukovar       | Vukovar       | Vukovic      | corrector, phonetic                             |
+| `hold_rare_13` | "Ibargoyen prepara"   | I Bargoyen    | Ibargóyen     | Ibarguren    | corrector, phonetic                             |
+| `hold_near_11` | "Kierkegaard wrote"   | Kiyakigard    | Kirkegaard    | Kirkegaard   | boost                                           |
+| `hold_near_15` | "Dagenham is in"      | Dagenham      | Dagenah       | Dagenais     | boost, then corrector                           |
+
+Term clips had one more wrong term, which the gate does not count because it is not in a neutral clip.
+"Szczepanski" was boosted to "Szypansky", then corrected to the distractor Szymanski. At 100 terms
+it happened in one of its two clips; at 200 terms in both, which is the one hit lost at 200.
+
+The corpus's five false changes include two new ones for the holdout list: Spanish "ganáis" and
+"digáis" became Dagenais. That puts the corpus exactly at its limit.
+
+### Holdout misses
+
+- **English, 6.**
+  - Szczepanski, once: the distractor above.
+  - Rautenbach, written "Rottenbach".
+  - Kustomize, written "Customize", a common word in another spelling.
+  - asyncio, written "a sync.io".
+  - rustup, written "Rust Up". Spoken, the two words are the identifier, but they are common words.
+  - Phi-3, written "Fi 3": a number with no letters, so the corrector does not join it.
+- **Spanish, 14 non-homophone.**
+  - Jokin, twice: "Hawking".
+  - Unai, twice: "una y".
+  - Aitziber, twice: "ITBR" and "Heidzibert".
+  - Oihana, twice: "Boyana" and "Oyanna".
+  - Maialen: "May Alem".
+  - Garbiñe: "Carviñ".
+  - Spanish sentences with an English term: ClickHouse ("Click Oce"), Hasura ("Azura"), Kustomize,
+    and localStorage ("local storaje").
+- **Homophones, 3 of 6 missed.** Otxoa came out once as "8" and once as "Ochoa"; Arantxa as "Arancha".
+- **Digits.** Phi-3 is the only miss. No near clip ("Pixel 8", "M3 Pro") was changed.
+
+Most English misses are a common-word respelling (Customize, Rust Up) or a split that sound cannot
+recover. The remedy for those is aliases learned from the user's edits, not looser thresholds.
+
+### Old gate half, re-run after the decoder-list fixes
+
+The same clips and thresholds as run G2, with digit and `_` terms now out of the boost:
+
+| Gate                | G2          | After the fixes |
+| ------------------- | ----------- | --------------- |
+| English recall      | 25/31 80.6% | 24/31 77.4%     |
+| Spanish recall      | 18/24 75.0% | 18/24 75.0%     |
+| Insertions          | 1           | 0               |
+| Non-term WER change | +0.36       | +0.18           |
+| Corpus per 2,000    | 0.80        | 0.80            |
+
+- **The insertion is gone:** the boost no longer turns "RTX 5080" into "RTX 5070".
+- **The cost is one hit,** as expected: "RTX fifty seventy" is no longer written RTX 5070.
 
 ## Method
 
@@ -115,7 +231,26 @@ them, scored lower on every recall gate.
 - **Harness location.** `src-tauri/src/vocabulary/bench.rs`, not `examples/bench_vocab.rs` (brief).
 - **A fourth threshold.** `max_spelling_distance_near_key` was added in iteration 3; see below.
 
-## Iterations
+## Earlier runs (tune and gate halves)
+
+The rest of this page is the history before fix round 1. Its gate-half table was S1's record until
+the holdout ran:
+
+| S1 gate (gate half, run G2, before fix round 1) | Bar                 | Value                                         | Pass |
+| ----------------------------------------------- | ------------------- | --------------------------------------------- | ---- |
+| English term recall                             | at least 85%        | 25/31 = 80.6% (Wilson 95%: 63.7–90.8)         | no   |
+| Spanish term recall, homophones excluded        | at least 70%        | 18/24 = 75.0% (55.1–88.0); homophones 0/2     | yes  |
+| Wrong insertions, neutral and control clips     | 0                   | 1 (`digits_09`, from the boost)               | no   |
+| Over-correction corpus                          | at most 1 per 2,000 | 4 in 10,000 = 0.80 per 2,000                  | yes  |
+| Non-term WER against no list                    | at most +0.5 points | 2.91% vs 2.55% = +0.36 (English alone: +0.57) | yes  |
+| Corrector time, p95                             | at most 2 ms        | 0.30 ms at 100 terms, release (below)         | yes  |
+| Wrong insertions at 200 terms                   | 0, or cap stays 100 | 1 (the same clip): **the cap stays 100**      | -    |
+
+The gate half is not a clean holdout any more: three corrector fixes in iteration 4 came from the gate
+half's printed failures, as the procedure allows (see [Iterations](#iterations)). Gate run 1, before
+them, scored lower on every recall gate.
+
+### Iterations
 
 All runs used the same cached decodes; only the corrector changed. Tune numbers are at 100 terms, boost
 plus corrector, with the parameters in force at the time.
@@ -172,7 +307,7 @@ I stopped after gate run 2. Every remaining English miss would need a looser gat
 allows, or cannot be reached by sound (see [Known misses](#known-misses-gate-half)). The remaining
 insertion comes from the decoder, not the corrector.
 
-## Threshold choice
+### Threshold choice
 
 | Grid point (k / min key / s / near) | Unit tests | Tune recall (all) | Tune insertions | Tune corpus per 2,000 |
 | ----------------------------------- | ---------- | ----------------- | --------------- | --------------------- |
@@ -205,7 +340,7 @@ insertion comes from the decoder, not the corrector.
   "Halcyra Health" the transcript is "Alcira Ealt" (tune clip `es_en_05`), which is too far.
 - "Tag" for Tadhg and "Xavier" for Xabier stay as they are by design.
 
-## Results (gate half, run G2)
+### Results (gate half, run G2)
 
 Thresholds k1/m4/s0.50/n0.40. Insertions are counted in neutral and control clips; no other clip had
 one. WER is non-term.
@@ -244,7 +379,7 @@ Recall by how the unboosted decode heard the term (gate half, 100 terms, both la
 The boost alone almost never fixes a first-sound error, as the spike found. The corrector brings
 those to 58%.
 
-### Corrector time
+#### Corrector time
 
 Release build (`cargo test --release --lib vocabulary::bench:: -- --ignored`, gate half, cached
 decodes). It gave the same recall, insertions and corpus counts as the debug runs.
@@ -256,7 +391,7 @@ decodes). It gave the same recall, insertions and corpus counts as the debug run
 
 The debug build is about 12 times slower (3.7 ms per clip at 100 terms).
 
-### Known misses (gate half)
+#### Known misses (gate half)
 
 - **English, 6 misses.**
   - Kowalczyk, twice: written "Kawksic" and "Kawalksic", too far in spelling.
@@ -276,8 +411,8 @@ The debug build is about 12 times slower (3.7 ms per clip at 100 terms).
   - **The pattern.** The boost pulls nearby numbers toward a listed model name.
   - **Options.** Dropping terms with digits from the boost list would avoid it; the corrector's
     same-letters rule would still spell them. The cost is the one hit the boost gave (RTX 5070 from
-    "RTX fifty seventy"). That is a decoder-list decision (Task 4), not a corrector fix, so it is left
-    to the controller.
+    "RTX fifty seventy"). That is a decoder-list decision (Task 4), not a corrector fix. Fix round 1
+    made it: terms with digits no longer go to the boost.
 
 ## Full pipeline (spec 7.4)
 
@@ -289,6 +424,13 @@ the RTX 5070) and then `second_pass`.
 - 43 of 43 terms present before cleanup were present after it.
 - Cleanup changed no term.
 
+**Holdout (fix round 1),** with `LOCAL_VOICE_VOCAB_HALF=holdout`: 89 clips.
+
+- 88 were cleaned. For `hold_term_en_34` ("Lower max_tokens so the replies stay short"), cleanup's
+  own check rejected the model's reply as not a cleanup, so the corrected transcript was kept as it
+  was.
+- 82 of 82 terms were kept after cleanup and the second pass.
+
 ## Allowed characters (spec 5.1)
 
 - **The test.** `allowed_chars_tokenize_on_device` boosts `a<letter>b` for every non-ASCII letter
@@ -297,18 +439,21 @@ the RTX 5070) and then `second_pass`.
   `terms.rs` and `myWords.ts`. Among them are uppercase Ñ (U+00D1; lowercase ñ is fine), Ë, Ï, Ò, Ù,
   Û, ð, þ, ÿ, the Turkish ğ, ı, İ and ş, Ĳ, Ŀ, ŉ and ſ.
 - **The rerun.** All 126 letters left pass.
-- **Underscore.** Of the allowed ASCII punctuation, `_` cannot be written either. Every snake_case
+- **Underscore.** Of the allowed ASCII punctuation, `_` cannot be written either. Every snake*case
   term (`bench_stt`, `serde_json`) is skipped by the decoder, which logs a warning that quotes the
   term. It is kept valid because the corrector's same-letters rule still spells "bench stt" as
-  `bench_stt`. The log line is a privacy issue for the app: spec section 6 says terms are never
-  logged.
+  `bench_stt`. Spec section 6 says terms are never logged, so since fix round 1
+  `active::boost_terms` keeps terms with `*` from the decoder, and the engine never sees or logs
+  them.
 
 ## Caveats
 
 - **Synthetic speech.** Every clip is Kokoro speech, one voice per clip, with no noise, no accent
   variety beyond six voices and no hesitations. Real-voice clips (spec 7.5) are still to come. Kokoro
   mispronounces some names in its own way: Polish names, Basque "tx", "Tadhg".
-- **Small samples.** About 30 term occurrences per language and half; a Wilson interval spans about
+- **Small samples.** The holdout has about 50 term occurrences per language, so a Wilson interval
+  spans about ±12 points. Spanish passes by one occurrence (33/47; 32/47 would be 68.1%). The old
+  halves have about 30 per language and half; a Wilson interval spans about
   ±13 to ±18 points. The gates read the point estimates, as the spec says.
 - **Debug build.** Recall, insertions and WER do not depend on the build. Only the timing does, and it
   is measured in release above.
