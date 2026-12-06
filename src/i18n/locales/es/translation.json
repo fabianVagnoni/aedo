@@ -461,7 +461,9 @@
       "myWordsOverflow": "Con tantas palabras, solo se usan las más recientes.",
       "myWordsUnused": "No se usa: caracteres no admitidos",
       "screenWords": "Usar palabras de la pantalla",
-      "screenWordsDetail": "Escribe bien los nombres de la app en la que dictas y los recuerda unas horas. Nunca lee contraseñas. Nada sale de este ordenador."
+      "screenWordsDetail": "Escribe bien los nombres de la app en la que dictas y los recuerda unas horas. Nunca lee contraseñas. Nada sale de este ordenador.",
+      "learnedTag": "aprendida",
+      "learnedTooltip": "Tomada de tu pantalla"
     },
     "models": {
       "title": "Modelos",

@@ -85,3 +85,12 @@ export const removeWord = (list: string[], word: string): string[] =>
 
 /** Newest first: the list is stored oldest first. */
 export const displayOrder = (list: string[]): string[] => [...list].reverse();
+
+/**
+ * Learned words to list under My words: the ones My words don't already hold (any case,
+ * any accents), in the backend's order, most recently used first.
+ */
+export function learnedToShow(words: string[], learned: string[]): string[] {
+  const mine = new Set(words.map(fold));
+  return learned.filter((w) => !mine.has(fold(w)));
+}

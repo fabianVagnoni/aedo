@@ -4,6 +4,7 @@ import {
   displayOrder,
   fold,
   isUsedWord,
+  learnedToShow,
   normalizeWord,
   removeWord,
 } from "./myWords";
@@ -101,5 +102,16 @@ assert.equal(fold("İ"), "i");
 assert.equal(fold("Ÿ"), "y");
 assert.equal(fold("Ø"), "ø");
 assert.equal(fold("Æ"), "æ");
+
+// Learned words: shown in the backend's order, less those My words already hold.
+assert.deepEqual(learnedToShow(["Qwen"], ["Okonkwo", "Zyphrex"]), [
+  "Okonkwo",
+  "Zyphrex",
+]);
+assert.deepEqual(
+  learnedToShow(["zyphrex", "Núñez"], ["Zyphrex", "nunez", "Okonkwo"]),
+  ["Okonkwo"],
+);
+assert.deepEqual(learnedToShow([], []), []);
 
 console.log("myWords tests passed");
