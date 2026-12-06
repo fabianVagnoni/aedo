@@ -157,6 +157,8 @@ pub(crate) struct BrowserScan {
     pub covers_monitor: bool,
 }
 
+// Only the Windows capture walks a browser; the other platforms keep the type for its tests.
+#[cfg_attr(not(windows), allow(dead_code))]
 impl BrowserScan {
     /// Notes one visited element from what could be read of it (`None`: the read failed).
     /// Returns whether the walk goes into it: only when it is known to be on screen and not a

@@ -897,6 +897,10 @@ mod tests {
             elapsed
         );
         assert_eq!(got.len(), MAX_TERMS);
-        assert!(elapsed.as_millis() < 50, "took {elapsed:?}");
+        // 100 KB is four times the most a capture holds (20,000 walked characters plus 4,000
+        // around the caret). The bound catches a quadratic rule, not machine speed: an
+        // unoptimized build on a shared CI runner takes about 4x a release build here.
+        let limit_ms = if cfg!(debug_assertions) { 250 } else { 50 };
+        assert!(elapsed.as_millis() < limit_ms, "took {elapsed:?}");
     }
 }
