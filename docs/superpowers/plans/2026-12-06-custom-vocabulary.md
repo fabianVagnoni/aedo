@@ -605,6 +605,7 @@ The module root is declared in `lib.rs` as `mod vocabulary;`. It is not `pub`: e
 **Interfaces:**
 
 - `vocabulary.json`, in `portable::app_data_dir(app)`:
+
   ```json
   {
     "version": 1,
@@ -616,6 +617,7 @@ The module root is declared in `lib.rs` as `mod vocabulary;`. It is not `pub`: e
 
   - Missing or corrupt files load as empty. A corrupt file is renamed `vocabulary.json.bad` and logged without its contents.
   - Writes are atomic: write `vocabulary.json.tmp`, then rename. One `Mutex` in `VocabularyState` guards both load and write.
+
 - Learning (spec 5.6), in `pub fn on_typed(state: &VocabularyState, pasted: &str, ticket_screen: &[String], recent: &[String], my_words: &[String], window_key: Option<u64>, now: SystemTime) -> LearnOutcome`. A dictation without a captured window (`None`) counts its sighting under its own unique key.
   - A candidate term is in ticket screen ∪ recent, appears as a whole word in `pasted` (case- and accent-insensitive), and is not in My words, learned or blocked.
   - Increment an in-memory sighting set per term: (window_key, minute bucket). Learn when the term has 2 sightings whose window keys differ or whose times are at least 10 minutes apart.
