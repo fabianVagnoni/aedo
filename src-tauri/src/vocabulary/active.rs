@@ -9,6 +9,7 @@
 //! The term lists are computed where the app handle exists and passed down as plain slices.
 
 use std::collections::HashSet;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -26,6 +27,7 @@ pub const MAX_RECENT_TERMS: usize = 15;
 pub const MAX_ACTIVE_TERMS: usize = 100;
 
 /// One dictation's vocabulary handle, shared by everything that reads it.
+/// Lock order: `stop_terms` may be held while locking `screen`, never the reverse.
 pub struct Ticket {
     /// Which dictation this is; a capture for an older generation is discarded.
     pub generation: u64,
@@ -240,13 +242,18 @@ pub(crate) fn correction_terms_at_stop(
     }
 }
 
-/// Corrects cleanup's output with the stop list, as the transcript was before it. Does nothing
-/// if no stop list was fixed.
+/// Corrects cleanup's output with the stop list, as the transcript was before it (spec 5.7).
+/// Does nothing unless cleanup produced a text (`post_processed_text` is set) and a stop list
+/// was fixed, so history and the paste never diverge. Fails open: a corrector panic leaves the
+/// text as it was, and the dictation is still saved and pasted.
 pub fn second_pass(
     ticket: &Ticket,
     final_text: &mut String,
     post_processed_text: &mut Option<String>,
 ) {
+    let Some(cleaned) = post_processed_text else {
+        return;
+    };
     let Some(terms) = lock(&ticket.stop_terms).clone() else {
         return;
     };
@@ -254,9 +261,22 @@ pub fn second_pass(
         return;
     }
     let corrector = Corrector::new(&terms, DEFAULT_PARAMS);
-    *final_text = corrector.apply(final_text);
-    if let Some(text) = post_processed_text {
-        *text = corrector.apply(text);
+    *final_text = fail_open(final_text, |text| corrector.apply(text));
+    *cleaned = fail_open(cleaned, |text| corrector.apply(text));
+}
+
+/// `correct(text)`, or `text` unchanged if it panics. Logs counts only, never the text: a
+/// panic message can quote it.
+fn fail_open(text: &str, correct: impl FnOnce(&str) -> String) -> String {
+    match catch_unwind(AssertUnwindSafe(|| correct(text))) {
+        Ok(corrected) => corrected,
+        Err(_) => {
+            log::warn!(
+                "Vocabulary second pass panicked on a {}-character text; keeping it as it was",
+                text.chars().count()
+            );
+            text.to_string()
+        }
     }
 }
 
@@ -370,8 +390,30 @@ mod tests {
         // No list fixed: the second pass leaves the text alone.
         let unfixed = state.begin();
         let mut text = "the QN model".to_string();
-        second_pass(&unfixed, &mut text, &mut None);
+        let mut cleaned = Some("the QN model".to_string());
+        second_pass(&unfixed, &mut text, &mut cleaned);
         assert_eq!(text, "the QN model");
+        assert_eq!(cleaned.as_deref(), Some("the QN model"));
+    }
+
+    #[test]
+    fn second_pass_runs_only_on_cleanup_output() {
+        // Cleanup off or skipped: no cleaned text, so the paste stays the first-pass
+        // transcript that history stores.
+        let ticket = VocabularyState::default().begin();
+        ticket.stop_terms_or(|| list(&["Qwen"]));
+        let mut final_text = "the QN model".to_string();
+        let mut cleaned = None;
+        second_pass(&ticket, &mut final_text, &mut cleaned);
+        assert_eq!(final_text, "the QN model");
+        assert_eq!(cleaned, None);
+    }
+
+    #[test]
+    fn a_panicking_correction_keeps_the_text() {
+        let kept = fail_open("the QN model", |_| panic!("corrector bug"));
+        assert_eq!(kept, "the QN model");
+        assert_eq!(fail_open("the QN model", str::to_uppercase), "THE QN MODEL");
     }
 
     #[test]
