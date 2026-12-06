@@ -34,8 +34,9 @@ pub const MAX_ACTIVE_TERMS: usize = 100;
 pub const SCREEN_CAPTURE_LIMIT: Duration = Duration::from_millis(150);
 
 /// One dictation's vocabulary handle, shared by everything that reads it.
-/// Lock order: `stop_terms` may be held while locking `screen`, never the reverse. `phonetic`
-/// is a leaf: held for one insert or one clone, never while taking another lock.
+/// Lock order: `stop_terms` and `screen` are each held for one read or one store, never while
+/// taking another lock. `phonetic` is a leaf: held for one insert or one clone, never while
+/// taking another lock.
 pub struct Ticket {
     /// Which dictation this is; a capture for an older generation is discarded.
     pub generation: u64,
@@ -95,23 +96,30 @@ impl Ticket {
         lock(&self.phonetic).clone()
     }
 
-    /// The stop list, computed by `compute` on the first call only.
+    /// The stop list, computed by `compute` until one is fixed. `compute` runs without the
+    /// `stop_terms` lock, since it takes the memory and learn locks (and learn may be writing
+    /// the file). When two callers race, the first to store its list wins and both get it.
     fn stop_terms_or(&self, compute: impl FnOnce() -> Vec<String>) -> Vec<String> {
-        lock(&self.stop_terms).get_or_insert_with(compute).clone()
+        if let Some(terms) = lock(&self.stop_terms).as_ref() {
+            return terms.clone();
+        }
+        let computed = compute();
+        lock(&self.stop_terms).get_or_insert(computed).clone()
     }
 }
 
 /// App state for vocabulary: the pending ticket, the generation counter, what was seen and
 /// pasted lately (S3), and the learned and blocked words (S4).
 ///
-/// Lock order: `slots` may be held while locking a ticket's `screen`, and `stop_terms` while
-/// locking `screen`, never the reverse. `memory` and `learn` are leaves: each is held for one
-/// call of its own, never while taking any other of these locks (`slots`, `screen`,
-/// `stop_terms`, `memory`, `learn`), and neither is taken while one of the others is held. Neither
-/// is held across a capture, a UI Automation call or `extract` (a reader clones what it needs and
-/// lets go). A path that needs both takes one, lets go, then takes the other. The file write
-/// of `vocabulary.json` happens under `learn`, so a remove and a learn can't lose each other's
-/// change.
+/// Lock order: `slots` may be held while locking a ticket's `screen`, never the reverse. A
+/// ticket's `screen` and `stop_terms` are held for one read or one store each, never while
+/// taking another lock: the stop list is computed first and stored after. `memory` and `learn`
+/// are leaves: each is held for one call of its own, never while taking any other of these locks
+/// (`slots`, `screen`, `stop_terms`, `memory`, `learn`), and neither is taken while one of the
+/// others is held. Neither is held across a capture, a UI Automation call or `extract` (a reader
+/// clones what it needs and lets go). A path that needs both takes one, lets go, then takes the
+/// other. The file write of `vocabulary.json` happens under `learn`, so a remove and a learn
+/// can't lose each other's change.
 #[derive(Default)]
 pub struct VocabularyState {
     /// Shared with screen captures still running, which check it before filling a ticket.
@@ -632,8 +640,8 @@ fn screen_words(ticket: &Ticket) -> Vec<String> {
 
 /// The ticket's screen words, waiting for a fill in progress. Only the stop path uses it: it
 /// fixes the list for the whole dictation, so it must not miss words that are being stored. The
-/// lock is held for one clone, and the writer (`on_captured`) holds it for one store, never
-/// while taking `stop_terms`, so this cannot deadlock.
+/// lock is held for one clone, and the writer (`on_captured`) holds it for one store, so this
+/// waits for a store at most.
 fn screen_words_waiting(ticket: &Ticket) -> Vec<String> {
     lock(&ticket.screen).clone().unwrap_or_default()
 }
@@ -907,6 +915,14 @@ mod tests {
         let second = ticket.stop_terms_or(|| list(&["Llama"]));
         assert_eq!(first, list(&["Qwen"]));
         assert_eq!(second, list(&["Qwen"]));
+        // Another caller storing its list while this one computes: the first stored wins.
+        let raced = state.begin();
+        let got = raced.stop_terms_or(|| {
+            *lock(&raced.stop_terms) = Some(list(&["Qwen"]));
+            list(&["Llama"])
+        });
+        assert_eq!(got, list(&["Qwen"]));
+        assert_eq!(lock(&raced.stop_terms).clone(), Some(list(&["Qwen"])));
 
         // The second pass corrects with the fixed list, in both texts.
         let mut final_text = "the QN model".to_string();
@@ -1607,6 +1623,24 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_stop_list_never_waits_on_learning() {
+        let state = VocabularyState::default();
+        let ticket = ticket_showing(&state, &["Zyphrex"]);
+        let settings = AppSettings::default();
+        std::thread::scope(|scope| {
+            // Learning holds its lock (say, writing the file) while the stop list is computed.
+            let learning = state.learner();
+            let stop =
+                scope.spawn(|| correction_terms_from(Some(&state), Some(&ticket), &settings));
+            std::thread::sleep(Duration::from_millis(100));
+            // The second pass can still read the stop list meanwhile.
+            assert!(ticket.stop_terms.try_lock().is_ok());
+            drop(learning);
+            assert_eq!(stop.join().unwrap(), list(&["Zyphrex"]));
+        });
+        assert_eq!(lock(&ticket.stop_terms).clone(), Some(list(&["Zyphrex"])));
+    }
 
     #[test]
     fn removed_words_leave_the_screen_words_and_the_list() {
