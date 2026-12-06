@@ -1014,6 +1014,7 @@ mod on_device {
     /// A worker stuck past the abandonment threshold is replaced, and the old worker's late
     /// finish leaves the new worker's state alone. Uses a window that is never shown.
     #[test]
+    #[ignore = "on-device: timing-sensitive (sleeps against a 300 ms threshold); opens a hidden window of its own"]
     fn an_abandoned_worker_is_replaced() {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let window = TestWindow::open_hidden("Capture test");

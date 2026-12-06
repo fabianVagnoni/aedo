@@ -2577,6 +2577,49 @@ mod tests {
         }
         assert!(!echoes_vocabulary("Handy Qwen VRAM", &[]));
     }
+
+    /// Local Voice: the echo check reads back My words only, even when a boost model's list
+    /// holds screen, recent and learned words, so those can't make speech look like an echo.
+    #[test]
+    fn echo_words_are_my_words_only() {
+        let settings = AppSettings {
+            custom_words: vec!["Qwen".to_string(), "Zyphrex".to_string()],
+            ..Default::default()
+        };
+        let my_words = crate::vocabulary::my_words_only(&settings.custom_words);
+        let info = |arch: &str| LoadedInfo {
+            arch: arch.to_string(),
+            variant: String::new(),
+            backend: "cpu".to_string(),
+            device: String::new(),
+            on_gpu: false,
+            capabilities: transcribe_cpp::Capabilities {
+                native_sample_rate: 16_000,
+                languages: Vec::new(),
+                translate_target_languages: Vec::new(),
+                max_timestamp_kind: Default::default(),
+                supports_language_detect: false,
+                supports_translate: false,
+                supports_streaming: false,
+                supports_spec_decode: false,
+                max_audio_ms: 0,
+            },
+            supports_initial_prompt: true,
+            supports_long_form: false,
+            supports_vocabulary: true,
+        };
+        let language = || LanguageDecision {
+            language: None,
+            source: LanguageSource::Model,
+        };
+        let boost = ["Okonkwo", "Recentword", "Zyphrex", "Qwen", "Learnedword"].map(String::from);
+        let setup = run_setup(&info("parakeet"), &settings, language(), &boost);
+        assert_eq!(setup.run_options.vocabulary, boost.to_vec());
+        assert_eq!(setup.echo_words, my_words);
+        let setup = run_setup(&info("whisper"), &settings, language(), &my_words);
+        assert_eq!(setup.run_options.vocabulary, my_words);
+        assert_eq!(setup.echo_words, my_words);
+    }
 }
 
 impl Drop for TranscriptionManager {

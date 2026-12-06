@@ -1649,8 +1649,48 @@ mod tests {
         );
     }
 
+    /// What a prompt model reads, and what its echo check reads back, is My words alone: never
+    /// this dictation's screen words, recently seen words or learned words (spec 5.2).
     #[test]
-    fn the_stop_list_never_waits_on_learning() {
+    fn prompt_models_never_get_screen_recent_or_learned_words() {
+        let state = VocabularyState::default();
+        // Learned from two windows, so recently seen as well.
+        for window in [1, 2] {
+            let ticket = ticket_showing(&state, &["Okonkwo"]);
+            ticket.window.set(window).unwrap();
+            state.on_typed_at(Some(&ticket), "Okonkwo said yes", Instant::now());
+        }
+        assert_eq!(state.learned(), list(&["Okonkwo"]));
+        lock(&state.memory).note_seen(&list(&["Recentword"]), Instant::now());
+        let ticket = ticket_showing(&state, &["Screenword"]);
+        let settings = AppSettings {
+            custom_words: list(&["Qwen", "Zyphrex"]),
+            ..Default::default()
+        };
+        // The boost list has all of them; the prompt has My words only.
+        let boost = decoder_terms_from(
+            Some(&state),
+            Some(&ticket),
+            &settings,
+            ModelKind::PhraseBoost,
+        );
+        for word in ["Screenword", "Recentword", "Okonkwo"] {
+            assert!(boost.contains(&word.to_string()), "{word} {boost:?}");
+        }
+        for ticket in [Some(&*ticket), None] {
+            assert_eq!(
+                decoder_terms_from(Some(&state), ticket, &settings, ModelKind::Prompt),
+                my_words_only(&settings.custom_words)
+            );
+        }
+        assert_eq!(
+            my_words_only(&settings.custom_words),
+            list(&["Zyphrex", "Qwen"])
+        );
+    }
+
+    #[test]
+    fn the_stop_list_lock_is_free_while_computing() {
         let state = VocabularyState::default();
         let ticket = ticket_showing(&state, &["Zyphrex"]);
         let settings = AppSettings::default();
