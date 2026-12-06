@@ -205,10 +205,16 @@ pub(crate) fn boost_terms(terms: Vec<String>) -> Vec<String> {
     terms.into_iter().filter(|term| boostable(term)).collect()
 }
 
+/// Term characters Parakeet's tokenizer has no piece for. The engine skips a term holding one
+/// and logs it by name, which the privacy rule forbids, so such terms never reach it.
+/// (`normalize_term` keeps them: the corrector spells "bench stt" as `bench_stt`.)
+const DECODER_CANNOT_WRITE: &[char] = &['_'];
+
 /// Terms with a digit stay out of the boost: it pulls nearby numbers onto them (the S1
 /// benchmark had "RTX 5080" become a listed "RTX 5070"), and the corrector spells them anyway.
+/// So do terms the decoder cannot write.
 fn boostable(term: &str) -> bool {
-    !term.chars().any(|c| c.is_ascii_digit())
+    !term.chars().any(|c| c.is_ascii_digit()) && !term.contains(DECODER_CANNOT_WRITE)
 }
 
 /// The active list as of now. Without a ticket: My words plus learned words.
@@ -380,6 +386,23 @@ mod tests {
         let terms = list(&["Qwen3", "RTX 5070", "Zyphrex", "GPT-4o", "Núñez", "Llama"]);
         assert_eq!(boost_terms(terms), list(&["Zyphrex", "Núñez", "Llama"]));
         assert!(boost_terms(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn terms_the_decoder_cannot_write_stay_out_of_the_boost() {
+        let terms = list(&[
+            "bench_stt",
+            "serde_json",
+            "useEffect",
+            "Byrne-Donoghue",
+            "O'Neill",
+        ]);
+        assert_eq!(
+            boost_terms(terms),
+            list(&["useEffect", "Byrne-Donoghue", "O'Neill"])
+        );
+        // They are still valid terms, for the corrector.
+        assert_eq!(normalize_term("bench_stt").as_deref(), Some("bench_stt"));
     }
 
     /// Spec 7.6: at 200 terms the S1 benchmark still had a wrong insertion (the decoder boost

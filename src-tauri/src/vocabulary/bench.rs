@@ -1196,7 +1196,7 @@ static CAPTURE: CaptureLog = CaptureLog(Mutex::new(Vec::new()));
 /// such letter in one decode and watches for the engine's "has characters the model cannot
 /// write" warning. Prints only the failing code points. The allowed ASCII punctuation is
 /// probed too and reported without failing: `_` cannot be written, but snake_case terms stay
-/// valid for the corrector (docs/benchmarks/vocabulary.md).
+/// valid for the corrector and `active::boost_terms` keeps them from the decoder.
 #[test]
 #[ignore]
 fn allowed_chars_tokenize_on_device() {
