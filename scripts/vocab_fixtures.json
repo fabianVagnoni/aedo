@@ -584,6 +584,284 @@
       "term": "Urtzi",
       "half": "holdout",
       "kind": "es_name"
+    },
+    {
+      "term": "Brzezinski",
+      "half": "holdout2",
+      "kind": "name"
+    },
+    {
+      "term": "Olaniyan",
+      "half": "holdout2",
+      "kind": "name"
+    },
+    {
+      "term": "Nwosu",
+      "half": "holdout2",
+      "kind": "name"
+    },
+    {
+      "term": "Mthembu",
+      "half": "holdout2",
+      "kind": "name"
+    },
+    {
+      "term": "Lachapelle",
+      "half": "holdout2",
+      "kind": "name"
+    },
+    {
+      "term": "Marjanovic",
+      "half": "holdout2",
+      "kind": "name"
+    },
+    {
+      "term": "Vandermeer",
+      "half": "holdout2",
+      "kind": "name"
+    },
+    {
+      "term": "Oosthuizen",
+      "half": "holdout2",
+      "kind": "name"
+    },
+    {
+      "term": "Fitzgibbon",
+      "half": "holdout2",
+      "kind": "name"
+    },
+    {
+      "term": "Ferencz",
+      "half": "holdout2",
+      "kind": "name"
+    },
+    {
+      "term": "Hallgrimsson",
+      "half": "holdout2",
+      "kind": "name"
+    },
+    {
+      "term": "Ogundipe",
+      "half": "holdout2",
+      "kind": "name"
+    },
+    {
+      "term": "Lumivex",
+      "half": "holdout2",
+      "kind": "startup"
+    },
+    {
+      "term": "Ostrabyte",
+      "half": "holdout2",
+      "kind": "startup"
+    },
+    {
+      "term": "Talvero",
+      "half": "holdout2",
+      "kind": "startup"
+    },
+    {
+      "term": "Brindlix",
+      "half": "holdout2",
+      "kind": "startup"
+    },
+    {
+      "term": "Crestova",
+      "half": "holdout2",
+      "kind": "startup"
+    },
+    {
+      "term": "Pellucio",
+      "half": "holdout2",
+      "kind": "startup"
+    },
+    {
+      "term": "Zephrel",
+      "half": "holdout2",
+      "kind": "startup"
+    },
+    {
+      "term": "Mirravale",
+      "half": "holdout2",
+      "kind": "startup"
+    },
+    {
+      "term": "Kubeflow",
+      "half": "holdout2",
+      "kind": "product"
+    },
+    {
+      "term": "Mosquitto",
+      "half": "holdout2",
+      "kind": "product"
+    },
+    {
+      "term": "Typesense",
+      "half": "holdout2",
+      "kind": "product"
+    },
+    {
+      "term": "Meilisearch",
+      "half": "holdout2",
+      "kind": "product"
+    },
+    {
+      "term": "Logstash",
+      "half": "holdout2",
+      "kind": "product"
+    },
+    {
+      "term": "Zigbee",
+      "half": "holdout2",
+      "kind": "product"
+    },
+    {
+      "term": "ArgoCD",
+      "half": "holdout2",
+      "kind": "product"
+    },
+    {
+      "term": "Raspberry Pi 5",
+      "half": "holdout2",
+      "kind": "product"
+    },
+    {
+      "term": "Core i7",
+      "half": "holdout2",
+      "kind": "product"
+    },
+    {
+      "term": "Quest 3",
+      "half": "holdout2",
+      "kind": "product"
+    },
+    {
+      "term": "Tesla T4",
+      "half": "holdout2",
+      "kind": "product"
+    },
+    {
+      "term": "Snapdragon 8",
+      "half": "holdout2",
+      "kind": "product"
+    },
+    {
+      "term": "useMemo",
+      "half": "holdout2",
+      "kind": "code"
+    },
+    {
+      "term": "getElementById",
+      "half": "holdout2",
+      "kind": "code"
+    },
+    {
+      "term": "addEventListener",
+      "half": "holdout2",
+      "kind": "code"
+    },
+    {
+      "term": "sessionStorage",
+      "half": "holdout2",
+      "kind": "code"
+    },
+    {
+      "term": "pytest",
+      "half": "holdout2",
+      "kind": "code"
+    },
+    {
+      "term": "dotenv",
+      "half": "holdout2",
+      "kind": "code"
+    },
+    {
+      "term": "max_retries",
+      "half": "holdout2",
+      "kind": "code"
+    },
+    {
+      "term": "Leire",
+      "half": "holdout2",
+      "kind": "es_name"
+    },
+    {
+      "term": "Naroa",
+      "half": "holdout2",
+      "kind": "es_name"
+    },
+    {
+      "term": "Haizea",
+      "half": "holdout2",
+      "kind": "es_name"
+    },
+    {
+      "term": "Irati",
+      "half": "holdout2",
+      "kind": "es_name"
+    },
+    {
+      "term": "Ekaitz",
+      "half": "holdout2",
+      "kind": "es_name"
+    },
+    {
+      "term": "Gaizka",
+      "half": "holdout2",
+      "kind": "es_name"
+    },
+    {
+      "term": "Aimar",
+      "half": "holdout2",
+      "kind": "es_name"
+    },
+    {
+      "term": "Beñat",
+      "half": "holdout2",
+      "kind": "es_name"
+    },
+    {
+      "term": "Kepa",
+      "half": "holdout2",
+      "kind": "es_name",
+      "homophone": true
+    },
+    {
+      "term": "Amets",
+      "half": "holdout2",
+      "kind": "es_name"
+    },
+    {
+      "term": "Iratxe",
+      "half": "holdout2",
+      "kind": "es_name",
+      "homophone": true
+    },
+    {
+      "term": "Etxaniz",
+      "half": "holdout2",
+      "kind": "es_name",
+      "homophone": true
+    },
+    {
+      "term": "Uribarri",
+      "half": "holdout2",
+      "kind": "es_name"
+    },
+    {
+      "term": "Larrinaga",
+      "half": "holdout2",
+      "kind": "es_name"
+    },
+    {
+      "term": "Zabaleta",
+      "half": "holdout2",
+      "kind": "es_name"
+    },
+    {
+      "term": "Aranburu",
+      "half": "holdout2",
+      "kind": "es_name"
     }
   ],
   "distractors": [
@@ -4335,6 +4613,1714 @@
       "half": "holdout",
       "class": "control",
       "text": "¿Me ayudas a mover la mesa al salón?",
+      "terms": [],
+      "screen": "Inbox - 3 unread - Calendar - Today"
+    },
+    {
+      "id": "h2_term_en_01",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Brzezinski will review the contract on Monday.",
+      "terms": ["Brzezinski"],
+      "screen": "Notes - Brzezinski - follow up this week"
+    },
+    {
+      "id": "h2_term_en_02",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Please send the slides to Olaniyan before noon.",
+      "terms": ["Olaniyan"],
+      "screen": "Notes - Olaniyan - follow up this week"
+    },
+    {
+      "id": "h2_term_en_03",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Nwosu is presenting the roadmap today.",
+      "terms": ["Nwosu"],
+      "screen": "Notes - Nwosu - follow up this week"
+    },
+    {
+      "id": "h2_term_en_04",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Mthembu fixed the deployment script last night.",
+      "terms": ["Mthembu"],
+      "screen": "Notes - Mthembu - follow up this week"
+    },
+    {
+      "id": "h2_term_en_05",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Ask Lachapelle whether the budget was approved.",
+      "terms": ["Lachapelle"],
+      "screen": "Notes - Lachapelle - follow up this week"
+    },
+    {
+      "id": "h2_term_en_06",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Marjanovic joined the mobile team in March.",
+      "terms": ["Marjanovic"],
+      "screen": "Notes - Marjanovic - follow up this week"
+    },
+    {
+      "id": "h2_term_en_07",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Vandermeer wants a call about the invoices.",
+      "terms": ["Vandermeer"],
+      "screen": "Notes - Vandermeer - follow up this week"
+    },
+    {
+      "id": "h2_term_en_08",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Oosthuizen approved the hiring plan.",
+      "terms": ["Oosthuizen"],
+      "screen": "Notes - Oosthuizen - follow up this week"
+    },
+    {
+      "id": "h2_term_en_09",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Fitzgibbon wrote most of the billing service.",
+      "terms": ["Fitzgibbon"],
+      "screen": "Notes - Fitzgibbon - follow up this week"
+    },
+    {
+      "id": "h2_term_en_10",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Ferencz is leading the accessibility review.",
+      "terms": ["Ferencz"],
+      "screen": "Notes - Ferencz - follow up this week"
+    },
+    {
+      "id": "h2_term_en_11",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Hallgrimsson sent the revised estimate this morning.",
+      "terms": ["Hallgrimsson"],
+      "screen": "Notes - Hallgrimsson - follow up this week"
+    },
+    {
+      "id": "h2_term_en_12",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Ogundipe will run the workshop next week.",
+      "terms": ["Ogundipe"],
+      "screen": "Notes - Ogundipe - follow up this week"
+    },
+    {
+      "id": "h2_term_en_13",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "We signed a pilot with Lumivex yesterday.",
+      "terms": ["Lumivex"],
+      "screen": "Notes - Lumivex - follow up this week"
+    },
+    {
+      "id": "h2_term_en_14",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Ostrabyte is hiring two data engineers.",
+      "terms": ["Ostrabyte"],
+      "screen": "Notes - Ostrabyte - follow up this week"
+    },
+    {
+      "id": "h2_term_en_15",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "The founders of Talvero want a demo on Friday.",
+      "terms": ["Talvero"],
+      "screen": "Notes - Talvero - follow up this week"
+    },
+    {
+      "id": "h2_term_en_16",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Brindlix sent over their compliance report.",
+      "terms": ["Brindlix"],
+      "screen": "Notes - Brindlix - follow up this week"
+    },
+    {
+      "id": "h2_term_en_17",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Crestova closed their first round last month.",
+      "terms": ["Crestova"],
+      "screen": "Notes - Crestova - follow up this week"
+    },
+    {
+      "id": "h2_term_en_18",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Our contact at Pellucio asked for a longer trial.",
+      "terms": ["Pellucio"],
+      "screen": "Notes - Pellucio - follow up this week"
+    },
+    {
+      "id": "h2_term_en_19",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Zephrel is moving their servers to Dublin.",
+      "terms": ["Zephrel"],
+      "screen": "Notes - Zephrel - follow up this week"
+    },
+    {
+      "id": "h2_term_en_20",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Mirravale wants the report in French as well.",
+      "terms": ["Mirravale"],
+      "screen": "Notes - Mirravale - follow up this week"
+    },
+    {
+      "id": "h2_term_en_21",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "The training pipelines run on Kubeflow.",
+      "terms": ["Kubeflow"],
+      "screen": "Notes - Kubeflow - follow up this week"
+    },
+    {
+      "id": "h2_term_en_22",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "The sensors publish through Mosquitto.",
+      "terms": ["Mosquitto"],
+      "screen": "Notes - Mosquitto - follow up this week"
+    },
+    {
+      "id": "h2_term_en_23",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "We replaced the search box with Typesense.",
+      "say": "We replaced the search box with type sense.",
+      "terms": ["Typesense"],
+      "screen": "Notes - Typesense - follow up this week"
+    },
+    {
+      "id": "h2_term_en_24",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Meilisearch indexes the product catalog every hour.",
+      "say": "Meili search indexes the product catalog every hour.",
+      "terms": ["Meilisearch"],
+      "screen": "Notes - Meilisearch - follow up this week"
+    },
+    {
+      "id": "h2_term_en_25",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Logstash ships the logs to the cluster.",
+      "terms": ["Logstash"],
+      "screen": "Notes - Logstash - follow up this week"
+    },
+    {
+      "id": "h2_term_en_26",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "The thermostat talks Zigbee to the hub.",
+      "terms": ["Zigbee"],
+      "screen": "Notes - Zigbee - follow up this week"
+    },
+    {
+      "id": "h2_term_en_27",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "ArgoCD deploys the staging branch automatically.",
+      "say": "Argo C D deploys the staging branch automatically.",
+      "terms": ["ArgoCD"],
+      "screen": "Notes - ArgoCD - follow up this week"
+    },
+    {
+      "id": "h2_term_en_28",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Wrap the expensive filter in useMemo.",
+      "say": "Wrap the expensive filter in use memo.",
+      "terms": ["useMemo"],
+      "screen": "Notes - useMemo - follow up this week"
+    },
+    {
+      "id": "h2_term_en_29",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Replace getElementById with a ref.",
+      "say": "Replace get element by I D with a ref.",
+      "terms": ["getElementById"],
+      "screen": "Notes - getElementById - follow up this week"
+    },
+    {
+      "id": "h2_term_en_30",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Remove the addEventListener call when the page unloads.",
+      "say": "Remove the add event listener call when the page unloads.",
+      "terms": ["addEventListener"],
+      "screen": "Notes - addEventListener - follow up this week"
+    },
+    {
+      "id": "h2_term_en_31",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "The draft is kept in sessionStorage until you save it.",
+      "say": "The draft is kept in session storage until you save it.",
+      "terms": ["sessionStorage"],
+      "screen": "Notes - sessionStorage - follow up this week"
+    },
+    {
+      "id": "h2_term_en_32",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Run pytest before you push the branch.",
+      "say": "Run pie test before you push the branch.",
+      "terms": ["pytest"],
+      "screen": "Notes - pytest - follow up this week"
+    },
+    {
+      "id": "h2_term_en_33",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Load the keys with dotenv in development.",
+      "say": "Load the keys with dot env in development.",
+      "terms": ["dotenv"],
+      "screen": "Notes - dotenv - follow up this week"
+    },
+    {
+      "id": "h2_term_en_34",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Raise max_retries for the upload job.",
+      "say": "Raise max retries for the upload job.",
+      "terms": ["max_retries"],
+      "screen": "Notes - max_retries - follow up this week"
+    },
+    {
+      "id": "h2_term_en_35",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Brzezinski and Nwosu are pairing on the migration.",
+      "terms": ["Brzezinski", "Nwosu"],
+      "screen": "Notes - Brzezinski, Nwosu - follow up this week"
+    },
+    {
+      "id": "h2_term_en_36",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Lumivex and Ostrabyte are in the same accelerator.",
+      "terms": ["Lumivex", "Ostrabyte"],
+      "screen": "Notes - Lumivex, Ostrabyte - follow up this week"
+    },
+    {
+      "id": "h2_term_en_37",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Please loop in Fitzgibbon and Ferencz on the outage.",
+      "terms": ["Fitzgibbon", "Ferencz"],
+      "screen": "Notes - Fitzgibbon, Ferencz - follow up this week"
+    },
+    {
+      "id": "h2_term_en_38",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Mthembu set up Logstash for the new cluster.",
+      "terms": ["Mthembu", "Logstash"],
+      "screen": "Notes - Mthembu, Logstash - follow up this week"
+    },
+    {
+      "id": "h2_term_en_39",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Cache the result with useMemo and store it in sessionStorage.",
+      "say": "Cache the result with use memo and store it in session storage.",
+      "terms": ["useMemo", "sessionStorage"],
+      "screen": "Notes - useMemo, sessionStorage - follow up this week"
+    },
+    {
+      "id": "h2_term_en_40",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Crestova moved their search from Meilisearch to Typesense.",
+      "say": "Crestova moved their search from Meili search to type sense.",
+      "terms": ["Crestova", "Meilisearch", "Typesense"],
+      "screen": "Notes - Crestova, Meilisearch, Typesense - follow up this week"
+    },
+    {
+      "id": "h2_term_es_01",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Mañana tengo una reunión con Leire y con Naroa.",
+      "terms": ["Leire", "Naroa"],
+      "screen": "Notes - Leire, Naroa - follow up this week"
+    },
+    {
+      "id": "h2_term_es_02",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Haizea va a revisar el presupuesto esta tarde.",
+      "terms": ["Haizea"],
+      "screen": "Notes - Haizea - follow up this week"
+    },
+    {
+      "id": "h2_term_es_03",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Por favor, avisa a Irati antes del viernes.",
+      "terms": ["Irati"],
+      "screen": "Notes - Irati - follow up this week"
+    },
+    {
+      "id": "h2_term_es_04",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Ekaitz terminó el informe ayer por la noche.",
+      "terms": ["Ekaitz"],
+      "screen": "Notes - Ekaitz - follow up this week"
+    },
+    {
+      "id": "h2_term_es_05",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Gaizka prefiere que hablemos el lunes.",
+      "terms": ["Gaizka"],
+      "screen": "Notes - Gaizka - follow up this week"
+    },
+    {
+      "id": "h2_term_es_06",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Aimar enviará las facturas la semana que viene.",
+      "terms": ["Aimar"],
+      "screen": "Notes - Aimar - follow up this week"
+    },
+    {
+      "id": "h2_term_es_07",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Beñat ya tiene los datos del cliente.",
+      "terms": ["Beñat"],
+      "screen": "Notes - Beñat - follow up this week"
+    },
+    {
+      "id": "h2_term_es_08",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "El informe de Kepa está casi listo.",
+      "terms": ["Kepa"],
+      "screen": "Notes - Kepa - follow up this week"
+    },
+    {
+      "id": "h2_term_es_09",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Amets va a presentar los resultados mañana.",
+      "terms": ["Amets"],
+      "screen": "Notes - Amets - follow up this week"
+    },
+    {
+      "id": "h2_term_es_10",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Iratxe nos envió el contrato firmado.",
+      "terms": ["Iratxe"],
+      "screen": "Notes - Iratxe - follow up this week"
+    },
+    {
+      "id": "h2_term_es_11",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Etxaniz quiere cambiar la fecha de la reunión.",
+      "terms": ["Etxaniz"],
+      "screen": "Notes - Etxaniz - follow up this week"
+    },
+    {
+      "id": "h2_term_es_12",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Uribarri se encarga de las pruebas esta semana.",
+      "terms": ["Uribarri"],
+      "screen": "Notes - Uribarri - follow up this week"
+    },
+    {
+      "id": "h2_term_es_13",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Por favor, manda el documento a Larrinaga.",
+      "terms": ["Larrinaga"],
+      "screen": "Notes - Larrinaga - follow up this week"
+    },
+    {
+      "id": "h2_term_es_14",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Zabaleta llega tarde porque perdió el tren.",
+      "terms": ["Zabaleta"],
+      "screen": "Notes - Zabaleta - follow up this week"
+    },
+    {
+      "id": "h2_term_es_15",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Aranburu y Haizea trabajan en el mismo equipo.",
+      "terms": ["Aranburu", "Haizea"],
+      "screen": "Notes - Aranburu, Haizea - follow up this week"
+    },
+    {
+      "id": "h2_term_es_16",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "El equipo de Leire terminó la migración.",
+      "terms": ["Leire"],
+      "screen": "Notes - Leire - follow up this week"
+    },
+    {
+      "id": "h2_term_es_17",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Naroa y Ekaitz van a cenar con el cliente.",
+      "terms": ["Naroa", "Ekaitz"],
+      "screen": "Notes - Naroa, Ekaitz - follow up this week"
+    },
+    {
+      "id": "h2_term_es_18",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Hablé con Gaizka y con Aimar sobre el proyecto.",
+      "terms": ["Gaizka", "Aimar"],
+      "screen": "Notes - Gaizka, Aimar - follow up this week"
+    },
+    {
+      "id": "h2_term_es_19",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Uribarri revisará el código esta tarde.",
+      "terms": ["Uribarri"],
+      "screen": "Notes - Uribarri - follow up this week"
+    },
+    {
+      "id": "h2_term_es_20",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Larrinaga y Zabaleta llegan a las diez.",
+      "terms": ["Larrinaga", "Zabaleta"],
+      "screen": "Notes - Larrinaga, Zabaleta - follow up this week"
+    },
+    {
+      "id": "h2_term_es_21",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Amets ya mandó las cifras del trimestre.",
+      "terms": ["Amets"],
+      "screen": "Notes - Amets - follow up this week"
+    },
+    {
+      "id": "h2_term_es_22",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Beñat y Aranburu preparan la presentación.",
+      "terms": ["Beñat", "Aranburu"],
+      "screen": "Notes - Beñat, Aranburu - follow up this week"
+    },
+    {
+      "id": "h2_term_es_23",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Irati quiere hablar con Kepa mañana.",
+      "terms": ["Irati", "Kepa"],
+      "screen": "Notes - Irati, Kepa - follow up this week"
+    },
+    {
+      "id": "h2_term_es_24",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "Iratxe y Etxaniz firmaron el acuerdo ayer.",
+      "terms": ["Iratxe", "Etxaniz"],
+      "screen": "Notes - Iratxe, Etxaniz - follow up this week"
+    },
+    {
+      "id": "h2_term_es_25",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "term",
+      "text": "El cliente de Zabaleta pidió otra reunión.",
+      "terms": ["Zabaleta"],
+      "screen": "Notes - Zabaleta - follow up this week"
+    },
+    {
+      "id": "h2_es_en_01",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "es_with_en_term",
+      "text": "Mañana tengo una reunión con los fundadores de Lumivex.",
+      "terms": ["Lumivex"],
+      "screen": "Notes - Lumivex - follow up this week"
+    },
+    {
+      "id": "h2_es_en_02",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "es_with_en_term",
+      "text": "Por favor, envía la factura a Talvero antes del viernes.",
+      "terms": ["Talvero"],
+      "screen": "Notes - Talvero - follow up this week"
+    },
+    {
+      "id": "h2_es_en_03",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "es_with_en_term",
+      "text": "Brindlix nos pidió una auditoría de seguridad.",
+      "terms": ["Brindlix"],
+      "screen": "Notes - Brindlix - follow up this week"
+    },
+    {
+      "id": "h2_es_en_04",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "es_with_en_term",
+      "text": "Pellucio mandó el presupuesto de renovación.",
+      "terms": ["Pellucio"],
+      "screen": "Notes - Pellucio - follow up this week"
+    },
+    {
+      "id": "h2_es_en_05",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "es_with_en_term",
+      "text": "Zephrel busca dos ingenieros nuevos.",
+      "terms": ["Zephrel"],
+      "screen": "Notes - Zephrel - follow up this week"
+    },
+    {
+      "id": "h2_es_en_06",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "es_with_en_term",
+      "text": "Mirravale y Crestova compiten por el mismo cliente.",
+      "terms": ["Mirravale", "Crestova"],
+      "screen": "Notes - Mirravale, Crestova - follow up this week"
+    },
+    {
+      "id": "h2_es_en_07",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "es_with_en_term",
+      "text": "Los modelos se entrenan en Kubeflow.",
+      "terms": ["Kubeflow"],
+      "screen": "Notes - Kubeflow - follow up this week"
+    },
+    {
+      "id": "h2_es_en_08",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "es_with_en_term",
+      "text": "Los sensores publican a través de Mosquitto.",
+      "terms": ["Mosquitto"],
+      "screen": "Notes - Mosquitto - follow up this week"
+    },
+    {
+      "id": "h2_es_en_09",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "es_with_en_term",
+      "text": "Cambiamos el buscador por Typesense.",
+      "say": "Cambiamos el buscador por type sense.",
+      "terms": ["Typesense"],
+      "screen": "Notes - Typesense - follow up this week"
+    },
+    {
+      "id": "h2_es_en_10",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "es_with_en_term",
+      "text": "Logstash envía los registros al clúster.",
+      "terms": ["Logstash"],
+      "screen": "Notes - Logstash - follow up this week"
+    },
+    {
+      "id": "h2_es_en_11",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "es_with_en_term",
+      "text": "El termostato usa Zigbee para hablar con el router.",
+      "terms": ["Zigbee"],
+      "screen": "Notes - Zigbee - follow up this week"
+    },
+    {
+      "id": "h2_es_en_12",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "es_with_en_term",
+      "text": "ArgoCD despliega la rama de pruebas.",
+      "say": "Argo C D despliega la rama de pruebas.",
+      "terms": ["ArgoCD"],
+      "screen": "Notes - ArgoCD - follow up this week"
+    },
+    {
+      "id": "h2_es_en_13",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "es_with_en_term",
+      "text": "Brzezinski revisará el código esta tarde.",
+      "terms": ["Brzezinski"],
+      "screen": "Notes - Brzezinski - follow up this week"
+    },
+    {
+      "id": "h2_es_en_14",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "es_with_en_term",
+      "text": "Olaniyan va a presentar el diseño.",
+      "terms": ["Olaniyan"],
+      "screen": "Notes - Olaniyan - follow up this week"
+    },
+    {
+      "id": "h2_es_en_15",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "es_with_en_term",
+      "text": "Vandermeer organiza el taller la semana que viene.",
+      "terms": ["Vandermeer"],
+      "screen": "Notes - Vandermeer - follow up this week"
+    },
+    {
+      "id": "h2_es_en_16",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "es_with_en_term",
+      "text": "Oosthuizen aprobó el viaje.",
+      "terms": ["Oosthuizen"],
+      "screen": "Notes - Oosthuizen - follow up this week"
+    },
+    {
+      "id": "h2_es_en_17",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "es_with_en_term",
+      "text": "Hallgrimsson mandó las diapositivas nuevas.",
+      "terms": ["Hallgrimsson"],
+      "screen": "Notes - Hallgrimsson - follow up this week"
+    },
+    {
+      "id": "h2_es_en_18",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "es_with_en_term",
+      "text": "El borrador se guarda en sessionStorage por ahora.",
+      "say": "El borrador se guarda en session storage por ahora.",
+      "terms": ["sessionStorage"],
+      "screen": "Notes - sessionStorage - follow up this week"
+    },
+    {
+      "id": "h2_es_en_19",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "es_with_en_term",
+      "text": "Ejecuta pytest antes de subir la rama.",
+      "say": "Ejecuta pie test antes de subir la rama.",
+      "terms": ["pytest"],
+      "screen": "Notes - pytest - follow up this week"
+    },
+    {
+      "id": "h2_digits_01",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "digits",
+      "text": "The Raspberry Pi 5 runs the dashboard.",
+      "say": "The Raspberry Pi five runs the dashboard.",
+      "terms": ["Raspberry Pi 5"],
+      "screen": "Notes - Raspberry Pi 5 - follow up this week"
+    },
+    {
+      "id": "h2_digits_02",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "digits",
+      "text": "My laptop has a Core i7 and plenty of memory.",
+      "say": "My laptop has a Core I seven and plenty of memory.",
+      "terms": ["Core i7"],
+      "screen": "Notes - Core i7 - follow up this week"
+    },
+    {
+      "id": "h2_digits_03",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "digits",
+      "text": "We tested the app on the Quest 3 headset.",
+      "say": "We tested the app on the Quest three headset.",
+      "terms": ["Quest 3"],
+      "screen": "Notes - Quest 3 - follow up this week"
+    },
+    {
+      "id": "h2_digits_04",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "digits",
+      "text": "The Tesla T4 handles the batch jobs.",
+      "say": "The Tesla T four handles the batch jobs.",
+      "terms": ["Tesla T4"],
+      "screen": "Notes - Tesla T4 - follow up this week"
+    },
+    {
+      "id": "h2_digits_05",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "digits",
+      "text": "The Snapdragon 8 phones were the fastest.",
+      "say": "The Snapdragon eight phones were the fastest.",
+      "terms": ["Snapdragon 8"],
+      "screen": "Notes - Snapdragon 8 - follow up this week"
+    },
+    {
+      "id": "h2_digits_06",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "digits",
+      "text": "The old Raspberry Pi 4 still works.",
+      "say": "The old Raspberry Pi four still works.",
+      "terms": [],
+      "listed": ["Raspberry Pi 5"],
+      "screen": "Notes - Raspberry Pi 5 - follow up this week"
+    },
+    {
+      "id": "h2_digits_07",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "digits",
+      "text": "The cheaper model has a Core i5.",
+      "say": "The cheaper model has a Core I five.",
+      "terms": [],
+      "listed": ["Core i7"],
+      "screen": "Notes - Core i7 - follow up this week"
+    },
+    {
+      "id": "h2_digits_08",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "digits",
+      "text": "Quest 2 owners got the update too.",
+      "say": "Quest two owners got the update too.",
+      "terms": [],
+      "listed": ["Quest 3"],
+      "screen": "Notes - Quest 3 - follow up this week"
+    },
+    {
+      "id": "h2_digits_09",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "digits",
+      "text": "The Snapdragon 7 phones were slower.",
+      "say": "The Snapdragon seven phones were slower.",
+      "terms": [],
+      "listed": ["Snapdragon 8"],
+      "screen": "Notes - Snapdragon 8 - follow up this week"
+    },
+    {
+      "id": "h2_near_01",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "La Chapelle is a busy part of Paris.",
+      "terms": [],
+      "listed": ["Lachapelle"],
+      "screen": "Notes - Lachapelle - follow up this week"
+    },
+    {
+      "id": "h2_near_02",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "Fitzgerald wrote The Great Gatsby.",
+      "terms": [],
+      "listed": ["Fitzgibbon"],
+      "screen": "Notes - Fitzgibbon - follow up this week"
+    },
+    {
+      "id": "h2_near_03",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "Vermeer painted the girl with a pearl earring.",
+      "terms": [],
+      "listed": ["Vandermeer"],
+      "screen": "Notes - Vandermeer - follow up this week"
+    },
+    {
+      "id": "h2_near_04",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "Olajuwon played center for Houston.",
+      "terms": [],
+      "listed": ["Olaniyan"],
+      "screen": "Notes - Olaniyan - follow up this week"
+    },
+    {
+      "id": "h2_near_05",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "Ferenc Puskas was a famous footballer.",
+      "terms": [],
+      "listed": ["Ferencz"],
+      "screen": "Notes - Ferencz - follow up this week"
+    },
+    {
+      "id": "h2_near_06",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "A zephyr blew across the lake.",
+      "terms": [],
+      "listed": ["Zephrel"],
+      "screen": "Notes - Zephrel - follow up this week"
+    },
+    {
+      "id": "h2_near_07",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "Crestview is a small town in Florida.",
+      "terms": [],
+      "listed": ["Crestova"],
+      "screen": "Notes - Crestova - follow up this week"
+    },
+    {
+      "id": "h2_near_08",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "Talavera is known for its pottery.",
+      "terms": [],
+      "listed": ["Talvero"],
+      "screen": "Notes - Talvero - follow up this week"
+    },
+    {
+      "id": "h2_near_09",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "Mirabel airport is north of Montreal.",
+      "terms": [],
+      "listed": ["Mirravale"],
+      "screen": "Notes - Mirravale - follow up this week"
+    },
+    {
+      "id": "h2_near_10",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "The pellucid water of the lake was cold.",
+      "terms": [],
+      "listed": ["Pellucio"],
+      "screen": "Notes - Pellucio - follow up this week"
+    },
+    {
+      "id": "h2_near_11",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "The Lumiere brothers made early films.",
+      "terms": [],
+      "listed": ["Lumivex"],
+      "screen": "Notes - Lumivex - follow up this week"
+    },
+    {
+      "id": "h2_near_12",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "A mosquito bit me last night.",
+      "terms": [],
+      "listed": ["Mosquitto"],
+      "screen": "Notes - Mosquitto - follow up this week"
+    },
+    {
+      "id": "h2_near_13",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "We need more session storage on the server.",
+      "terms": [],
+      "listed": ["sessionStorage"],
+      "screen": "Notes - sessionStorage - follow up this week"
+    },
+    {
+      "id": "h2_near_14",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "Brezhnev led the Soviet Union for years.",
+      "terms": [],
+      "listed": ["Brzezinski"],
+      "screen": "Notes - Brzezinski - follow up this week"
+    },
+    {
+      "id": "h2_near_15",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "Oostende is a port on the Belgian coast.",
+      "terms": [],
+      "listed": ["Oosthuizen"],
+      "screen": "Notes - Oosthuizen - follow up this week"
+    },
+    {
+      "id": "h2_near_16",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "Fuimos al monasterio de Irache en verano.",
+      "terms": [],
+      "listed": ["Iratxe"],
+      "screen": "Notes - Iratxe - follow up this week",
+      "homophone": true
+    },
+    {
+      "id": "h2_near_17",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "Echániz firmó el contrato ayer.",
+      "terms": [],
+      "listed": ["Etxaniz"],
+      "screen": "Notes - Etxaniz - follow up this week",
+      "homophone": true
+    },
+    {
+      "id": "h2_near_18",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "No creo que quepa en el coche.",
+      "terms": [],
+      "listed": ["Kepa"],
+      "screen": "Notes - Kepa - follow up this week",
+      "homophone": true
+    },
+    {
+      "id": "h2_near_19",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "Zabala llegó tarde a la reunión.",
+      "terms": [],
+      "listed": ["Zabaleta"],
+      "screen": "Notes - Zabaleta - follow up this week"
+    },
+    {
+      "id": "h2_near_20",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "Uribe vive cerca de la estación.",
+      "terms": [],
+      "listed": ["Uribarri"],
+      "screen": "Notes - Uribarri - follow up this week"
+    },
+    {
+      "id": "h2_near_21",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "Arana compró pan para todos.",
+      "terms": [],
+      "listed": ["Aranburu"],
+      "screen": "Notes - Aranburu - follow up this week"
+    },
+    {
+      "id": "h2_near_22",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "Lérida está en Cataluña.",
+      "terms": [],
+      "listed": ["Leire"],
+      "screen": "Notes - Leire - follow up this week"
+    },
+    {
+      "id": "h2_near_23",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "near_collision",
+      "text": "Bernat trajo el pastel de cumpleaños.",
+      "terms": [],
+      "listed": ["Beñat"],
+      "screen": "Notes - Beñat - follow up this week"
+    },
+    {
+      "id": "h2_rare_01",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "unlisted_rare",
+      "text": "Brzozowski sent the invoice yesterday.",
+      "terms": [],
+      "listed": ["Brzezinski"],
+      "screen": "Notes - Brzezinski - follow up this week"
+    },
+    {
+      "id": "h2_rare_02",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "unlisted_rare",
+      "text": "Olanrewaju is out of office until Monday.",
+      "terms": [],
+      "listed": ["Olaniyan"],
+      "screen": "Notes - Olaniyan - follow up this week"
+    },
+    {
+      "id": "h2_rare_03",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "unlisted_rare",
+      "text": "Nwoye booked the meeting room.",
+      "terms": [],
+      "listed": ["Nwosu"],
+      "screen": "Notes - Nwosu - follow up this week"
+    },
+    {
+      "id": "h2_rare_04",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "unlisted_rare",
+      "text": "Mthethwa will call you back after lunch.",
+      "terms": [],
+      "listed": ["Mthembu"],
+      "screen": "Notes - Mthembu - follow up this week"
+    },
+    {
+      "id": "h2_rare_05",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "unlisted_rare",
+      "text": "Lachance is leading the workshop.",
+      "terms": [],
+      "listed": ["Lachapelle"],
+      "screen": "Notes - Lachapelle - follow up this week"
+    },
+    {
+      "id": "h2_rare_06",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "unlisted_rare",
+      "text": "Marjanac reviewed the pull request.",
+      "terms": [],
+      "listed": ["Marjanovic"],
+      "screen": "Notes - Marjanovic - follow up this week"
+    },
+    {
+      "id": "h2_rare_07",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "unlisted_rare",
+      "text": "Vandermolen is joining us for dinner.",
+      "terms": [],
+      "listed": ["Vandermeer"],
+      "screen": "Notes - Vandermeer - follow up this week"
+    },
+    {
+      "id": "h2_rare_08",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "unlisted_rare",
+      "text": "Oosterhuis fixed the flaky test.",
+      "terms": [],
+      "listed": ["Oosthuizen"],
+      "screen": "Notes - Oosthuizen - follow up this week"
+    },
+    {
+      "id": "h2_rare_09",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "unlisted_rare",
+      "text": "Fitzhugh changed the pricing again.",
+      "terms": [],
+      "listed": ["Fitzgibbon"],
+      "screen": "Notes - Fitzgibbon - follow up this week"
+    },
+    {
+      "id": "h2_rare_10",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "unlisted_rare",
+      "text": "Lumivia released a new model this week.",
+      "terms": [],
+      "listed": ["Lumivex"],
+      "screen": "Notes - Lumivex - follow up this week"
+    },
+    {
+      "id": "h2_rare_11",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "unlisted_rare",
+      "text": "Ekain llega mañana a la oficina.",
+      "terms": [],
+      "listed": ["Ekaitz"],
+      "screen": "Notes - Ekaitz - follow up this week"
+    },
+    {
+      "id": "h2_rare_12",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "unlisted_rare",
+      "text": "Larrea ya mandó el informe.",
+      "terms": [],
+      "listed": ["Larrinaga"],
+      "screen": "Notes - Larrinaga - follow up this week"
+    },
+    {
+      "id": "h2_rare_13",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "unlisted_rare",
+      "text": "Irantzu prepara la presentación.",
+      "terms": [],
+      "listed": ["Irati"],
+      "screen": "Notes - Irati - follow up this week"
+    },
+    {
+      "id": "h2_rare_14",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "unlisted_rare",
+      "text": "Aimara revisó los números.",
+      "terms": [],
+      "listed": ["Aimar"],
+      "screen": "Notes - Aimar - follow up this week"
+    },
+    {
+      "id": "h2_control_01",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "control",
+      "text": "The dentist moved my appointment to Thursday.",
+      "terms": [],
+      "screen": "Inbox - 3 unread - Calendar - Today"
+    },
+    {
+      "id": "h2_control_02",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "control",
+      "text": "Please take the recycling out tonight.",
+      "terms": [],
+      "screen": "Inbox - 3 unread - Calendar - Today"
+    },
+    {
+      "id": "h2_control_03",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "control",
+      "text": "Our hotel was right next to the station.",
+      "terms": [],
+      "screen": "Inbox - 3 unread - Calendar - Today"
+    },
+    {
+      "id": "h2_control_04",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "control",
+      "text": "The dog barked at the mail carrier again.",
+      "terms": [],
+      "screen": "Inbox - 3 unread - Calendar - Today"
+    },
+    {
+      "id": "h2_control_05",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "control",
+      "text": "Lock the back door before you go to bed.",
+      "terms": [],
+      "screen": "Inbox - 3 unread - Calendar - Today"
+    },
+    {
+      "id": "h2_control_06",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "control",
+      "text": "The cafe downstairs opens at seven.",
+      "terms": [],
+      "screen": "Inbox - 3 unread - Calendar - Today"
+    },
+    {
+      "id": "h2_control_07",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "control",
+      "text": "I still need to file my taxes.",
+      "terms": [],
+      "screen": "Inbox - 3 unread - Calendar - Today"
+    },
+    {
+      "id": "h2_control_08",
+      "voice": "am_michael",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "control",
+      "text": "The new desk came with the wrong legs.",
+      "terms": [],
+      "screen": "Inbox - 3 unread - Calendar - Today"
+    },
+    {
+      "id": "h2_control_09",
+      "voice": "bf_emma",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "control",
+      "text": "We played board games all Sunday afternoon.",
+      "terms": [],
+      "screen": "Inbox - 3 unread - Calendar - Today"
+    },
+    {
+      "id": "h2_control_10",
+      "voice": "bm_george",
+      "lang": "en",
+      "kokoro_lang": "en-gb",
+      "half": "holdout2",
+      "class": "control",
+      "text": "My headphones stopped working this morning.",
+      "terms": [],
+      "screen": "Inbox - 3 unread - Calendar - Today"
+    },
+    {
+      "id": "h2_control_11",
+      "voice": "af_heart",
+      "lang": "en",
+      "kokoro_lang": "en-us",
+      "half": "holdout2",
+      "class": "control",
+      "text": "Could you pick up some milk on the way home?",
+      "terms": [],
+      "screen": "Inbox - 3 unread - Calendar - Today"
+    },
+    {
+      "id": "h2_control_12",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "control",
+      "text": "El domingo vamos al campo con los abuelos.",
+      "terms": [],
+      "screen": "Inbox - 3 unread - Calendar - Today"
+    },
+    {
+      "id": "h2_control_13",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "control",
+      "text": "Necesito comprar fruta y huevos para la cena.",
+      "terms": [],
+      "screen": "Inbox - 3 unread - Calendar - Today"
+    },
+    {
+      "id": "h2_control_14",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "control",
+      "text": "El museo cierra a las seis de la tarde.",
+      "terms": [],
+      "screen": "Inbox - 3 unread - Calendar - Today"
+    },
+    {
+      "id": "h2_control_15",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "control",
+      "text": "Mi tía hace la mejor tortilla del pueblo.",
+      "terms": [],
+      "screen": "Inbox - 3 unread - Calendar - Today"
+    },
+    {
+      "id": "h2_control_16",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "control",
+      "text": "El metro pasa cada cinco minutos.",
+      "terms": [],
+      "screen": "Inbox - 3 unread - Calendar - Today"
+    },
+    {
+      "id": "h2_control_17",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "control",
+      "text": "Hay que pagar el alquiler antes del día cinco.",
+      "terms": [],
+      "screen": "Inbox - 3 unread - Calendar - Today"
+    },
+    {
+      "id": "h2_control_18",
+      "voice": "ef_dora",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "control",
+      "text": "Los vecinos tienen un perro muy tranquilo.",
+      "terms": [],
+      "screen": "Inbox - 3 unread - Calendar - Today"
+    },
+    {
+      "id": "h2_control_19",
+      "voice": "em_alex",
+      "lang": "es",
+      "kokoro_lang": "es",
+      "half": "holdout2",
+      "class": "control",
+      "text": "¿Me ayudas a colgar el cuadro en el pasillo?",
       "terms": [],
       "screen": "Inbox - 3 unread - Calendar - Today"
     }
