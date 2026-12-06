@@ -459,7 +459,9 @@
       "myWordsDuplicate": "Ya está en tus palabras.",
       "myWordsRemove": "Quitar {{word}}",
       "myWordsOverflow": "Con tantas palabras, solo se usan las más recientes.",
-      "myWordsUnused": "No se usa: caracteres no admitidos"
+      "myWordsUnused": "No se usa: caracteres no admitidos",
+      "screenWords": "Usar palabras de la pantalla",
+      "screenWordsDetail": "Escribe bien los nombres de la app en la que dictas y los recuerda unas horas. Nunca lee contraseñas. Nada sale de este ordenador."
     },
     "models": {
       "title": "Modelos",

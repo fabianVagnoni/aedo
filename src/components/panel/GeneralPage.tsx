@@ -10,6 +10,7 @@ import { ShortcutInput } from "../settings/ShortcutInput";
 import { PreferredLanguages } from "../settings/PreferredLanguages";
 import { CleanupToggle } from "../settings/CleanupToggle";
 import { AutostartToggle } from "../settings/AutostartToggle";
+import { ScreenWordsToggle } from "../settings/ScreenWordsToggle";
 import { NavRow } from "./PanelPage";
 
 /**
@@ -64,6 +65,7 @@ export const GeneralPage: React.FC<{ onOpenMyWords: () => void }> = ({
           detail={t("settings.panel.myWordsDetail", { count: wordCount })}
           onClick={onOpenMyWords}
         />
+        <ScreenWordsToggle descriptionMode="inline" grouped />
       </SettingsGroup>
       {windows && (
         <SettingsGroup title={t("settings.panel.readAloud")}>

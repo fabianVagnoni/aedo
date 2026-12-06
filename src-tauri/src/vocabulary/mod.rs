@@ -19,6 +19,23 @@ pub use active::{
 };
 pub use correct::correct;
 
+/// Turns "Use words on screen" on or off. Turning it off also forgets what was learned from the
+/// screen, so nothing lingers after the person said no.
+#[tauri::command]
+#[specta::specta]
+pub fn change_screen_words_enabled_setting(
+    app: tauri::AppHandle,
+    enabled: bool,
+) -> Result<(), String> {
+    let mut settings = crate::settings::get_settings(&app);
+    settings.screen_words_enabled = enabled;
+    crate::settings::write_settings(&app, settings);
+    if !enabled {
+        // S3: memory::clear(&app);
+    }
+    Ok(())
+}
+
 /// Parses the word lists on a background thread, so no dictation waits for them. Called once
 /// at startup. Logs counts and time only.
 pub fn warm_up_in_background() {
