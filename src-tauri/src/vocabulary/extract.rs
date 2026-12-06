@@ -33,10 +33,16 @@ const MAX_TOKEN_CHARS: usize = 30;
 const MAX_RUN: usize = 3;
 /// A rare lowercase word, or one at the start of a sentence, needs this many letters.
 const MIN_RARE_LETTERS: usize = 4;
-/// Top-level domains that make a bare `name.tld` token a link.
+/// Top-level domains that make a bare `name.tld` token a link in any case (`Zyphrex.IO`).
 const TLDS: [&str; 18] = [
     "com", "org", "net", "io", "dev", "app", "ai", "co", "es", "edu", "gov", "info", "me", "tv",
     "us", "uk", "de", "fr",
+];
+/// Endings of file names, which are lowercase letters like a top-level domain but not hosts.
+const FILE_EXTENSIONS: [&str; 33] = [
+    "js", "ts", "tsx", "jsx", "rs", "py", "md", "sh", "go", "rb", "pl", "cs", "cpp", "java",
+    "json", "toml", "yaml", "yml", "html", "css", "txt", "pdf", "doc", "docx", "xls", "xlsx",
+    "png", "jpg", "gif", "csv", "log", "exe", "dll",
 ];
 
 /// Where a piece of captured text came from. The weight is its say in the ranking.
@@ -61,9 +67,22 @@ impl Source {
 
 /// Text read off the screen, in the order it was captured. Ties in the ranking go to the
 /// earlier part, then the earlier position in the part.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Captured {
     pub parts: Vec<(Source, String)>,
+}
+
+/// Prints how many parts there are and how long each is, never what is in them: a stray
+/// `{:?}` must not put the screen's text in a log.
+impl std::fmt::Debug for Captured {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let parts: Vec<String> = self
+            .parts
+            .iter()
+            .map(|(source, text)| format!("{source:?}: {} bytes", text.len()))
+            .collect();
+        f.debug_struct("Captured").field("parts", &parts).finish()
+    }
 }
 
 /// What a token is for the purposes of candidates.
@@ -172,7 +191,10 @@ pub fn extract(
             break;
         }
         let term = &terms[k];
-        if total[k] <= pasted[k] || blocked(term) || !seen.insert(fold(term)) {
+        // Insert first: a term that is dropped below also keeps out its case and accent
+        // variants (`cifrex` after a blocked `Cifrex`).
+        let new_spelling = seen.insert(fold(term));
+        if !new_spelling || total[k] <= pasted[k] || blocked(term) {
             continue;
         }
         out.push(term.clone());
@@ -316,6 +338,7 @@ fn tokenize(text: &str) -> Vec<Tok<'_>> {
             link_hint |= matches!(c, '.' | '@' | ':');
         }
     }
+    drop_code_groups(&mut state.toks);
     state.toks
 }
 
@@ -343,7 +366,7 @@ impl<'a> Tokenizer<'a> {
             self.sentence_start = true;
         }
         let ends_sentence = ends_sentence(chunk);
-        if link_hint && is_link(chunk) {
+        if is_too_long(chunk) || (link_hint && is_link(chunk)) {
             self.can_glue = false;
             self.sentence_start |= ends_sentence;
             return;
@@ -383,16 +406,30 @@ fn ends_sentence(chunk: &str) -> bool {
         .is_some_and(|c| matches!(c, '.' | '!' | '?' | '\u{2026}'))
 }
 
+/// A chunk (whitespace to whitespace, punctuation trimmed) longer than 30 chars is a hash, a
+/// key or a path, and goes whole: slicing it at `/` or `+` would leak the pieces.
+fn is_too_long(chunk: &str) -> bool {
+    // Bytes are never fewer than chars, so a short chunk needs no counting.
+    chunk.len() > MAX_TOKEN_CHARS
+        && chunk
+            .trim_matches(|c: char| !c.is_alphanumeric())
+            .chars()
+            .count()
+            > MAX_TOKEN_CHARS
+}
+
 /// Email addresses and URLs, whole (spec 5.4): anything with a scheme, `www.`, `mailto:`, an
-/// `@` between two letters or digits, or a bare `name.tld`.
+/// `@` between two letters or digits, a host followed by a path, query, fragment or port
+/// whatever its top-level domain, or a bare lowercase `name.tld`.
 fn is_link(chunk: &str) -> bool {
     // Only called for chunks holding a `.`, `@` or `:`, which every link has.
     if chunk.contains("://") {
         return true;
     }
+    // Without leading punctuation, so `(www.example.ch)` is seen as it is.
+    let core = chunk.trim_start_matches(|c: char| !c.is_alphanumeric());
     let starts_with_ci = |prefix: &str| {
-        chunk
-            .get(..prefix.len())
+        core.get(..prefix.len())
             .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
     };
     if starts_with_ci("www.") || starts_with_ci("mailto:") {
@@ -405,8 +442,8 @@ fn is_link(chunk: &str) -> bool {
             return true;
         }
     }
-    let core = chunk.trim_matches(|c: char| !c.is_alphanumeric());
-    let host = core.split(['/', '?', '#', ':']).next().unwrap_or("");
+    let host_end = core.find(['/', '?', '#', ':']).unwrap_or(core.len());
+    let host = core[..host_end].trim_end_matches(|c: char| !c.is_alphanumeric());
     let mut labels = host.split('.').peekable();
     let mut count = 0;
     let mut last = "";
@@ -419,7 +456,57 @@ fn is_link(chunk: &str) -> bool {
             last = label;
         }
     }
-    count >= 2 && TLDS.iter().any(|tld| last.eq_ignore_ascii_case(tld))
+    if count < 2 {
+        return false;
+    }
+    let tail = &core[host_end..];
+    let has_path = tail.starts_with(['/', '?', '#'])
+        || tail
+            .strip_prefix(':')
+            .is_some_and(|port| port.starts_with(|c: char| c.is_ascii_digit()));
+    if has_path || TLDS.iter().any(|tld| last.eq_ignore_ascii_case(tld)) {
+        return true;
+    }
+    // A bare `halcyra.mx`. The last label must be lowercase letters, so `end.Next` (a missing
+    // space), `e.g` and `v1.2` are not hosts, and not a file extension, so `Zyphrex.js` and
+    // `main.rs` stay words.
+    (2..=24).contains(&last.len())
+        && last.bytes().all(|b| b.is_ascii_lowercase())
+        && !FILE_EXTENSIONS.contains(&last)
+}
+
+/// Groups of 4 letters or digits that stay alone are noise: an IBAN (`GB29 NWBK 6016 1331`)
+/// or a card number (`4111 1111 1111 1111`). Drops a run of 3 or more glued 4-char groups
+/// holding 2 or more all-digit groups, plus a shorter last group. `RTX 5070` is not one.
+fn drop_code_groups(toks: &mut [Tok]) {
+    let is_group = |t: &Tok, max: usize| {
+        (1..=max).contains(&t.text.len()) && t.text.bytes().all(|b| b.is_ascii_alphanumeric())
+    };
+    let mut i = 0;
+    while i < toks.len() {
+        if !is_group(&toks[i], 4) || toks[i].text.len() != 4 {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        while j < toks.len() && toks[j].glue && is_group(&toks[j], 4) && toks[j].text.len() == 4 {
+            j += 1;
+        }
+        let digit_groups = toks[i..j]
+            .iter()
+            .filter(|t| t.text.bytes().all(|b| b.is_ascii_digit()))
+            .count();
+        let mut end = j;
+        if j < toks.len() && toks[j].glue && is_group(&toks[j], 4) {
+            end += 1;
+        }
+        if j - i >= 3 && digit_groups >= 2 {
+            for tok in &mut toks[i..end] {
+                tok.class = Class::Skip;
+            }
+        }
+        i = end;
+    }
 }
 
 /// Applies the drop rules (spec 5.4) and decides what kind of token this is.
@@ -555,15 +642,17 @@ mod tests {
         assert_eq!(set(got), set(strings(&["Zyphrex", "Halcyra Health"])));
     }
 
-    /// Distinct letter-only names, 5 letters, none common.
+    /// Distinct letter-only names, 6 letters: `zq`, `x`, and three base-26 letters.
     fn fake_names(count: usize) -> Vec<String> {
-        (0..count)
-            .map(|i| {
-                let a = (b'a' + (i % 6) as u8) as char;
-                let b = (b'a' + (i / 6) as u8) as char;
-                format!("zq{a}x{b}")
-            })
-            .collect()
+        let letter = |n: usize| (b'a' + (n % 26) as u8) as char;
+        let names: Vec<String> = (0..count)
+            .map(|i| format!("zq{}x{}{}", letter(i), letter(i / 26), letter(i / 676)))
+            .collect();
+        assert!(count <= 26 * 26 * 26);
+        for name in &names {
+            assert!(name.chars().all(|c| c.is_ascii_lowercase()), "{name}");
+        }
+        names
     }
 
     #[test]
@@ -673,6 +762,83 @@ mod tests {
             extract(&captured, &[], &|_| false),
             strings(&["zqaxa", "zqbxb"])
         );
+    }
+
+    #[test]
+    fn scheme_less_urls_are_dropped_whole() {
+        let text = "Then app.halcyra.mx/reset?token=QwErTyUiOpAsDfGh and (www.zyphrex.ch)                     plus go.brightloom.xyz/a#Okonkwox and halcyra.cat:8080 and halcyra.mx.";
+        assert_eq!(pick(text), Vec::<String>::new());
+    }
+
+    #[test]
+    fn missing_spaces_and_file_names_are_not_urls() {
+        // `Zyphrex.Next` (a missing space), `e.g.`, `Brightloom.js` and `main.rs` are text.
+        let text =
+            "Then Zyphrex.Next met e.g. Okonkwo, i.e. Halcyra, and Brightloom.js with main.rs";
+        assert_eq!(
+            set(pick(text)),
+            set(strings(&["Zyphrex", "Okonkwo", "Halcyra", "Brightloom"]))
+        );
+    }
+
+    #[test]
+    fn long_chunks_are_dropped_whole() {
+        let key = "kXbQmZpRtWvYnLsDfGhJ/aPoIuYtReWqAsDfGhJkLz+";
+        assert_eq!(key.len(), 43);
+        assert_eq!(pick(&format!("Then {key} was set")), Vec::<String>::new());
+        assert_eq!(
+            pick("Then (Zyphrex/Okonkwo/Halcyra/Brightloom) met"),
+            Vec::<String>::new()
+        );
+        // Short chunks are still cut at the slash.
+        assert_eq!(
+            set(pick("Then Zyphrex/Okonkwo met")),
+            set(strings(&["Zyphrex", "Okonkwo"]))
+        );
+    }
+
+    #[test]
+    fn iban_groups_are_dropped() {
+        assert_eq!(
+            pick("Then IBAN: ES91 2100 0418 4502 0005 1332 was set"),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            pick("Then GB29 NWBK 6016 1331 9268 19 was set"),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            pick("Then card 4111 1111 1111 1111 was set"),
+            Vec::<String>::new()
+        );
+        // Model names with a space or without keep their words.
+        assert_eq!(
+            set(pick("We shipped RTX 5070 and RTX5070 units")),
+            set(strings(&["RTX", "RTX5070"]))
+        );
+    }
+
+    #[test]
+    fn dropping_a_term_drops_its_case_variants() {
+        let text = "Then Cifrex then cifrex then CIFREX and Zyphrex";
+        let blocked = extract(&window(text), &[], &|t| t == "Cifrex");
+        assert_eq!(blocked, strings(&["Zyphrex"]));
+        let pastes = strings(&["Cifrex"]);
+        let excluded = extract(&window(text), &pastes, &|_| false);
+        assert_eq!(excluded, strings(&["Zyphrex"]));
+    }
+
+    #[test]
+    fn debug_output_never_shows_the_text() {
+        let captured = Captured {
+            parts: vec![(Source::Field, "Zyphrex secret".to_string())],
+        };
+        let shown = format!("{captured:?}");
+        assert!(
+            !shown.contains("Zyphrex") && !shown.contains("secret"),
+            "{shown}"
+        );
+        assert!(shown.contains("14 bytes"), "{shown}");
     }
 
     #[test]
