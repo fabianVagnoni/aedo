@@ -109,7 +109,7 @@ impl Ticket {
 /// call of its own, never while taking any other of these locks (`slots`, `screen`,
 /// `stop_terms`, `memory`, `learn`), and neither is taken while one of the others is held. Neither
 /// is held across a capture, a UI Automation call or `extract` (a reader clones what it needs and
-/// lets go). A path that needs both takes `memory`, lets go, then takes `learn`. The file write
+/// lets go). A path that needs both takes one, lets go, then takes the other. The file write
 /// of `vocabulary.json` happens under `learn`, so a remove and a learn can't lose each other's
 /// change.
 #[derive(Default)]
@@ -159,7 +159,13 @@ pub fn accept_capture(
     targets: CaptureTargets,
 ) -> bool {
     now.saturating_duration_since(pressed_at) <= SCREEN_CAPTURE_LIMIT
-        && (targets.pending == Some(generation) || targets.taken == Some(generation))
+        && still_targeted(generation, targets)
+}
+
+/// Whether the ticket of `generation` is still pending or taken by the stop path: neither
+/// cancelled nor replaced.
+fn still_targeted(generation: u64, targets: CaptureTargets) -> bool {
+    targets.pending == Some(generation) || targets.taken == Some(generation)
 }
 
 impl VocabularyState {
@@ -275,8 +281,11 @@ impl VocabularyState {
         wall: SystemTime,
         still_on: &dyn Fn() -> bool,
     ) -> learn::LearnOutcome {
-        let screen = ticket.map(screen_words_waiting).unwrap_or_default();
+        let mut screen = ticket.map(screen_words_waiting).unwrap_or_default();
         let phonetic = ticket.map(Ticket::phonetic_terms).unwrap_or_default();
+        // A word removed since the capture picked it isn't remembered as seen.
+        let blocked = lock(&self.learn).blocked_check();
+        screen.retain(|term| !blocked.contains(term));
         let recent = {
             let mut memory = lock(&self.memory);
             if !still_on() {
@@ -287,9 +296,20 @@ impl VocabularyState {
             memory.recent(now)
         };
         let window = ticket.and_then(|ticket| ticket.window.get().copied());
-        learn::on_typed_if(
+        let outcome = learn::on_typed_if(
             self, text, &screen, &recent, my_words, &phonetic, window, wall, still_on,
-        )
+        );
+        // A remove that blocked one of them after the check above and forgot it from memory
+        // before it was noted: look again and forget it now.
+        let blocked = lock(&self.learn).blocked_check();
+        let removed: Vec<&String> = screen.iter().filter(|t| blocked.contains(t)).collect();
+        if !removed.is_empty() {
+            let mut memory = lock(&self.memory);
+            for term in removed {
+                memory.forget(term);
+            }
+        }
+        outcome
     }
 
     /// Forgets recently seen words, recent pastes and the sightings learning counts. Learned and
@@ -313,10 +333,14 @@ impl VocabularyState {
 
     /// Removes a learned word and blocks it (saved before this returns), then forgets it from
     /// recently seen words, so the next dictation's list doesn't have it either. One lock at a
-    /// time.
+    /// time. When the file can't be written the word is still removed and blocked in memory, the
+    /// next learn or remove writes it again, and the error is returned for the panel to show.
     pub(super) fn remove_learned(&self, word: &str) -> Result<(), String> {
         let saved = lock(&self.learn).remove(word);
         lock(&self.memory).forget(word);
+        if let Err(e) = &saved {
+            log::warn!("[vocabulary] learned word removed but not saved: {e}");
+        }
         saved
     }
 }
@@ -361,15 +385,20 @@ fn on_captured(
     let slots = lock(slots);
     let now = Instant::now();
     let after = now.saturating_duration_since(ticket.pressed_at).as_millis();
-    if accept_capture(ticket.pressed_at, now, ticket.generation, slots.targets()) {
+    let targets = slots.targets();
+    // The window is known even when its words come too late to use: learning still counts the
+    // dictation's place by it. Set before the words are stored, so whoever reads the words finds
+    // the window too.
+    if still_targeted(ticket.generation, targets) {
+        if let Some(window) = captured.window {
+            let _ = ticket.window.set(window);
+        }
+    }
+    if accept_capture(ticket.pressed_at, now, ticket.generation, targets) {
         log::debug!(
             "[vocabulary] {} screen words, {after} ms after the press",
             terms.len()
         );
-        // Set before the words are stored, so whoever reads the words finds the window too.
-        if let Some(window) = captured.window {
-            let _ = ticket.window.set(window);
-        }
         *lock(&ticket.screen) = Some(terms);
     } else {
         log::debug!("[vocabulary] screen words dropped: {after} ms after the press, or cancelled");
@@ -1520,6 +1549,64 @@ mod tests {
         );
         assert!(cancelled.window.get().is_none());
     }
+
+    #[test]
+    fn a_late_capture_still_names_the_window() {
+        let state = VocabularyState::default();
+        let late = Arc::new(Ticket {
+            pressed_at: Instant::now() - Duration::from_secs(1),
+            ..Ticket::new(99)
+        });
+        lock(&state.slots).pending = Some(Arc::clone(&late));
+        on_captured(
+            &state.slots,
+            &state.memory,
+            &state.learn,
+            &Arc::downgrade(&late),
+            Some(Captured {
+                window: Some(42),
+                ..captured_text("Call Okonkwo about Zyphrex.")
+            }),
+        );
+        // Too late for its words, not for its window.
+        assert!(lock(&late.screen).is_none());
+        assert_eq!(late.window.get(), Some(&42));
+
+        // A late capture for a ticket a newer dictation replaced gets neither.
+        let replaced = Arc::new(Ticket {
+            pressed_at: Instant::now() - Duration::from_secs(1),
+            ..Ticket::new(100)
+        });
+        lock(&state.slots).pending = Some(Arc::clone(&replaced));
+        let _newer = state.begin();
+        on_captured(
+            &state.slots,
+            &state.memory,
+            &state.learn,
+            &Arc::downgrade(&replaced),
+            Some(Captured {
+                window: Some(43),
+                ..captured_text("Call Okonkwo about Zyphrex.")
+            }),
+        );
+        assert!(lock(&replaced.screen).is_none());
+        assert!(replaced.window.get().is_none());
+    }
+
+    #[test]
+    fn a_word_removed_during_a_dictation_is_not_seen_again() {
+        let state = VocabularyState::default();
+        // The capture picked it before the person removed it.
+        let ticket = ticket_showing(&state, &["Okonkwo", "Zyphrex"]);
+        state.remove_learned("Okonkwo").unwrap();
+        state.on_typed_at(Some(&ticket), "Okonkwo and Zyphrex", Instant::now());
+        assert_eq!(state.recent_at(Instant::now()), list(&["Zyphrex"]));
+        assert_eq!(
+            terms_from(Some(&state), None, &AppSettings::default()),
+            list(&["Zyphrex"])
+        );
+    }
+
 
     #[test]
     fn removed_words_leave_the_screen_words_and_the_list() {

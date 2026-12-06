@@ -463,7 +463,8 @@
       "screenWords": "Usar palabras de la pantalla",
       "screenWordsDetail": "Escribe bien los nombres de la app en la que dictas y los recuerda unas horas. Nunca lee contraseñas. Nada sale de este ordenador.",
       "learnedTag": "aprendida",
-      "learnedTooltip": "Tomada de tu pantalla"
+      "learnedTooltip": "Tomada de tu pantalla",
+      "learnedRemoveFailed": "No se pudo quitar la palabra. Inténtalo de nuevo."
     },
     "models": {
       "title": "Modelos",

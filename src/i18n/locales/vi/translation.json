@@ -463,7 +463,8 @@
       "screenWords": "Use words on screen",
       "screenWordsDetail": "Spells names from the app you're dictating into and remembers them for a few hours. Never reads passwords. Nothing leaves this computer.",
       "learnedTag": "learned",
-      "learnedTooltip": "Picked up from your screen"
+      "learnedTooltip": "Picked up from your screen",
+      "learnedRemoveFailed": "Couldn't remove the word. Try again."
     },
     "models": {
       "title": "Mô hình",

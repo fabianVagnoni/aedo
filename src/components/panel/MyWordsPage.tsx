@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { commands } from "@/bindings";
 import { useSettings } from "@/hooks/useSettings";
+import { notify } from "@/stores/noticeStore";
 import { isComposingKeyEvent } from "@/lib/utils/keyboard";
 import { Tag } from "../shared/Tag";
 import { Button } from "../ui/Button";
@@ -65,7 +66,10 @@ export const MyWordsPage: React.FC = () => {
 
   const removeLearned = async (word: string) => {
     try {
-      await commands.removeLearnedWord(word);
+      const result = await commands.removeLearnedWord(word);
+      if (result.status === "error") {
+        notify({ title: t("settings.panel.learnedRemoveFailed") });
+      }
     } finally {
       await refreshLearned();
     }

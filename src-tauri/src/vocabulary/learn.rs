@@ -109,6 +109,9 @@ pub struct Learner {
     sightings: HashMap<String, HashSet<Sighting>>,
     /// Hands each dictation without a captured window a place of its own.
     alone: u64,
+    /// A change the file doesn't have yet: the last write failed. The next learn or remove
+    /// writes again.
+    dirty: bool,
 }
 
 /// Says whether a screen word is blocked, without the learn lock: what capture's `extract` gets,
@@ -126,14 +129,16 @@ impl BlockedCheck {
 
 impl Learner {
     /// Loads `dir/vocabulary.json`. A missing file loads as empty; an unreadable one is renamed
-    /// `vocabulary.json.bad` and loads as empty. Logs counts only, never the contents.
+    /// `vocabulary.json.bad` and loads as empty. One that can't be read at all (still failing
+    /// after a few tries) loads as empty and is never written this session. Logs counts only,
+    /// never the contents.
     pub fn open(dir: &Path) -> Self {
         let mut learner = Learner {
             dir: Some(dir.to_path_buf()),
             ..Default::default()
         };
         let path = dir.join(FILE_NAME);
-        match std::fs::read(&path) {
+        match read_with_retries(&path) {
             Ok(bytes) => match parse(&bytes) {
                 Some(data) => learner.take(data),
                 None => {
@@ -149,10 +154,16 @@ impl Learner {
                 }
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => log::warn!(
-                "[vocabulary] learned words file could not be read: {:?}",
-                e.kind()
-            ),
+            Err(e) => {
+                // The file may be fine and only held for a moment: writing over it would lose
+                // every learned and blocked word, so this session keeps its changes in memory.
+                learner.dir = None;
+                log::warn!(
+                    "[vocabulary] learned words file could not be read ({:?}); changes this \
+                     session stay in memory",
+                    e.kind()
+                );
+            }
         }
         log::info!(
             "[vocabulary] {} learned and {} blocked words",
@@ -208,7 +219,8 @@ impl Learner {
     }
 
     /// Removes a learned word and blocks it, then writes the file. A word that isn't learned is
-    /// blocked all the same: the person said no to it.
+    /// blocked all the same: the person said no to it. When the write fails the word stays
+    /// removed and blocked in memory, and the next learn or remove writes the file again.
     pub fn remove(&mut self, word: &str) -> Result<(), String> {
         let key = key(word);
         if key.is_empty() {
@@ -299,7 +311,7 @@ impl Learner {
                 outcome.learned += 1;
             }
         }
-        if outcome.learned > 0 {
+        if outcome.learned > 0 || self.dirty {
             if let Err(e) = self.save() {
                 log::warn!("[vocabulary] learned words not saved: {e}");
             }
@@ -361,6 +373,12 @@ impl Learner {
     /// without a directory.
     fn save(&mut self) -> Result<(), String> {
         self.ensure_salt();
+        let written = self.write();
+        self.dirty = written.is_err();
+        written
+    }
+
+    fn write(&self) -> Result<(), String> {
         let Some(dir) = &self.dir else {
             return Ok(());
         };
@@ -389,6 +407,21 @@ impl Learner {
                 }
                 Err(e) => return Err(format!("{:?}", e.kind())),
             }
+        }
+    }
+}
+
+/// Reads the file, trying again a few times when another program holds it for a moment. A
+/// missing file fails at once.
+fn read_with_retries(path: &Path) -> std::io::Result<Vec<u8>> {
+    let mut attempt = 0;
+    loop {
+        match std::fs::read(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound && attempt < 3 => {
+                attempt += 1;
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            read => return read,
         }
     }
 }
@@ -865,6 +898,94 @@ mod tests {
         assert!(Learner::open(dir.path()).list().is_empty());
         assert!(!dir.path().join(BAD_NAME).exists());
         assert!(!dir.path().join(FILE_NAME).exists());
+    }
+
+    #[test]
+    fn a_failed_remove_stays_blocked_and_is_written_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut learner = Learner::open(dir.path());
+        typed(&mut learner, "Okonkwo", &["Okonkwo"], Some(1), T0);
+        typed(&mut learner, "Okonkwo", &["Okonkwo"], Some(2), T0);
+        assert_eq!(learner.list(), list(&["Okonkwo"]));
+
+        // A directory that can't be made: a file is in the way.
+        let blocker = dir.path().join("blocker");
+        std::fs::write(&blocker, b"").unwrap();
+        learner.dir = Some(blocker.join("data"));
+        assert!(learner.remove("Okonkwo").is_err());
+        assert!(learner.dirty);
+        // Removed and blocked in memory all the same.
+        assert!(learner.list().is_empty());
+        assert!(learner.blocked_check().contains("okonkwo"));
+        for window in 3..6 {
+            typed(&mut learner, "Okonkwo", &["Okonkwo"], Some(window), T0);
+        }
+        assert!(learner.list().is_empty());
+        // The file still has the word.
+        assert!(String::from_utf8(file_bytes(dir.path()))
+            .unwrap()
+            .contains("Okonkwo"));
+
+        // The next dictation writes the file again, though it learns nothing.
+        learner.dir = Some(dir.path().to_path_buf());
+        let outcome = typed(&mut learner, "hello", &[], Some(7), T0);
+        assert_eq!(outcome.learned, 0);
+        assert!(!learner.dirty);
+        let text = String::from_utf8(file_bytes(dir.path())).unwrap();
+        assert!(!text.to_lowercase().contains("okonkwo"), "{text}");
+        let reopened = Learner::open(dir.path());
+        assert!(reopened.list().is_empty());
+        assert!(reopened.blocked_check().contains("okonkwo"));
+    }
+
+    #[test]
+    fn an_unreadable_file_is_never_written_over() {
+        // A file that exists but can't be read: here a directory where the file should be.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(FILE_NAME)).unwrap();
+        let mut learner = Learner::open(dir.path());
+        assert!(learner.dir.is_none());
+        // The session goes on in memory.
+        typed(&mut learner, "Zyphrex", &["Zyphrex"], Some(1), T0);
+        typed(&mut learner, "Zyphrex", &["Zyphrex"], Some(2), T0);
+        assert_eq!(learner.list(), list(&["Zyphrex"]));
+        learner.remove("Okonkwo").unwrap();
+        assert!(learner.blocked_check().contains("okonkwo"));
+        assert!(dir.path().join(FILE_NAME).is_dir());
+        assert!(!dir.path().join(TMP_NAME).exists());
+        assert!(!dir.path().join(BAD_NAME).exists());
+    }
+
+    /// Another program holding the file for a moment at startup: the read tries again and loads
+    /// it, so the file keeps its words.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_for_a_moment_still_loads() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let mut learner = Learner::open(dir.path());
+        typed(&mut learner, "Zyphrex", &["Zyphrex"], Some(1), T0);
+        typed(&mut learner, "Zyphrex", &["Zyphrex"], Some(2), T0);
+        let good = file_bytes(dir.path());
+
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(dir.path().join(FILE_NAME))
+            .unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            drop(held);
+        });
+        let mut reopened = Learner::open(dir.path());
+        release.join().unwrap();
+        assert_eq!(reopened.list(), list(&["Zyphrex"]));
+        assert!(reopened.dir.is_some());
+        reopened.remove("Okonkwo").unwrap();
+        let reread = Learner::open(dir.path());
+        assert_eq!(reread.list(), list(&["Zyphrex"]));
+        assert!(reread.blocked_check().contains("okonkwo"));
+        assert_ne!(file_bytes(dir.path()), good);
     }
 
     /// Letter-only names, valid terms, distinct for each `i`.
