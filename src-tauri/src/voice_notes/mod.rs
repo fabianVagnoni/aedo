@@ -448,6 +448,14 @@ struct Item {
     entry: Option<i64>,
 }
 
+/// Whether Cancel or Close deletes an entry it believes unfinished, from the entry as read
+/// now (`Ok(None)`: gone). Only an entry without text goes: one with text is a finished
+/// transcript, whatever the card thought (a late event, or a retry of a done note). An entry
+/// that can't be read is kept; one left empty is cleared at the next start.
+fn delete_on_cancel(read: Result<Option<&str>, ()>) -> bool {
+    matches!(read, Ok(Some(text)) if !has_text(text))
+}
+
 fn unfinished(state: &NoteState) -> bool {
     matches!(state, NoteState::Waiting | NoteState::Transcribing { .. })
 }
@@ -706,7 +714,7 @@ impl Module {
         let item = self.items.remove(pos);
         if unfinished(&item.note.state) {
             match item.entry {
-                Some(entry_id) => self.delete(&[entry_id]),
+                Some(entry_id) => self.delete_unless_done(&[entry_id]),
                 // Still waiting for the feed: it drops the file.
                 None => {
                     lock(&self.skip).insert(card_id);
@@ -733,7 +741,7 @@ impl Module {
                 .map(|item| item.note.id),
         );
         self.items.clear();
-        self.delete(&unfinished_entries);
+        self.delete_unless_done(&unfinished_entries);
         self.retain();
         self.publish();
     }
@@ -800,6 +808,25 @@ impl Module {
         self.delete(&ids);
     }
 
+    /// Cancels the jobs of entries the card shows unfinished, and deletes those that have
+    /// no text: a finished transcript is never deleted (see [`delete_on_cancel`]).
+    fn delete_unless_done(&mut self, ids: &[i64]) {
+        let mut doomed = Vec::new();
+        for &id in ids {
+            let read = self.read_entry(id);
+            let text = read
+                .as_ref()
+                .map(|e| e.as_ref().map(|e| e.transcription_text.as_str()));
+            if delete_on_cancel(text.map_err(|_| ())) {
+                doomed.push(id);
+            } else {
+                Arc::clone(&self.app.state::<Arc<TranscriptionJobManager>>()).cancel(id);
+                info!("voice note: entry {id} kept");
+            }
+        }
+        self.delete(&doomed);
+    }
+
     /// Deletes History entries as the History page does: cancel the job, then delete.
     fn delete(&mut self, ids: &[i64]) {
         if ids.is_empty() {
@@ -859,6 +886,21 @@ mod tests {
         );
         // Finished needs the entry read: text, or a cancel.
         assert_eq!(next_state(&TranscriptionJobStatus::Finished), None);
+    }
+
+    #[test]
+    fn cancel_never_deletes_a_transcript() {
+        // Still being transcribed: no text yet, so it goes.
+        assert!(delete_on_cancel(Ok(Some(""))));
+        assert!(delete_on_cancel(Ok(Some(
+            " 
+"
+        ))));
+        // It has text (a late Queued made it look unfinished, or a retry of a done note).
+        assert!(!delete_on_cancel(Ok(Some("Hola, ¿qué tal?"))));
+        // Gone already, or unreadable: nothing is deleted on a guess.
+        assert!(!delete_on_cancel(Ok(None)));
+        assert!(!delete_on_cancel(Err(())));
     }
 
     #[test]
