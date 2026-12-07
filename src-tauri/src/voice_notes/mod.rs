@@ -692,6 +692,54 @@ struct Item {
     saved: Option<tidy::Saved>,
 }
 
+/// The claimed file as the watcher took it, with the slider's length: what [`tidy`] checks
+/// before it moves the file. Only a claimed item has one.
+fn claimed_file(slider_secs: Option<u32>, taken: &Taken) -> tidy::Saved {
+    tidy::Saved {
+        path: taken.path.clone(),
+        size: taken.size,
+        created: taken.created,
+        slider_secs,
+    }
+}
+
+/// The item for a file the user saved: no tidy record, so its file is never moved.
+fn unclaimed_item(card_id: u64, app: App, state: NoteState) -> Item {
+    Item {
+        note: VoiceNote {
+            id: card_id,
+            app,
+            length_secs: None,
+            state,
+            text: None,
+        },
+        entry: None,
+        saved: None,
+    }
+}
+
+/// A finished job's History entry, as read: its text and WAV name; `Ok(None)` when it is
+/// gone, `Err` when it can't be read.
+type FinishedRead = Result<Option<(String, String)>, ()>;
+
+/// Once a note's job ended, what its claimed file's tidy needs: whether the transcript in
+/// History has text, and the name of History's WAV. `None` while the job is queued or runs.
+/// `read` is the entry read for `Finished`; a failed job, a cancel (finished without text),
+/// an entry gone or one that can't be read all have no text.
+fn job_end(
+    status: &TranscriptionJobStatus,
+    read: Option<&FinishedRead>,
+) -> Option<(bool, Option<String>)> {
+    match status {
+        TranscriptionJobStatus::Queued | TranscriptionJobStatus::Running { .. } => None,
+        TranscriptionJobStatus::Failed { .. } => Some((false, None)),
+        TranscriptionJobStatus::Finished => Some(match read {
+            Some(Ok(Some((text, wav)))) => (has_text(text), Some(wav.clone())),
+            _ => (false, None),
+        }),
+    }
+}
+
 /// Whether Cancel or Close deletes an entry it believes unfinished, from the entry as read
 /// now (`Ok(None)`: gone). Only an entry without text goes: one with text is a finished
 /// transcript, whatever the card thought (a late event, or a retry of a done note). An entry
@@ -951,12 +999,7 @@ impl Module {
             info!("voice notes: the claimed file's item was closed; file left alone");
             return;
         }
-        let saved = tidy::Saved {
-            path: taken.path.clone(),
-            size: taken.size,
-            created: taken.created,
-            slider_secs: claim.length_secs,
-        };
+        let saved = claimed_file(claim.length_secs, &taken);
         let state = self.queue(claim.card_id, taken);
         if let Some(item) = self
             .items
@@ -977,20 +1020,7 @@ impl Module {
         self.next_card += 1;
         let app = taken.app;
         let state = self.queue(card_id, taken);
-        self.items.insert(
-            0,
-            Item {
-                note: VoiceNote {
-                    id: card_id,
-                    app,
-                    length_secs: None,
-                    state,
-                    text: None,
-                },
-                entry: None,
-                saved: None,
-            },
-        );
+        self.items.insert(0, unclaimed_item(card_id, app, state));
         // Before the list goes out: the page's height report for it then reveals the card.
         card::show(&self.app, card::Anchor::Corner);
         self.publish();
@@ -1064,14 +1094,19 @@ impl Module {
 
     /// Moves the entry's item to the state a job status gives.
     fn apply(&mut self, entry_id: i64, status: &TranscriptionJobStatus) {
-        let (state, text, wav) = match next_state(status) {
-            Some(state) => (Some(state), None, None),
-            None => match self.read_entry(entry_id) {
-                Ok(entry) => {
-                    let (text, wav) = entry.map(|e| (e.transcription_text, e.file_name)).unzip();
-                    (on_finished(text.as_deref()), text, wav)
+        let read: Option<FinishedRead> =
+            matches!(status, TranscriptionJobStatus::Finished).then(|| {
+                self.read_entry(entry_id)
+                    .map(|entry| entry.map(|e| (e.transcription_text, e.file_name)))
+            });
+        let (state, text) = match next_state(status) {
+            Some(state) => (Some(state), None),
+            None => match &read {
+                Some(Ok(entry)) => {
+                    let text = entry.as_ref().map(|(text, _)| text.clone());
+                    (on_finished(text.as_deref()), text)
                 }
-                Err(()) => (Some(NoteState::Failed), None, None),
+                _ => (Some(NoteState::Failed), None),
             },
         };
         let Some(pos) = self
@@ -1081,13 +1116,12 @@ impl Module {
         else {
             return;
         };
-        if matches!(
-            status,
-            TranscriptionJobStatus::Finished | TranscriptionJobStatus::Failed { .. }
-        ) {
-            // The job ended: the file's one chance at the Recycle Bin.
-            let saved = self.items[pos].saved.take();
-            self.tidy(saved, state == Some(NoteState::Done), wav.as_deref());
+        if let Some((has_text, wav)) = job_end(status, read.as_ref()) {
+            // The job ended: the claimed file's one chance at the Recycle Bin. A file the user
+            // saved has no record, and is never looked at.
+            if let Some(saved) = self.items[pos].saved.take() {
+                self.tidy(&saved, has_text, wav.as_deref());
+            }
         }
         match state {
             Some(state) => {
@@ -1113,15 +1147,11 @@ impl Module {
     /// A note's job ended: its claimed file goes to the Recycle Bin when every rule of
     /// [`tidy::decide`] holds, on a thread of its own. `wav` names History's copy of the
     /// audio, which gives the decoded length.
-    fn tidy(&self, saved: Option<tidy::Saved>, has_text: bool, wav: Option<&str>) {
+    fn tidy(&self, saved: &tidy::Saved, has_text: bool, wav: Option<&str>) {
         let history = Arc::clone(&self.app.state::<Arc<HistoryManager>>());
         let wav = wav.map(|name| history.get_audio_file_path(name));
-        match tidy::decide(saved.as_ref(), has_text, wav.as_deref()) {
-            Ok(()) => {
-                if let Some(saved) = saved {
-                    tidy::spawn(saved);
-                }
-            }
+        match tidy::decide(saved, has_text, wav.as_deref()) {
+            Ok(()) => tidy::spawn(saved.clone()),
             Err(keep) => tidy::log_kept(keep),
         }
     }
@@ -1739,5 +1769,66 @@ mod tests {
         assert_eq!(left, 0);
         // The originals stay where they were.
         assert_eq!(std::fs::read_dir(&downloads).unwrap().count(), 20);
+    }
+
+    #[test]
+    fn only_an_ended_job_tidies_and_only_with_text() {
+        use TranscriptionJobStatus::{Failed, Finished, Queued, Running};
+        let read = |text: &str| -> FinishedRead { Ok(Some((text.into(), "e.wav".into()))) };
+        // Still queued or running: nothing yet.
+        assert_eq!(job_end(&Queued, None), None);
+        assert_eq!(job_end(&Running { percent: 40 }, None), None);
+        // Finished with text: tidied, with History's WAV for the length.
+        assert_eq!(
+            job_end(&Finished, Some(&read("hola"))),
+            Some((true, Some("e.wav".into())))
+        );
+        // Finished with empty or blank text (a cancel): no text.
+        assert_eq!(
+            job_end(&Finished, Some(&read(""))),
+            Some((false, Some("e.wav".into())))
+        );
+        assert_eq!(
+            job_end(
+                &Finished,
+                Some(&read(
+                    "  
+"
+                ))
+            ),
+            Some((false, Some("e.wav".into())))
+        );
+        // The entry gone, unreadable, or not read: no text.
+        assert_eq!(job_end(&Finished, Some(&Ok(None))), Some((false, None)));
+        assert_eq!(job_end(&Finished, Some(&Err(()))), Some((false, None)));
+        assert_eq!(job_end(&Finished, None), Some((false, None)));
+        // Failed: no text.
+        let failed = Failed { error: "x".into() };
+        assert_eq!(job_end(&failed, None), Some((false, None)));
+    }
+
+    #[test]
+    fn unclaimed_items_carry_no_tidy_record() {
+        let item = unclaimed_item(7, App::WhatsApp, NoteState::Waiting);
+        assert!(item.saved.is_none());
+        assert_eq!(item.note.id, 7);
+        assert_eq!(item.note.length_secs, None);
+    }
+
+    #[test]
+    fn a_claimed_file_is_remembered_as_taken() {
+        let created = SystemTime::UNIX_EPOCH + Duration::from_secs(1_765_000_000);
+        let taken = Taken {
+            path: PathBuf::from("downloads").join("WhatsApp Ptt 1.ogg"),
+            size: 41_000,
+            app: App::WhatsApp,
+            created,
+            too_big: false,
+        };
+        let saved = claimed_file(Some(94), &taken);
+        assert_eq!(saved.path, taken.path);
+        assert_eq!(saved.size, 41_000);
+        assert_eq!(saved.created, created);
+        assert_eq!(saved.slider_secs, Some(94));
     }
 }

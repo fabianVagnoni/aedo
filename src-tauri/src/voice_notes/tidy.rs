@@ -78,6 +78,10 @@ pub(crate) enum RecycleError {
     Com,
     /// The file operation reports an aborted operation.
     Aborted,
+    /// The shell would have deleted the file outright; the progress sink refused it.
+    Refused,
+    /// The progress sink didn't see the file land in the bin.
+    NotRecycled,
     /// The operation said it succeeded, but the file is still there.
     StillThere,
     /// Not on Windows.
@@ -93,6 +97,8 @@ impl RecycleError {
             RecycleError::NotFound => "not_found",
             RecycleError::Com => "com",
             RecycleError::Aborted => "aborted",
+            RecycleError::Refused => "refused",
+            RecycleError::NotRecycled => "not_recycled",
             RecycleError::StillThere => "still_there",
             #[cfg(not(windows))]
             RecycleError::Unsupported => "unsupported",
@@ -123,16 +129,10 @@ pub(crate) fn may_tidy(t: &Tidy) -> Result<(), Keep> {
     Ok(())
 }
 
-/// The rules for a note whose job ended. `saved` is its claimed file (`None`: not claimed),
-/// `wav` History's copy of its audio. Reads the WAV's header and the file's metadata.
-pub(crate) fn decide(
-    saved: Option<&Saved>,
-    has_text: bool,
-    wav: Option<&Path>,
-) -> Result<(), Keep> {
-    let Some(saved) = saved else {
-        return Err(Keep::NotClaimed);
-    };
+/// The rules for a claimed note whose job ended. `saved` is its file as taken (only a claimed
+/// item has one), `wav` History's copy of its audio. Reads the WAV's header and the file's
+/// metadata.
+pub(crate) fn decide(saved: &Saved, has_text: bool, wav: Option<&Path>) -> Result<(), Keep> {
     may_tidy(&Tidy {
         claimed: true,
         slider_secs: saved.slider_secs,
@@ -291,38 +291,227 @@ impl Drop for Com {
     }
 }
 
-/// Moves `path` to the Recycle Bin, never deletes it outright: only when its volume has a bin
-/// (`SHQueryRecycleBinW` on the volume root succeeds) that takes the file (see [`bin_takes`]),
-/// with `IFileOperation::DeleteItem` and
-/// `FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOFX_RECYCLEONDELETE`.
-/// Initializes COM apartment-threaded on the calling thread, so call it on a thread of its own
-/// (see [`spawn`]). The file still there afterwards is an error too.
+/// `TSF_DELETE_RECYCLE_IF_POSSIBLE`: in `PreDeleteItem`'s flags, the shell is about to send the
+/// item to the Recycle Bin. Without it, the delete would be permanent.
+const RECYCLE_IF_POSSIBLE: u32 = 0x80;
+
+/// Whether the progress sink lets a delete with these `PreDeleteItem` flags go ahead: only one
+/// the shell is about to recycle. Any other is refused, so the shell skips the item.
+fn pre_delete_allowed(dwflags: u32) -> bool {
+    dwflags & RECYCLE_IF_POSSIBLE != 0
+}
+
+/// What the progress sink saw of the delete.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Evidence {
+    /// `PreDeleteItem` calls.
+    pub pre: u32,
+    /// Of those, the ones refused (the shell would have deleted outright).
+    pub refused: u32,
+    /// `PostDeleteItem` calls.
+    pub post: u32,
+    /// Of those, the ones that succeeded with an item newly created in the bin.
+    pub landed_in_bin: u32,
+}
+
+impl Evidence {
+    /// The one file was recycled: one delete, let through, that landed in the bin.
+    fn recycled(&self) -> bool {
+        self.pre == 1 && self.refused == 0 && self.post == 1 && self.landed_in_bin == 1
+    }
+}
+
+/// The verdict on a file operation: refused by the sink, failed, or not proven recycled is
+/// an error, and so is a file still there.
+fn verdict(
+    evidence: Evidence,
+    operation: Result<(), RecycleError>,
+    still_there: bool,
+) -> Result<Evidence, RecycleError> {
+    if evidence.refused > 0 {
+        return Err(RecycleError::Refused);
+    }
+    operation?;
+    if !evidence.recycled() {
+        return Err(RecycleError::NotRecycled);
+    }
+    if still_there {
+        return Err(RecycleError::StillThere);
+    }
+    Ok(evidence)
+}
+
+/// The progress sink passed to `DeleteItem`: lets the delete through only when the shell is
+/// about to recycle the item, and records whether it landed in the bin. It lives on the
+/// calling STA thread only, so a `Cell` is enough.
 #[cfg(windows)]
-pub(crate) fn recycle(path: &Path) -> Result<(), RecycleError> {
+mod sink {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use windows::core::{implement, Ref, Result, HRESULT, PCWSTR};
+    use windows::Win32::Foundation::ERROR_CANCELLED;
+    use windows::Win32::UI::Shell::{
+        IFileOperationProgressSink, IFileOperationProgressSink_Impl, IShellItem,
+    };
+
+    use super::{pre_delete_allowed, Evidence};
+
+    #[implement(IFileOperationProgressSink)]
+    pub(super) struct Sink {
+        pub evidence: Rc<Cell<Evidence>>,
+    }
+
+    impl Sink {
+        fn note(&self, change: impl FnOnce(&mut Evidence)) {
+            let mut evidence = self.evidence.get();
+            change(&mut evidence);
+            self.evidence.set(evidence);
+        }
+    }
+
+    #[allow(non_snake_case)]
+    impl IFileOperationProgressSink_Impl for Sink_Impl {
+        fn PreDeleteItem(&self, dwflags: u32, _item: Ref<'_, IShellItem>) -> Result<()> {
+            let allowed = pre_delete_allowed(dwflags);
+            self.note(|e| {
+                e.pre += 1;
+                if !allowed {
+                    e.refused += 1;
+                }
+            });
+            if allowed {
+                Ok(())
+            } else {
+                // A failure here makes the shell skip the item.
+                Err(HRESULT::from_win32(ERROR_CANCELLED.0).into())
+            }
+        }
+
+        fn PostDeleteItem(
+            &self,
+            _dwflags: u32,
+            _item: Ref<'_, IShellItem>,
+            hrdelete: HRESULT,
+            psinewlycreated: Ref<'_, IShellItem>,
+        ) -> Result<()> {
+            self.note(|e| {
+                e.post += 1;
+                if hrdelete.is_ok() && !psinewlycreated.is_null() {
+                    e.landed_in_bin += 1;
+                }
+            });
+            Ok(())
+        }
+
+        fn StartOperations(&self) -> Result<()> {
+            Ok(())
+        }
+        fn FinishOperations(&self, _hrresult: HRESULT) -> Result<()> {
+            Ok(())
+        }
+        fn PreRenameItem(&self, _: u32, _: Ref<'_, IShellItem>, _: &PCWSTR) -> Result<()> {
+            Ok(())
+        }
+        fn PostRenameItem(
+            &self,
+            _: u32,
+            _: Ref<'_, IShellItem>,
+            _: &PCWSTR,
+            _: HRESULT,
+            _: Ref<'_, IShellItem>,
+        ) -> Result<()> {
+            Ok(())
+        }
+        fn PreMoveItem(
+            &self,
+            _: u32,
+            _: Ref<'_, IShellItem>,
+            _: Ref<'_, IShellItem>,
+            _: &PCWSTR,
+        ) -> Result<()> {
+            Ok(())
+        }
+        fn PostMoveItem(
+            &self,
+            _: u32,
+            _: Ref<'_, IShellItem>,
+            _: Ref<'_, IShellItem>,
+            _: &PCWSTR,
+            _: HRESULT,
+            _: Ref<'_, IShellItem>,
+        ) -> Result<()> {
+            Ok(())
+        }
+        fn PreCopyItem(
+            &self,
+            _: u32,
+            _: Ref<'_, IShellItem>,
+            _: Ref<'_, IShellItem>,
+            _: &PCWSTR,
+        ) -> Result<()> {
+            Ok(())
+        }
+        fn PostCopyItem(
+            &self,
+            _: u32,
+            _: Ref<'_, IShellItem>,
+            _: Ref<'_, IShellItem>,
+            _: &PCWSTR,
+            _: HRESULT,
+            _: Ref<'_, IShellItem>,
+        ) -> Result<()> {
+            Ok(())
+        }
+        fn PreNewItem(&self, _: u32, _: Ref<'_, IShellItem>, _: &PCWSTR) -> Result<()> {
+            Ok(())
+        }
+        fn PostNewItem(
+            &self,
+            _: u32,
+            _: Ref<'_, IShellItem>,
+            _: &PCWSTR,
+            _: &PCWSTR,
+            _: u32,
+            _: HRESULT,
+            _: Ref<'_, IShellItem>,
+        ) -> Result<()> {
+            Ok(())
+        }
+        fn UpdateProgress(&self, _: u32, _: u32) -> Result<()> {
+            Ok(())
+        }
+        fn ResetTimer(&self) -> Result<()> {
+            Ok(())
+        }
+        fn PauseTimer(&self) -> Result<()> {
+            Ok(())
+        }
+        fn ResumeTimer(&self) -> Result<()> {
+            Ok(())
+        }
+    }
+}
+
+/// Deletes `path` with `IFileOperation::DeleteItem` and the progress sink, with
+/// `FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOFX_RECYCLEONDELETE`.
+/// No bin check of its own: [`recycle`] does those first. COM must be initialized on the
+/// calling thread. Returns what the operation said, and what the sink saw.
+#[cfg(windows)]
+fn delete_with_sink(path: &Path) -> (Result<(), RecycleError>, Evidence) {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
     use windows::core::HSTRING;
     use windows::Win32::System::Com::{CoCreateInstance, IBindCtx, CLSCTX_ALL};
     use windows::Win32::UI::Shell::{
         FileOperation, IFileOperation, IFileOperationProgressSink, IShellItem,
-        SHCreateItemFromParsingName, SHQueryRecycleBinW, FOFX_RECYCLEONDELETE, FOF_ALLOWUNDO,
-        FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHQUERYRBINFO,
+        SHCreateItemFromParsingName, FOFX_RECYCLEONDELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION,
+        FOF_NOERRORUI, FOF_SILENT,
     };
 
-    let root = volume_root(path).ok_or(RecycleError::NoBin)?;
-    // Dropped last: after every COM object below.
-    let _com = Com::init()?;
-    let mut info = SHQUERYRBINFO {
-        cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32,
-        ..Default::default()
-    };
-    unsafe { SHQueryRecycleBinW(&HSTRING::from(root.as_path()), &mut info) }
-        .map_err(|_| RecycleError::NoBin)?;
-    let size = std::fs::symlink_metadata(path)
-        .map_err(|_| RecycleError::NotFound)?
-        .len();
-    if !bin_settings(&root).is_some_and(|settings| bin_takes(settings, size)) {
-        return Err(RecycleError::NoBin);
-    }
-    {
+    let evidence = Rc::new(Cell::new(Evidence::default()));
+    let operation = (|| {
         let item: IShellItem =
             unsafe { SHCreateItemFromParsingName(&HSTRING::from(path), None::<&IBindCtx>) }
                 .map_err(|_| RecycleError::Com)?;
@@ -338,18 +527,55 @@ pub(crate) fn recycle(path: &Path) -> Result<(), RecycleError> {
             )
         }
         .map_err(|_| RecycleError::Com)?;
-        unsafe { op.DeleteItem(&item, None::<&IFileOperationProgressSink>) }
-            .map_err(|_| RecycleError::Com)?;
+        let sink: IFileOperationProgressSink = sink::Sink {
+            evidence: Rc::clone(&evidence),
+        }
+        .into();
+        unsafe { op.DeleteItem(&item, &sink) }.map_err(|_| RecycleError::Com)?;
         unsafe { op.PerformOperations() }.map_err(|_| RecycleError::Com)?;
         // An answer that can't be read counts as aborted.
         if unsafe { op.GetAnyOperationsAborted() }.map_or(true, |aborted| aborted.as_bool()) {
             return Err(RecycleError::Aborted);
         }
+        Ok(())
+    })();
+    (operation, evidence.get())
+}
+
+/// Moves `path` to the Recycle Bin, never deletes it outright. First gates: its volume has a
+/// bin (`SHQueryRecycleBinW` on the volume root succeeds) that takes the file (see
+/// [`bin_takes`]). Then [`delete_with_sink`], whose sink refuses any delete the shell wouldn't
+/// recycle. Ok only when the sink saw the file land in the bin and it is gone from its folder.
+/// Initializes COM apartment-threaded on the calling thread, so call it on a thread of its own
+/// (see [`spawn`]).
+#[cfg(windows)]
+pub(crate) fn recycle(path: &Path) -> Result<(), RecycleError> {
+    recycle_with_evidence(path).map(|_| ())
+}
+
+/// [`recycle`], with what the sink saw.
+#[cfg(windows)]
+fn recycle_with_evidence(path: &Path) -> Result<Evidence, RecycleError> {
+    use windows::core::HSTRING;
+    use windows::Win32::UI::Shell::{SHQueryRecycleBinW, SHQUERYRBINFO};
+
+    let root = volume_root(path).ok_or(RecycleError::NoBin)?;
+    // Dropped last: after every COM object, which `delete_with_sink` releases.
+    let _com = Com::init()?;
+    let mut info = SHQUERYRBINFO {
+        cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32,
+        ..Default::default()
+    };
+    unsafe { SHQueryRecycleBinW(&HSTRING::from(root.as_path()), &mut info) }
+        .map_err(|_| RecycleError::NoBin)?;
+    let size = std::fs::symlink_metadata(path)
+        .map_err(|_| RecycleError::NotFound)?
+        .len();
+    if !bin_settings(&root).is_some_and(|settings| bin_takes(settings, size)) {
+        return Err(RecycleError::NoBin);
     }
-    if std::fs::symlink_metadata(path).is_ok() {
-        return Err(RecycleError::StillThere);
-    }
-    Ok(())
+    let (operation, evidence) = delete_with_sink(path);
+    verdict(evidence, operation, std::fs::symlink_metadata(path).is_ok())
 }
 
 /// No Recycle Bin here: the file stays.
@@ -482,6 +708,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("note.ogg");
         std::fs::write(&file, b"OggS").unwrap();
+        if std::fs::metadata(&file).and_then(|m| m.created()).is_err() {
+            // A filesystem without creation times (some Linux CI runners): `probe` is `None`
+            // there, which keeps every file; nothing more to check.
+            assert_eq!(probe(&file), None);
+            std::fs::remove_dir_all(&dir).unwrap();
+            return;
+        }
         let (size, created) = probe(&file).unwrap();
         assert_eq!(size, 4);
         let saved = Saved {
@@ -490,11 +723,11 @@ mod tests {
             created,
             slider_secs: None,
         };
-        assert_eq!(decide(Some(&saved), true, None), Ok(()));
-        assert_eq!(decide(None, true, None), Err(Keep::NotClaimed));
+        assert_eq!(decide(&saved, true, None), Ok(()));
+        assert_eq!(decide(&saved, false, None), Err(Keep::NoText));
         std::fs::remove_file(&file).unwrap();
         assert_eq!(probe(&file), None);
-        assert_eq!(decide(Some(&saved), true, None), Err(Keep::Changed));
+        assert_eq!(decide(&saved, true, None), Err(Keep::Changed));
         // A folder in its place isn't the file either.
         std::fs::create_dir(&file).unwrap();
         assert_eq!(probe(&file), None);
@@ -541,24 +774,149 @@ mod tests {
         assert_eq!(volume_root(Path::new(r"Downloads\note.ogg")), None);
     }
 
+    #[test]
+    fn only_a_delete_the_shell_will_recycle_is_let_through() {
+        assert!(pre_delete_allowed(RECYCLE_IF_POSSIBLE));
+        // Other transfer flags alongside it don't matter.
+        assert!(pre_delete_allowed(RECYCLE_IF_POSSIBLE | 0x1 | 0x400));
+        // Without it the delete would be permanent: refused.
+        assert!(!pre_delete_allowed(0));
+        assert!(!pre_delete_allowed(0x1 | 0x40 | 0x100 | 0x400));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_recycle_flag_is_the_shells() {
+        use windows::Win32::UI::Shell::TSF_DELETE_RECYCLE_IF_POSSIBLE;
+        assert_eq!(RECYCLE_IF_POSSIBLE, TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32);
+    }
+
+    #[test]
+    fn only_a_delete_that_landed_in_the_bin_counts_as_recycled() {
+        let landed = Evidence {
+            pre: 1,
+            refused: 0,
+            post: 1,
+            landed_in_bin: 1,
+        };
+        assert_eq!(verdict(landed, Ok(()), false), Ok(landed));
+        // The file still there, or the operation failed or aborted.
+        assert_eq!(verdict(landed, Ok(()), true), Err(RecycleError::StillThere));
+        assert_eq!(
+            verdict(landed, Err(RecycleError::Aborted), false),
+            Err(RecycleError::Aborted)
+        );
+        // Refused by the sink: whatever the operation says.
+        let refused = Evidence {
+            pre: 1,
+            refused: 1,
+            post: 1,
+            landed_in_bin: 0,
+        };
+        assert_eq!(verdict(refused, Ok(()), false), Err(RecycleError::Refused));
+        assert_eq!(
+            verdict(refused, Err(RecycleError::Com), true),
+            Err(RecycleError::Refused)
+        );
+        // Deleted, but nothing new in the bin: not proven recycled.
+        let nuked = Evidence {
+            landed_in_bin: 0,
+            ..landed
+        };
+        assert_eq!(
+            verdict(nuked, Ok(()), false),
+            Err(RecycleError::NotRecycled)
+        );
+        // The sink never called, or called for more than the one file.
+        assert_eq!(
+            verdict(Evidence::default(), Ok(()), false),
+            Err(RecycleError::NotRecycled)
+        );
+        let twice = Evidence {
+            pre: 2,
+            post: 2,
+            landed_in_bin: 2,
+            ..landed
+        };
+        assert_eq!(
+            verdict(twice, Ok(()), false),
+            Err(RecycleError::NotRecycled)
+        );
+    }
+
+    #[cfg(windows)]
+    fn temp_test_file(tag: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let file = std::env::temp_dir().join(format!("local-voice-tidy-{tag}-{nanos}.txt"));
+        std::fs::write(&file, b"Local Voice tidy test: safe to delete.").unwrap();
+        file
+    }
+
+    /// On-device: the sink refuses a delete the shell wouldn't recycle, and the file stays. It
+    /// reaches a temp file of ours through the loopback admin share (`\\localhost\C$\...`):
+    /// a network path, which has no Recycle Bin, so without the sink the shell would delete it
+    /// outright. The bin gates of [`recycle`] are skipped on purpose to reach the sink. No
+    /// system or bin setting is touched. Never runs in CI. Run it alone with `--exact
+    /// --ignored`. Afterwards the test deletes its own temp file.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "on-device: needs the loopback admin share"]
+    fn sink_refuses_a_delete_the_bin_would_not_take() {
+        use std::path::Prefix;
+        let file = temp_test_file("refuse");
+        let Some(Component::Prefix(prefix)) = file.components().next() else {
+            panic!("the temp folder has no drive letter");
+        };
+        let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = prefix.kind() else {
+            panic!("the temp folder has no drive letter");
+        };
+        let rest: PathBuf = file.components().skip(2).collect();
+        let unc = PathBuf::from(format!(r"\\localhost\{}$", letter as char)).join(rest);
+        assert!(
+            unc.exists(),
+            "the loopback admin share can't reach the temp folder"
+        );
+        let target = unc.clone();
+        let (operation, evidence) = thread::spawn(move || {
+            let _com = Com::init().unwrap();
+            delete_with_sink(&target)
+        })
+        .join()
+        .unwrap();
+        println!("operation: {operation:?}, evidence: {evidence:?}");
+        assert!(
+            file.exists(),
+            "the file was deleted: the sink didn't refuse"
+        );
+        assert_eq!(evidence.refused, 1);
+        assert_eq!(evidence.landed_in_bin, 0);
+        assert!(verdict(evidence, operation, true).is_err());
+        std::fs::remove_file(&file).unwrap();
+    }
+
     /// On-device: moves a temp file of ours to the Recycle Bin. Never runs in CI. Run it alone:
     /// `cargo test --lib -- voice_notes::tidy::tests::recycle_moves_a_temp_file_to_the_bin
-    /// --exact --ignored`. It leaves one small file named `local-voice-tidy-test-<n>.txt` in
+    /// --exact --ignored`. It leaves one small file named `local-voice-tidy-bin-<n>.txt` in
     /// the Recycle Bin; restore it from there (right-click, Restore) or leave it.
     #[cfg(windows)]
     #[test]
     #[ignore = "on-device: moves a temp file to the Recycle Bin"]
     fn recycle_moves_a_temp_file_to_the_bin() {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let file = std::env::temp_dir().join(format!("local-voice-tidy-test-{nanos}.txt"));
-        std::fs::write(&file, b"Local Voice tidy test: safe to delete.").unwrap();
+        let file = temp_test_file("bin");
         // A thread of its own, as the module uses it.
         let target = file.clone();
-        let result = thread::spawn(move || recycle(&target)).join().unwrap();
-        assert_eq!(result, Ok(()));
+        let result = thread::spawn(move || recycle_with_evidence(&target))
+            .join()
+            .unwrap();
+        println!("result: {result:?}");
+        let evidence = result.expect("recycled");
+        // The sink's own evidence: one delete, let through, newly created in the bin.
+        assert_eq!(evidence.pre, 1);
+        assert_eq!(evidence.refused, 0);
+        assert_eq!(evidence.landed_in_bin, 1);
         assert!(!file.exists(), "the file is still in its folder");
         println!(
             "{} is now in the Recycle Bin; restore it from there, or leave it",
