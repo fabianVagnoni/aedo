@@ -173,7 +173,7 @@ Failures are logged with fixed strings and never shown: the worst case is a file
 **Where.**
 
 - From a pick: beside the bubble, on the side with room inside the WhatsApp window (left of outgoing notes at the right edge, right of incoming ones), bottom aligned with the bubble's bottom so it grows upward, and never over the window's bottom 100 logical px (the typing area). If no side has room: the corner below.
-- Otherwise: the bottom-right corner of the work area of the monitor the pointer is on, above the taskbar.
+- Otherwise: the bottom-right corner of the work area of the monitor the pointer is on, above the taskbar, its bottom lifted by the same 100 logical px so it never covers a maximized messenger's typing box or send button (G5).
 - A new note moves the card to that note's position.
 
 **What it shows.** Voice notes since it was opened, newest first. Each item: the app it came from (a code from Rust, shown through i18n), its length when known, and its state:
