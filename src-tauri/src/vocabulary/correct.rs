@@ -58,6 +58,9 @@ struct TermInfo {
     possessive: bool,
     /// English Double Metaphone keys of the spoken parts, joined.
     keys: (String, String),
+    /// A single rare word long enough that several spoken words with exactly its letters are
+    /// that word, split by the transcriber ("Uni Sam" for `Unisam`). See `MIN_JOINED_TERM`.
+    joinable: bool,
 }
 
 /// A corrector built once per term list.
@@ -108,6 +111,10 @@ struct Context {
     /// Every token is an ordinary or a known word, and at least one is known: the decoder
     /// wrote real words here, so the phonetic rule leaves the span alone.
     real_words: bool,
+    /// The transcriber wrote a name here: a token after the first is capitalized ("Uni Sam")
+    /// or a token is not an ordinary word ("un ISAM"). Ordinary lowercase words ("a lot to")
+    /// are never joined into a term that merely has their letters.
+    name_like: bool,
 }
 
 /// A transcriber often writes a name's first sound as a short word ("PR Zybilski" for
@@ -171,6 +178,11 @@ fn token_is_common(token: &str) -> bool {
 fn token_is_ordinary(token: &str) -> bool {
     token_is_common(token) || is_two_common_words(token)
 }
+
+/// Fewest letters a one-word term needs before several tokens with exactly its letters may
+/// be joined into it. Shorter terms are too easily ordinary phrases ("de los" is `Delos`, "en
+/// el" is `Enel`, "to be" is `Tobe`).
+const MIN_JOINED_TERM: usize = 6;
 
 /// Shortest word `is_two_common_words` splits off. Shorter ones split too many names ("Versal"
 /// is Spanish "ver" and "sal").
@@ -323,9 +335,16 @@ impl Corrector {
             let alnum = alnum_of(&text);
             by_alnum.entry(alnum).or_default().push(infos.len());
             let parts: Vec<String> = spoken.iter().map(|p| alnum_of(p)).collect();
+            let letters = letters_of(&text);
+            let joinable = parts.len() == 1
+                && parts[0] == letters
+                && letters.chars().count() >= MIN_JOINED_TERM
+                && !token_is_ordinary(&text)
+                && known_word_tenths(&letters).is_none();
             infos.push(TermInfo {
+                joinable,
                 numbers: numbers_of(&text),
-                letters: letters_of(&text),
+                letters,
                 split_parts: digit_splits(&parts),
                 parts,
                 possessive: text.ends_with("'s") || text.ends_with("'S"),
@@ -397,8 +416,11 @@ impl Corrector {
                 let term = &self.terms[t];
                 // More than one token must line up with the term's spoken parts, one to one,
                 // so "in a" is never "Ina" and "a 4" is never "A4". A part may split where
-                // letters meet digits ("Qwen 3" is `Qwen3`).
-                let aligned = term.parts == view.parts || term.split_parts.contains(&view.parts);
+                // letters meet digits ("Qwen 3" is `Qwen3`). A long rare word may be rebuilt
+                // from any split the transcriber wrote as a name ("Uni Sam" is `Unisam`).
+                let aligned = term.parts == view.parts
+                    || term.split_parts.contains(&view.parts)
+                    || (term.joinable && ctx.name_like);
                 if !eligible(term) || (n > 1 && !aligned) {
                     continue;
                 }
@@ -500,6 +522,10 @@ impl Corrector {
         let core = |t: &Token| &text[t.start..t.core_end];
         let common: Vec<bool> = tokens.iter().map(|t| token_is_ordinary(core(t))).collect();
         let known: Vec<bool> = tokens.iter().map(|t| self.is_known(core(t))).collect();
+        let capitalized: Vec<bool> = tokens
+            .iter()
+            .map(|t| core(t).chars().next().is_some_and(char::is_uppercase))
+            .collect();
 
         let mut candidates: Vec<Candidate> = Vec::new();
         for first in 0..tokens.len() {
@@ -528,7 +554,9 @@ impl Corrector {
                     first_short: letters_of(core(&tokens[first])).chars().count()
                         <= MAX_ONSET_LETTERS,
                     real_words: span.clone().all(|i| common[i] || known[i])
-                        && span.into_iter().any(|i| known[i]),
+                        && span.clone().any(|i| known[i]),
+                    name_like: span.clone().any(|i| !common[i])
+                        || (first + 1..=last).any(|i| capitalized[i]),
                 };
                 let core_view = View::new(&prefix, core(tok), common[last]);
                 if tok.core_end == tok.end {
@@ -1058,5 +1086,31 @@ mod tests {
         }
         let per_run = start.elapsed() / runs;
         println!("corrector: {per_run:?} per 30-word sentence, 100 terms ({total} bytes)");
+    }
+
+    #[test]
+    fn a_long_rare_word_is_rebuilt_from_its_pieces() {
+        let terms = list(&["Unisam", "Delos", "Enel"]);
+        assert_eq!(
+            correct("see if Uni Sam is captured", &terms),
+            "see if Unisam is captured"
+        );
+        assert_eq!(correct("si un ISAM funciona", &terms), "si Unisam funciona");
+        // Ordinary lowercase words are not a name, even with the term's letters.
+        assert_eq!(
+            correct("there is a lot to do", &list(&["Alotto"])),
+            "there is a lot to do"
+        );
+        assert_eq!(
+            correct("see if uni sam works", &terms),
+            "see if uni sam works"
+        );
+        // Short terms keep the one-to-one rule: these are ordinary phrases.
+        assert_eq!(correct("uno de los dos", &terms), "uno de los dos");
+        assert_eq!(correct("en el centro", &terms), "en el centro");
+        // Known words and two common words are never rebuilt this way.
+        let terms = list(&["Notable", "Sunflower"]);
+        assert_eq!(correct("not able to come", &terms), "not able to come");
+        assert_eq!(correct("a sun flower", &terms), "a sun flower");
     }
 }
