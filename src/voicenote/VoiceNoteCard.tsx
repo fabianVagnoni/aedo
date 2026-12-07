@@ -34,20 +34,27 @@ const VoiceNoteCard: React.FC = () => {
   const [copied, setCopied] = useState<CopyResult | null>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
-  const shownRef = useRef(0);
+  const countRef = useRef(0);
   const copyTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let gone = false;
     commands.voiceNotesList().then((list) => {
-      if (!gone) setNotes(list);
+      if (gone) return;
+      countRef.current = list.length;
+      setNotes(list);
     });
     events.voiceNotesChanged
       .listen((event) => {
-        setNotes(event.payload.notes);
-        // No event says the language changed; a new list is the moment to look.
-        syncLanguageFromSettings();
+        const next = event.payload.notes;
+        // No event says the language changed. The card shows again when its
+        // list fills from empty: the moment to look.
+        if (countRef.current === 0 && next.length > 0) {
+          syncLanguageFromSettings();
+        }
+        countRef.current = next.length;
+        setNotes(next);
       })
       .then((fn) => {
         if (gone) fn();
@@ -59,15 +66,6 @@ const VoiceNoteCard: React.FC = () => {
       window.clearTimeout(copyTimerRef.current);
     };
   }, []);
-
-  // A card left with nothing on it closes, the way × does: every item it had
-  // was cancelled, or went away on its own.
-  useEffect(() => {
-    if (shownRef.current > 0 && notes.length === 0) {
-      commands.voiceNotesClose();
-    }
-    shownRef.current = notes.length;
-  }, [notes]);
 
   const measure = useCallback(() => {
     const header = headerRef.current;
@@ -96,25 +94,41 @@ const VoiceNoteCard: React.FC = () => {
   }, [measure]);
 
   const close = () => {
-    // Cleared here, so the empty list that follows doesn't close it twice.
-    shownRef.current = 0;
+    countRef.current = 0;
     setNotes([]);
     commands.voiceNotesClose();
   };
 
   const copy = async (id: number) => {
-    const result = await commands.voiceNoteCopy(id);
+    let ok = false;
+    try {
+      ok = (await commands.voiceNoteCopy(id)).status === "ok";
+    } catch {
+      // The invoke itself failed: shown as a failed copy.
+    }
     window.clearTimeout(copyTimerRef.current);
-    setCopied({ id, ok: result.status === "ok" });
+    setCopied({ id, ok });
     copyTimerRef.current = window.setTimeout(
       () => setCopied(null),
       COPY_FEEDBACK_MS,
     );
   };
 
-  const copyLabel = (id: number) => {
-    if (copied?.id !== id) return t("voiceNote.copy");
-    return copied.ok ? t("voiceNote.copied") : t("voiceNote.copyFailed");
+  const copyResult = (result: CopyResult) =>
+    result.ok ? t("voiceNote.copied") : t("voiceNote.copyFailed");
+
+  const copyLabel = (id: number) =>
+    copied?.id === id ? copyResult(copied) : t("voiceNote.copy");
+
+  /** Which note a button acts on, for screen readers: its app and length. */
+  const describe = (note: VoiceNote) => {
+    const app = t(`voiceNote.app.${note.app}`);
+    return note.length_secs === null
+      ? app
+      : t("voiceNote.noteWithLength", {
+          app,
+          length: formatLength(note.length_secs),
+        });
   };
 
   const action = (note: VoiceNote) => {
@@ -125,6 +139,7 @@ const VoiceNoteCard: React.FC = () => {
           <button
             type="button"
             className={quietButton}
+            aria-label={t("voiceNote.cancelAria", { note: describe(note) })}
             onClick={() => commands.voiceNoteCancel(note.id)}
           >
             {t("voiceNote.cancel")}
@@ -135,6 +150,7 @@ const VoiceNoteCard: React.FC = () => {
           <button
             type="button"
             className={quietButton}
+            aria-label={t("voiceNote.copyAria", { note: describe(note) })}
             onClick={() => copy(note.id)}
           >
             {copyLabel(note.id)}
@@ -150,10 +166,7 @@ const VoiceNoteCard: React.FC = () => {
     switch (state.state) {
       case "done":
         return (
-          <p
-            aria-label={t(stateKey(state.state))}
-            className="mt-1 cursor-text whitespace-pre-wrap break-words text-[14px] leading-5 text-text select-text"
-          >
+          <p className="mt-1 cursor-text whitespace-pre-wrap break-words text-[14px] leading-5 text-text select-text">
             {note.text}
           </p>
         );
@@ -242,6 +255,10 @@ const VoiceNoteCard: React.FC = () => {
           ))}
         </ul>
       </div>
+      {/* Copy's result: the button's own label names the note instead. */}
+      <span className="sr-only" aria-live="polite">
+        {copied && copyResult(copied)}
+      </span>
     </div>
   );
 };

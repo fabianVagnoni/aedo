@@ -1114,6 +1114,9 @@
     "copy": "Copiar",
     "copied": "Copiado",
     "copyFailed": "No se pudo copiar",
+    "copyAria": "Copiar texto: {{note}}",
+    "cancelAria": "Cancelar: {{note}}",
+    "noteWithLength": "{{app}}, {{length}}",
     "app": {
       "whatsapp": "WhatsApp",
       "telegram": "Telegram",
