@@ -9,8 +9,8 @@ use super::card::Anchor;
 
 /// How long a claim waits for its file.
 pub(crate) const WINDOW: Duration = Duration::from_secs(10);
-/// A file's creation time may read a little before the invoke: the claim is stamped when the
-/// module hears of the pick, after WhatsApp's Download was invoked, and file times are coarse.
+/// A file's creation time may read a little before the invoke: the stamp is taken once the
+/// invoke returned, and file times are coarse.
 const CREATED_SLACK: Duration = Duration::from_millis(500);
 /// How WhatsApp names the voice notes it saves.
 const NAMES: [&str; 2] = ["WhatsApp Ptt", "WhatsApp Audio"];
@@ -30,6 +30,11 @@ pub(crate) struct Claim {
     pub card_id: u64,
 }
 
+/// The earliest creation time a claim's file can have, for a Download invoked at `invoked`.
+pub(crate) fn earliest_created(invoked: SystemTime) -> SystemTime {
+    invoked.checked_sub(CREATED_SLACK).unwrap_or(invoked)
+}
+
 /// Whether `claim` waited its [`WINDOW`] without a file.
 pub(crate) fn expired(claim: &Claim, now: Instant) -> bool {
     now.saturating_duration_since(claim.opened) >= WINDOW
@@ -40,9 +45,7 @@ pub(crate) fn expired(claim: &Claim, now: Instant) -> bool {
 pub(crate) fn belongs(claim: &Claim, file_name: &str, created: SystemTime, now: Instant) -> bool {
     !expired(claim, now)
         && NAMES.iter().any(|prefix| file_name.starts_with(prefix))
-        && created
-            .checked_add(CREATED_SLACK)
-            .is_some_and(|created| created >= claim.invoked)
+        && created >= earliest_created(claim.invoked)
 }
 
 #[cfg(test)]
@@ -80,11 +83,21 @@ mod tests {
             created,
             opened + Duration::from_millis(9_900)
         ));
-        // Created a moment before the claim was stamped: still this note.
+        // Created a moment before the claim was stamped: still this note, up to 500 ms.
         assert!(belongs(
             &claim,
             PTT,
             invoked - Duration::from_millis(400),
+            opened + Duration::from_secs(1)
+        ));
+        assert_eq!(
+            earliest_created(invoked),
+            invoked - Duration::from_millis(500)
+        );
+        assert!(belongs(
+            &claim,
+            PTT,
+            earliest_created(invoked),
             opened + Duration::from_secs(1)
         ));
     }

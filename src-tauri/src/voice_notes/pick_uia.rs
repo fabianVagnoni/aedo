@@ -15,7 +15,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Mutex, MutexGuard};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use log::{info, warn};
 use windows::Win32::Foundation::{POINT, RECT};
@@ -93,7 +93,8 @@ struct Job {
     x: i32,
     y: i32,
     pressed: Instant,
-    reply: SyncSender<Result<Saved, Miss>>,
+    /// The note saved, and when its Download was invoked.
+    reply: SyncSender<Result<(Saved, SystemTime), Miss>>,
 }
 
 /// The running worker. `generation` lets an abandoned worker's finish leave the slot alone.
@@ -129,10 +130,11 @@ pub(crate) fn run_pick(x: i32, y: i32, pressed: Instant, window: Rect) -> Result
     };
     let until = pressed + ABANDON_AFTER + GRACE;
     match answer.recv_timeout(until.saturating_duration_since(Instant::now())) {
-        Ok(saved) => saved.map(|saved| Picked {
+        Ok(saved) => saved.map(|(saved, invoked)| Picked {
             length_secs: saved.length_secs,
             bubble: saved.bubble,
             window,
+            invoked,
         }),
         Err(RecvTimeoutError::Timeout) => {
             warn!("voice notes: the pick's worker is stuck; abandoned");
@@ -243,6 +245,8 @@ fn run(generation: u64, inbox: Receiver<Job>) {
                         Instant::now,
                         thread::sleep,
                     )
+                    // Stamped as soon as the Download invoke returned.
+                    .map(|saved| (saved, SystemTime::now()))
                 }))
                 .unwrap_or_else(|_| {
                     warn!("voice notes: the pick panicked");

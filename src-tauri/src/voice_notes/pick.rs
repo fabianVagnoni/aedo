@@ -8,7 +8,7 @@
 //! Design: docs/superpowers/specs/2026-12-07-voice-notes-design.md §1 and §5.3.
 
 use std::cell::Cell;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::vocabulary::capture::Rect;
 
@@ -317,13 +317,14 @@ pub(crate) struct Saved {
     pub bubble: Rect,
 }
 
-/// What a pick hands the claim: the note's length and where its bubble and WhatsApp's window
-/// are (physical px).
+/// What a pick hands the claim: the note's length, where its bubble and WhatsApp's window
+/// are (physical px), and when Download was invoked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Picked {
     pub length_secs: Option<u32>,
     pub bubble: Rect,
     pub window: Rect,
+    pub invoked: SystemTime,
 }
 
 /// The whole pick for a press at `pressed`: finds the note under (x, y) within

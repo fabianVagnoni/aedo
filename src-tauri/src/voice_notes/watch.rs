@@ -163,6 +163,8 @@ pub(crate) struct Watcher {
     /// Files already handed out: path to (size, creation time). The modified time is not
     /// part of it: Windows rewrites it on a file that did not change (Mark of the Web).
     taken: HashMap<PathBuf, (u64, SystemTime)>,
+    /// Files created at or after this are kept out of the baseline (see [`Self::new_since`]).
+    fresh_since: Option<SystemTime>,
 }
 
 impl Watcher {
@@ -172,6 +174,17 @@ impl Watcher {
     /// Telegram creates it with its first saved file, so what it holds when it is first
     /// seen after the start counts as new.
     pub fn new(downloads: PathBuf, folder: &dyn Folder) -> Self {
+        Self::build(downloads, folder, None)
+    }
+
+    /// [`Self::new`], but a voice note created at or after `since` is not part of the
+    /// baseline: it becomes a candidate like a new file. A claim's watch starts after the
+    /// invoke, and the file WhatsApp saves may already be there.
+    pub fn new_since(downloads: PathBuf, folder: &dyn Folder, since: SystemTime) -> Self {
+        Self::build(downloads, folder, Some(since))
+    }
+
+    fn build(downloads: PathBuf, folder: &dyn Folder, fresh_since: Option<SystemTime>) -> Self {
         let telegram = downloads.join(TELEGRAM_FOLDER);
         let dir = |path, telegram| Dir {
             path,
@@ -185,6 +198,7 @@ impl Watcher {
             dirs: [dir(downloads, false), dir(telegram, true)],
             candidates: Vec::new(),
             taken: HashMap::new(),
+            fresh_since,
         };
         let now = Instant::now();
         for i in 0..watcher.dirs.len() {
@@ -257,11 +271,16 @@ impl Watcher {
         let baseline = std::mem::take(&mut dir.baseline);
         let listed: HashSet<String> = names.into_iter().collect();
 
+        let fresh_since = self.fresh_since;
+        // Only voice-note names are probed, and only while taking the baseline.
+        let fresh = |path: &Path| {
+            fresh_since.is_some_and(|since| folder.probe(path).is_some_and(|p| p.created >= since))
+        };
         let mut found = Vec::new();
         for name in &listed {
             let path = dir.path.join(name);
             let is_new = !dir.seen.contains(name);
-            if wants(name) == Wants::No || (is_new && baseline) {
+            if wants(name) == Wants::No || (is_new && baseline && !fresh(&path)) {
                 continue;
             }
             if is_new {
@@ -448,6 +467,28 @@ mod tests {
         // Even if the folders change (something else is added), old files stay old.
         fake.add(&dl(), "report.pdf", 10, vec![]);
         for k in 1..=5 {
+            assert!(w.tick(at(t0, k), &fake).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_file_created_since_the_invoke_is_not_baseline() {
+        let fake = FakeFolder::default();
+        fake.add(&dl(), "WhatsApp Ptt old.ogg", 500, fixture());
+        // Created after the first one (the fake's times grow with each change).
+        fake.add(&dl(), NOTE, 500, fixture());
+        let since = fake.probe(&dl().join(NOTE)).unwrap().created;
+        let mut w = Watcher::new_since(dl(), &fake, since);
+        let t0 = Instant::now();
+        assert!(w.tick(at(t0, 1), &fake).is_empty());
+        let taken = w.tick(at(t0, 2), &fake);
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].path, dl().join(NOTE));
+        assert!(w.tick(at(t0, 3), &fake).is_empty());
+
+        // Without `since`, both are baseline.
+        let mut w = Watcher::new(dl(), &fake);
+        for k in 1..=3 {
             assert!(w.tick(at(t0, k), &fake).is_empty());
         }
     }

@@ -62,7 +62,7 @@ use crate::managers::transcription_jobs::{
 };
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 
-use claim::{belongs, expired, Claim};
+use claim::{belongs, earliest_created, expired, Claim};
 use files::{neutral_name, App};
 use pick::{Miss, Picked};
 use store::{to_delete, to_delete_at_start, Entry, IdStore, KEEP};
@@ -290,6 +290,34 @@ enum Route {
     Ignored,
 }
 
+/// Routes one poll's batch of taken files in order. The claim takes at most one file; whether
+/// the watch runs only for the claim is read once for the whole batch, so a file after the
+/// claimed one is still left alone when the setting is off.
+fn route_batch(
+    claim: Option<&Claim>,
+    files: &[(&str, SystemTime)],
+    now: Instant,
+    claim_only: bool,
+) -> Vec<Route> {
+    let mut claim = claim;
+    files
+        .iter()
+        .map(|&(name, created)| {
+            let route = route(claim, name, created, now, claim_only);
+            if route == Route::Claimed {
+                claim = None;
+            }
+            route
+        })
+        .collect()
+}
+
+/// Whether the watcher a claim uses runs only for that claim: there is one, and Downloads is
+/// not watched for its own sake.
+fn claim_only(has_watcher: bool, watching: bool) -> bool {
+    has_watcher && !watching
+}
+
 /// Each taken file goes to the open claim first; a watch that runs only for the claim takes
 /// nothing else.
 fn route(
@@ -306,6 +334,12 @@ fn route(
     } else {
         Route::Unclaimed
     }
+}
+
+fn file_name(path: &Path) -> &str {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default()
 }
 
 /// The module's managed state.
@@ -728,8 +762,15 @@ impl Module {
             Some(watcher) => watcher.tick(now, &DiskFolder),
             None => Vec::new(),
         };
-        for taken in taken {
-            self.on_taken(taken, now);
+        let routes = {
+            let files: Vec<(&str, SystemTime)> = taken
+                .iter()
+                .map(|taken| (file_name(&taken.path), taken.created))
+                .collect();
+            route_batch(self.claim.as_ref(), &files, now, self.claim_only_watcher)
+        };
+        for (taken, route) in taken.into_iter().zip(routes) {
+            self.on_taken(taken, route);
         }
         if self.claim.as_ref().is_some_and(|claim| expired(claim, now)) {
             info!("voice notes: claim expired without a file");
@@ -738,6 +779,11 @@ impl Module {
                     self.set_state(claim.card_id, NoteState::NotSaved);
                 }
             }
+        }
+        // After the batch: a watcher that ran only for a claim that ended stops now.
+        if self.claim.is_none() && self.claim_only_watcher {
+            self.watcher = None;
+            self.claim_only_watcher = false;
         }
     }
 
@@ -754,41 +800,41 @@ impl Module {
         } else {
             self.claim_only_watcher = false;
             if self.watcher.is_none() {
-                self.watcher = self.new_watcher();
+                self.watcher = self.new_watcher(None);
             }
         }
     }
 
     /// The shortcut saved a voice note: a "Saving" item beside its bubble, and a claim that
-    /// waits for the file. Without a watcher, one runs for the claim, from a fresh baseline.
+    /// waits for the file. Without a watcher, one runs for the claim; its baseline leaves out
+    /// files created since the invoke, so the claimed file can't hide in it.
     fn on_picked(&mut self, picked: Picked) {
-        if let Some(old) = self.end_claim() {
-            // The shortcut is off while a claim is open; should one be left, it ends here.
-            if self.is_saving(old.card_id) {
-                self.set_state(old.card_id, NoteState::NotSaved);
-            }
-        }
+        // The claim first: whatever fails below, the claim still ends (and with it
+        // `claim_open`, which the pick set) when it expires.
+        let old = self.claim.take();
         let card_id = self.next_card;
         self.next_card += 1;
         let anchor = card::Anchor::Bubble {
             bubble: picked.bubble,
             window: picked.window,
         };
-        if self.watcher.is_none() {
-            self.watcher = self.new_watcher();
-            self.claim_only_watcher = self.watcher.is_some();
-        }
         self.claim = Some(Claim {
-            invoked: SystemTime::now(),
+            invoked: picked.invoked,
             opened: Instant::now(),
             length_secs: picked.length_secs,
             anchor,
             card_id,
         });
-        // The pick set it before sending; ending an old claim above cleared it again.
-        if let Some(state) = self.app.try_state::<VoiceNotes>() {
-            state.claim_open.store(true, Ordering::SeqCst);
+        if let Some(old) = old {
+            // The shortcut is off while a claim is open; should one be left, it ends here.
+            if self.is_saving(old.card_id) {
+                self.set_state(old.card_id, NoteState::NotSaved);
+            }
         }
+        if self.watcher.is_none() {
+            self.watcher = self.new_watcher(Some(earliest_created(picked.invoked)));
+        }
+        self.claim_only_watcher = claim_only(self.watcher.is_some(), watching(&self.app));
         self.items.insert(
             0,
             Item {
@@ -807,13 +853,10 @@ impl Module {
         info!("voice notes: claim opened");
     }
 
-    /// Ends the open claim: its own watcher stops, and the shortcut works again.
+    /// Ends the open claim: the shortcut works again. A watcher that ran only for it stops
+    /// at the end of the tick, after the rest of its batch.
     fn end_claim(&mut self) -> Option<Claim> {
         let claim = self.claim.take()?;
-        if self.claim_only_watcher {
-            self.watcher = None;
-            self.claim_only_watcher = false;
-        }
         if let Some(state) = self.app.try_state::<VoiceNotes>() {
             state.claim_open.store(false, Ordering::SeqCst);
         }
@@ -827,8 +870,9 @@ impl Module {
             .any(|item| item.note.id == card_id && item.note.state == NoteState::Saving)
     }
 
-    /// A watcher with a fresh baseline: files already in Downloads are never taken.
-    fn new_watcher(&mut self) -> Option<Watcher> {
+    /// A watcher with a fresh baseline: files already in Downloads are never taken, except
+    /// voice notes created at or after `fresh_since`.
+    fn new_watcher(&mut self, fresh_since: Option<SystemTime>) -> Option<Watcher> {
         let Ok(downloads) = self.app.path().download_dir() else {
             if !self.told_no_downloads {
                 warn!("voice notes: the Downloads folder could not be found");
@@ -837,7 +881,10 @@ impl Module {
             return None;
         };
         let started = Instant::now();
-        let watcher = Watcher::new(downloads, &DiskFolder);
+        let watcher = match fresh_since {
+            Some(since) => Watcher::new_since(downloads, &DiskFolder, since),
+            None => Watcher::new(downloads, &DiskFolder),
+        };
         info!(
             "voice notes: watching Downloads, baseline in {} ms",
             started.elapsed().as_millis()
@@ -845,19 +892,8 @@ impl Module {
         Some(watcher)
     }
 
-    fn on_taken(&mut self, taken: Taken, now: Instant) {
-        let name = taken
-            .path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or_default();
-        match route(
-            self.claim.as_ref(),
-            name,
-            taken.created,
-            now,
-            self.claim_only_watcher,
-        ) {
+    fn on_taken(&mut self, taken: Taken, route: Route) {
+        match route {
             Route::Claimed => {
                 if let Some(claim) = self.end_claim() {
                     self.on_claimed(claim, taken);
@@ -1279,6 +1315,39 @@ mod tests {
         );
         // No claim: every file is a note of its own.
         assert_eq!(route(None, ptt, created, now, false), Route::Unclaimed);
+
+        // One poll can hold the claimed file and others. The claim takes one; with the
+        // setting off the rest stay ignored, even after the claim ended in the batch.
+        let ptt2 = "WhatsApp Ptt 2026-12-05 at 15.48.09.ogg";
+        assert_eq!(
+            route_batch(
+                Some(&claim),
+                &[(ptt, created), (other, created), (ptt2, created)],
+                now,
+                true
+            ),
+            vec![Route::Claimed, Route::Ignored, Route::Ignored]
+        );
+        assert_eq!(
+            route_batch(
+                Some(&claim),
+                &[(other, created), (ptt, created), (ptt2, created)],
+                now,
+                false
+            ),
+            vec![Route::Unclaimed, Route::Claimed, Route::Unclaimed]
+        );
+    }
+
+    #[test]
+    fn a_claim_watches_on_its_own_only_when_downloads_is_not_watched() {
+        // The setting off: the watcher made for the claim takes only the claimed file.
+        assert!(claim_only(true, false));
+        // The setting on but no watcher yet (the readiness check hadn't run): the one the
+        // claim makes is the module's watcher from then on.
+        assert!(!claim_only(true, true));
+        // No watcher could be made (no Downloads): nothing to stop.
+        assert!(!claim_only(false, false));
     }
 
     #[test]
