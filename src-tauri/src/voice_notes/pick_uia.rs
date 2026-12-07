@@ -8,8 +8,11 @@
 //! exits when its call returns, which UIA's own timeouts bound. Past [`ABANDON_AFTER`] the
 //! pick itself reads and invokes nothing (see [`find_and_save`]).
 //!
-//! Elements come with their control type, name and rectangle cached; the only other things
-//! read are a slider's value. Never message text.
+//! Elements come with their control type and rectangle cached. Only the button and menu item
+//! searches also fetch names, which the pick compares with known labels; the hit, the walks up
+//! to the row and the chat's document, and the row and slider searches use a cache request
+//! without the name, because a chat row's name is its message text. The only other thing read
+//! is a slider's value.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -26,14 +29,15 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationInvokePattern,
     IUIAutomationTreeWalker, IUIAutomationValuePattern, TreeScope_Descendants,
     UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_InvokePatternId,
-    UIA_NamePropertyId, UIA_ValuePatternId,
+    UIA_NamePropertyId, UIA_ValuePatternId, UIA_PROPERTY_ID,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetAncestor, GetCursorPos, GetWindowRect, InternalGetWindowText, WindowFromPoint, GA_ROOT,
 };
 
 use super::pick::{
-    find_and_save, is_whatsapp, Miss, Picked, PressTimings, Saved, Stages, Tree, ABANDON_AFTER,
+    find_and_save, is_labelled, is_whatsapp, Miss, Picked, PressTimings, Saved, Stages, Tree,
+    ABANDON_AFTER,
 };
 use crate::vocabulary::capture::Rect;
 
@@ -310,30 +314,52 @@ fn run(generation: u64, inbox: Receiver<Job>) {
     unsafe { CoUninitialize() };
 }
 
-/// The UI Automation tree as [`Tree`]. Elements carry their control type, name and rectangle
-/// in their cache. Lives on the worker thread that created it.
+/// The UI Automation tree as [`Tree`]. Elements carry their control type and rectangle in
+/// their cache, and buttons and menu items from [`Tree::find_all`] their name too. Lives on
+/// the worker thread that created it.
 struct UiaTree {
     automation: IUIAutomation,
-    cache: IUIAutomationCacheRequest,
+    /// Control type and rectangle: the hit, the walk up, and every search but the labelled ones.
+    /// No name, so a row's message text never reaches this process.
+    plain: IUIAutomationCacheRequest,
+    /// Control type, rectangle and name: only the button and menu item searches.
+    labelled: IUIAutomationCacheRequest,
     walker: IUIAutomationTreeWalker,
+}
+
+/// A cache request for `properties`. Call with COM initialized on this thread.
+unsafe fn cache_request(
+    automation: &IUIAutomation,
+    properties: &[UIA_PROPERTY_ID],
+) -> Option<IUIAutomationCacheRequest> {
+    let cache = automation.CreateCacheRequest().ok()?;
+    for &property in properties {
+        cache.AddProperty(property).ok()?;
+    }
+    Some(cache)
 }
 
 impl UiaTree {
     /// Call with COM initialized on this thread.
     unsafe fn new() -> Option<Self> {
         let automation = crate::selection::uia::create_automation().ok()?;
-        let cache = automation.CreateCacheRequest().ok()?;
-        for property in [
-            UIA_ControlTypePropertyId,
-            UIA_NamePropertyId,
-            UIA_BoundingRectanglePropertyId,
-        ] {
-            cache.AddProperty(property).ok()?;
-        }
+        let plain = cache_request(
+            &automation,
+            &[UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId],
+        )?;
+        let labelled = cache_request(
+            &automation,
+            &[
+                UIA_ControlTypePropertyId,
+                UIA_BoundingRectanglePropertyId,
+                UIA_NamePropertyId,
+            ],
+        )?;
         let walker = automation.ControlViewWalker().ok()?;
         Some(Self {
             automation,
-            cache,
+            plain,
+            labelled,
             walker,
         })
     }
@@ -347,7 +373,7 @@ impl Tree for UiaTree {
     fn at(&self, x: i32, y: i32) -> Option<IUIAutomationElement> {
         unsafe {
             self.automation
-                .ElementFromPointBuildCache(POINT { x, y }, &self.cache)
+                .ElementFromPointBuildCache(POINT { x, y }, &self.plain)
                 .ok()
         }
     }
@@ -356,7 +382,11 @@ impl Tree for UiaTree {
         unsafe { e.CachedControlType().ok().map(|kind| kind.0) }
     }
 
+    /// Only a button's or menu item's; their searches are the only ones that fetch names.
     fn name(&self, e: &IUIAutomationElement) -> Option<String> {
+        if !is_labelled(self.control_type(e)?) {
+            return None;
+        }
         unsafe { e.CachedName().ok().map(|name| name.to_string()) }
     }
 
@@ -365,7 +395,7 @@ impl Tree for UiaTree {
     }
 
     fn parent(&self, e: &IUIAutomationElement) -> Option<IUIAutomationElement> {
-        unsafe { self.walker.GetParentElementBuildCache(e, &self.cache).ok() }
+        unsafe { self.walker.GetParentElementBuildCache(e, &self.plain).ok() }
     }
 
     fn find_all(
@@ -373,6 +403,11 @@ impl Tree for UiaTree {
         root: &IUIAutomationElement,
         control_type: i32,
     ) -> Vec<IUIAutomationElement> {
+        let cache = if is_labelled(control_type) {
+            &self.labelled
+        } else {
+            &self.plain
+        };
         unsafe {
             let Ok(condition) = self
                 .automation
@@ -380,8 +415,7 @@ impl Tree for UiaTree {
             else {
                 return Vec::new();
             };
-            let Ok(found) = root.FindAllBuildCache(TreeScope_Descendants, &condition, &self.cache)
-            else {
+            let Ok(found) = root.FindAllBuildCache(TreeScope_Descendants, &condition, cache) else {
                 return Vec::new();
             };
             let count = found.Length().unwrap_or(0);

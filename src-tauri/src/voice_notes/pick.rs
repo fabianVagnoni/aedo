@@ -3,7 +3,9 @@
 //! tree is in `pick_uia`; the tests use a fake tree and a fake clock.
 //!
 //! The pick reads only control types, rectangles, a slider's value and the names of buttons and
-//! menu items it compares with known labels. It never reads message text.
+//! menu items it compares with known labels. It never reads message text: a chat row's name is
+//! its message, so [`Tree::name`] is only ever called on a [`LABELLED`] control type, and the
+//! real tree fetches no other element's name (see [`Tree`]).
 //!
 //! Design: docs/superpowers/specs/2026-12-07-voice-notes-design.md §1 and §5.3.
 
@@ -19,6 +21,15 @@ pub(crate) const MENU_ITEM: i32 = 50011;
 pub(crate) const SLIDER: i32 = 50015;
 pub(crate) const DATA_ITEM: i32 = 50029;
 pub(crate) const DOCUMENT: i32 = 50030;
+
+/// The control types whose names the pick reads, to compare them with known labels. Nothing
+/// else's name is read: a chat row's name is its sender, message text and time.
+pub(crate) const LABELLED: [i32; 2] = [BUTTON, MENU_ITEM];
+
+/// Whether elements of `control_type` have their name read ([`LABELLED`]).
+pub(crate) fn is_labelled(control_type: i32) -> bool {
+    LABELLED.contains(&control_type)
+}
 
 /// Labels of the button that opens a message's menu. The Spanish one is from the probe, the
 /// English one is provisional until checked on the device.
@@ -82,12 +93,18 @@ pub(crate) fn parse_length(slider_value: &str) -> Option<u32> {
     parse_clock(length)
 }
 
-/// The accessibility tree as the search needs it. An element is a cheap handle; `find_all`
-/// returns elements with control type, name and rectangle already cached.
+/// The accessibility tree as the search needs it. An element is a cheap handle; `at`, `parent`
+/// and `find_all` return elements with control type and rectangle already cached, and
+/// `find_all` for a [`LABELLED`] control type their name too. No other element's name is
+/// fetched: the element under the pointer, its ancestors and the rows and sliders searched
+/// carry none.
 pub(crate) trait Tree {
     type El: Clone;
     fn at(&self, x: i32, y: i32) -> Option<Self::El>;
     fn control_type(&self, e: &Self::El) -> Option<i32>;
+    /// The name of a button or menu item that `find_all` returned, to compare with known
+    /// labels. Called on nothing else; an implementation gives no name for any other control
+    /// type (the fake tree in the tests panics).
     fn name(&self, e: &Self::El) -> Option<String>;
     fn rect(&self, e: &Self::El) -> Option<Rect>;
     fn parent(&self, e: &Self::El) -> Option<Self::El>;
@@ -465,6 +482,9 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
+    /// What Chrome names a chat row: its sender, message and time.
+    const ROW_NAME: &str = "Ana: nota de voz 1:34, 10:42";
+
     struct Node {
         control_type: i32,
         name: Option<String>,
@@ -571,10 +591,11 @@ mod tests {
             )
         }
 
-        /// [`Self::voice_chat`] with the menu's items, in order.
+        /// [`Self::voice_chat`] with the menu's items, in order. The document and the row are
+        /// named as Chrome names them (the row by its contents); reading either name panics.
         fn voice_chat_menu(&self, options: &str, menu: &[&str]) -> (usize, usize) {
-            let doc = self.add(DOCUMENT, "", None);
-            let row = self.add(DATA_ITEM, "", Some(doc));
+            let doc = self.add(DOCUMENT, "WhatsApp", None);
+            let row = self.add(DATA_ITEM, ROW_NAME, Some(doc));
             self.with_rect(row, rect(0, 100, 500, 200));
             let bubble = self.add(50026, "", Some(row));
             self.with_rect(bubble, rect(50, 110, 300, 190));
@@ -604,8 +625,17 @@ mod tests {
         fn control_type(&self, e: &usize) -> Option<i32> {
             Some(self.nodes.borrow()[*e].control_type)
         }
+        /// Panics for anything but a button or menu item: every test that runs a pick through
+        /// this tree checks that the pick never reads a row's name, which is its message.
         fn name(&self, e: &usize) -> Option<String> {
-            self.nodes.borrow()[*e].name.clone()
+            let nodes = self.nodes.borrow();
+            let node = &nodes[*e];
+            assert!(
+                is_labelled(node.control_type),
+                "the pick read the name of a control of type {}, not a button or menu item",
+                node.control_type
+            );
+            node.name.clone()
         }
         fn rect(&self, e: &usize) -> Option<Rect> {
             self.nodes.borrow()[*e].rect
@@ -681,9 +711,9 @@ mod tests {
         let t = FakeTree::new();
         let (doc, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
         // A text row above and below, so the rectangle decides.
-        let above = t.add(DATA_ITEM, "", Some(doc));
+        let above = t.add(DATA_ITEM, ROW_NAME, Some(doc));
         t.with_rect(above, rect(0, 0, 500, 100));
-        let below = t.add(DATA_ITEM, "", Some(doc));
+        let below = t.add(DATA_ITEM, ROW_NAME, Some(doc));
         t.with_rect(below, rect(0, 200, 500, 300));
         t.hit.set(Some(doc));
         let note = found(&t);
@@ -701,7 +731,7 @@ mod tests {
     fn text_row_is_not_a_voice_note() {
         let t = FakeTree::new();
         let doc = t.add(DOCUMENT, "", None);
-        let row = t.add(DATA_ITEM, "", Some(doc));
+        let row = t.add(DATA_ITEM, ROW_NAME, Some(doc));
         t.with_rect(row, rect(0, 100, 500, 200));
         let text = t.add(50020, "hola", Some(row));
         // A slider whose value is not a voice note's position/length does not count either.
@@ -882,7 +912,7 @@ mod tests {
         for _ in 0..panes {
             at = t.add(50026, "", Some(at));
         }
-        let row = t.add(DATA_ITEM, "", Some(at));
+        let row = t.add(DATA_ITEM, ROW_NAME, Some(at));
         t.with_rect(row, rect(0, 100, 500, 200));
         let slider = t.add(SLIDER, "", Some(row));
         t.with_value(slider, "0:00/0:10");
@@ -904,7 +934,7 @@ mod tests {
     fn bubble_falls_back_to_the_row() {
         let t = FakeTree::new();
         let doc = t.add(DOCUMENT, "", None);
-        let row = t.add(DATA_ITEM, "", Some(doc));
+        let row = t.add(DATA_ITEM, ROW_NAME, Some(doc));
         t.with_rect(row, rect(0, 100, 500, 200));
         let slider = t.add(SLIDER, "", Some(row));
         t.with_value(slider, "0:00/0:10");
@@ -1019,6 +1049,31 @@ mod tests {
     }
 
     #[test]
+    fn a_whole_pick_reads_no_row_name() {
+        // Hit-testing returned the document, so every row of the chat is searched; each row
+        // and the document carry a name the fake tree refuses to give.
+        let t = FakeTree::new();
+        let (doc, _) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
+        for top in [0, 200, 300] {
+            let text = t.add(DATA_ITEM, ROW_NAME, Some(doc));
+            t.with_rect(text, rect(0, top, 500, top + 100));
+        }
+        t.hit.set(Some(doc));
+        let clock = Clock::new();
+        assert!(pick(&t, &clock, MENU_POLL).is_ok());
+        assert_eq!(t.invoked(), vec!["Abrir opciones del mensaje", "Descargar"]);
+    }
+
+    #[test]
+    #[should_panic(expected = "not a button or menu item")]
+    fn the_fake_tree_refuses_a_row_name() {
+        // The guard every pick test relies on.
+        let t = FakeTree::new();
+        let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
+        let _ = t.name(&row);
+    }
+
+    #[test]
     fn find_past_its_budget_is_slow() {
         let t = FakeTree::new();
         let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
@@ -1125,7 +1180,7 @@ mod tests {
         // A text row, read quickly.
         let t = FakeTree::new();
         let doc = t.add(DOCUMENT, "", None);
-        let row = t.add(DATA_ITEM, "", Some(doc));
+        let row = t.add(DATA_ITEM, ROW_NAME, Some(doc));
         t.with_rect(row, rect(0, 100, 500, 200));
         t.hit.set(Some(row));
         let clock = Clock::new();
