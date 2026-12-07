@@ -453,7 +453,7 @@
       "voiceSpeedValue": "{{speed}}×",
       "voiceNotes": "Notas de voz",
       "voiceNotesLabel": "Transcribir las notas de voz que guardo",
-      "voiceNotesDescription": "Cuando guardas una nota de voz en Descargas, su texto aparece en una tarjeta. O apunta a una nota de voz de WhatsApp y pulsa Win+Alt+V.",
+      "voiceNotesDescription": "Cuando guardas una nota de voz en Descargas, su texto aparece en una tarjeta. O apunta a una nota de voz de WhatsApp y pulsa {{shortcut}}.",
       "voiceNotesNoDownloads": "Local Voice no encuentra tu carpeta Descargas.",
       "inheritedGeneral": "Dictado y sonido",
       "inheritedAdvanced": "App y salida",

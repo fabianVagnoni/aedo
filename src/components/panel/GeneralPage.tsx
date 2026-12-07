@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useOsType } from "@/hooks/useOsType";
 import { useSettings } from "@/hooks/useSettings";
 import { commands } from "@/bindings";
+import { formatKeyCombination } from "@/lib/utils/keyboard";
 import { SettingsGroup } from "../ui/SettingsGroup";
 import { Slider } from "../ui/Slider";
 import { ToggleSwitch } from "../ui/ToggleSwitch";
@@ -48,6 +49,16 @@ export const GeneralPage: React.FC<{ onOpenMyWords: () => void }> = ({
   const { getSetting, updateSetting, isUpdating } = useSettings();
   const speed = getSetting("read_aloud_speed") ?? 1;
   const downloadsFound = useDownloadsFound(windows);
+  const voiceNoteBinding = getSetting("bindings")?.transcribe_voice_note;
+  const voiceNoteShortcut = formatKeyCombination(
+    voiceNoteBinding?.current_binding ||
+      voiceNoteBinding?.default_binding ||
+      "alt+super+v",
+    "windows",
+  );
+  const voiceNotesDescription = t("settings.panel.voiceNotesDescription", {
+    shortcut: voiceNoteShortcut,
+  });
   const wordCount = (getSetting("custom_words") ?? []).length;
 
   return (
@@ -125,8 +136,8 @@ export const GeneralPage: React.FC<{ onOpenMyWords: () => void }> = ({
             label={t("settings.panel.voiceNotesLabel")}
             description={
               downloadsFound
-                ? t("settings.panel.voiceNotesDescription")
-                : `${t("settings.panel.voiceNotesDescription")} ${t("settings.panel.voiceNotesNoDownloads")}`
+                ? voiceNotesDescription
+                : `${voiceNotesDescription} ${t("settings.panel.voiceNotesNoDownloads")}`
             }
             descriptionMode="inline"
             grouped
