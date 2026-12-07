@@ -18,6 +18,9 @@
 //! - `voice-notes-tidy` moves that file to the Recycle Bin once its transcript is in History,
 //!   when every rule of [`tidy`] holds: one short-lived thread per file, so the module thread
 //!   never waits on COM.
+//! - `voice-notes-outside` runs a low-level mouse hook while the card shows ([`outside`]) and
+//!   sends [`Msg::OutsidePress`] for a press off it; the module closes the card as × does
+//!   once every item is finished.
 //!
 //! Upstream's job events arrive through a listener that only forwards them into the module
 //! thread's channel: Tauri runs it on the emitting thread, sometimes a tokio worker inside an
@@ -36,6 +39,7 @@
 pub(crate) mod card;
 mod claim;
 mod files;
+mod outside;
 mod pick;
 #[cfg(windows)]
 mod pick_uia;
@@ -152,6 +156,8 @@ pub(crate) enum Msg {
     Demo,
     /// The shortcut saved a voice note: open its claim.
     Picked(Picked),
+    /// A mouse button went down off the card while it shows ([`outside`]).
+    OutsidePress,
 }
 
 /// The shortcut's binding: Win+Alt+V on Windows.
@@ -775,6 +781,19 @@ fn gets_tip(claimed: bool, state: &NoteState, tip_shown: bool, tip_on_card: bool
     claimed && *state == NoteState::Done && !tip_shown && !tip_on_card
 }
 
+/// Whether a close counts the download popup tip as seen for good: it shows on the card (one
+/// on a note a retry from History sent back to waiting is not showing).
+fn tip_showing(items: &[Item]) -> bool {
+    items
+        .iter()
+        .any(|item| item.note.tip && item.note.state == NoteState::Done)
+}
+
+/// The items' states, for [`outside::closes_on_outside_press`].
+fn note_states(items: &[Item]) -> Vec<NoteState> {
+    items.iter().map(|item| item.note.state.clone()).collect()
+}
+
 /// The `voice-notes` thread's state.
 struct Module {
     app: AppHandle,
@@ -1087,6 +1106,7 @@ impl Module {
             Msg::TipSeen => self.tip_seen(),
             Msg::Demo => self.demo(),
             Msg::Picked(picked) => self.on_picked(picked),
+            Msg::OutsidePress => self.on_outside_press(),
         }
     }
 
@@ -1225,11 +1245,7 @@ impl Module {
     /// ones stay in History, within retention. A tip showing on the card counts as seen (one
     /// on a note a retry from History sent back to waiting is not showing).
     fn close(&mut self) {
-        if self
-            .items
-            .iter()
-            .any(|item| item.note.tip && item.note.state == NoteState::Done)
-        {
+        if tip_showing(&self.items) {
             self.tip_shown_for_good();
         }
         let pending: Vec<&Item> = self
@@ -1249,6 +1265,16 @@ impl Module {
         self.delete_unless_done(&unfinished_entries);
         self.retain();
         self.publish();
+    }
+
+    /// A press off the card: once every item is finished, it closes the card as × does (the
+    /// hide, then [`Self::close`]); while one is unfinished it does nothing.
+    fn on_outside_press(&mut self) {
+        if outside::closes_on_outside_press(&note_states(&self.items)) {
+            info!("voice notes: closed by an outside click");
+            card::hide(&self.app);
+            self.close();
+        }
     }
 
     /// Got it on the download popup tip: shown for good, and off the card.
@@ -1894,6 +1920,26 @@ mod tests {
             })
             .collect();
         assert_eq!(tips, vec![false, false, true, false]);
+    }
+
+    #[test]
+    fn outside_press_closes_like_x_and_persists_tip() {
+        let mut done = unclaimed_item(1, App::WhatsApp, NoteState::Done);
+        done.note.tip = true;
+        let items = vec![done, unclaimed_item(2, App::Signal, NoteState::Failed)];
+        // Every item finished: the press closes the card through ×'s close, which counts
+        // the tip showing on it as seen for good.
+        assert!(outside::closes_on_outside_press(&note_states(&items)));
+        assert!(tip_showing(&items));
+        // No tip showing: nothing to persist.
+        assert!(!tip_showing(&items[1..]));
+        // A tip on a note sent back to waiting is not showing, and the press leaves that
+        // card alone.
+        let mut waiting = unclaimed_item(3, App::WhatsApp, NoteState::Waiting);
+        waiting.note.tip = true;
+        let items = vec![waiting];
+        assert!(!tip_showing(&items));
+        assert!(!outside::closes_on_outside_press(&note_states(&items)));
     }
 
     #[test]

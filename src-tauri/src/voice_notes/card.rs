@@ -11,8 +11,12 @@
 //!
 //! Every window call runs on the main thread (`run_on_main_thread`), so [`show`] returns at
 //! once on the module thread and the card's state is only touched there.
+//!
+//! While the card shows, an [`OutsideHook`] watches for a press off it (see [`super::outside`]):
+//! started when the card is revealed, stopped when it hides. Each placement copies the
+//! window's real rectangle (`GetWindowRect`, physical px) to [`Card::rect`] for it.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -21,6 +25,7 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder}
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 use super::files::App;
+use super::outside::{CardRect, OutsideHook};
 use super::{has_text, lock, Msg, NoteState, VoiceNote, VoiceNotes};
 use crate::vocabulary::capture::Rect;
 
@@ -203,13 +208,19 @@ enum Next {
 fn act(card: &Card, window: &WebviewWindow, next: Next) {
     match next {
         Next::Nothing => {}
-        Next::Place(target, height) => place(window, &target, height),
+        Next::Place(target, height) => place(card, window, &target, height),
         Next::Reveal(target, height) => reveal(card, window, &target, height),
     }
 }
 
 /// The card's managed state.
-struct Card(Mutex<CardState>);
+struct Card {
+    state: Mutex<CardState>,
+    /// The window's rectangle while it shows, for the outside-click hook.
+    rect: CardRect,
+    /// The outside-click hook, while the card shows.
+    outside: Mutex<Option<OutsideHook>>,
+}
 
 /// Builds the card window, hidden. Called from [`super::start`] during setup, on the main
 /// thread: building a window inside a sync command deadlocks on Windows.
@@ -239,7 +250,11 @@ pub(crate) fn create(app: &AppHandle) {
     }
     match builder.build() {
         Ok(_) => {
-            app.manage(Card(Mutex::default()));
+            app.manage(Card {
+                state: Mutex::default(),
+                rect: CardRect::default(),
+                outside: Mutex::new(None),
+            });
             debug!("voice notes: card window created (hidden)");
         }
         Err(_) => warn!("voice notes: the card window could not be created"),
@@ -267,7 +282,7 @@ fn show_on_main(app: &AppHandle, anchor: Anchor) {
         return;
     };
     let waiting = {
-        let mut state = lock(&card.0);
+        let mut state = lock(&card.state);
         state.target = Some(target);
         if state.visible {
             Err(state.height())
@@ -280,7 +295,7 @@ fn show_on_main(app: &AppHandle, anchor: Anchor) {
     let generation = match waiting {
         Ok(generation) => generation,
         Err(height) => {
-            place(&window, &target, height);
+            place(&card, &window, &target, height);
             return;
         }
     };
@@ -297,7 +312,7 @@ fn show_on_main(app: &AppHandle, anchor: Anchor) {
                     return;
                 };
                 let next = {
-                    let mut state = lock(&card.0);
+                    let mut state = lock(&card.state);
                     if state.waiting != Some(generation) {
                         return;
                     }
@@ -352,18 +367,32 @@ fn text_scale() -> f64 {
 /// Places, shows, and places again: the first move can cross a DPI boundary, and tao's
 /// reflow on showing clobbers it.
 fn reveal(card: &Card, window: &WebviewWindow, target: &Target, height: f64) {
-    place(window, target, height);
+    place(card, window, target, height);
     if window.show().is_err() {
         warn!("voice notes: the card window could not be shown");
         return;
     }
-    place(window, target, height);
-    lock(&card.0).visible = true;
+    place(card, window, target, height);
+    lock(&card.state).visible = true;
+    watch_outside(card, window);
+}
+
+/// Starts the outside-click hook, unless one runs already.
+fn watch_outside(card: &Card, window: &WebviewWindow) {
+    let mut outside = lock(&card.outside);
+    if outside.is_some() {
+        return;
+    }
+    let Some(state) = window.app_handle().try_state::<VoiceNotes>() else {
+        return;
+    };
+    let on_press = lock(&state.tx).clone();
+    *outside = Some(OutsideHook::start(Arc::clone(&card.rect), on_press));
 }
 
 /// Moves and sizes the card in the target monitor's physical px, topmost, without
-/// activating it.
-fn place(window: &WebviewWindow, target: &Target, height: f64) {
+/// activating it, then copies the window's real rectangle to [`Card::rect`].
+fn place(card: &Card, window: &WebviewWindow, target: &Target, height: f64) {
     let r = card_bounds(
         &target.anchor,
         target.work_area,
@@ -373,7 +402,10 @@ fn place(window: &WebviewWindow, target: &Target, height: f64) {
     );
     #[cfg(windows)]
     {
-        use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE};
+        use windows::Win32::Foundation::RECT;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowRect, SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE,
+        };
         let Ok(hwnd) = window.hwnd() else {
             warn!("voice notes: no handle for the card window");
             return;
@@ -392,9 +424,16 @@ fn place(window: &WebviewWindow, target: &Target, height: f64) {
         if placed.is_err() {
             warn!("voice notes: the card could not be placed");
         }
+        let mut real = RECT::default();
+        // SAFETY: the card's own window handle, into a local.
+        let rect = unsafe { GetWindowRect(hwnd, &mut real) }
+            .ok()
+            .map(|_| (real.left, real.top, real.right, real.bottom));
+        *lock(&card.rect) = rect;
     }
     #[cfg(not(windows))]
     {
+        let _ = card;
         let _ = window.set_size(tauri::PhysicalSize::new(
             (r.right - r.left) as u32,
             (r.bottom - r.top) as u32,
@@ -414,10 +453,14 @@ pub(super) fn hide(app: &AppHandle) {
             return;
         };
         {
-            let mut state = lock(&card.0);
+            let mut state = lock(&card.state);
             state.visible = false;
             state.waiting = None;
         }
+        // The rectangle first, so no press is sent while the hook stops.
+        *lock(&card.rect) = None;
+        let outside = lock(&card.outside).take();
+        drop(outside);
         if window.hide().is_err() {
             warn!("voice notes: the card window could not be hidden");
         }
@@ -441,7 +484,7 @@ pub fn voice_notes_card_height(app: AppHandle, height: f64) {
         else {
             return;
         };
-        let next = lock(&card.0).on_height(height);
+        let next = lock(&card.state).on_height(height);
         act(&card, &window, next);
     });
 }
