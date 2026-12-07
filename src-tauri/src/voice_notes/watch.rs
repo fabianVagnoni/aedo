@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 #[cfg(windows)]
-use std::os::windows::fs::MetadataExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 
 use super::files::{app_of, is_mono_opus, wants, App, Wants, MAX_AUTO_BYTES};
 
@@ -34,6 +34,9 @@ pub(crate) struct Probe {
     /// A cloud placeholder: reading it would download it.
     pub cloud: bool,
     pub readable: bool,
+    /// Another process holds the file open for writing (a sharing violation when opened
+    /// for reading without letting writers in). It is not ready, however long it takes.
+    pub in_use: bool,
     pub created: SystemTime,
     /// Never compared: Windows rewrites it on a file that did not change (Mark of the Web).
     /// The tests change it alone to show that.
@@ -50,6 +53,22 @@ pub(crate) trait Folder {
     fn probe(&self, path: &Path) -> Option<Probe>;
     /// The first bytes of the file (at most 64).
     fn head(&self, path: &Path) -> Option<Vec<u8>>;
+}
+
+/// Opens the file for reading. On Windows the share mode is FILE_SHARE_READ only (the
+/// literal 0x1), so the open fails with a sharing violation while any other process holds
+/// the file open for writing: a writer that pauses between chunks is still not done.
+fn open_for_probe(path: &Path) -> std::io::Result<File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    options.share_mode(0x1);
+    options.open(path)
+}
+
+/// ERROR_SHARING_VIOLATION. Always false off Windows.
+fn is_sharing_violation(error: &std::io::Error) -> bool {
+    cfg!(windows) && error.raw_os_error() == Some(32)
 }
 
 /// The real file system.
@@ -86,11 +105,20 @@ impl Folder for DiskFolder {
         };
         #[cfg(not(windows))]
         let cloud = false;
+        // Opening a cloud placeholder would download it, and it is skipped anyway.
+        let (readable, in_use) = if cloud {
+            (false, false)
+        } else {
+            match open_for_probe(path) {
+                Ok(_) => (true, false),
+                Err(e) => (false, is_sharing_violation(&e)),
+            }
+        };
         Some(Probe {
             size: meta.len(),
             cloud,
-            // Opening a cloud placeholder would download it, and it is skipped anyway.
-            readable: !cloud && File::open(path).is_ok(),
+            readable,
+            in_use,
             created: meta.created().unwrap_or(modified),
             modified,
         })
@@ -225,6 +253,11 @@ impl Watcher {
                 return true;
             };
             let previous = c.last_size.replace(probe.size);
+            if probe.in_use {
+                // A writer still has it open, however slowly: wait for it to close.
+                c.first_seen = now;
+                return true;
+            }
             let settled =
                 probe.size > 0 && !probe.cloud && probe.readable && previous == Some(probe.size);
             if !settled {
@@ -386,6 +419,7 @@ mod tests {
                 size,
                 cloud: false,
                 readable: true,
+                in_use: false,
                 created: at,
                 modified: at,
             };
@@ -826,6 +860,52 @@ mod tests {
     }
 
     #[test]
+    fn file_still_open_for_writing_is_not_taken() {
+        let (fake, mut w, t0) = setup();
+        fake.add(&dl(), NOTE, 4_000, fixture());
+        let path = dl().join(NOTE);
+        fake.change(&path, |p| p.in_use = true);
+        // The writer pauses: the size stays the same for many polls.
+        for k in 1..=40 {
+            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+        }
+        // It writes more, pauses again, still open.
+        fake.set_size(&path, 9_000);
+        for k in 41..=80 {
+            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+        }
+        fake.set_size(&path, 48_000);
+        // Closed: taken once, at its final size.
+        fake.change(&path, |p| p.in_use = false);
+        let mut taken = Vec::new();
+        for k in 81..=90 {
+            taken.extend(w.tick(at(t0, k), &fake));
+        }
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].size, 48_000);
+    }
+
+    #[test]
+    fn slow_writer_outlives_the_candidate_timeout() {
+        let (fake, mut w, t0) = setup();
+        fake.add(&dl(), NOTE, 4_000, fixture());
+        let path = dl().join(NOTE);
+        fake.change(&path, |p| p.in_use = true);
+        // 60 s of polls, twice the timeout.
+        for k in 1..=240 {
+            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+        }
+        assert_eq!(w.candidates.len(), 1);
+        fake.change(&path, |p| p.in_use = false);
+        let mut taken = Vec::new();
+        for k in 241..=250 {
+            taken.extend(w.tick(at(t0, k), &fake));
+        }
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].size, 4_000);
+    }
+
+    #[test]
     fn a_file_that_cannot_be_probed_for_a_while_is_kept() {
         let (fake, mut w, t0) = setup();
         fake.add(&dl(), NOTE, 500, fixture());
@@ -876,6 +956,23 @@ mod tests {
         assert_eq!(taken[0].path, note);
         assert_eq!(taken[0].size, fixture().len() as u64);
         assert_eq!(taken[0].app, App::WhatsApp);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn disk_folder_sees_a_file_held_open_for_writing() {
+        let tmp = TempDir::new("inuse");
+        let path = tmp.0.join("WhatsApp Ptt x.ogg");
+        // std's default share mode lets readers in; our probe's read-only share mode must
+        // still fail against this writer.
+        let writer = File::create(&path).unwrap();
+        let probe = DiskFolder.probe(&path).unwrap();
+        assert!(probe.in_use);
+        assert!(!probe.readable);
+        drop(writer);
+        let probe = DiskFolder.probe(&path).unwrap();
+        assert!(!probe.in_use);
+        assert!(probe.readable);
     }
 
     #[test]
