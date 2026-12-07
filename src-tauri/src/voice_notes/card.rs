@@ -39,7 +39,8 @@ const MAX_HEIGHT: f64 = 360.0;
 const GAP: f64 = 8.0;
 /// From the work area's edges, in the corner.
 const MARGIN: f64 = 12.0;
-/// The bottom of WhatsApp's window, where the user types: never covered.
+/// The bottom of WhatsApp's window, where the user types: never covered. The corner is lifted
+/// by it too, for a messenger maximized on that monitor.
 const TYPING_AREA: f64 = 100.0;
 /// How long a [`show`] waits for the page's height.
 const SHOW_WITHOUT_HEIGHT: Duration = Duration::from_millis(500);
@@ -49,7 +50,8 @@ const SHOW_WITHOUT_HEIGHT: Duration = Duration::from_millis(500);
 pub(crate) enum Anchor {
     /// Beside a voice note's bubble inside WhatsApp's window (physical px).
     Bubble { bubble: Rect, window: Rect },
-    /// The bottom-right corner of the work area of the monitor the pointer is on.
+    /// The bottom-right corner of the work area of the monitor the pointer is on, lifted
+    /// above the typing area of a maximized messenger.
     Corner,
 }
 
@@ -61,7 +63,9 @@ pub(crate) enum Anchor {
 /// else on its left (outgoing notes at the right edge). Its bottom is the bubble's bottom,
 /// never lower than `window`'s bottom less 100 logical px (the typing area). Pulled inside
 /// `work_area`, it must still leave the bubble and the typing area free; when it can't, or
-/// neither side has room, it goes to the corner: bottom-right of `work_area`, 12 logical px in.
+/// neither side has room, it goes to the corner: bottom-right of `work_area`, 12 logical px in
+/// from the right and 12 + 100 logical px up from the bottom, so a messenger maximized on that
+/// monitor keeps its typing box and send button free.
 pub(crate) fn card_bounds(
     anchor: &Anchor,
     work_area: Rect,
@@ -83,7 +87,7 @@ pub(crate) fn card_bounds(
         inside(
             work_area,
             work_area.right - margin - width,
-            work_area.bottom - margin,
+            work_area.bottom - margin - px(TYPING_AREA * scale),
             width,
             height,
         )
@@ -653,15 +657,23 @@ mod tests {
     fn no_room_either_side_falls_back_to_the_corner() {
         let narrow = rect(0, 0, 800, 1000);
         let anchor = bubble(rect(250, 400, 550, 460), narrow);
-        // Bottom-right of the work area, 12 px in.
+        // Bottom-right of the work area, 12 px in from the right and 12 + 100 px up from the
+        // bottom: a maximized WhatsApp's typing box and send button stay free.
         assert_eq!(
             card_bounds(&anchor, WORK_AREA, 1.0, 1.0, 120.0),
-            rect(1548, 908, 1908, 1028)
+            rect(1548, 808, 1908, 928)
         );
         assert_eq!(
             card_bounds(&Anchor::Corner, WORK_AREA, 1.0, 1.0, 120.0),
-            rect(1548, 908, 1908, 1028)
+            rect(1548, 808, 1908, 928)
         );
+        // A maximized window ends at the work area's bottom: the tallest card still ends above
+        // its typing area.
+        let card = card_bounds(&Anchor::Corner, WORK_AREA, 1.0, 1.0, 360.0);
+        assert!(card.bottom <= WORK_AREA.bottom - 100);
+        // At 150 % the lift is 18 + 150 px.
+        let card = card_bounds(&Anchor::Corner, WORK_AREA, 1.5, 1.0, 120.0);
+        assert_eq!(card.bottom, 1040 - 18 - 150);
     }
 
     #[test]
@@ -699,7 +711,7 @@ mod tests {
         // A tall one, pulled down into the work area, would cover the typing area: corner.
         assert_eq!(
             card_bounds(&anchor, WORK_AREA, 1.0, 1.0, 300.0),
-            rect(1548, 728, 1908, 1028)
+            rect(1548, 628, 1908, 928)
         );
     }
 
@@ -718,7 +730,7 @@ mod tests {
         let anchor = bubble(rect(1500, 400, 1900, 460), spanning);
         assert_eq!(
             card_bounds(&anchor, WORK_AREA, 1.0, 1.0, 120.0),
-            rect(1548, 908, 1908, 1028)
+            rect(1548, 808, 1908, 928)
         );
     }
 
@@ -766,7 +778,7 @@ mod tests {
         let card = card_bounds(&anchor, WORK_AREA, 1.5, 1.25, 100.0);
         assert_eq!(card, rect(412, 272, 1087, 460));
         let corner = card_bounds(&Anchor::Corner, WORK_AREA, 1.5, 1.25, 100.0);
-        assert_eq!(corner, rect(1227, 834, 1902, 1022));
+        assert_eq!(corner, rect(1227, 684, 1902, 872));
     }
 
     #[test]
@@ -780,11 +792,11 @@ mod tests {
         let wide = rect(0, 0, 2400, 1000);
         let anchor = bubble(rect(1500, 400, 1700, 460), wide);
         let card = card_bounds(&anchor, WORK_AREA, 1.0, 1.0, 120.0);
-        assert_eq!(card, rect(1548, 908, 1908, 1028));
+        assert_eq!(card, rect(1548, 808, 1908, 928));
         // A monitor left of the primary one, at negative coordinates.
         let left_monitor = rect(-1920, 0, 0, 1040);
         let card = card_bounds(&Anchor::Corner, left_monitor, 1.0, 1.0, 120.0);
-        assert_eq!(card, rect(-372, 908, -12, 1028));
+        assert_eq!(card, rect(-372, 808, -12, 928));
         // A window hanging off that monitor's left edge.
         let off = rect(-2200, 0, -600, 1000);
         let anchor = bubble(rect(-2190, 400, -2000, 460), off);
