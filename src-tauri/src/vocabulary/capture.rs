@@ -256,7 +256,7 @@ mod windows_capture {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use log::{debug, warn};
+    use log::{info, warn};
     use windows::core::BSTR;
     use windows::Win32::Foundation::{HWND, RECT};
     use windows::Win32::Graphics::Gdi::{
@@ -386,7 +386,7 @@ mod windows_capture {
         let mut slot = lock(&WORKER);
         if let Some(since) = slot.as_ref().and_then(|worker| worker.busy_since) {
             if now.saturating_duration_since(since) < abandon_after() {
-                debug!("[vocabulary] screen capture skipped: the previous one is still running");
+                info!("[vocabulary] screen capture skipped: the previous one is still running");
                 return Some(job);
             }
             warn!(
@@ -468,7 +468,7 @@ mod windows_capture {
         // SAFETY: COM is initialized on this thread.
         match unsafe { crate::selection::uia::create_automation() } {
             Ok(automation) => {
-                debug!(
+                info!(
                     "[vocabulary] screen capture ready in {} ms",
                     started.elapsed().as_millis()
                 );
@@ -560,6 +560,8 @@ mod windows_capture {
     /// What a capture cost, for the log and the benchmarks. Counts only.
     #[derive(Debug, Clone, Copy, Default)]
     pub(super) struct Stats {
+        /// Why the capture gave nothing, when it did.
+        pub nothing: &'static str,
         pub field: FieldRead,
         pub field_chars: usize,
         pub elements: usize,
@@ -593,7 +595,7 @@ mod windows_capture {
         let mut stats = Stats::default();
         let captured = read_window(hwnd, focus, automation, deadline, &mut stats);
         match &captured {
-            Some(captured) => debug!(
+            Some(captured) => info!(
                 "[vocabulary] screen capture: field {:?} {} characters, {} elements, {} characters, {} parts, {} ms",
                 stats.field,
                 stats.field_chars,
@@ -602,8 +604,9 @@ mod windows_capture {
                 captured.parts.len(),
                 started.elapsed().as_millis()
             ),
-            None => debug!(
-                "[vocabulary] screen capture gave nothing after {} elements, {} ms",
+            None => info!(
+                "[vocabulary] screen capture gave nothing ({}) after {} elements, {} ms",
+                stats.nothing,
                 stats.elements,
                 started.elapsed().as_millis()
             ),
@@ -646,13 +649,16 @@ mod windows_capture {
         let len = InternalGetWindowText(hwnd, &mut buffer).max(0) as usize;
         let title = String::from_utf16_lossy(&buffer[..len.min(MAX_TITLE)]);
         let exe = window_exe(hwnd).unwrap_or_default();
+        stats.nothing = "nothing read";
         if excluded(&title, &exe) {
+            stats.nothing = "excluded app or title";
             return None;
         }
         // A fullscreen browser shows no toolbar to scan: nothing, before any UIA call.
         let browser = is_browser(&exe);
         let fullscreen = browser && window_covers_monitor(hwnd);
         if fullscreen {
+            stats.nothing = "fullscreen browser";
             return None;
         }
         let mut window_pid = 0u32;
@@ -667,6 +673,7 @@ mod windows_capture {
         // An unknown answer counts as a password: nothing is read then.
         if let Some(element) = &focused {
             if element.CurrentIsPassword().map_or(true, |p| p.as_bool()) {
+                stats.nothing = "password field";
                 return None;
             }
         }
@@ -692,6 +699,11 @@ mod windows_capture {
                 walk.scan(root, &mut scan);
             }
             if private_window_suspected(&exe, &scan) {
+                stats.nothing = if scan.complete() {
+                    "private browsing"
+                } else {
+                    "browser scan incomplete"
+                };
                 stats.elements = walk.as_ref().map_or(0, |walk| walk.elements);
                 return None;
             }

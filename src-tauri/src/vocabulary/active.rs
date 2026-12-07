@@ -403,13 +403,13 @@ fn on_captured(
         }
     }
     if accept_capture(ticket.pressed_at, now, ticket.generation, targets) {
-        log::debug!(
+        log::info!(
             "[vocabulary] {} screen words, {after} ms after the press",
             terms.len()
         );
         *lock(&ticket.screen) = Some(terms);
     } else {
-        log::debug!("[vocabulary] screen words dropped: {after} ms after the press, or cancelled");
+        log::info!("[vocabulary] screen words dropped: {after} ms after the press, or cancelled");
     }
 }
 
