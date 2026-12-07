@@ -313,12 +313,15 @@ fn digit_splits(parts: &[String]) -> Vec<Vec<String>> {
 }
 
 /// Edit distance over the longer length.
+/// Edit distance over the longer length. `x` counts as the `ks` it sounds like, so "Islux"
+/// is as close to `Izluks` as its sound is.
 fn spelling_distance(a: &str, b: &str) -> f64 {
+    let (a, b) = (a.replace('x', "ks"), b.replace('x', "ks"));
     let longest = a.chars().count().max(b.chars().count());
     if longest == 0 {
         return 1.0;
     }
-    strsim::levenshtein(a, b) as f64 / longest as f64
+    strsim::levenshtein(&a, &b) as f64 / longest as f64
 }
 
 impl Corrector {
@@ -521,6 +524,11 @@ impl Corrector {
         }
         let core = |t: &Token| &text[t.start..t.core_end];
         let common: Vec<bool> = tokens.iter().map(|t| token_is_ordinary(core(t))).collect();
+        let spanish = is_spanish(&cores);
+        let common: Vec<bool> = cores
+            .iter()
+            .map(|w| token_is_ordinary(w) && !(spanish && is_common_english_only(w)))
+            .collect();
         let known: Vec<bool> = tokens.iter().map(|t| self.is_known(core(t))).collect();
         let capitalized: Vec<bool> = tokens
             .iter()
@@ -1112,5 +1120,19 @@ mod tests {
         let terms = list(&["Notable", "Sunflower"]);
         assert_eq!(correct("not able to come", &terms), "not able to come");
         assert_eq!(correct("a sun flower", &terms), "a sun flower");
+    }
+
+    #[test]
+    fn x_spells_like_ks() {
+        // Seen in real use: the repository Izluks-Media-Engine, said as "Islux".
+        let terms = list(&["Izluks"]);
+        assert_eq!(
+            correct("see if Islux is captured", &terms),
+            "see if Izluks is captured"
+        );
+        assert_eq!(
+            correct("y Slux es capturado", &terms),
+            "y Izluks es capturado"
+        );
     }
 }
