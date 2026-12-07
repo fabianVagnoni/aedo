@@ -35,6 +35,9 @@ pub(crate) struct Probe {
     pub cloud: bool,
     pub readable: bool,
     pub created: SystemTime,
+    /// Never compared: Windows rewrites it on a file that did not change (Mark of the Web).
+    /// The tests change it alone to show that.
+    #[allow(dead_code)]
     pub modified: SystemTime,
 }
 
@@ -110,6 +113,7 @@ pub(crate) struct Taken {
     pub path: PathBuf,
     pub size: u64,
     pub app: App,
+    #[allow(dead_code)] // Read by the shortcut's claim (Task 7).
     pub created: SystemTime,
     pub too_big: bool,
 }
@@ -123,6 +127,10 @@ struct Dir {
     /// When that listing happened.
     listed_at: Option<SystemTime>,
     seen: HashSet<String>,
+    /// The next successful listing only learns what the folder holds. Set at start; kept
+    /// for Downloads until a listing works, so files that were there before the watcher
+    /// could read the folder are never taken as new.
+    baseline: bool,
 }
 
 impl Dir {
@@ -160,7 +168,10 @@ pub(crate) struct Watcher {
 
 impl Watcher {
     /// Starts watching. Everything already in the folders is taken as seen and never
-    /// becomes a candidate.
+    /// becomes a candidate. If Downloads can't be listed yet, its first listing that works
+    /// is taken as that baseline instead. The `Telegram Desktop` folder is different:
+    /// Telegram creates it with its first saved file, so what it holds when it is first
+    /// seen after the start counts as new.
     pub fn new(downloads: PathBuf, folder: &dyn Folder) -> Self {
         let telegram = downloads.join(TELEGRAM_FOLDER);
         let dir = |path, telegram| Dir {
@@ -169,6 +180,7 @@ impl Watcher {
             last_write: None,
             listed_at: None,
             seen: HashSet::new(),
+            baseline: true,
         };
         let mut watcher = Watcher {
             dirs: [dir(downloads, false), dir(telegram, true)],
@@ -177,15 +189,16 @@ impl Watcher {
         };
         let now = Instant::now();
         for i in 0..watcher.dirs.len() {
-            watcher.scan(i, folder, now, true);
+            watcher.scan(i, folder, now);
         }
+        watcher.dirs[1].baseline = false;
         watcher
     }
 
     /// One poll. Returns the files that finished being written since the last one.
     pub fn tick(&mut self, now: Instant, folder: &dyn Folder) -> Vec<Taken> {
         for i in 0..self.dirs.len() {
-            self.scan(i, folder, now, false);
+            self.scan(i, folder, now);
         }
         let mut out = Vec::new();
         let taken = &mut self.taken;
@@ -224,11 +237,12 @@ impl Watcher {
 
     /// Lists folder `i` if its last-write time changed (or it just appeared, or it was
     /// changed so recently that the time may not show a further change), turning new
-    /// voice-note names into candidates. With `baseline` nothing becomes a candidate.
+    /// voice-note names into candidates. A listing that takes the folder's baseline turns
+    /// nothing into a candidate.
     ///
     /// A folder that is missing or can't be read is left as it was, so that when it is
     /// back, files it held before are not mistaken for new ones.
-    fn scan(&mut self, i: usize, folder: &dyn Folder, now: Instant, baseline: bool) {
+    fn scan(&mut self, i: usize, folder: &dyn Folder, now: Instant) {
         let dir = &mut self.dirs[i];
         let Some(last_write) = folder.last_write(&dir.path) else {
             return;
@@ -241,6 +255,7 @@ impl Watcher {
         };
         dir.last_write = Some(last_write);
         dir.listed_at = Some(SystemTime::now());
+        let baseline = std::mem::take(&mut dir.baseline);
         let listed: HashSet<String> = names.into_iter().collect();
 
         let mut found = Vec::new();
@@ -701,6 +716,43 @@ mod tests {
         for k in 5..=8 {
             assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
         }
+    }
+
+    #[test]
+    fn downloads_unreadable_at_start_then_readable_is_a_baseline() {
+        let fake = FakeFolder::default();
+        fake.add(&dl(), "WhatsApp Ptt old.ogg", 500, fixture());
+        fake.names_fail.set(true);
+        let mut w = Watcher::new(dl(), &fake);
+        let t0 = Instant::now();
+        assert!(w.tick(at(t0, 1), &fake).is_empty());
+        // The first listing that works only learns what was already there.
+        fake.names_fail.set(false);
+        for k in 2..=5 {
+            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+        }
+        // From then on a new file counts.
+        fake.add(&dl(), NOTE, 500, fixture());
+        assert!(w.tick(at(t0, 6), &fake).is_empty());
+        let taken = w.tick(at(t0, 7), &fake);
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].path, dl().join(NOTE));
+    }
+
+    #[test]
+    fn downloads_missing_at_start_then_present_is_a_baseline() {
+        let fake = FakeFolder::default();
+        fake.put(&dl(), "WhatsApp Ptt old.ogg", 500, fixture());
+        let mut w = Watcher::new(dl(), &fake);
+        let t0 = Instant::now();
+        assert!(w.tick(at(t0, 1), &fake).is_empty());
+        fake.mkdir(&dl());
+        for k in 2..=5 {
+            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+        }
+        fake.add(&dl(), NOTE, 500, fixture());
+        assert!(w.tick(at(t0, 6), &fake).is_empty());
+        assert_eq!(w.tick(at(t0, 7), &fake).len(), 1);
     }
 
     #[test]

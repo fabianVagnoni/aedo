@@ -470,6 +470,9 @@ pub struct AppSettings {
     /// Opt-in: spell names from the app being dictated into (vocabulary). Off by default.
     #[serde(default)]
     pub screen_words_enabled: bool,
+    /// Local Voice: transcribe voice notes saved into Downloads (voice_notes). On by default.
+    #[serde(default = "default_voice_notes_enabled")]
+    pub voice_notes_enabled: bool,
     #[serde(default)]
     pub model_unload_timeout: ModelUnloadTimeout,
     #[serde(default = "default_word_correction_threshold")]
@@ -596,6 +599,10 @@ fn default_settings_schema_version() -> u32 {
 
 fn default_hold_threshold_ms() -> u64 {
     300
+}
+
+fn default_voice_notes_enabled() -> bool {
+    true
 }
 
 fn default_always_on_microphone() -> bool {
@@ -1089,6 +1096,7 @@ pub fn get_default_settings() -> AppSettings {
         log_level: default_log_level(),
         custom_words: Vec::new(),
         screen_words_enabled: false,
+        voice_notes_enabled: default_voice_notes_enabled(),
         model_unload_timeout: ModelUnloadTimeout::default(),
         word_correction_threshold: default_word_correction_threshold(),
         history_limit: default_history_limit(),
@@ -2259,6 +2267,20 @@ mod tests {
         .unwrap();
         assert!(!old.screen_words_enabled);
         assert_eq!(old.custom_words, vec!["Handy".to_string()]);
+    }
+
+    #[test]
+    fn voice_notes_are_on_by_default() {
+        assert!(get_default_settings().voice_notes_enabled);
+    }
+
+    #[test]
+    fn voice_notes_are_on_in_an_old_store() {
+        let old: AppSettings = serde_json::from_value(serde_json::json!({
+            "custom_words": ["Handy"]
+        }))
+        .unwrap();
+        assert!(old.voice_notes_enabled);
     }
 
     #[test]

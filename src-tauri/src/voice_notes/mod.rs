@@ -1,16 +1,892 @@
 //! Voice notes: audio messages saved from a messenger into Downloads, picked up for transcription.
 //!
 //! Design: docs/superpowers/specs/2026-12-07-voice-notes-design.md.
-//! Submodules are declared as they land.
+//!
+//! Two threads, both started by [`start`]:
+//!
+//! - `voice-notes` owns everything: the note list, the ids of our History entries
+//!   ([`store::IdStore`]), the Downloads [`watch::Watcher`] and the last job status of recent
+//!   History entries. It polls the watcher every 250 ms while [`watching`] (re-read every 2 s;
+//!   each time it turns true the watcher starts over from a fresh baseline), does every
+//!   History read and delete, and sends every [`VoiceNotesChanged`].
+//! - `voice-notes-feed` hands taken files to upstream's file jobs one at a time: a copy under
+//!   a neutral name (upstream logs and stores the name it is given), `transcribe_file`, then
+//!   the copy is deleted.
+//!
+//! Upstream's job events arrive through a listener that only forwards them into the module
+//! thread's channel: Tauri runs it on the emitting thread, sometimes a tokio worker inside an
+//! async command, so it must never block.
+//!
+//! Logs hold History entry ids, counts, sizes in KB, timings in ms and fixed reasons, never a
+//! file name, a path or an error's text (both can hold a contact's name).
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
-// Until the module thread lands (Task 4).
-#[allow(dead_code)]
 mod files;
-// Until the module thread lands (Task 4).
-#[allow(dead_code)]
-mod watch;
-// Until the module thread lands (Task 4).
-#[allow(dead_code)]
 mod store;
+mod watch;
+
+use std::collections::{HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use log::{info, warn};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use tauri::async_runtime::block_on;
+use tauri::{AppHandle, Manager};
+use tauri_specta::Event;
+
+use crate::managers::history::{HistoryEntry, HistoryManager};
+use crate::managers::model::ModelManager;
+use crate::managers::transcription_jobs::{
+    TranscriptionJob, TranscriptionJobManager, TranscriptionJobStatus,
+};
+use crate::notices::{self, Notice, NoticeCode, NoticeSource};
+
+use files::{neutral_name, App};
+use store::{to_delete, to_delete_at_start, Entry, IdStore, KEEP};
+use watch::{DiskFolder, Taken, Watcher};
+
+/// How often the watcher looks at Downloads.
+const POLL: Duration = Duration::from_millis(250);
+/// How often the module re-reads whether it should watch (setting, onboarding, model).
+const READINESS_EVERY: Duration = Duration::from_secs(2);
+/// How many History entries' last job status are remembered.
+const RECENT: usize = 64;
+/// The folder in app data that holds a neutral copy while upstream decodes it.
+const COPY_FOLDER: &str = "voice_notes";
+
+/// A voice note's state, as the card shows it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum NoteState {
+    /// A pick by the shortcut, before its file lands.
+    Saving,
+    /// A pick by the shortcut whose file never landed in Downloads.
+    NotSaved,
+    /// Queued behind other files, or behind a dictation.
+    Waiting,
+    Transcribing {
+        percent: u8,
+    },
+    /// The text is in [`VoiceNote::text`].
+    Done,
+    Failed,
+    /// No speech model installed, or one downloading: nothing was queued.
+    ModelNotReady,
+    /// Over 32 MB: not transcribed by itself.
+    TooLong,
+}
+
+/// One item on the card.
+#[derive(Clone, Debug, Serialize, Deserialize, Type)]
+pub struct VoiceNote {
+    /// The card's id for the item (not a History id).
+    pub id: u64,
+    pub app: App,
+    /// The note's length, when the shortcut read it from WhatsApp.
+    pub length_secs: Option<u32>,
+    pub state: NoteState,
+    pub text: Option<String>,
+}
+
+/// The card's items changed. Newest first.
+#[derive(Clone, Debug, Serialize, Deserialize, Type, tauri_specta::Event)]
+pub struct VoiceNotesChanged {
+    pub notes: Vec<VoiceNote>,
+}
+
+/// What the module thread is told.
+pub(crate) enum Msg {
+    /// An upstream job event, forwarded as is.
+    Job(TranscriptionJob),
+    /// The feed handed a file to upstream: its History entry, or a failure.
+    Queued {
+        card_id: u64,
+        result: Result<i64, ()>,
+    },
+    /// The feed reached a file too big to transcribe by itself.
+    TooLong { card_id: u64 },
+    /// The card's Cancel on an item.
+    #[allow(dead_code)] // Sent by the card (Task 5).
+    Cancel(u64),
+    /// The card's ×.
+    #[allow(dead_code)] // Sent by the card (Task 5).
+    Close,
+}
+
+/// The module's managed state.
+pub(crate) struct VoiceNotes {
+    #[allow(dead_code)] // The card's commands send through it (Task 5).
+    tx: Mutex<Sender<Msg>>,
+    /// A copy of the module thread's list, for [`voice_notes_list`].
+    notes: Mutex<Vec<VoiceNote>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Starts the module: the listener for job events and the two threads. Returns at once.
+/// Called once the managers exist and the event registry is mounted, never on the headless
+/// `--transcribe-file` path. Voice notes run on Windows only.
+pub(crate) fn start(app: &AppHandle) {
+    if !cfg!(windows) {
+        return;
+    }
+    let (tx, rx) = mpsc::channel();
+    let (feed_tx, feed_rx) = mpsc::channel();
+    app.manage(VoiceNotes {
+        tx: Mutex::new(tx.clone()),
+        notes: Mutex::new(Vec::new()),
+    });
+
+    let feed_app = app.clone();
+    let feed_msgs = tx.clone();
+    if thread::Builder::new()
+        .name("voice-notes-feed".into())
+        .spawn(move || run_feed(feed_app, feed_rx, feed_msgs))
+        .is_err()
+    {
+        warn!("voice notes: the feed thread could not start");
+        return;
+    }
+    let module_app = app.clone();
+    if thread::Builder::new()
+        .name("voice-notes".into())
+        .spawn(move || Module::new(module_app, feed_tx).run(rx))
+        .is_err()
+    {
+        warn!("voice notes: the module thread could not start");
+        return;
+    }
+
+    // Only forwards: see the module docs.
+    TranscriptionJob::listen_any(app, move |event| {
+        let _ = tx.send(Msg::Job(event.payload));
+    });
+}
+
+/// The selected speech model is installed and not downloading.
+pub(crate) fn model_ready(app: &AppHandle) -> bool {
+    model_ready_for(app, &crate::settings::get_settings(app).selected_model)
+}
+
+fn model_ready_for(app: &AppHandle, model_id: &str) -> bool {
+    app.try_state::<Arc<ModelManager>>()
+        .and_then(|models| models.get_model_info(model_id))
+        .is_some_and(|info| info.is_downloaded && !info.is_downloading)
+}
+
+/// Downloads is watched: the setting is on, onboarding is done and the model is ready.
+pub(crate) fn watching(app: &AppHandle) -> bool {
+    let settings = crate::settings::get_settings(app);
+    settings.voice_notes_enabled
+        && settings.onboarding_completed
+        && model_ready_for(app, &settings.selected_model)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn change_voice_notes_enabled_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let mut settings = crate::settings::get_settings(&app);
+    settings.voice_notes_enabled = enabled;
+    crate::settings::write_settings(&app, settings);
+    Ok(())
+}
+
+/// The card's items, newest first.
+#[tauri::command]
+#[specta::specta]
+pub fn voice_notes_list(app: AppHandle) -> Vec<VoiceNote> {
+    app.try_state::<VoiceNotes>()
+        .map(|state| lock(&state.notes).clone())
+        .unwrap_or_default()
+}
+
+/// The item's state for a job status; `None` for `Finished`, which needs the entry read.
+fn next_state(status: &TranscriptionJobStatus) -> Option<NoteState> {
+    match status {
+        TranscriptionJobStatus::Queued => Some(NoteState::Waiting),
+        TranscriptionJobStatus::Running { percent } => {
+            Some(NoteState::Transcribing { percent: *percent })
+        }
+        TranscriptionJobStatus::Failed { .. } => Some(NoteState::Failed),
+        TranscriptionJobStatus::Finished => None,
+    }
+}
+
+fn has_text(text: &str) -> bool {
+    !text.trim().is_empty()
+}
+
+/// The item's state once its job finished, from the entry's text (`None`: the entry is
+/// gone). Finished without text means cancelled: the item goes away.
+fn on_finished(text: Option<&str>) -> Option<NoteState> {
+    text.filter(|t| has_text(t)).map(|_| NoteState::Done)
+}
+
+/// Where the neutral copy of a file goes: `<base>/<millis>/Voice note from <App>.<ext>`.
+fn copy_path(base: &Path, millis: u128, app: App, ext: &str) -> PathBuf {
+    base.join(millis.to_string()).join(neutral_name(app, ext))
+}
+
+/// The last job status of the most recent History entries. `transcribe_file` emits `Queued`
+/// before it returns the entry's id, so events can come before the module knows the id is
+/// one of its own.
+#[derive(Default)]
+struct Recent {
+    last: VecDeque<(i64, TranscriptionJobStatus)>,
+}
+
+impl Recent {
+    fn record(&mut self, entry_id: i64, status: TranscriptionJobStatus) {
+        self.last.retain(|(id, _)| *id != entry_id);
+        self.last.push_back((entry_id, status));
+        if self.last.len() > RECENT {
+            self.last.pop_front();
+        }
+    }
+
+    fn get(&self, entry_id: i64) -> Option<&TranscriptionJobStatus> {
+        self.last
+            .iter()
+            .find(|(id, _)| *id == entry_id)
+            .map(|(_, status)| status)
+    }
+}
+
+/// A taken file and its card item.
+type Feed = (u64, Taken);
+
+/// The feed thread: copies the neutral copy, then hands it to upstream.
+fn run_feed(app: AppHandle, rx: Receiver<Feed>, tx: Sender<Msg>) {
+    let dir = crate::portable::app_data_dir(&app)
+        .ok()
+        .map(|dir| dir.join(COPY_FOLDER));
+    match &dir {
+        // A crash can leave a copy behind; nothing else is ever in there.
+        Some(dir) => empty_folder(dir),
+        None => warn!("voice notes: no app data folder"),
+    }
+    let jobs = Arc::clone(&app.state::<Arc<TranscriptionJobManager>>());
+    feed_loop(
+        rx,
+        dir.as_deref(),
+        // The error can hold the path: it is never logged.
+        |copy: &Path| {
+            jobs.transcribe_file(copy.to_path_buf())
+                .map(|entry| entry.id)
+                .map_err(|_| ())
+        },
+        |msg| {
+            let _ = tx.send(msg);
+        },
+    );
+}
+
+fn empty_folder(dir: &Path) {
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => warn!("voice notes: the copy folder could not be emptied"),
+    }
+}
+
+/// Takes files in the order they were taken, one at a time: a file is handed over only
+/// after the one before it was decoded and queued (`submit` returns then).
+fn feed_loop(
+    rx: Receiver<Feed>,
+    dir: Option<&Path>,
+    mut submit: impl FnMut(&Path) -> Result<i64, ()>,
+    mut send: impl FnMut(Msg),
+) {
+    for (card_id, taken) in rx {
+        if taken.too_big {
+            send(Msg::TooLong { card_id });
+            continue;
+        }
+        let result = feed_one(dir, &taken, &mut submit);
+        send(Msg::Queued { card_id, result });
+    }
+}
+
+fn feed_one(
+    dir: Option<&Path>,
+    taken: &Taken,
+    submit: &mut impl FnMut(&Path) -> Result<i64, ()>,
+) -> Result<i64, ()> {
+    let started = Instant::now();
+    let Some(dir) = dir else {
+        return Err(());
+    };
+    let ext = taken
+        .path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or_default();
+    let copy = copy_path(dir, millis, taken.app, &ext);
+    let folder = dir.join(millis.to_string());
+    let copied = std::fs::create_dir_all(&folder).and_then(|()| std::fs::copy(&taken.path, &copy));
+    let result = match copied {
+        Ok(_) => submit(&copy),
+        Err(_) => {
+            warn!("voice note: the file could not be copied");
+            Err(())
+        }
+    };
+    // Upstream has its own recording by now; the copy was only there to be decoded.
+    if std::fs::remove_dir_all(&folder).is_err() {
+        warn!("voice note: the copy could not be deleted");
+    }
+    if let Ok(entry_id) = result {
+        info!(
+            "voice note: entry {entry_id} queued, {} KB, {} ms",
+            taken.size / 1024,
+            started.elapsed().as_millis()
+        );
+    }
+    result
+}
+
+/// An item and the History entry behind it, once queued.
+struct Item {
+    note: VoiceNote,
+    entry: Option<i64>,
+}
+
+fn unfinished(state: &NoteState) -> bool {
+    matches!(state, NoteState::Waiting | NoteState::Transcribing { .. })
+}
+
+/// The `voice-notes` thread's state.
+struct Module {
+    app: AppHandle,
+    feed: Sender<Feed>,
+    store: IdStore,
+    /// Newest first.
+    items: Vec<Item>,
+    next_card: u64,
+    recent: Recent,
+    /// History entries queued or running, from the job events.
+    in_flight: HashSet<i64>,
+    watcher: Option<Watcher>,
+    checked_at: Option<Instant>,
+    told_no_downloads: bool,
+}
+
+impl Module {
+    fn new(app: AppHandle, feed: Sender<Feed>) -> Self {
+        let store = IdStore::load(&app);
+        Self {
+            app,
+            feed,
+            store,
+            items: Vec::new(),
+            next_card: 0,
+            recent: Recent::default(),
+            in_flight: HashSet::new(),
+            watcher: None,
+            checked_at: None,
+            told_no_downloads: false,
+        }
+    }
+
+    fn run(mut self, rx: Receiver<Msg>) {
+        self.clean_at_start();
+        let mut next_tick = Instant::now();
+        loop {
+            // Ticks keep their pace while job events stream in.
+            let now = Instant::now();
+            if now >= next_tick {
+                self.tick(now);
+                next_tick = now + POLL;
+            }
+            match rx.recv_timeout(next_tick.saturating_duration_since(Instant::now())) {
+                Ok(msg) => self.handle(msg),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+    }
+
+    fn tick(&mut self, now: Instant) {
+        if self
+            .checked_at
+            .is_none_or(|at| now.saturating_duration_since(at) >= READINESS_EVERY)
+        {
+            self.checked_at = Some(now);
+            if !watching(&self.app) {
+                if self.watcher.take().is_some() {
+                    info!("voice notes: stopped watching Downloads");
+                }
+            } else if self.watcher.is_none() {
+                self.watcher = self.new_watcher();
+            }
+        }
+        let Some(watcher) = self.watcher.as_mut() else {
+            return;
+        };
+        for taken in watcher.tick(now, &DiskFolder) {
+            self.on_taken(taken);
+        }
+    }
+
+    /// A watcher with a fresh baseline: files already in Downloads are never taken.
+    fn new_watcher(&mut self) -> Option<Watcher> {
+        let Ok(downloads) = self.app.path().download_dir() else {
+            if !self.told_no_downloads {
+                warn!("voice notes: the Downloads folder could not be found");
+                self.told_no_downloads = true;
+            }
+            return None;
+        };
+        let started = Instant::now();
+        let watcher = Watcher::new(downloads, &DiskFolder);
+        info!(
+            "voice notes: watching Downloads, baseline in {} ms",
+            started.elapsed().as_millis()
+        );
+        Some(watcher)
+    }
+
+    fn on_taken(&mut self, taken: Taken) {
+        let card_id = self.next_card;
+        self.next_card += 1;
+        info!("voice notes: took a file, {} KB", taken.size / 1024);
+        let app = taken.app;
+        let state = if !model_ready(&self.app) {
+            NoteState::ModelNotReady
+        } else if self.feed.send((card_id, taken)).is_err() {
+            warn!("voice notes: the feed thread is gone");
+            NoteState::Failed
+        } else {
+            NoteState::Waiting
+        };
+        self.items.insert(
+            0,
+            Item {
+                note: VoiceNote {
+                    id: card_id,
+                    app,
+                    length_secs: None,
+                    state,
+                    text: None,
+                },
+                entry: None,
+            },
+        );
+        self.publish();
+    }
+
+    fn handle(&mut self, msg: Msg) {
+        match msg {
+            Msg::Job(job) => self.on_job(job),
+            Msg::Queued {
+                card_id,
+                result: Ok(entry_id),
+            } => self.on_queued(card_id, entry_id),
+            Msg::Queued {
+                card_id,
+                result: Err(()),
+            } => {
+                warn!("voice note: could not queue");
+                if self.set_state(card_id, NoteState::Failed) {
+                    // No detail: it could hold the path.
+                    notices::raise(
+                        &self.app,
+                        Notice::new(NoticeCode::FileTranscriptionFailed, NoticeSource::File),
+                    );
+                }
+            }
+            Msg::TooLong { card_id } => {
+                self.set_state(card_id, NoteState::TooLong);
+            }
+            Msg::Cancel(card_id) => self.cancel(card_id),
+            Msg::Close => self.close(),
+        }
+    }
+
+    fn on_job(&mut self, job: TranscriptionJob) {
+        let TranscriptionJob { entry_id, status } = job;
+        match status {
+            TranscriptionJobStatus::Queued | TranscriptionJobStatus::Running { .. } => {
+                self.in_flight.insert(entry_id);
+            }
+            _ => {
+                self.in_flight.remove(&entry_id);
+            }
+        }
+        self.recent.record(entry_id, status.clone());
+        if self.items.iter().any(|item| item.entry == Some(entry_id)) {
+            self.apply(entry_id, &status);
+        }
+    }
+
+    fn on_queued(&mut self, card_id: u64, entry_id: i64) {
+        let Some(item) = self.items.iter_mut().find(|item| item.note.id == card_id) else {
+            // Cancelled or closed while it was being decoded.
+            self.delete(&[entry_id]);
+            return;
+        };
+        item.entry = Some(entry_id);
+        self.store.add(&self.app, entry_id);
+        // Events that came before the id was known.
+        match self.recent.get(entry_id).cloned() {
+            Some(status) => self.apply(entry_id, &status),
+            None => self.publish(),
+        }
+    }
+
+    /// Moves the entry's item to the state a job status gives.
+    fn apply(&mut self, entry_id: i64, status: &TranscriptionJobStatus) {
+        let (state, text) = match next_state(status) {
+            Some(state) => (Some(state), None),
+            None => match self.read_entry(entry_id) {
+                Ok(entry) => {
+                    let text = entry.map(|e| e.transcription_text);
+                    (on_finished(text.as_deref()), text)
+                }
+                Err(()) => (Some(NoteState::Failed), None),
+            },
+        };
+        let Some(pos) = self
+            .items
+            .iter()
+            .position(|item| item.entry == Some(entry_id))
+        else {
+            return;
+        };
+        match state {
+            Some(state) => {
+                let ended = matches!(state, NoteState::Done | NoteState::Failed);
+                let note = &mut self.items[pos].note;
+                if state == NoteState::Done {
+                    note.text = text;
+                }
+                note.state = state;
+                if ended {
+                    info!("voice note: entry {entry_id} ended");
+                    self.retain();
+                }
+            }
+            None => {
+                info!("voice note: entry {entry_id} cancelled");
+                self.items.remove(pos);
+            }
+        }
+        self.publish();
+    }
+
+    /// Sets a card item's state; false when the item is gone.
+    fn set_state(&mut self, card_id: u64, state: NoteState) -> bool {
+        let Some(item) = self.items.iter_mut().find(|item| item.note.id == card_id) else {
+            return false;
+        };
+        item.note.state = state;
+        self.publish();
+        true
+    }
+
+    fn cancel(&mut self, card_id: u64) {
+        let Some(pos) = self.items.iter().position(|item| item.note.id == card_id) else {
+            return;
+        };
+        let item = self.items.remove(pos);
+        if let Some(entry_id) = item.entry.filter(|_| unfinished(&item.note.state)) {
+            self.delete(&[entry_id]);
+        }
+        self.publish();
+    }
+
+    /// Clears the card: unfinished notes are cancelled and their entries deleted; finished
+    /// ones stay in History, within retention.
+    fn close(&mut self) {
+        let unfinished_entries: Vec<i64> = self
+            .items
+            .iter()
+            .filter(|item| unfinished(&item.note.state))
+            .filter_map(|item| item.entry)
+            .collect();
+        self.items.clear();
+        self.delete(&unfinished_entries);
+        self.retain();
+        self.publish();
+    }
+
+    /// `Ok(None)` when the entry is gone.
+    fn read_entry(&mut self, entry_id: i64) -> Result<Option<HistoryEntry>, ()> {
+        let history = Arc::clone(&self.app.state::<Arc<HistoryManager>>());
+        match block_on(history.get_entry_by_id(entry_id)) {
+            Ok(Some(entry)) => Ok(Some(entry)),
+            Ok(None) => {
+                self.store.remove(&self.app, &[entry_id]);
+                Ok(None)
+            }
+            Err(_) => {
+                warn!("voice notes: could not read History entry {entry_id}");
+                Err(())
+            }
+        }
+    }
+
+    /// Our History entries that still exist, newest first. Ids whose entries are gone are
+    /// forgotten. At start an entry counts as finished when it has text; during a session,
+    /// when its job is neither queued nor running.
+    fn our_entries(&mut self, at_start: bool) -> Vec<Entry> {
+        let history = Arc::clone(&self.app.state::<Arc<HistoryManager>>());
+        let mut entries = Vec::new();
+        let mut gone = Vec::new();
+        for &id in self.store.ids() {
+            match block_on(history.get_entry_by_id(id)) {
+                Ok(Some(entry)) => {
+                    let has_text = has_text(&entry.transcription_text);
+                    entries.push(Entry {
+                        id,
+                        finished: if at_start {
+                            has_text
+                        } else {
+                            !self.in_flight.contains(&id)
+                        },
+                        saved: entry.saved,
+                        has_text,
+                    });
+                }
+                Ok(None) => gone.push(id),
+                Err(_) => warn!("voice notes: could not read History entry {id}"),
+            }
+        }
+        if !gone.is_empty() {
+            self.store.remove(&self.app, &gone);
+        }
+        entries
+    }
+
+    fn clean_at_start(&mut self) {
+        let entries = self.our_entries(true);
+        let ids = to_delete_at_start(&entries, KEEP);
+        self.delete(&ids);
+    }
+
+    /// Keeps our newest finished entries, never one on the card.
+    fn retain(&mut self) {
+        let entries = self.our_entries(false);
+        let on_card: Vec<i64> = self.items.iter().filter_map(|item| item.entry).collect();
+        let ids = to_delete(&entries, &on_card, KEEP);
+        self.delete(&ids);
+    }
+
+    /// Deletes History entries as the History page does: cancel the job, then delete.
+    fn delete(&mut self, ids: &[i64]) {
+        if ids.is_empty() {
+            return;
+        }
+        let jobs = Arc::clone(&self.app.state::<Arc<TranscriptionJobManager>>());
+        let history = Arc::clone(&self.app.state::<Arc<HistoryManager>>());
+        let mut deleted = Vec::new();
+        for &id in ids {
+            jobs.cancel(id);
+            match block_on(history.delete_entry(id)) {
+                Ok(()) => deleted.push(id),
+                Err(_) => warn!("voice notes: could not delete History entry {id}"),
+            }
+        }
+        // One that could not be deleted stays recorded, to be tried again.
+        self.store.remove(&self.app, &deleted);
+        info!("voice notes: deleted {} History entries", deleted.len());
+    }
+
+    /// Shares the list with [`voice_notes_list`] and the card.
+    fn publish(&self) {
+        let notes: Vec<VoiceNote> = self.items.iter().map(|item| item.note.clone()).collect();
+        if let Some(state) = self.app.try_state::<VoiceNotes>() {
+            *lock(&state.notes) = notes.clone();
+        }
+        if (VoiceNotesChanged { notes }).emit(&self.app).is_err() {
+            warn!("voice notes: the list could not be sent");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::managers::transcription_jobs::TranscriptionJobStatus;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
+    use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn job_events_map_to_note_states() {
+        assert_eq!(
+            next_state(&TranscriptionJobStatus::Queued),
+            Some(NoteState::Waiting)
+        );
+        assert_eq!(
+            next_state(&TranscriptionJobStatus::Running { percent: 40 }),
+            Some(NoteState::Transcribing { percent: 40 })
+        );
+        assert_eq!(
+            next_state(&TranscriptionJobStatus::Failed {
+                error: "boom".into()
+            }),
+            Some(NoteState::Failed)
+        );
+        // Finished needs the entry read: text, or a cancel.
+        assert_eq!(next_state(&TranscriptionJobStatus::Finished), None);
+    }
+
+    #[test]
+    fn finished_without_text_removes_the_item() {
+        assert_eq!(on_finished(None), None);
+        assert_eq!(on_finished(Some("")), None);
+        assert_eq!(on_finished(Some("  \n")), None);
+        assert_eq!(on_finished(Some("Hola, ¿qué tal?")), Some(NoteState::Done));
+    }
+
+    #[test]
+    fn copy_path_never_contains_the_original_stem() {
+        let original = "WhatsApp Ptt 2026-12-05 at 15.48.07.ogg";
+        let base = Path::new("C:/data/voice_notes");
+        let copy = copy_path(base, 1_765_000_000_123, App::WhatsApp, "ogg");
+        assert_eq!(
+            copy,
+            base.join("1765000000123")
+                .join("Voice note from WhatsApp.ogg")
+        );
+        let text = copy.to_string_lossy();
+        assert!(!text.contains(original.trim_end_matches(".ogg")));
+        assert!(!text.contains("15.48.07"));
+        assert!(!text.contains("Ptt"));
+    }
+
+    #[test]
+    fn early_events_are_applied_after_mapping() {
+        let mut recent = Recent::default();
+        // Upstream emits Queued inside transcribe_file, before the entry id is ours.
+        recent.record(7, TranscriptionJobStatus::Queued);
+        recent.record(7, TranscriptionJobStatus::Running { percent: 40 });
+        recent.record(8, TranscriptionJobStatus::Queued);
+        assert_eq!(
+            recent.get(7).and_then(next_state),
+            Some(NoteState::Transcribing { percent: 40 })
+        );
+        assert_eq!(recent.get(8).and_then(next_state), Some(NoteState::Waiting));
+        assert!(recent.get(9).is_none());
+    }
+
+    #[test]
+    fn recent_keeps_only_64() {
+        let mut recent = Recent::default();
+        for id in 1..=65 {
+            recent.record(id, TranscriptionJobStatus::Queued);
+        }
+        assert!(recent.get(1).is_none());
+        for id in 2..=65 {
+            assert!(recent.get(id).is_some(), "id {id}");
+        }
+        // A newer status for a known id replaces it and keeps the others.
+        recent.record(2, TranscriptionJobStatus::Finished);
+        assert_eq!(recent.get(2), Some(&TranscriptionJobStatus::Finished));
+        assert!(recent.get(3).is_some());
+    }
+
+    /// A temp directory removed on drop.
+    struct TempDir(PathBuf);
+    impl TempDir {
+        fn new() -> Self {
+            let nanos = SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let dir = std::env::temp_dir().join(format!("lv-feed-{}-{nanos}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            TempDir(dir)
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn files_are_fed_in_order_one_at_a_time() {
+        let tmp = TempDir::new();
+        let downloads = tmp.0.join("Downloads");
+        let copies = tmp.0.join("voice_notes");
+        std::fs::create_dir_all(&downloads).unwrap();
+
+        let (feed_tx, feed_rx) = mpsc::channel();
+        for card_id in 0..20u64 {
+            let path = downloads.join(format!("WhatsApp Ptt {card_id}.ogg"));
+            std::fs::write(&path, card_id.to_le_bytes()).unwrap();
+            let taken = Taken {
+                path,
+                size: 8,
+                app: App::WhatsApp,
+                created: SystemTime::now(),
+                too_big: card_id == 5,
+            };
+            feed_tx.send((card_id, taken)).unwrap();
+        }
+        drop(feed_tx);
+
+        let busy = AtomicBool::new(false);
+        let mut submitted = Vec::new();
+        let mut out = Vec::new();
+        feed_loop(
+            feed_rx,
+            Some(&copies),
+            |copy: &Path| {
+                assert!(!busy.swap(true, Ordering::SeqCst), "two files at once");
+                // The neutral copy exists while upstream decodes it, under a neutral name.
+                let bytes = std::fs::read(copy).unwrap();
+                assert_eq!(
+                    copy.file_name().unwrap().to_str().unwrap(),
+                    "Voice note from WhatsApp.ogg"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+                let card_id = u64::from_le_bytes(bytes.try_into().unwrap());
+                submitted.push(card_id);
+                busy.store(false, Ordering::SeqCst);
+                Ok(100 + card_id as i64)
+            },
+            |msg| out.push(msg),
+        );
+
+        let expected: Vec<u64> = (0..20).filter(|&c| c != 5).collect();
+        assert_eq!(submitted, expected);
+        assert_eq!(out.len(), 20);
+        for (card_id, msg) in out.iter().enumerate() {
+            let card_id = card_id as u64;
+            match msg {
+                Msg::TooLong { card_id: c } => assert_eq!((*c, card_id), (5, 5)),
+                Msg::Queued { card_id: c, result } => {
+                    assert_eq!(*c, card_id);
+                    assert_eq!(*result, Ok(100 + card_id as i64));
+                }
+                _ => panic!("unexpected message for card {card_id}"),
+            }
+        }
+        // Every copy's folder is gone once its file was handed over.
+        let left = std::fs::read_dir(&copies)
+            .map(|d| d.count())
+            .unwrap_or_default();
+        assert_eq!(left, 0);
+        // The originals stay where they were.
+        assert_eq!(std::fs::read_dir(&downloads).unwrap().count(), 20);
+    }
+}

@@ -146,6 +146,8 @@ const settingUpdaters: {
   custom_words: (value) => commands.updateCustomWords(value as string[]),
   screen_words_enabled: (value) =>
     commands.changeScreenWordsEnabledSetting(value as boolean),
+  voice_notes_enabled: (value) =>
+    commands.changeVoiceNotesEnabledSetting(value as boolean),
   word_correction_threshold: (value) =>
     commands.changeWordCorrectionThresholdSetting(value as number),
   paste_delay_ms: (value) =>
