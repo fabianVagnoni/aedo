@@ -1,8 +1,10 @@
 # Voice notes: design spec
 
-Date: 2026-12-07. Revision 3.
+Date: 2026-12-07. Revision 4.
 
 Revision 2 answered an adversarial review against the code (32 findings: 4 critical, 15 important, 13 minor). Revision 3 answers a second review (16 findings: 2 critical, 6 important, 8 minor): the default shortcut becomes Win+Alt+V, because a modifier-only Shift+Win would swallow the Shift of Win+Shift+S; retention keeps its own list of the entries it created; only mono Ogg Opus files count among Ogg files; one size cap; the card's resize protocol; and moving the saved file to the Recycle Bin is deferred to a follow-up, which keeps every file in Downloads as WhatsApp saved it.
+
+Revision 4 follows the owner's live tests in Chrome and Edge (every pick saved the note in 0.2–0.4 s). The owner asked that the audio not be left in Downloads **[owner]**: "we must make it so that the audios are autodeleted once transcribed, else we'll be filling the user's download folder with garbage files". A file the shortcut made WhatsApp save now goes to the Recycle Bin once its text is in History (§5.4), with the reviewed design that revision 3 deferred. The owner also found the browser's download popup awkward; the card shows once how to turn it off (§5.6). Stress tests changed one rule: a file another process still holds open for writing isn't complete (§5.2).
 
 Status: the owner made the builder the lead for this feature ("take the reins from here and do all the process that we've done before with the testing and everything"). Choices the owner made are marked **[owner]**. Choices the builder made are marked **[builder call]**.
 
@@ -51,7 +53,7 @@ Anti-goals:
 
 - Reading WhatsApp's private storage, linking a second WhatsApp client, or injecting into WhatsApp Web.
 - Clicking, typing, moving the mouse, focusing a window, or invoking anything in WhatsApp other than the message's options button and its Download item, matched by exact label (§5.3). In particular, never a reaction: the other person would see it.
-- Deleting or moving any file in Downloads. The file the shortcut makes WhatsApp save stays there, as if the user had saved it (tidying it is a follow-up, §8).
+- Deleting or moving any file in Downloads that the app didn't cause. A note the user saved by hand stays, even after it is transcribed: they chose to keep it. Only the file a Win+Alt+V press made WhatsApp save goes to the Recycle Bin, never deleted outright (§5.4).
 - Logging or storing any original file name, path in Downloads, label, chat name or transcript text in logs. Logs hold counts, durations, entry ids and fixed reason strings.
 - A card that takes focus or hides the chat.
 
@@ -107,9 +109,9 @@ Hooks into upstream files, each a few lines: `settings.rs` (setting and default 
 - **Where.** Downloads from the Known Folder API (`FOLDERID_Downloads`, through Tauri's `download_dir()`, so a moved or OneDrive-redirected folder works), and its `Telegram Desktop` subfolder (Telegram's default). Top level only. If Downloads can't be resolved, the watcher doesn't run and the switch's description says so.
 - **When it runs.** While the setting is on, once onboarding is done and a speech model is installed. Each start, including turning the setting on and a model finishing its download, takes a fresh baseline: files present then are never taken. A note saved before that is not transcribed by itself (it can be dropped on the panel).
 - **What counts.** A new file with extension `.ogg`, `.opus` or `.oga` whose first page is Ogg Opus with one channel (`OggS`, then `OpusHead` with channel count 1, read from its first 64 bytes): that is the voice-note format of WhatsApp and Telegram, and it leaves out music, Vorbis sound effects and most podcasts. Or any other audio extension the decoder takes (`.m4a`, `.mp3`, `.aac`, `.wav`, `.weba`; the decoder has no AMR codec) when its name starts with `WhatsApp Audio`, `WhatsApp Ptt` or `signal-` (Signal's naming is unverified) **[builder call]**.
-- **Not yet.** Partial names (`.crdownload`, `.part`, `.tmp`, `.partial`, `.download`) are never taken. A file is complete when its size, read through its own handle (a directory listing can report a stale size while it is written), is above zero and unchanged between two looks 250 ms apart, and it opens for reading. Until then it stays a candidate, for at most 30 s: a 0-byte placeholder (Firefox), a file still growing, one not yet readable. Cloud placeholders (attributes `RECALL_ON_DATA_ACCESS`, `RECALL_ON_OPEN` or `OFFLINE`) are skipped.
+- **Not yet.** Partial names (`.crdownload`, `.part`, `.tmp`, `.partial`, `.download`) are never taken. A file is complete when its size, read through its own handle (a directory listing can report a stale size while it is written), is above zero and unchanged between two looks 250 ms apart, and it opens for reading while no other process holds it open for writing (opened with a share mode that lets no writer in; a sharing violation means a writer is still at it, so it stays a candidate without timing out, however slow the writer). Until then it stays a candidate, for at most 30 s: a 0-byte placeholder (Firefox), a file still growing, one not yet readable. Cloud placeholders (attributes `RECALL_ON_DATA_ACCESS`, `RECALL_ON_OPEN` or `OFFLINE`) are skipped.
 - **How.** Every 250 ms the watcher reads the two folders' last-write times (through the folder's own handle), which change on create, delete and rename; it lists a folder only when its time changed, and re-checks candidates by handle **[builder call]**. Simpler and more robust than change notifications (which can be lost on cloud folders), and nearly free when nothing changes. The `Telegram Desktop` subfolder is looked for on each tick, since it may appear later. Accepted: on a FAT or exFAT Downloads drive, times have 2 s steps, so a second file within the same 2 s can be missed.
-- **Taken once.** Files taken are remembered by path, size and modified time for the session; entries whose files are gone are pruned.
+- **Taken once.** Files taken are remembered by path, size and creation time for the session (Windows rewrites the modified time of a file that didn't change, when it adds the Mark of the Web); entries whose files are gone are pruned.
 - **Too big.** A file over 32 MB isn't transcribed by itself; its card item says "Too long for a voice note. Drop it on Local Voice to transcribe it." (the panel's drop has no cap) **[builder call]**. The decoder has no cheap length probe and decodes the whole file into memory; 32 MB is over 3 hours of WhatsApp's Opus and about 30 minutes of MP3 at 128 kbit/s.
 - **Setting.** "Transcribe voice notes I save", on by default, in General (Windows) **[builder call]**: it is the whole feature for messengers other than WhatsApp, it only acts on files saved while the app runs, and it adds no network traffic. Turning it off mid-job lets running and queued notes finish and takes no new ones.
 
@@ -139,7 +141,15 @@ A claim holds: the time Download was invoked, the note's length from the slider,
 
 If no file comes within 10 s, the card's Saving item says "WhatsApp didn't save it to Downloads" (a Save As dialog, or a browser set to ask where to save).
 
-The saved file stays in Downloads. Moving it to the Recycle Bin when the app caused it was designed and reviewed, then deferred **[builder call]**: it needs strict matching, a COM file operation and a check that the volume really has a bin (a delete that can't be recycled is permanent), for the gain of one file the user can delete. A follow-up issue holds that design.
+**Tidying the saved file [owner].** When a claimed note's transcript is in History (its job finished with text), its file in Downloads goes to the Recycle Bin. History keeps its own copy of the audio (the WAV every file job saves), so the note can still be played or transcribed again from there. All of these must hold, or the file stays:
+
+- the file was claimed by a press (never a file taken without a claim);
+- its decoded length matches the slider's length within 1 s, when the slider gave one;
+- it still has the path, size and creation time it had when it was taken;
+- the job finished with text (a failed, cancelled or too-long note keeps its file, so the user can try again);
+- the volume has a Recycle Bin (`SHQueryRecycleBinW` on its root succeeds) and the move is a recycle: `IFileOperation::DeleteItem` with `FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT` and `FOFX_RECYCLEONDELETE`, on its own short-lived STA thread. If the bin can't take it, the file stays; a delete that can't be recycled would be permanent.
+
+Failures are logged with fixed strings and never shown: the worst case is a file left in Downloads, as before.
 
 ### 5.5 Transcription (G3)
 
@@ -172,7 +182,9 @@ The saved file stays in Downloads. Moving it to the Recycle Bin when the app cau
 - "Speech model isn't ready";
 - Too long for a voice note: drop it on Local Voice.
 
-**Actions.** Copy writes the text through a Rust command (`tauri-plugin-clipboard-manager`), because the card never has focus. It is an ordinary copy, so it shows in Win+V history like any copy the user makes. Cancel cancels that note's job and deletes its entry. × closes the card, cancels its unfinished notes and deletes their entries; finished ones stay in History. Nothing closes the card by itself, and it stays on top of other apps until closed **[builder call]**: v1 accepts that, since hiding it when the user switches apps could lose a transcript they haven't read.
+**Actions.** Copy writes the text through a Rust command (`tauri-plugin-clipboard-manager`), because the card never has focus. It is an ordinary copy, so it shows in Win+V history like any copy the user makes. Cancel cancels that note's job and deletes its entry. × closes the card, cancels its unfinished notes and deletes their entries; finished ones stay in History. **The download popup tip.** Chrome and Edge show their download popup when WhatsApp saves the note. The app can't hide it cleanly (closing it through UI Automation would still flash, and break with the browser's next layout) **[builder call]**. After the first note a press saved, the card shows a one-time tip under that note: "To hide the browser's download popup: in Chrome, Settings → Downloads → turn off "Show downloads when they're done"; in Edge, Settings → Downloads → turn off "Show downloads menu when a download starts"." with a "Got it" button. Got it, or × on the card, marks it shown for good (key `download_tip_shown` in `voice_notes.json`).
+
+Nothing closes the card by itself, and it stays on top of other apps until closed **[builder call]**: v1 accepts that, since hiding it when the user switches apps could lose a transcript they haven't read.
 
 **Focus.** Showing, moving or clicking the card never takes focus. Ctrl+C after selecting text goes to the foreground app, which is why Copy exists.
 
@@ -231,4 +243,4 @@ No separate page: past voice notes are in History **[builder call]**.
 - README: one paragraph and the shortcut.
 - `docs/benchmarks/voice-notes.md`: accuracy and timing results.
 - i18n: card states, app names, hints, the setting, the binding's name and description, in English and Spanish, and present in every locale.
-- Issues for later: moving the saved file to the Recycle Bin (the reviewed design: strict claim, length match, `IFileOperation` with `FOFX_RECYCLEONDELETE`, a real check that the volume's bin is on); Telegram and Signal through the shortcut; files in Explorer; WhatsApp's own transcripts when they reach Web.
+- Issues for later: the speech engine's occasional slow decoding (seen in debug and release, per-step times 100× the usual, not reproduced on demand); Telegram and Signal through the shortcut; files in Explorer; WhatsApp's own transcripts when they reach Web.

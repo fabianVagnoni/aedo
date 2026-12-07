@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust (Tauri 2, tauri-specta, `windows` 0.61: UI Automation, WindowsAndMessaging), React + TypeScript + Tailwind, i18next, `tauri-plugin-store`, `tauri-plugin-clipboard-manager`, symphonia + libopus (upstream's decoder).
 
-**Spec:** `docs/superpowers/specs/2026-12-07-voice-notes-design.md` (revision 3). Read it before any task; § numbers refer to it.
+**Spec:** `docs/superpowers/specs/2026-12-07-voice-notes-design.md` (revision 4; Tasks 11–12 implement what revision 4 added). Read it before any task; § numbers refer to it.
 
 Revision 2 of this plan answers a review against the code (3 critical, 10 important, 20 minor): the module starts after the managers and event registry exist; job events only enter a channel; files are fed to upstream one at a time; the overlay's helpers become `pub(crate)`; frontend tests use `bun` + `node:assert`; `.amr` is dropped; the Downloads path comes from Tauri.
 
@@ -313,6 +313,29 @@ Two commits.
 - [ ] **Step 4:** Update the spec with a revision note if anything changed, and the benchmark page with the live timings. Open the follow-up issues of spec §8 when the PR opens.
 
 ---
+
+### Task 11: The shortcut's file goes to the Recycle Bin once transcribed (spec §5.4, revision 4)
+
+**Files:** Create `src-tauri/src/voice_notes/tidy.rs`; Modify `voice_notes/mod.rs` (remember, per claimed item, the taken file's path, size, creation time and the slider length; act when its job finishes with text).
+
+**Interfaces:**
+
+- Consumes: `Taken` (path, size, created), `Claim.length_secs`, the item's History entry (its `file_name` names the WAV the job saved under `recordings/`; its header gives the decoded length).
+- Produces: `pub(crate) fn may_tidy(t: &Tidy) -> Result<(), Keep>` (pure: every rule of §5.4 except the bin), with `pub(crate) struct Tidy { pub claimed: bool, pub slider_secs: Option<u32>, pub decoded_secs: Option<f64>, pub now: Option<(u64, SystemTime)>, pub taken: (u64, SystemTime), pub has_text: bool }` and `pub(crate) enum Keep { NotClaimed, LengthMismatch, Changed, NoText }`; `#[cfg(windows)] pub(crate) fn recycle(path: &Path) -> Result<(), RecycleError>` (`SHQueryRecycleBinW` on the volume root, then `IFileOperation::DeleteItem` with `FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT` and `FOFX_RECYCLEONDELETE`, on a short-lived thread with COM apartment-threaded); a no-op `Err` stub elsewhere.
+
+- [ ] **Step 1: Failing tests** in `tidy.rs`: `claimed_file_with_text_is_tidied`; `unclaimed_file_is_kept`; `length_off_by_more_than_one_second_is_kept` (slider 94, decoded 96.2 → kept; 94.8 → tidied); `no_slider_length_still_tidies_on_the_other_rules`; `changed_or_gone_file_is_kept` (size or creation time differs, or `now` is None); `failed_or_empty_transcript_keeps_the_file`. A `#[cfg(windows)]` `#[ignore]` on-device test `recycle_moves_a_temp_file_to_the_bin` (a temp file on the system volume; afterwards it is gone from its folder; the test says how to restore it, and never runs in CI).
+- [ ] **Step 2:** `cargo test --lib -j 6 -- voice_notes::tidy` fails.
+- [ ] **Step 3:** Implement. The module calls it from `on_job` when an item's job finishes with text, off the module thread's hot path (spawn the recycle; never block the module thread on COM). Logs: `voice notes: tidied the saved note` / `voice notes: kept the saved note (<reason code>)`, nothing else.
+- [ ] **Step 4:** Tests pass; `cargo fmt --check`; run the ignored test once with `--exact`. It leaves one empty temp file of ours in the Recycle Bin; the report says so. Never empty or otherwise touch the bin.
+- [ ] **Step 5:** Commit `feat(voice-notes): the shortcut's file goes to the Recycle Bin once transcribed`.
+
+### Task 12: The download popup tip (spec §5.6, revision 4)
+
+**Files:** Modify `voice_notes/store.rs` (key `download_tip_shown`, default false), `voice_notes/mod.rs` (`VoiceNote` gains `tip: bool`, true on the first claimed note to finish with text while the key is false; a command `voice_notes_tip_seen()` sets the key and clears the flag; × does the same when a tip is showing), `src/voicenote/VoiceNoteCard.tsx`, locales (`voiceNote.downloadTip`, `voiceNote.gotIt`).
+
+- [ ] **Step 1: Failing tests:** `store.rs` `tip_shown_round_trips`; `mod.rs` `tip_goes_on_the_first_claimed_note_only` (pure helper), `voiceNote.test.ts` tip rendering helper if one exists.
+- [ ] **Step 2–4:** Implement; the tip renders under that note's text in the card's muted style with a "Got it" button; regenerate bindings by a debug run and commit only these hunks; `bun run lint`, `bun run check:translations`, tsc, prettier on changed files, `cargo test --lib -j 6 -- voice_notes`.
+- [ ] **Step 5:** Commit `feat(voice-notes): a one-time tip for the browser's download popup`; the controller screenshots the card with the tip (light and dark).
 
 ## Self-review notes
 
