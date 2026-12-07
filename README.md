@@ -23,7 +23,7 @@ the voice all run on your graphics card. Nothing you say or select leaves the co
   shows beside it. Nothing plays, and nothing leaves your computer. Once transcribed, the note Win + Alt + V
   saved goes to the Recycle Bin; notes you save yourself stay. The last ten voice notes stay in
   History, and "Transcribe voice notes I save" in Settings → General turns the watching of Downloads off.
-  Win + Alt + V is checked in Chrome with WhatsApp Web in Spanish. Edge, Firefox, Brave, WhatsApp Web in
+  Win + Alt + V is checked in Chrome and Edge with WhatsApp Web in Spanish. Firefox, Brave, WhatsApp Web in
   English, the WhatsApp desktop app, and saving voice notes by hand from Telegram or Signal are not checked yet. Chrome and Edge show their
   download popup each time; after the first note the shortcut saves, the card shows once how to turn it off.
 

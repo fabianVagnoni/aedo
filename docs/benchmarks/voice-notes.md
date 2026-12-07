@@ -8,9 +8,12 @@ text. Gate (voice-notes plan, Task 9): **Opus WER at most 1.0 point above WAV WE
 (+0.07). Spanish: WAV 11.91%, Opus 13.06% (**+1.15**, gate +1.0). The Spanish difference is 10 word
 errors in 873 words. The gate is kept and the miss is recorded as it is. There is no decoder-side lever:
 the loss is in the codec of WhatsApp's own file, and a higher bit rate in this bench would say nothing
-about the app. The next measurement is real voice notes and a release build, during the live test
-phase. A 2-minute note (123.6 s) costs, warm, about 0.2 s to decode (optimised build), 0.17 s to cut at
-pauses with Silero and 1.1 to 2.1 s to transcribe on a quiet machine (see "Timings").
+about the app. A 2-minute note (123.6 s) costs, warm, about 0.2 s to decode (optimised build), 0.17 s
+to cut at pauses with Silero and 1.1 to 2.1 s to transcribe on a quiet machine (see "Timings").
+
+**In the app, the plan's timing gate is missed.** In a release build, the first long note after start
+(123.6 s of audio) took about 4 s from landing in Downloads to text, against the gate of at most 2 s.
+See "Release build and live tests".
 
 ## Method
 
@@ -151,13 +154,38 @@ The throwaway run took 4289 ms to decode and 1320 ms to transcribe in the debug 
   the debug one (the transcription itself is native and optimised in both; the spread is the machine's
   load, on a laptop in use).
 - So a 2-minute note takes about **2 s from file to text, warm, on a quiet machine** (0.2 s decode,
-  0.17 s cuts, 1.5 s transcription), with an optimised decoder. This is an order of magnitude, not a
-  release-build figure.
+  0.17 s cuts, 1.5 s transcription), with an optimised decoder. This is an order of magnitude from the
+  bench, not the app: the release build measured in the app took about 4 s (next section).
 - Earlier runs, on a busier machine and before the whole-note throwaway run existed (5 runs of earlier
   versions of the test), showed 1.4 to 5.5 s of transcription and three first-run outliers of 10 to
   16 s. They are anecdotal: with the whole-note throwaway the first run took 1.3 and 2.6 s, so the
   outliers are not shown to be a first-input cost, and they coincided with other builds running. Their
   logs were not kept in the repo and the committed tests do not reproduce them.
+
+## Release build and live tests
+
+Measured in the running app, from its log, on the same laptop, not by the bench tests. The plan's
+gates (Task 10): press to Download invoked at most 500 ms; file landing to text at most 2 s for a
+2-minute note; 400 idle ticks of the watcher over 5,000 files in under 100 ms.
+
+- **Release build, the first long note after start** (123.6 s of audio, saved into Downloads): about
+  4 s from landing to text. That is about 0.5 s for the file to count as complete (two looks 250 ms
+  apart), 0.6 s to copy and decode it, and 2.8 s of transcription. **The ≤ 2 s gate is missed.**
+- **Warm runs** of a long note in the same release build: 2.7 s and 5.6 s of transcription.
+- **The engine's occasional slow decoding.** Now and then the speech model's decoding steps take 80 to
+  320 ms each instead of about 1 ms. It was seen in a debug build and once in the release build, where a
+  15 s clip took 13 s and then 6 s. It was not reproduced on demand, and the app's priority (normal or
+  below normal) made no difference on a quiet machine. It is in the shared transcription engine, not in
+  this feature, possibly contention with other processes for the GPU or CPU. It is a follow-up.
+- **Live picks** (the owner, WhatsApp Web in Spanish, in Chrome and Edge, Win+Alt+V): each pick saved
+  the note in 0.2 to 0.6 s (the first one measured, in a debug build, in 219 ms). The slowest presses
+  are over the 500 ms gate. For short notes the text was on the card about 1 to 2 s after the press.
+  One press, the first after 25 minutes idle, got no answer from the browser in time and saved nothing;
+  the next press worked, and a cold probe later answered in 90 ms. The pick now says "WhatsApp was
+  slow. Press again." for that case and logs each stage's time.
+- **The watcher's idle cost over 5,000 files was not measured.** The ignored test
+  `voice_notes::watch::tests::watcher_idle_cost_with_5000_files` holds the gate, but no result of it is
+  recorded.
 
 ## Gate
 
@@ -168,8 +196,8 @@ clips were not filtered.
 
 Ruling: the gate is kept and the miss is recorded as it is. There is no decoder-side lever to pull:
 the loss is in the codec of WhatsApp's own file, and a higher bit rate in this bench would say nothing
-about what the app receives. The next measurement is real voice notes and a release build, during the
-live test phase.
+about what the app receives. The live tests transcribed real voice notes in a release build (see
+"Release build and live tests"), but did not measure their WER.
 
 What this does and does not show:
 
