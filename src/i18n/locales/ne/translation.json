@@ -1106,5 +1106,29 @@
     "learnMore": "यसलाई कसरी ठिक गर्ने",
     "recorderBlocked": "अहिले सर्टकट रेकर्ड गर्न सकिँदैन — macOS Secure Input ले कुञ्जी इभेन्टहरू रोकिरहेको छ। पहिले Secure Input चेतावनी समाधान गर्नुहोस्।",
     "dismiss": "हटाउनुहोस्"
+  },
+  "voiceNote": {
+    "title": "Voice notes",
+    "close": "Close",
+    "cancel": "Cancel",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyFailed": "Couldn't copy",
+    "app": {
+      "whatsapp": "WhatsApp",
+      "telegram": "Telegram",
+      "signal": "Signal",
+      "unknown": "Voice note"
+    },
+    "state": {
+      "saving": "Saving…",
+      "notSaved": "WhatsApp didn't save it to Downloads",
+      "waiting": "Waiting…",
+      "transcribing": "Transcribing…",
+      "done": "Transcript",
+      "failed": "Couldn't transcribe it",
+      "modelNotReady": "Speech model isn't ready",
+      "tooLong": "Too long for a voice note. Drop it on Local Voice to transcribe it."
+    }
   }
 }

@@ -19,6 +19,7 @@
     "test:keyboard": "bun src/lib/utils/keyboard.test.ts",
     "test:notices": "bun src/lib/notices.test.ts",
     "test:onboarding": "bun src/components/onboarding/onboarding.test.ts",
+    "test:voicenote": "bun src/voicenote/voiceNote.test.ts",
     "test:playwright": "playwright test",
     "test:playwright:ui": "playwright test --ui",
     "check:translations": "bun scripts/check-translations.ts",

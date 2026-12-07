@@ -1106,5 +1106,29 @@
     "learnMore": "如何解決",
     "recorderBlocked": "目前無法錄製快捷鍵——macOS 的 Secure Input 正在阻擋按鍵事件。請先解決 Secure Input 警告。",
     "dismiss": "關閉"
+  },
+  "voiceNote": {
+    "title": "Voice notes",
+    "close": "Close",
+    "cancel": "Cancel",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyFailed": "Couldn't copy",
+    "app": {
+      "whatsapp": "WhatsApp",
+      "telegram": "Telegram",
+      "signal": "Signal",
+      "unknown": "Voice note"
+    },
+    "state": {
+      "saving": "Saving…",
+      "notSaved": "WhatsApp didn't save it to Downloads",
+      "waiting": "Waiting…",
+      "transcribing": "Transcribing…",
+      "done": "Transcript",
+      "failed": "Couldn't transcribe it",
+      "modelNotReady": "Speech model isn't ready",
+      "tooLong": "Too long for a voice note. Drop it on Local Voice to transcribe it."
+    }
   }
 }

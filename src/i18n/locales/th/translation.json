@@ -1106,5 +1106,29 @@
     "learnMore": "วิธีแก้ไข",
     "recorderBlocked": "ไม่สามารถเปลี่ยนปุ่มลัดได้ในขณะนี้ — Secure Input ของ macOS กำลังบล็อกการกดปุ่มอยู่ โปรดแก้ไขคำเตือน Secure Input ก่อน",
     "dismiss": "ปิด"
+  },
+  "voiceNote": {
+    "title": "Voice notes",
+    "close": "Close",
+    "cancel": "Cancel",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyFailed": "Couldn't copy",
+    "app": {
+      "whatsapp": "WhatsApp",
+      "telegram": "Telegram",
+      "signal": "Signal",
+      "unknown": "Voice note"
+    },
+    "state": {
+      "saving": "Saving…",
+      "notSaved": "WhatsApp didn't save it to Downloads",
+      "waiting": "Waiting…",
+      "transcribing": "Transcribing…",
+      "done": "Transcript",
+      "failed": "Couldn't transcribe it",
+      "modelNotReady": "Speech model isn't ready",
+      "tooLong": "Too long for a voice note. Drop it on Local Voice to transcribe it."
+    }
   }
 }

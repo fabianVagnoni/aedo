@@ -1106,5 +1106,29 @@
     "learnMore": "Cómo solucionarlo",
     "recorderBlocked": "Ahora mismo no se pueden grabar atajos: Secure Input de macOS está bloqueando los eventos de teclado. Resuelve primero el aviso de Secure Input.",
     "dismiss": "Descartar"
+  },
+  "voiceNote": {
+    "title": "Notas de voz",
+    "close": "Cerrar",
+    "cancel": "Cancelar",
+    "copy": "Copiar",
+    "copied": "Copiado",
+    "copyFailed": "No se pudo copiar",
+    "app": {
+      "whatsapp": "WhatsApp",
+      "telegram": "Telegram",
+      "signal": "Signal",
+      "unknown": "Nota de voz"
+    },
+    "state": {
+      "saving": "Guardando…",
+      "notSaved": "WhatsApp no la guardó en Descargas",
+      "waiting": "En espera…",
+      "transcribing": "Transcribiendo…",
+      "done": "Transcripción",
+      "failed": "No se pudo transcribir",
+      "modelNotReady": "El modelo de voz no está listo",
+      "tooLong": "Demasiado larga para una nota de voz. Suéltala en Local Voice para transcribirla."
+    }
   }
 }

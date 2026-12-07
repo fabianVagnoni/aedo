@@ -1,0 +1,6 @@
+/* The window is transparent outside the card's rounded edge (App.css paints
+   the root with the app background). */
+:root,
+body {
+  background: transparent;
+}
