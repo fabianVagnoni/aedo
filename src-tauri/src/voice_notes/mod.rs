@@ -15,6 +15,9 @@
 //! - `voice-notes-pick` runs one press of Win+Alt+V ([`on_press`]): the pick on its UI
 //!   Automation worker (`pick_uia`), then the hint, or [`Msg::Picked`]. The module thread then
 //!   holds a [`claim::Claim`] that waits 10 s for the file WhatsApp saves.
+//! - `voice-notes-tidy` moves that file to the Recycle Bin once its transcript is in History,
+//!   when every rule of [`tidy`] holds: one short-lived thread per file, so the module thread
+//!   never waits on COM.
 //!
 //! Upstream's job events arrive through a listener that only forwards them into the module
 //! thread's channel: Tauri runs it on the emitting thread, sometimes a tokio worker inside an
@@ -37,6 +40,7 @@ mod pick;
 #[cfg(windows)]
 mod pick_uia;
 mod store;
+mod tidy;
 mod watch;
 
 #[cfg(test)]
@@ -683,6 +687,9 @@ fn feed_one(
 struct Item {
     note: VoiceNote,
     entry: Option<i64>,
+    /// The file a press made WhatsApp save, as it was taken: it goes to the Recycle Bin once
+    /// its transcript is in History ([`tidy`]). `None` for a file the user saved.
+    saved: Option<tidy::Saved>,
 }
 
 /// Whether Cancel or Close deletes an entry it believes unfinished, from the entry as read
@@ -865,6 +872,7 @@ impl Module {
                     text: None,
                 },
                 entry: None,
+                saved: None,
             },
         );
         card::show(&self.app, anchor);
@@ -943,6 +951,12 @@ impl Module {
             info!("voice notes: the claimed file's item was closed; file left alone");
             return;
         }
+        let saved = tidy::Saved {
+            path: taken.path.clone(),
+            size: taken.size,
+            created: taken.created,
+            slider_secs: claim.length_secs,
+        };
         let state = self.queue(claim.card_id, taken);
         if let Some(item) = self
             .items
@@ -951,6 +965,7 @@ impl Module {
         {
             item.note.state = state;
             item.note.length_secs = claim.length_secs;
+            item.saved = Some(saved);
         }
         info!("voice notes: claim met");
         card::show(&self.app, claim.anchor);
@@ -973,6 +988,7 @@ impl Module {
                     text: None,
                 },
                 entry: None,
+                saved: None,
             },
         );
         // Before the list goes out: the page's height report for it then reveals the card.
@@ -1048,14 +1064,14 @@ impl Module {
 
     /// Moves the entry's item to the state a job status gives.
     fn apply(&mut self, entry_id: i64, status: &TranscriptionJobStatus) {
-        let (state, text) = match next_state(status) {
-            Some(state) => (Some(state), None),
+        let (state, text, wav) = match next_state(status) {
+            Some(state) => (Some(state), None, None),
             None => match self.read_entry(entry_id) {
                 Ok(entry) => {
-                    let text = entry.map(|e| e.transcription_text);
-                    (on_finished(text.as_deref()), text)
+                    let (text, wav) = entry.map(|e| (e.transcription_text, e.file_name)).unzip();
+                    (on_finished(text.as_deref()), text, wav)
                 }
-                Err(()) => (Some(NoteState::Failed), None),
+                Err(()) => (Some(NoteState::Failed), None, None),
             },
         };
         let Some(pos) = self
@@ -1065,6 +1081,14 @@ impl Module {
         else {
             return;
         };
+        if matches!(
+            status,
+            TranscriptionJobStatus::Finished | TranscriptionJobStatus::Failed { .. }
+        ) {
+            // The job ended: the file's one chance at the Recycle Bin.
+            let saved = self.items[pos].saved.take();
+            self.tidy(saved, state == Some(NoteState::Done), wav.as_deref());
+        }
         match state {
             Some(state) => {
                 let ended = matches!(state, NoteState::Done | NoteState::Failed);
@@ -1084,6 +1108,22 @@ impl Module {
             }
         }
         self.publish();
+    }
+
+    /// A note's job ended: its claimed file goes to the Recycle Bin when every rule of
+    /// [`tidy::decide`] holds, on a thread of its own. `wav` names History's copy of the
+    /// audio, which gives the decoded length.
+    fn tidy(&self, saved: Option<tidy::Saved>, has_text: bool, wav: Option<&str>) {
+        let history = Arc::clone(&self.app.state::<Arc<HistoryManager>>());
+        let wav = wav.map(|name| history.get_audio_file_path(name));
+        match tidy::decide(saved.as_ref(), has_text, wav.as_deref()) {
+            Ok(()) => {
+                if let Some(saved) = saved {
+                    tidy::spawn(saved);
+                }
+            }
+            Err(keep) => tidy::log_kept(keep),
+        }
     }
 
     /// Takes an item off the card; an empty card hides (see [`hides_card`]). The hide goes
@@ -1152,7 +1192,14 @@ impl Module {
         for mut note in card::demo_notes().into_iter().rev() {
             note.id = self.next_card;
             self.next_card += 1;
-            self.items.insert(0, Item { note, entry: None });
+            self.items.insert(
+                0,
+                Item {
+                    note,
+                    entry: None,
+                    saved: None,
+                },
+            );
         }
         card::show(&self.app, card::Anchor::Corner);
         self.publish();
