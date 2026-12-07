@@ -4,6 +4,8 @@ Date: 2026-12-06. Revision 4, after the Task 6 benchmark. Revision 3 came after 
 
 Revision 4: section 5.6 learns only from the decoder's own evidence and never learns common words. The S4 replay learned 8 near-collision insertions that the phonetic rule repeats, such as Marjanac → Marjanovic. The before and after are in [docs/benchmarks/vocabulary.md](../../benchmarks/vocabulary.md#s4-learning-replay). Section 5.7 now describes the corrector that ships. The Task 6 benchmark added four rules, marked **[rev 4]**: a short common onset, one long key, numbers compared with their letters, and two common words run together counting as ordinary. It also added the known-word guard. The reasons and the data behind each rule are in [docs/benchmarks/vocabulary.md](../../benchmarks/vocabulary.md#deviations-from-the-spec). The onset and short-key rules loosen gates, so they are to be re-evaluated on real-voice clips (7.5). The onset rule caused the holdout2 insertion "La Chepelle" → Lachapelle.
 
+Revision 5, from the owner's first real use: a project name shown on screen as "Unisam Admin" (a WhatsApp group), `Unisam2025` and `UNISAM-MVP-Backend` (a GitHub page) was never spelled right, because extraction kept only those whole forms and the person said "Unisam". Section 5.4 now also takes the name out of such forms, and section 5.7's same-letters rule rebuilds a long rare word the transcriber split ("Uni Sam"). Both are marked **[rev 5]**. On holdout2 the recall, insertions and WER are unchanged, and the over-correction corpus still has 0 false changes in 10,000 sentences.
+
 Status: the owner made the builder the lead for this feature ("write the spec, read it and critique it, iterate"). Choices the owner made are marked **[owner]**. Choices the builder made are marked **[builder call]**.
 
 Background: [docs/reports/Custom vocabulary and screen context.md](../../reports/Custom%20vocabulary%20and%20screen%20context.md) covers industry practice, evidence and failure modes. GitHub issue #2 tracks the feature.
@@ -237,7 +239,8 @@ Input is the captured text, tagged by source (field, title or window). Output is
 
 **Candidates:**
 
-- Capitalized words, and runs of up to 3 capitalized words ("Halcyra Health"), not at the start of a sentence unless they recur elsewhere.
+- Capitalized words, and runs of up to 3 capitalized words ("Halcyra Health"), not at the start of a sentence unless they recur elsewhere. **[rev 5]** A run that ends in a common word also gives the names before it ("Halcyra" from "Halcyra Health", "Unisam" from "Unisam Admin"): people say the name alone.
+- **[rev 5]** The name inside a compound token: the letters before a trailing number (`Unisam` from `Unisam2025`) and the parts of a hyphenated word (`UNISAM` from `UNISAM-MVP-Backend`), when each is a rare word of at least 4 letters by the same rules. `RTX` in `RTX5070` is too short and stays out.
 - Identifiers: camelCase, PascalCase, snake_case and kebab-case.
 - Words of 4 or more letters that are not common.
 
@@ -297,6 +300,7 @@ Handy's own post-processing path (`transcribe_with_post_process`) skips our clea
 
 1. **Tokenize** into words with their punctuation and spacing. Terms are split into spoken parts the same way (5.1).
 2. **Same letters, different form.** A span whose letters and digits equal a term's, ignoring case, spaces, hyphens and underscores ("Use Effect", "UseEffect", "use-effect"), is replaced by the term as spelled. Whether the term may be an all-common compound depends on its source (5.2).
+   - More than one word must line up one to one with the term's spoken parts, so "de los" is never `Delos` and "in a" is never `Ina`. **[rev 5]** Except that a one-word term of at least 6 letters that is not common, not two common words and not a known word may be rebuilt from any split, when the transcriber wrote the span as a name: a word after the first is capitalized, or a word is not common. "Uni Sam" and "un ISAM" become `Unisam`; "a lot to" never becomes `Alotto`.
 3. **Phonetic match.** For 1–3-word spans that do not start or end with a common word, and whose numbers (if any) equal the term's:
    - **Numbers [rev 4].** Each run of digits is compared together with the letters right after it: "4o" in GPT-4o, "2b" in Gemma 2B, "5070" in RTX 5070. So "GPT-4" never becomes GPT-4o.
    - **Short common onset [rev 4].** A span of 2 or 3 words may start with a common word of at most 2 letters when the rest is not common and the whole span is within 0.2 in spelling distance ("PR Zybilski" for Przybylski). To be re-evaluated on real voices (7.5).
