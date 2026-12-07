@@ -1,6 +1,8 @@
 //! On-device benchmark of voice notes: does Parakeet's accuracy hold on Ogg Opus at WhatsApp's bit
 //! rate, and how long does a 2-minute note take. Results and method: docs/benchmarks/voice-notes.md.
-//! Test-only and ignored, because it needs the generated audio and the GPU.
+//! Test-only and ignored, because it needs the generated audio and the GPU. Three ignored tests,
+//! each run alone with `--exact`: accuracy, the 2-minute note's timing, and Silero's cuts (which
+//! need a process of their own).
 //!
 //! Setup: `scripts/make_vocab_fixtures.py` (the WAV clips, into `.bench/vocab/clips/`), then
 //! `scripts/make_voice_note_fixtures.py` (the Opus files and `long_2min.ogg`, into
@@ -117,7 +119,16 @@ fn cut_at_pauses(pcm: Vec<f32>, silero: bool) -> (Vec<Vec<f32>>, f64) {
     let started = Instant::now();
     let mut chunks = chunker.push(pcm);
     chunks.extend(chunker.finish());
-    (chunks, ms(started))
+    let cut = ms(started);
+    // `Chunker` falls back to one uncut chunk, silently, when its detector fails to load or run
+    // (a missing Silero model, say). A 2-minute note has to be cut, so fail loudly instead of
+    // timing an uncut note. Both cut sites go through here.
+    assert!(
+        chunks.len() > 1,
+        "the 2-minute note was not cut at pauses: the {} detector failed or the model is missing",
+        if silero { "Silero" } else { "Earshot" }
+    );
+    (chunks, cut)
 }
 
 #[test]
@@ -129,9 +140,10 @@ fn word_errors_count_substitutions_deletions_and_insertions() {
     assert_eq!(word_errors("the cat sat", "the big cat sat"), (1, 3));
 }
 
-/// Transcribes every clip from WAV and from its Opus file with no vocabulary, scores both against
-/// the manifest's text, then times a 2-minute Opus note. Asserts the gate (spec: Opus WER at most
-/// 1 point above WAV WER, per language), after printing everything.
+/// Transcribes every clip from WAV and from its Opus file with no vocabulary and scores both
+/// against the manifest's text. Asserts the gate (Opus WER at most 1 point above WAV WER, per
+/// language), after printing everything. The 2-minute note is timed by
+/// `voice_note_timing_on_device`.
 #[test]
 #[ignore]
 fn voice_note_accuracy_on_device() {
@@ -253,6 +265,30 @@ fn voice_note_accuracy_on_device() {
         percentile(&mut opus_run_ms, 0.95),
     );
 
+    assert!(
+        failures.is_empty(),
+        "Opus WER is more than {GATE_POINTS} points above WAV: {failures:?}"
+    );
+}
+
+/// Times a 2-minute Opus note through decode, cut at pauses and transcription, warm, with the
+/// model load timed cold. Run 0 of the note is a throwaway, printed apart; the median of the
+/// three runs after it is the figure. Fails if the note is not cut (`cut_at_pauses`).
+#[test]
+#[ignore]
+fn voice_note_timing_on_device() {
+    let notes = voicenotes_dir();
+    let first = manifest().clips.into_iter().next().expect("a clip");
+    let started = Instant::now();
+    let model = load_model();
+    println!("model load, cold: {:.0} ms", ms(started));
+    let mut session = model.session().expect("a session");
+    // Warm: one throwaway transcription of a short clip, as the app does after a model loads.
+    let warm_pcm = read_wav(&vocab_dir().join("clips").join(format!("{}.wav", first.id)));
+    let started = Instant::now();
+    run(&mut session, &warm_pcm, &[]);
+    println!("first transcription (throwaway): {:.0} ms", ms(started));
+
     // The 2-minute note, warm: decode, cut at pauses, transcribe every chunk in turn, as the
     // app's file jobs do. Silero is the app's detector, but it registers transcribe.cpp's CPU
     // backends and the model's GPU registration already took this process's one go (the app keeps
@@ -261,7 +297,9 @@ fn voice_note_accuracy_on_device() {
     let long = notes.join("long_2min.ogg");
     let (mut decodes, mut runs) = (Vec::new(), Vec::new());
     let mut seconds = 0.0;
-    for i in 0..LONG_RUNS {
+    // Run 0 is a throwaway, printed apart: the first long input after a load pays a one-off cost
+    // (docs/benchmarks/stt.md, "First-run cost") that the timed runs must not include.
+    for i in 0..=LONG_RUNS {
         let started = Instant::now();
         let pcm = decode_audio_file(&long)
             .unwrap_or_else(|e| panic!("{e}; run scripts/make_voice_note_fixtures.py"));
@@ -274,13 +312,19 @@ fn voice_note_accuracy_on_device() {
             run(&mut session, chunk, &[]);
         }
         let transcribe = ms(started);
+        let name = if i == 0 {
+            "throwaway".to_string()
+        } else {
+            format!("run {i}")
+        };
         println!(
-            "2-min note run {}: decode {decode:.0} ms, transcribe {transcribe:.0} ms ({} chunks, longest {longest:.1} s); cuts with Earshot {cut:.0} ms, not counted",
-            i + 1,
+            "2-min note {name}: decode {decode:.0} ms, transcribe {transcribe:.0} ms ({} chunks, longest {longest:.1} s); cuts with Earshot {cut:.0} ms, not counted",
             chunks.len()
         );
-        decodes.push(decode);
-        runs.push(transcribe);
+        if i > 0 {
+            decodes.push(decode);
+            runs.push(transcribe);
+        }
     }
     let (decode, transcribe) = (median(&mut decodes), median(&mut runs));
     println!(
@@ -288,11 +332,6 @@ fn voice_note_accuracy_on_device() {
          transcribe {transcribe:.0} ms = {:.0} ms, without the cuts ({:.1}x real time)",
         decode + transcribe,
         seconds * 1000.0 / (decode + transcribe)
-    );
-
-    assert!(
-        failures.is_empty(),
-        "Opus WER is more than {GATE_POINTS} points above WAV: {failures:?}"
     );
 }
 
@@ -306,15 +345,18 @@ fn voice_note_silero_cuts_on_device() {
         .unwrap_or_else(|e| panic!("{e}; run scripts/make_voice_note_fixtures.py"));
     let seconds = pcm.len() as f64 / 16_000.0;
     let mut times = Vec::new();
-    for i in 0..LONG_RUNS {
+    // Run 0 is a throwaway (first load of the detector's files), printed apart.
+    for i in 0..=LONG_RUNS {
         let (chunks, cut) = cut_at_pauses(pcm.clone(), true);
         let longest = chunks.iter().map(Vec::len).max().unwrap_or(0) as f64 / 16_000.0;
         println!(
-            "Silero run {}: {cut:.0} ms for {seconds:.1} s of audio, {} chunks, longest {longest:.1} s",
-            i + 1,
+            "Silero run {i}{}: {cut:.0} ms for {seconds:.1} s of audio, {} chunks, longest {longest:.1} s",
+            if i == 0 { " (throwaway)" } else { "" },
             chunks.len()
         );
-        times.push(cut);
+        if i > 0 {
+            times.push(cut);
+        }
     }
     println!(
         "Silero cuts, median of {LONG_RUNS}: {:.0} ms (each run loads the detector, as each note does in the app)",

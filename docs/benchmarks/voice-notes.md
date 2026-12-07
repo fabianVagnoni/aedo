@@ -6,16 +6,17 @@ text. Gate (voice-notes plan, Task 9): **Opus WER at most 1.0 point above WAV WE
 
 **Result: the gate fails for Spanish and passes for English.** English: WAV 11.17%, Opus 11.24%
 (+0.07). Spanish: WAV 11.91%, Opus 13.06% (**+1.15**, gate +1.0). The Spanish difference is 10 word
-errors in 873 words, and 8 clips got worse against 3 that got better, which a sign test does not call
-significant (p about 0.23); it all sits in the `holdout2` half (+2.50, against -0.23 on the `dev`
-halves). The gate is not loosened here. A 2-minute note (123.6 s) costs about 0.3 s to decode (an
-optimised build), 0.16 s to cut at pauses and 1.4 to 5.5 s to transcribe warm, depending on how busy
-the machine is; the first long note after a load took 10 to 16 s once (see "Timings").
+errors in 873 words. The gate is kept and the miss is recorded as it is. There is no decoder-side lever:
+the loss is in the codec of WhatsApp's own file, and a higher bit rate in this bench would say nothing
+about the app. The next measurement is real voice notes and a release build, during the live test
+phase. A 2-minute note (123.6 s) costs, warm, about 0.2 s to decode (optimised build), 0.17 s to cut at
+pauses with Silero and 1.1 to 2.1 s to transcribe on a quiet machine (see "Timings").
 
 ## Method
 
 - Test: [`src-tauri/src/voice_notes/bench.rs`](../../src-tauri/src/voice_notes/bench.rs),
-  `voice_note_accuracy_on_device` (ignored; it needs the clips and the GPU). It reuses the vocabulary
+  `voice_note_accuracy_on_device` (ignored; it needs the clips and the GPU), with the timing and Silero
+  tests described below. It reuses the vocabulary
   bench's model loader, WAV reader, manifest and word normalisation
   ([`vocabulary/bench.rs`](../../src-tauri/src/vocabulary/bench.rs), made `pub(crate)`), so the model
   loads the way `bench_stt` does: `Backend::Auto` plus the NVIDIA GPU, no fallback to another device.
@@ -41,16 +42,21 @@ the machine is; the first long note after a load took 10 to 16 s once (see "Timi
   digits and apostrophes, summed over a language's clips (not averaged per clip).
 - Gate: per language, Opus WER minus WAV WER at most 1.0 percentage point. The test prints everything,
   then asserts.
-- Timings. Model load: the first `load_model` in the process, cold in the sense that this process has
-  not loaded a model before (backends, device and file included).
-  Warm: after the throwaway transcription. The 2-minute note, `.bench/voicenotes/long_2min.ogg`, is
-  built by the script from the clips in manifest order with 0.6 s of silence between them (123.6 s,
-  17.4 kbit/s). Each run is decode, cut at pauses (`Chunker`, as the app's file jobs do for audio over
-  40 s) and transcription of each chunk in turn; three runs, median reported. Silero is the app's
-  detector, but it registers transcribe.cpp's CPU backends and the model's GPU registration already took
-  this process's one go (the app keeps them in two processes), so the bench cuts with Earshot and times
-  Silero on its own in `voice_note_silero_cuts_on_device` (no model loaded). The cuts differ a little,
-  the chunk count (4, the longest 36.9 s) does not.
+- Timings, in their own test (`voice_note_timing_on_device`). Model load: the first `load_model` in
+  the process, cold in the sense that this process has not loaded a model before (backends, device and
+  file included). Warm: after one throwaway transcription of a short clip, and after one throwaway run of
+  the whole note. The 2-minute note, `.bench/voicenotes/long_2min.ogg`, is built by the script from the
+  clips in manifest order with 0.6 s of silence between them (123.6 s, 17.4 kbit/s). Each run is decode,
+  cut at pauses (`Chunker`, as the app's file jobs do for audio over 40 s) and transcription of each
+  chunk in turn; the throwaway run is printed apart and three runs follow. The figure is the median of
+  each stage over those three, and the "total" is the **sum of the per-stage medians**, not the median
+  of the run totals. Silero is the app's detector, but it registers transcribe.cpp's CPU backends and the
+  model's GPU registration already took this process's one go (the app keeps them in two processes), so
+  the timing test cuts with Earshot (not counted) and Silero is timed on its own in
+  `voice_note_silero_cuts_on_device` (no model loaded). Both tests assert that the note was cut into
+  more than one chunk: `Chunker` falls back to one uncut chunk, silently, when its detector fails, and
+  that would time the wrong thing. The cuts differ a little between detectors; the chunk count (4) does
+  not.
 
 ## Environment
 
@@ -63,17 +69,23 @@ the machine is; the first long note after a load took 10 to 16 s once (see "Timi
   [`scripts/requirements-voice-notes.txt`](../../scripts/requirements-voice-notes.txt).
 - **The machine was not idle** (the owner's session, a dev app and other builds were running), at
   below-normal priority for the test. WER does not depend on that; times do.
-- **The test ran as a debug test build**, as `cargo test` builds it, with the default profile. That
-  makes upstream's Rust decoder (`decode.rs`, symphonia, rubato) slow, so the decode time was measured
-  again with those crates and `handy` at `opt-level=3` through `cargo --config
+- **The tests ran as debug test builds**, as `cargo test` builds them, with the default profile. That
+  makes upstream's Rust decoder (`decode.rs`, symphonia, rubato) slow, so the timing test was run again
+  with those crates and `handy` at `opt-level=3` through `cargo --config
 profile.dev.package.<crate>.opt-level=3`. The native parts (ggml, the transcription itself) are
   optimised in both. The optimised figures are the closer ones to the shipped app, which builds with
   `lto = true`; no release build was run.
+- **What the accuracy delta measures.** The WAV path is the clip as synthesised. The Opus path is that
+  clip through the 16 kHz to 48 kHz FFT upsampling, the libopus encoder at 20.6 kbit/s, libopus decoding
+  and rubato's 48 kHz to 16 kHz resampling. The delta is the cost of that whole round trip, not of Opus
+  alone; the resampling steps were not measured apart (a WAV-only 16 to 48 to 16 kHz control was not
+  run).
 
 Command:
 
 ```text
 cargo test --lib -j 6 -- --ignored --exact --nocapture voice_notes::bench::voice_note_accuracy_on_device
+cargo test --lib -j 6 -- --ignored --exact --nocapture voice_notes::bench::voice_note_timing_on_device
 cargo test --lib -j 6 -- --ignored --exact --nocapture voice_notes::bench::voice_note_silero_cuts_on_device
 ```
 
@@ -102,12 +114,12 @@ was identical in every run of the session (decoding is deterministic).
 Reading it:
 
 - English is flat: 154 word errors from WAV, 155 from Opus, and as many clips better as worse.
-- Spanish is 104 errors from WAV and 114 from Opus. All of the excess is in `holdout2` (54 to 65
-  errors); on the `dev` halves (`tune` and `gate`) Opus has one error fewer than WAV (50 against 49).
-  `holdout2` Spanish is 64 clips, so a few clips decide it. The sign test over Spanish clips (8 worse,
-  3 better) gives p of about 0.23, so this run cannot tell a real cost of Opus on Spanish from noise,
-  and it does not clear the gate either. The next step is more Spanish clips, or a rerun at a few kbit/s
-  more, not a looser gate.
+- Spanish is 104 errors from WAV and 114 from Opus. The excess is in `holdout2` (54 to 65 errors); on
+  the `dev` halves (`tune` and `gate`) Opus has one error fewer than WAV (50 against 49). That split
+  is descriptive, not a finding: it was looked at after the result, `holdout2` Spanish is 64 clips,
+  and a few clips decide it. The sign test over Spanish clips (8 worse, 3 better) is two-sided and
+  counts clips, while the gate counts words, so its p of about 0.23 says only that the clip counts
+  alone would not rule out chance; it does not turn the gate result into a pass.
 - 59 of 309 transcripts changed in at least one word, in both directions, which is what a small
   perturbation of the audio does to a model with a 10 to 12 percent baseline error on these clips.
 - Per clip, warm, GPU: transcription 52 to 60 ms median from either source (p95 up to 180 ms when the
@@ -115,34 +127,37 @@ Reading it:
 
 ## Timings
 
-Model load, cold: 0.9 to 1.2 s in the five runs (`load_model`'s own line says 0.73 to 0.79 s; the rest
-is backend and device setup). First transcription after the load (throwaway): 69 to 94 ms.
+Model load, cold: 1.0 to 1.2 s (`load_model`'s own line says 0.8 to 0.9 s; the rest is backend and
+device setup). First transcription after the load (throwaway, a short clip): 98 and 123 ms.
 
-The 2-minute note (123.6 s, 4 chunks), per run in ms:
+The 2-minute note (123.6 s, 4 chunks, longest 36.9 s), after one throwaway run of the whole note, in
+ms. "Sum" is the sum of the two per-stage medians, cuts not included:
 
-| Build                                | Decode (3 runs) | Transcribe (3 runs) | Median total |
-| ------------------------------------ | --------------- | ------------------- | -----------: |
-| debug                                | 3927 3890 3798  | 2116 1392 1351      |         5282 |
-| debug, busier machine                | 4218 4710 4800  | 1868 1876 2216      |         6586 |
-| decoder crates optimised             | 3248 3749 3451  | 12096 1703 1382     |         5154 |
-| decoder crates and `handy` optimised | 219 293 648     | 16021 5510 5487     |         5804 |
+| Build                                | Decode, 3 runs | Transcribe, 3 runs | Median decode | Median transcribe |  Sum |
+| ------------------------------------ | -------------- | ------------------ | ------------: | ----------------: | ---: |
+| debug test build                     | 4219 4882 4972 | 1464 1485 1432     |          4882 |              1464 | 6346 |
+| decoder crates and `handy` optimised | 341 223 192    | 2106 1519 1100     |           223 |              1519 | 1742 |
 
-- **Decode** is 0.2 to 0.6 s when optimised (about 0.3 s median), 3.4 to 4.8 s in the debug build. The
-  first row's 3.9 s is the debug build's Rust decoder, not what the app pays. With only the dependencies
-  optimised it stays at 3.4 s; with `handy` optimised too it drops to 0.3 s, so the time is in `decode.rs`'s own
-  loops, which a release build compiles properly.
-- **Cutting at pauses with Silero**: 158 to 182 ms for the note (median 162 ms, three runs, each
-  loading the detector as every note does). Included in none of the totals above, which exclude cuts.
-- **Transcribe** is the 4 chunks one after the other: 1.35 to 2.2 s in the quiet runs, 5.5 s and more
-  while the machine was busy (the WAV median per clip also went from 53 to 71 ms then). **The first
-  long note after the warm-up took 10 to 16 s** in three of the five runs (12.1 and 16.0 s above, and 10.4 s
-  in an earlier run that decoded the whole note in one piece, 1.05 s afterwards): the same one-off cost
-  per new input size as [stt.md](stt.md) found ("First-run cost"). The throwaway transcription on a
-  3-second clip does not cover it.
-- So a 2-minute note takes about **2 to 6 s from file to text when warm** (about 0.3 s decode, 0.16 s
-  cuts, 1.4 to 5.5 s transcription), and the first one after a model load can take up to about 16 s.
-  The same note without cutting it (one 123 s run, an early run when the Silero cut had failed) took
-  1.0 s warm.
+The throwaway run took 4289 ms to decode and 1320 ms to transcribe in the debug build, and 222 and
+2601 ms in the optimised one.
+
+- **Decode** is about 0.2 s when optimised and about 4.9 s in the debug build, which is the debug
+  build's Rust decoder (`decode.rs`), not what the app pays. Optimising only the dependencies (symphonia,
+  rubato, libopus) left it at 3.4 s in an earlier run; optimising `handy` too brought it to 0.2 to 0.3 s.
+  Per clip: 100 ms median in debug, 6.9 ms optimised.
+- **Cutting at pauses with Silero**: 166 ms for the note (median of three runs, 170 166 166; the
+  throwaway 189), each run loading the detector as every note does. Not in the sums above.
+- **Transcribe** is the 4 chunks one after the other: 1.1 to 2.1 s in the optimised run, 1.4 to 1.5 s in
+  the debug one (the transcription itself is native and optimised in both; the spread is the machine's
+  load, on a laptop in use).
+- So a 2-minute note takes about **2 s from file to text, warm, on a quiet machine** (0.2 s decode,
+  0.17 s cuts, 1.5 s transcription), with an optimised decoder. This is an order of magnitude, not a
+  release-build figure.
+- Earlier runs, on a busier machine and before the whole-note throwaway run existed (5 runs of earlier
+  versions of the test), showed 1.4 to 5.5 s of transcription and three first-run outliers of 10 to
+  16 s. They are anecdotal: with the whole-note throwaway the first run took 1.3 and 2.6 s, so the
+  outliers are not shown to be a first-input cost, and they coincided with other builds running. Their
+  logs were not kept in the repo and the committed tests do not reproduce them.
 
 ## Gate
 
@@ -151,18 +166,24 @@ test's assertion fails, as it should. Nothing was changed to make it pass: the e
 kbit/s on average, inside WhatsApp's range) and the clip halves were fixed before the run, and the
 clips were not filtered.
 
+Ruling: the gate is kept and the miss is recorded as it is. There is no decoder-side lever to pull:
+the loss is in the codec of WhatsApp's own file, and a higher bit rate in this bench would say nothing
+about what the app receives. The next measurement is real voice notes and a release build, during the
+live test phase.
+
 What this does and does not show:
 
-- It was synthetic, clean, speech, resampled and encoded by a library encoder at one bit rate. Real
-  voice notes carry room noise, which Opus at 16 to 24 kbit/s hurts more than it hurts clean TTS.
-- The Spanish miss is 10 words, concentrated in one half, with a p of about 0.23: it is neither a
-  clear failure of Opus nor a pass.
-- Open: decide whether to accept the gate result as it is or to grow the Spanish clip set before
-  deciding; add a run on a few real voice notes with a typed reference.
+- The audio is synthetic, clean speech, resampled and encoded by a library encoder at one bit rate, and
+  the delta includes the resampling round trip as well as Opus (see Environment). Real voice notes
+  probably carry room noise that Opus at 16 to 24 kbit/s hurts more than it hurts clean TTS; that is
+  untested here.
+- The Spanish miss is 10 words. The clip-level sign test (two-sided, 8 worse against 3 better, p about
+  0.23) and the `holdout2` / `dev` split are descriptions of where the words fell, not findings; the
+  gate is on words and is not met.
 
 ## Reproducing
 
 1. `scripts/make_vocab_fixtures.py` (the WAV clips, `.bench/vocab/clips/`).
 2. `.bench\venv-audio\Scripts\python.exe -I scripts\make_voice_note_fixtures.py` (the Opus files and
    `long_2min.ogg`, `.bench/voicenotes/`; prints the average bit rate).
-3. The two `cargo test` commands above, with `LOCAL_VOICE_MODEL` set.
+3. The three `cargo test` commands above, with `LOCAL_VOICE_MODEL` set.
