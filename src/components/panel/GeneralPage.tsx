@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOsType } from "@/hooks/useOsType";
 import { useSettings } from "@/hooks/useSettings";
+import { commands } from "@/bindings";
 import { SettingsGroup } from "../ui/SettingsGroup";
 import { Slider } from "../ui/Slider";
 import { ToggleSwitch } from "../ui/ToggleSwitch";
@@ -12,6 +13,26 @@ import { CleanupToggle } from "../settings/CleanupToggle";
 import { AutostartToggle } from "../settings/AutostartToggle";
 import { ScreenWordsToggle } from "../settings/ScreenWordsToggle";
 import { NavRow } from "./PanelPage";
+
+/**
+ * Whether Local Voice can find the Downloads folder (voice notes watch it).
+ * Assumed found until the answer arrives, so the note never flashes.
+ */
+function useDownloadsFound(enabled: boolean): boolean {
+  const [found, setFound] = useState(true);
+  useEffect(() => {
+    if (!enabled) return;
+    let current = true;
+    commands
+      .voiceNotesDownloadsFound()
+      .then((ok) => current && setFound(ok))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [enabled]);
+  return found;
+}
 
 /**
  * Settings' short page: what most people change. Every row says what it
@@ -26,6 +47,7 @@ export const GeneralPage: React.FC<{ onOpenMyWords: () => void }> = ({
   const windows = useOsType() === "windows";
   const { getSetting, updateSetting, isUpdating } = useSettings();
   const speed = getSetting("read_aloud_speed") ?? 1;
+  const downloadsFound = useDownloadsFound(windows);
   const wordCount = (getSetting("custom_words") ?? []).length;
 
   return (
@@ -51,6 +73,13 @@ export const GeneralPage: React.FC<{ onOpenMyWords: () => void }> = ({
         {windows && (
           <ShortcutInput
             shortcutId="read_aloud"
+            descriptionMode="inline"
+            grouped
+          />
+        )}
+        {windows && (
+          <ShortcutInput
+            shortcutId="transcribe_voice_note"
             descriptionMode="inline"
             grouped
           />
@@ -84,6 +113,23 @@ export const GeneralPage: React.FC<{ onOpenMyWords: () => void }> = ({
                 speed: value.toFixed(2).replace(/0$/, ""),
               })
             }
+          />
+        </SettingsGroup>
+      )}
+      {windows && (
+        <SettingsGroup title={t("settings.panel.voiceNotes")}>
+          <ToggleSwitch
+            checked={getSetting("voice_notes_enabled") ?? true}
+            onChange={(on) => updateSetting("voice_notes_enabled", on)}
+            isUpdating={isUpdating("voice_notes_enabled")}
+            label={t("settings.panel.voiceNotesLabel")}
+            description={
+              downloadsFound
+                ? t("settings.panel.voiceNotesDescription")
+                : `${t("settings.panel.voiceNotesDescription")} ${t("settings.panel.voiceNotesNoDownloads")}`
+            }
+            descriptionMode="inline"
+            grouped
           />
         </SettingsGroup>
       )}

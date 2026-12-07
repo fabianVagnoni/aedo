@@ -763,6 +763,7 @@ pub fn run(cli_args: CliArgs) {
             vocabulary::remove_learned_word,
             voice_notes::change_voice_notes_enabled_setting,
             voice_notes::voice_notes_list,
+            voice_notes::voice_notes_downloads_found,
             voice_notes::card::voice_notes_card_height,
             voice_notes::card::voice_note_copy,
             voice_notes::card::voice_note_cancel,

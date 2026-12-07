@@ -484,6 +484,13 @@ async voiceNotesList() : Promise<VoiceNote[]> {
     return await TAURI_INVOKE("voice_notes_list");
 },
 /**
+ * Whether the Downloads folder resolves and can be read. General says so under the switch
+ * when it doesn't, since nothing is watched then.
+ */
+async voiceNotesDownloadsFound() : Promise<boolean> {
+    return await TAURI_INVOKE("voice_notes_downloads_found");
+},
+/**
  * The page's content height in CSS px (logical px before the text scale).
  */
 async voiceNotesCardHeight(height: number) : Promise<void> {

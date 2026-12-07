@@ -437,6 +437,19 @@ pub fn change_voice_notes_enabled_setting(app: AppHandle, enabled: bool) -> Resu
     Ok(())
 }
 
+/// Whether `folder` is a folder we can list.
+fn readable_folder(folder: Option<&Path>) -> bool {
+    folder.is_some_and(|folder| std::fs::read_dir(folder).is_ok())
+}
+
+/// Whether the Downloads folder resolves and can be read. General says so under the switch
+/// when it doesn't, since nothing is watched then.
+#[tauri::command]
+#[specta::specta]
+pub fn voice_notes_downloads_found(app: AppHandle) -> bool {
+    readable_folder(app.path().download_dir().ok().as_deref())
+}
+
 /// The card's items, newest first.
 #[tauri::command]
 #[specta::specta]
@@ -1263,6 +1276,14 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
     use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn downloads_found_only_when_the_folder_lists() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(readable_folder(Some(dir.path())));
+        assert!(!readable_folder(Some(&dir.path().join("missing"))));
+        assert!(!readable_folder(None));
+    }
 
     #[test]
     fn second_press_during_a_pick_is_ignored() {
