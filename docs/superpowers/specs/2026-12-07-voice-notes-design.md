@@ -1,10 +1,12 @@
 # Voice notes: design spec
 
-Date: 2026-12-07. Revision 4.
+Date: 2026-12-07. Revision 5.
 
 Revision 2 answered an adversarial review against the code (32 findings: 4 critical, 15 important, 13 minor). Revision 3 answers a second review (16 findings: 2 critical, 6 important, 8 minor): the default shortcut becomes Win+Alt+V, because a modifier-only Shift+Win would swallow the Shift of Win+Shift+S; retention keeps its own list of the entries it created; only mono Ogg Opus files count among Ogg files; one size cap; the card's resize protocol; and moving the saved file to the Recycle Bin is deferred to a follow-up, which keeps every file in Downloads as WhatsApp saved it.
 
 Revision 4 follows the owner's live tests in Chrome and Edge (every pick saved the note in 0.2–0.4 s). The owner asked that the audio not be left in Downloads **[owner]**: "we must make it so that the audios are autodeleted once transcribed, else we'll be filling the user's download folder with garbage files". A file the shortcut made WhatsApp save now goes to the Recycle Bin once its text is in History (§5.4), with the reviewed design that revision 3 deferred. The owner also found the browser's download popup awkward; the card shows once how to turn it off (§5.6). Stress tests changed one rule: a file another process still holds open for writing isn't complete (§5.2).
+
+Revision 5 follows the owner's second live test (both revision-4 changes worked): "you can only close the voice note transcript by clicking the X button, but I actually would do it such that you can also click outside of it and that closes it just as the app closes right now" **[owner]**. A click outside the card now closes it (§5.6).
 
 Status: the owner made the builder the lead for this feature ("take the reins from here and do all the process that we've done before with the testing and everything"). Choices the owner made are marked **[owner]**. Choices the builder made are marked **[builder call]**.
 
@@ -184,7 +186,9 @@ Failures are logged with fixed strings and never shown: the worst case is a file
 
 **Actions.** Copy writes the text through a Rust command (`tauri-plugin-clipboard-manager`), because the card never has focus. It is an ordinary copy, so it shows in Win+V history like any copy the user makes. Cancel cancels that note's job and deletes its entry. × closes the card, cancels its unfinished notes and deletes their entries; finished ones stay in History. **The download popup tip.** Chrome and Edge show their download popup when WhatsApp saves the note. The app can't hide it cleanly (closing it through UI Automation would still flash, and break with the browser's next layout) **[builder call]**. After the first note a press saved, the card shows a one-time tip under that note: "To hide the browser's download popup: in Chrome, Settings → Downloads → turn off "Show downloads when they're done"; in Edge, Settings → Downloads → turn off "Show downloads menu when a download starts"." with a "Got it" button. Got it, or × on the card, marks it shown for good (key `download_tip_shown` in `voice_notes.json`).
 
-Nothing closes the card by itself, and it stays on top of other apps until closed **[builder call]**: v1 accepts that, since hiding it when the user switches apps could lose a transcript they haven't read.
+**Closing by clicking outside [owner].** A mouse button press (left, right or middle) anywhere outside the card closes it as × does, including the tip rule. The press is never swallowed: it still reaches what the user clicked. While any item on the card is unfinished (Saving, Waiting or Transcribing), an outside press does nothing **[builder call]**: a click back into the chat right after Win+Alt+V must not cancel the note being transcribed; once every item is finished, the next outside press closes the card. Clicks on the card itself (text, Copy, Cancel, Got it, the scroll area) never close it. How: a low-level mouse hook (`WH_MOUSE_LL`) on its own thread with a message loop, installed only while the card is shown and removed when it hides. Its callback does no more than compare the press point with the card's window rectangle (physical pixels, kept current on every move and resize) and forward an "outside press" to the module thread, then calls the next hook; it never blocks.
+
+Nothing else closes the card by itself (no timeout, no closing when the user switches apps), and it stays on top of other apps until closed.
 
 **Focus.** Showing, moving or clicking the card never takes focus. Ctrl+C after selecting text goes to the foreground app, which is why Copy exists.
 

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust (Tauri 2, tauri-specta, `windows` 0.61: UI Automation, WindowsAndMessaging), React + TypeScript + Tailwind, i18next, `tauri-plugin-store`, `tauri-plugin-clipboard-manager`, symphonia + libopus (upstream's decoder).
 
-**Spec:** `docs/superpowers/specs/2026-12-07-voice-notes-design.md` (revision 4; Tasks 11–12 implement what revision 4 added). Read it before any task; § numbers refer to it.
+**Spec:** `docs/superpowers/specs/2026-12-07-voice-notes-design.md` (revision 5; Tasks 11–12 implement revision 4, Task 13 revision 5). Read it before any task; § numbers refer to it.
 
 Revision 2 of this plan answers a review against the code (3 critical, 10 important, 20 minor): the module starts after the managers and event registry exist; job events only enter a channel; files are fed to upstream one at a time; the overlay's helpers become `pub(crate)`; frontend tests use `bun` + `node:assert`; `.amr` is dropped; the Downloads path comes from Tauri.
 
@@ -336,6 +336,18 @@ Two commits.
 - [ ] **Step 1: Failing tests:** `store.rs` `tip_shown_round_trips`; `mod.rs` `tip_goes_on_the_first_claimed_note_only` (pure helper), `voiceNote.test.ts` tip rendering helper if one exists.
 - [ ] **Step 2–4:** Implement; the tip renders under that note's text in the card's muted style with a "Got it" button; regenerate bindings by a debug run and commit only these hunks; `bun run lint`, `bun run check:translations`, tsc, prettier on changed files, `cargo test --lib -j 6 -- voice_notes`.
 - [ ] **Step 5:** Commit `feat(voice-notes): a one-time tip for the browser's download popup`; the controller screenshots the card with the tip (light and dark).
+
+### Task 13: A click outside closes the card (spec §5.6, revision 5)
+
+**Files:** Create `src-tauri/src/voice_notes/outside.rs` (the hook thread and a pure decision); Modify `voice_notes/card.rs` (keep the card's current physical rect in a shared atomic/mutex readable by the hook; start the hook on show, stop on hide), `voice_notes/mod.rs` (an `OutsidePress` message on the module channel; close as × does when every item is finished).
+
+**Interfaces:**
+
+- Produces: `pub(crate) fn closes_on_outside_press(items: &[ItemState]) -> bool` (pure: true only when the card has items and none is Saving, Waiting or Transcribing; use the module's existing item-state type), `pub(crate) fn is_outside(rect: (i32, i32, i32, i32), x: i32, y: i32) -> bool` (rect is left, top, right, bottom in physical px; right/bottom exclusive), `#[cfg(windows)] pub(crate) struct OutsideHook` with `start(rect: Arc<…>, on_press: Sender<…>) -> OutsideHook` and `Drop` that unhooks and ends the thread (`PostThreadMessageW(WM_QUIT)` and join). No-op stubs elsewhere.
+
+- [ ] **Step 1: Failing tests:** `is_outside` (inside, each edge, outside on each side, a negative-coordinate monitor); `closes_on_outside_press` (all finished → true; any Saving/Waiting/Transcribing → false; empty → false); `outside_press_closes_like_x_and_persists_tip` against the module's pure close path if one exists, otherwise a pure helper. An `#[ignore]` on-device test `hook_starts_and_stops_cleanly` (start, drop, start again; no mouse input injected).
+- [ ] **Step 2–4:** Implement; the hook callback only handles `WM_LBUTTONDOWN`, `WM_RBUTTONDOWN`, `WM_MBUTTONDOWN` (and `WM_NCxBUTTONDOWN` is not delivered to LL hooks, nothing more needed), reads the rect without blocking (`try_lock` or atomics), sends on a channel, and always returns `CallNextHookEx`. Logs: `voice notes: closed by an outside click` only. `cargo test --lib -j 6 -- voice_notes`, `cargo fmt --check`; run the ignored test once with `--exact`.
+- [ ] **Step 5:** Commit `feat(voice-notes): a click outside closes the card`; update `docs/architecture.md`'s card paragraph and the README sentence about closing the card if there is one.
 
 ## Self-review notes
 
