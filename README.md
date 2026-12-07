@@ -24,8 +24,8 @@ the voice all run on your graphics card. Nothing you say or select leaves the co
   saved goes to the Recycle Bin; notes you save yourself stay. The last ten voice notes stay in
   History, and "Transcribe voice notes I save" in Settings → General turns the watching of Downloads off.
   Win + Alt + V is checked in Chrome with WhatsApp Web in Spanish. Edge, Firefox, Brave, WhatsApp Web in
-  English, the WhatsApp desktop app, and saving voice notes by hand from Telegram or Signal are not checked yet. Chrome shows its downloads bubble each time;
-  to stop that, turn off Chrome → Settings → Downloads → "Show downloads when they're done".
+  English, the WhatsApp desktop app, and saving voice notes by hand from Telegram or Signal are not checked yet. Chrome and Edge show their
+  download popup each time; after the first note the shortcut saves, the card shows once how to turn it off.
 
 All three shortcuts can be changed in Settings.
 

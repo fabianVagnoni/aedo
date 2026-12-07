@@ -521,6 +521,12 @@ async voiceNotesClose() : Promise<void> {
     await TAURI_INVOKE("voice_notes_close");
 },
 /**
+ * The card's Got it on the download popup tip: it is shown for good and leaves the card.
+ */
+async voiceNotesTipSeen() : Promise<void> {
+    await TAURI_INVOKE("voice_notes_tip_seen");
+},
+/**
  * Debug builds: fills the card with one item per state, to look at it. Does nothing in a
  * release build.
  */
@@ -1808,7 +1814,12 @@ id: number; app: App;
 /**
  * The note's length, when the shortcut read it from WhatsApp.
  */
-length_secs: number | null; state: NoteState; text: string | null }
+length_secs: number | null; state: NoteState; text: string | null; 
+/**
+ * The one-time tip on turning off the browser's download popup shows under this note's
+ * text, until Got it or ×.
+ */
+tip: boolean }
 /**
  * The card's items changed. Newest first.
  */

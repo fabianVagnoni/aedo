@@ -768,6 +768,7 @@ pub fn run(cli_args: CliArgs) {
             voice_notes::card::voice_note_copy,
             voice_notes::card::voice_note_cancel,
             voice_notes::card::voice_notes_close,
+            voice_notes::card::voice_notes_tip_seen,
             voice_notes::card::voice_notes_demo,
             shortcut::change_chinese_script_setting,
             shortcut::change_app_language_setting,

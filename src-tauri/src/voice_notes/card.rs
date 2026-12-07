@@ -491,6 +491,13 @@ pub fn voice_notes_close(app: AppHandle) {
     send(&app, Msg::Close);
 }
 
+/// The card's Got it on the download popup tip: it is shown for good and leaves the card.
+#[tauri::command]
+#[specta::specta]
+pub fn voice_notes_tip_seen(app: AppHandle) {
+    send(&app, Msg::TipSeen);
+}
+
 /// Debug builds: fills the card with one item per state, to look at it. Does nothing in a
 /// release build.
 #[tauri::command]
@@ -502,12 +509,14 @@ pub fn voice_notes_demo(app: AppHandle) {
     send(&app, Msg::Demo);
 }
 
-/// One item per state, newest first, without ids: the module gives them.
+/// One item per state, newest first, without ids: the module gives them. The done one carries
+/// the download popup tip, so it can be looked at too.
 pub(super) fn demo_notes() -> Vec<VoiceNote> {
-    let note = |app, length_secs, state, text: Option<&str>| VoiceNote {
+    let note = |app, length_secs, state: NoteState, text: Option<&str>| VoiceNote {
         id: 0,
         app,
         length_secs,
+        tip: state == NoteState::Done,
         state,
         text: text.map(str::to_string),
     };

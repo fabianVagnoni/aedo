@@ -1,7 +1,7 @@
 /**
  * The card's small rules, kept out of the component so they can be tested with plain bun.
  */
-import type { NoteState } from "@/bindings";
+import type { NoteState, VoiceNote } from "@/bindings";
 
 const twoDigits = (n: number) => String(n).padStart(2, "0");
 
@@ -30,4 +30,9 @@ const STATE_KEYS: Record<NoteState["state"], string> = {
 /** The translation key that names a note's state. */
 export function stateKey(state: NoteState["state"]): string {
   return STATE_KEYS[state];
+}
+
+/** Whether the download popup tip shows under the note: it sits under its text. */
+export function showsTip(note: Pick<VoiceNote, "tip" | "state">): boolean {
+  return note.tip && note.state.state === "done";
 }

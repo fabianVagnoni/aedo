@@ -1,5 +1,6 @@
 //! Retention of the History entries this module created: keep the newest ten, never touch
-//! entries the user made otherwise (we only ever look at ids we recorded ourselves).
+//! entries the user made otherwise (we only ever look at ids we recorded ourselves). The same
+//! store remembers whether the download popup tip was shown for good.
 
 use log::warn;
 use tauri_plugin_store::StoreExt;
@@ -9,6 +10,7 @@ pub(crate) const KEEP: usize = 10;
 
 const STORE_FILE: &str = "voice_notes.json";
 const IDS_KEY: &str = "entry_ids";
+const TIP_KEY: &str = "download_tip_shown";
 
 /// One History entry this module created. The caller passes only entries that still exist.
 pub(crate) struct Entry {
@@ -100,6 +102,38 @@ impl IdStore {
     }
 }
 
+/// The stored tip flag: only a stored `true` means shown.
+fn tip_shown_from(value: Option<serde_json::Value>) -> bool {
+    value.and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+fn tip_shown_value(shown: bool) -> serde_json::Value {
+    serde_json::Value::Bool(shown)
+}
+
+/// Whether the download popup tip was shown for good; a missing or unreadable store says no.
+pub(crate) fn tip_shown(app: &tauri::AppHandle) -> bool {
+    match app.store(crate::portable::store_path(STORE_FILE)) {
+        Ok(store) => tip_shown_from(store.get(TIP_KEY)),
+        Err(_) => {
+            warn!("voice notes: the id store could not be opened");
+            false
+        }
+    }
+}
+
+/// Records the download popup tip as shown for good.
+pub(crate) fn mark_tip_shown(app: &tauri::AppHandle) {
+    let Ok(store) = app.store(crate::portable::store_path(STORE_FILE)) else {
+        warn!("voice notes: the id store could not be opened");
+        return;
+    };
+    store.set(TIP_KEY, tip_shown_value(true));
+    if store.save().is_err() {
+        warn!("voice notes: the id store could not be saved");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,6 +155,15 @@ mod tests {
     fn sorted(mut v: Vec<i64>) -> Vec<i64> {
         v.sort_unstable();
         v
+    }
+
+    #[test]
+    fn tip_shown_round_trips() {
+        assert!(tip_shown_from(Some(tip_shown_value(true))));
+        assert!(!tip_shown_from(Some(tip_shown_value(false))));
+        // A store from before the tip, or a value we didn't write: not shown yet.
+        assert!(!tip_shown_from(None));
+        assert!(!tip_shown_from(Some(serde_json::json!("yes"))));
     }
 
     #[test]

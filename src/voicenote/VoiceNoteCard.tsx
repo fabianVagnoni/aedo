@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { commands, events, type VoiceNote } from "@/bindings";
 import { syncLanguageFromSettings } from "@/i18n";
-import { formatLength, stateKey } from "./voiceNote";
+import { formatLength, showsTip, stateKey } from "./voiceNote";
 
 /** How long "Copied" (or "Couldn't copy") replaces Copy. */
 const COPY_FEEDBACK_MS = 1500;
@@ -166,9 +166,25 @@ const VoiceNoteCard: React.FC = () => {
     switch (state.state) {
       case "done":
         return (
-          <p className="mt-1 cursor-text whitespace-pre-wrap break-words text-[14px] leading-5 text-text select-text">
-            {note.text}
-          </p>
+          <>
+            <p className="mt-1 cursor-text whitespace-pre-wrap break-words text-[14px] leading-5 text-text select-text">
+              {note.text}
+            </p>
+            {showsTip(note) && (
+              <div className="mt-2">
+                <p className="text-small leading-5 text-ink-2">
+                  {t("voiceNote.downloadTip")}
+                </p>
+                <button
+                  type="button"
+                  className={`mt-1.5 block ${quietButton}`}
+                  onClick={() => commands.voiceNotesTipSeen()}
+                >
+                  {t("voiceNote.gotIt")}
+                </button>
+              </div>
+            )}
+          </>
         );
       case "transcribing":
         return (

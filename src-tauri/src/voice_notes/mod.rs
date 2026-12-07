@@ -116,6 +116,9 @@ pub struct VoiceNote {
     pub length_secs: Option<u32>,
     pub state: NoteState,
     pub text: Option<String>,
+    /// The one-time tip on turning off the browser's download popup shows under this note's
+    /// text, until Got it or ×.
+    pub tip: bool,
 }
 
 /// The card's items changed. Newest first.
@@ -143,6 +146,8 @@ pub(crate) enum Msg {
     Cancel(u64),
     /// The card's ×.
     Close,
+    /// The card's Got it on the download popup tip.
+    TipSeen,
     /// Debug builds: one item per state ([`card::voice_notes_demo`]).
     Demo,
     /// The shortcut saved a voice note: open its claim.
@@ -690,6 +695,8 @@ struct Item {
     /// The file a press made WhatsApp save, as it was taken: it goes to the Recycle Bin once
     /// its transcript is in History ([`tidy`]). `None` for a file the user saved.
     saved: Option<tidy::Saved>,
+    /// A press saved it: only such a note can carry the download popup tip.
+    claimed: bool,
 }
 
 /// The claimed file as the watcher took it, with the slider's length: what [`tidy`] checks
@@ -712,9 +719,11 @@ fn unclaimed_item(card_id: u64, app: App, state: NoteState) -> Item {
             length_secs: None,
             state,
             text: None,
+            tip: false,
         },
         entry: None,
         saved: None,
+        claimed: false,
     }
 }
 
@@ -759,6 +768,13 @@ fn unfinished(state: &NoteState) -> bool {
     matches!(state, NoteState::Waiting | NoteState::Transcribing { .. })
 }
 
+/// Whether the download popup tip goes on a note whose job just ended in `state`: one a press
+/// saved (the browser showed its popup for it), done with text, while the tip was never shown
+/// for good and no item on the card carries it.
+fn gets_tip(claimed: bool, state: &NoteState, tip_shown: bool, tip_on_card: bool) -> bool {
+    claimed && *state == NoteState::Done && !tip_shown && !tip_on_card
+}
+
 /// The `voice-notes` thread's state.
 struct Module {
     app: AppHandle,
@@ -778,11 +794,14 @@ struct Module {
     claim: Option<Claim>,
     checked_at: Option<Instant>,
     told_no_downloads: bool,
+    /// The download popup tip was shown for good (`download_tip_shown`).
+    tip_shown: bool,
 }
 
 impl Module {
     fn new(app: AppHandle, feed: Sender<Feed>, skip: Skip) -> Self {
         let store = IdStore::load(&app);
+        let tip_shown = store::tip_shown(&app);
         Self {
             app,
             feed,
@@ -796,6 +815,7 @@ impl Module {
             claim: None,
             checked_at: None,
             told_no_downloads: false,
+            tip_shown,
         }
     }
 
@@ -918,9 +938,11 @@ impl Module {
                     length_secs: picked.length_secs,
                     state: NoteState::Saving,
                     text: None,
+                    tip: false,
                 },
                 entry: None,
                 saved: None,
+                claimed: true,
             },
         );
         card::show(&self.app, anchor);
@@ -1062,6 +1084,7 @@ impl Module {
             Msg::Recheck => self.check_readiness(Instant::now()),
             Msg::Cancel(card_id) => self.cancel(card_id),
             Msg::Close => self.close(),
+            Msg::TipSeen => self.tip_seen(),
             Msg::Demo => self.demo(),
             Msg::Picked(picked) => self.on_picked(picked),
         }
@@ -1126,10 +1149,13 @@ impl Module {
         match state {
             Some(state) => {
                 let ended = matches!(state, NoteState::Done | NoteState::Failed);
+                let tip_on_card = self.items.iter().any(|item| item.note.tip);
+                let tip = gets_tip(self.items[pos].claimed, &state, self.tip_shown, tip_on_card);
                 let note = &mut self.items[pos].note;
                 if state == NoteState::Done {
                     note.text = text;
                 }
+                note.tip |= tip;
                 note.state = state;
                 if ended {
                     info!("voice note: entry {entry_id} ended");
@@ -1196,8 +1222,16 @@ impl Module {
     }
 
     /// Clears the card: unfinished notes are cancelled and their entries deleted; finished
-    /// ones stay in History, within retention.
+    /// ones stay in History, within retention. A tip showing on the card counts as seen (one
+    /// on a note a retry from History sent back to waiting is not showing).
     fn close(&mut self) {
+        if self
+            .items
+            .iter()
+            .any(|item| item.note.tip && item.note.state == NoteState::Done)
+        {
+            self.tip_shown_for_good();
+        }
         let pending: Vec<&Item> = self
             .items
             .iter()
@@ -1217,6 +1251,23 @@ impl Module {
         self.publish();
     }
 
+    /// Got it on the download popup tip: shown for good, and off the card.
+    fn tip_seen(&mut self) {
+        self.tip_shown_for_good();
+        for item in &mut self.items {
+            item.note.tip = false;
+        }
+        self.publish();
+    }
+
+    fn tip_shown_for_good(&mut self) {
+        if !self.tip_shown {
+            self.tip_shown = true;
+            store::mark_tip_shown(&self.app);
+            info!("voice notes: the download tip was seen");
+        }
+    }
+
     /// Debug builds: one item per state, with no file or History entry behind them.
     fn demo(&mut self) {
         for mut note in card::demo_notes().into_iter().rev() {
@@ -1228,6 +1279,7 @@ impl Module {
                     note,
                     entry: None,
                     saved: None,
+                    claimed: false,
                 },
             );
         }
@@ -1805,6 +1857,43 @@ mod tests {
         // Failed: no text.
         let failed = Failed { error: "x".into() };
         assert_eq!(job_end(&failed, None), Some((false, None)));
+    }
+
+    #[test]
+    fn tip_goes_on_the_first_claimed_note_only() {
+        let done = NoteState::Done;
+        // The first note a press saved, done with text: it gets the tip.
+        assert!(gets_tip(true, &done, false, false));
+        // A second one while the first still shows it: no.
+        assert!(!gets_tip(true, &done, false, true));
+        // Once shown for good: never again.
+        assert!(!gets_tip(true, &done, true, false));
+        // A note the user saved by hand never gets it.
+        assert!(!gets_tip(false, &done, false, false));
+        // Only a note that ended with text.
+        assert!(!gets_tip(true, &NoteState::Failed, false, false));
+        assert!(!gets_tip(
+            true,
+            &NoteState::Transcribing { percent: 40 },
+            false,
+            false
+        ));
+        // Over a run of notes, only the first claimed one to finish carries it.
+        let mut on_card = false;
+        let tips: Vec<bool> = [(false, true), (true, false), (true, true), (true, true)]
+            .iter()
+            .map(|&(claimed, with_text)| {
+                let state = if with_text {
+                    done.clone()
+                } else {
+                    NoteState::Failed
+                };
+                let tip = gets_tip(claimed, &state, false, on_card);
+                on_card |= tip;
+                tip
+            })
+            .collect();
+        assert_eq!(tips, vec![false, false, true, false]);
     }
 
     #[test]

@@ -1128,6 +1128,8 @@
     "copyAria": "Copy text: {{note}}",
     "cancelAria": "Cancel: {{note}}",
     "noteWithLength": "{{app}}, {{length}}",
+    "downloadTip": "To hide the browser's download popup: in Chrome, Settings → Downloads → turn off \"Show downloads when they're done\"; in Edge, Settings → Downloads → turn off \"Show downloads menu when a download starts\".",
+    "gotIt": "Got it",
     "app": {
       "whatsapp": "WhatsApp",
       "telegram": "Telegram",
