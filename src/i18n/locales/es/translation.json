@@ -1104,6 +1104,7 @@
       "downloading": "La voz aún se está descargando",
       "pointAtVoiceNote": "Apunta a una nota de voz",
       "couldNotSaveVoiceNote": "No se pudo guardar esta nota",
+      "whatsappSlow": "WhatsApp tardó en responder. Vuelve a pulsar.",
       "modelNotReady": "El modelo de voz no está listo"
     }
   },

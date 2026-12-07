@@ -12,8 +12,9 @@
 //! read are a slider's value. Never message text.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -31,7 +32,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetAncestor, GetCursorPos, GetWindowRect, InternalGetWindowText, WindowFromPoint, GA_ROOT,
 };
 
-use super::pick::{find_and_save, is_whatsapp, Miss, Picked, Saved, Tree, ABANDON_AFTER};
+use super::pick::{
+    find_and_save, is_whatsapp, Miss, Picked, PressTimings, Saved, Stages, Tree, ABANDON_AFTER,
+};
 use crate::vocabulary::capture::Rect;
 
 /// How long past [`ABANDON_AFTER`] the caller still waits: an answer the pick sends right at
@@ -93,8 +96,16 @@ struct Job {
     x: i32,
     y: i32,
     pressed: Instant,
-    /// The note saved, and when its Download was invoked.
-    reply: SyncSender<Result<(Saved, SystemTime), Miss>>,
+    /// Ms from the press until the worker took this job, plus one; 0 while it is still queued.
+    /// Shared with the caller so an abandoned pick still says whether the worker ever started.
+    taken: Arc<AtomicU64>,
+    reply: SyncSender<Answer>,
+}
+
+/// What the worker answers: the note saved and when its Download was invoked, and the stages.
+struct Answer {
+    result: Result<(Saved, SystemTime), Miss>,
+    stages: Stages,
 }
 
 /// The running worker. `generation` lets an abandoned worker's finish leave the slot alone.
@@ -116,34 +127,52 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Finds the voice note at (x, y) and saves it through WhatsApp's menu, for the press at
 /// `pressed` over `window`. Blocks until the worker answers, at most [`ABANDON_AFTER`] from
-/// the press (plus [`GRACE`]): call it off the shortcut's thread.
-pub(crate) fn run_pick(x: i32, y: i32, pressed: Instant, window: Rect) -> Result<Picked, Miss> {
+/// the press (plus [`GRACE`]): call it off the shortcut's thread. The timings carry what the
+/// worker measured (`checks` and `window` are the caller's to fill in); on an abandon only the
+/// worker's start is known.
+pub(crate) fn run_pick(
+    x: i32,
+    y: i32,
+    pressed: Instant,
+    window: Rect,
+) -> (Result<Picked, Miss>, PressTimings) {
     let (reply, answer) = mpsc::sync_channel(1);
+    let taken = Arc::new(AtomicU64::new(0));
     let job = Job {
         x,
         y,
         pressed,
+        taken: Arc::clone(&taken),
         reply,
     };
+    let queued = || taken.load(Ordering::SeqCst).checked_sub(1).map(u128::from);
+    let timings = |stages| PressTimings {
+        queued: queued(),
+        stages,
+        ..PressTimings::default()
+    };
     let Some(generation) = submit(job, Instant::now()) else {
-        return Err(Miss::CouldNotSave);
+        return (Err(Miss::CouldNotSave), timings(Stages::default()));
     };
     let until = pressed + ABANDON_AFTER + GRACE;
     match answer.recv_timeout(until.saturating_duration_since(Instant::now())) {
-        Ok(saved) => saved.map(|(saved, invoked)| Picked {
-            length_secs: saved.length_secs,
-            bubble: saved.bubble,
-            window,
-            invoked,
-        }),
+        Ok(Answer { result, stages }) => (
+            result.map(|(saved, invoked)| Picked {
+                length_secs: saved.length_secs,
+                bubble: saved.bubble,
+                window,
+                invoked,
+            }),
+            timings(stages),
+        ),
         Err(RecvTimeoutError::Timeout) => {
             warn!("voice notes: the pick's worker is stuck; abandoned");
             forget(generation);
-            Err(Miss::CouldNotSave)
+            (Err(Miss::Slow), timings(Stages::default()))
         }
         Err(RecvTimeoutError::Disconnected) => {
             forget(generation);
-            Err(Miss::CouldNotSave)
+            (Err(Miss::CouldNotSave), timings(Stages::default()))
         }
     }
 }
@@ -245,25 +274,30 @@ fn run(generation: u64, inbox: Receiver<Job>) {
                 started.elapsed().as_millis()
             );
             for job in inbox.iter() {
-                let result = catch_unwind(AssertUnwindSafe(|| {
-                    find_and_save(
+                let taken = job.pressed.elapsed().as_millis();
+                job.taken.store(
+                    u64::try_from(taken).map_or(u64::MAX, |ms| ms.saturating_add(1)),
+                    Ordering::SeqCst,
+                );
+                let (result, stages) = catch_unwind(AssertUnwindSafe(|| {
+                    let (result, stages) = find_and_save(
                         &tree,
                         job.x,
                         job.y,
                         job.pressed,
                         Instant::now,
                         thread::sleep,
-                    )
+                    );
                     // Stamped as soon as the Download invoke returned.
-                    .map(|saved| (saved, SystemTime::now()))
+                    (result.map(|saved| (saved, SystemTime::now())), stages)
                 }))
                 .unwrap_or_else(|_| {
                     warn!("voice notes: the pick panicked");
-                    Err(Miss::CouldNotSave)
+                    (Err(Miss::CouldNotSave), Stages::default())
                 });
                 // Idle before the caller hears back, so its next pick finds the worker free.
                 finish(generation);
-                let _ = job.reply.send(result);
+                let _ = job.reply.send(Answer { result, stages });
             }
             drop(tree);
         }

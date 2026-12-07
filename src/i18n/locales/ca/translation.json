@@ -1104,6 +1104,7 @@
       "downloading": "La veu encara s'està baixant",
       "pointAtVoiceNote": "Point at a voice note",
       "couldNotSaveVoiceNote": "Couldn't save this note",
+      "whatsappSlow": "WhatsApp was slow to answer. Press again.",
       "modelNotReady": "Speech model isn't ready"
     }
   },

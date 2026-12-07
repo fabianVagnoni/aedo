@@ -112,6 +112,53 @@ pub(crate) enum Miss {
     NotANote,
     /// The note was found but WhatsApp's Download item was not reached.
     CouldNotSave,
+    /// The browser did not answer before [`ABANDON_AFTER`]: the pick was given up. Nothing is
+    /// retried, since the chat may have scrolled and another note may be under the pointer.
+    Slow,
+}
+
+/// When each step of a pick finished, in ms from the press; `None` for a step not reached.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Stages {
+    /// The element under the pointer came back.
+    pub point: Option<u128>,
+    /// The voice note was found.
+    pub found: Option<u128>,
+    /// The menu showed its Download item.
+    pub menu: Option<u128>,
+    /// Download was invoked.
+    pub download: Option<u128>,
+}
+
+/// Every stage of one press, in ms from the press, for the one debug line each press logs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct PressTimings {
+    /// The busy and model checks were done.
+    pub checks: Option<u128>,
+    /// The WhatsApp window under the pointer was looked up.
+    pub window: Option<u128>,
+    /// The worker took the job.
+    pub queued: Option<u128>,
+    pub stages: Stages,
+}
+
+impl PressTimings {
+    /// The debug line: numbers and `-` only, never coordinates, names or labels.
+    pub(crate) fn line(&self) -> String {
+        fn ms(at: Option<u128>) -> String {
+            at.map_or_else(|| "-".to_string(), |ms| ms.to_string())
+        }
+        format!(
+            "voice notes: pick stages ms: checks={} window={} queued={} point={} found={} menu={} download={}",
+            ms(self.checks),
+            ms(self.window),
+            ms(self.queued),
+            ms(self.stages.point),
+            ms(self.stages.found),
+            ms(self.stages.menu),
+            ms(self.stages.download),
+        )
+    }
 }
 
 fn contains(r: Rect, x: i32, y: i32) -> bool {
@@ -218,9 +265,11 @@ fn named_in<T: Tree>(t: &T, e: &T::El, labels: &[&str]) -> bool {
 
 /// Opens the note's message menu and invokes its Download item. `wait` is called between polls
 /// for the menu: it sleeps a little and returns false once the menu's time budget is gone.
+/// `menu_found` is called once the Download item is found, before it is invoked.
 pub(crate) fn save_note<T: Tree>(
     t: &T,
     note: &Note<T::El>,
+    menu_found: impl FnOnce(),
     mut wait: impl FnMut() -> bool,
 ) -> Result<(), Miss> {
     // No fallback by position: the same menu holds the reactions.
@@ -241,6 +290,7 @@ pub(crate) fn save_note<T: Tree>(
             .into_iter()
             .find(|m| named_in(t, m, &DOWNLOAD_LABELS));
         if let Some(download) = download {
+            menu_found();
             if t.invoke(&download) {
                 return Ok(());
             }
@@ -263,6 +313,8 @@ struct Timed<'a, T, C> {
     now: C,
     cutoff: Cell<Instant>,
     first_invoke: Cell<Option<Instant>>,
+    /// When the element under the pointer came back (the first `at` that reached the app).
+    pointed: Cell<Option<Instant>>,
 }
 
 impl<T: Tree, C: Fn() -> Instant> Timed<'_, T, C> {
@@ -275,7 +327,14 @@ impl<T: Tree, C: Fn() -> Instant> Tree for Timed<'_, T, C> {
     type El = T::El;
 
     fn at(&self, x: i32, y: i32) -> Option<T::El> {
-        self.open().then(|| self.tree.at(x, y)).flatten()
+        if !self.open() {
+            return None;
+        }
+        let hit = self.tree.at(x, y);
+        if self.pointed.get().is_none() {
+            self.pointed.set(Some((self.now)()));
+        }
+        hit
     }
     fn control_type(&self, e: &T::El) -> Option<i32> {
         self.open().then(|| self.tree.control_type(e)).flatten()
@@ -330,8 +389,9 @@ pub(crate) struct Picked {
 /// The whole pick for a press at `pressed`: finds the note under (x, y) within
 /// [`FIND_BUDGET`] (else [`Miss::NotANote`], with nothing invoked), then saves it, giving the
 /// menu [`MENU_BUDGET`] from the options invoke and looking every 50 ms. Past
-/// [`ABANDON_AFTER`] the tree reads as empty and nothing more is invoked. `now` is the clock
-/// and `sleep` waits on it.
+/// [`ABANDON_AFTER`] the tree reads as empty and nothing more is invoked: a save that fails
+/// after that is [`Miss::Slow`], not [`Miss::CouldNotSave`]. `now` is the clock and `sleep`
+/// waits on it. The [`Stages`] come back with the result, whatever it is.
 pub(crate) fn find_and_save<T: Tree>(
     tree: &T,
     x: i32,
@@ -339,17 +399,26 @@ pub(crate) fn find_and_save<T: Tree>(
     pressed: Instant,
     now: impl Fn() -> Instant,
     mut sleep: impl FnMut(Duration),
-) -> Result<Saved, Miss> {
+) -> (Result<Saved, Miss>, Stages) {
     let timed = Timed {
         tree,
         now,
         cutoff: Cell::new(pressed + FIND_BUDGET),
         first_invoke: Cell::new(None),
+        pointed: Cell::new(None),
     };
-    let note = find_note(&timed, x, y)?;
+    let since_press = |at: Instant| at.saturating_duration_since(pressed).as_millis();
+    let mut stages = Stages::default();
+    let found = find_note(&timed, x, y);
+    stages.point = timed.pointed.get().map(since_press);
+    let note = match found {
+        Ok(note) => note,
+        Err(miss) => return (Err(miss), stages),
+    };
+    stages.found = Some(since_press((timed.now)()));
     if !timed.open() {
         // The last read ran over: too late to act on it.
-        return Err(Miss::NotANote);
+        return (Err(Miss::NotANote), stages);
     }
     timed.cutoff.set(pressed + ABANDON_AFTER);
     let menu_left = || {
@@ -366,11 +435,25 @@ pub(crate) fn find_and_save<T: Tree>(
         sleep(MENU_POLL);
         menu_left().is_some()
     };
-    save_note(&timed, &note, wait)?;
-    Ok(Saved {
-        length_secs: note.length_secs,
-        bubble: note.bubble,
-    })
+    let saved = save_note(
+        &timed,
+        &note,
+        || stages.menu = Some(since_press((timed.now)())),
+        wait,
+    );
+    match saved {
+        Ok(()) => {
+            stages.download = Some(since_press((timed.now)()));
+            let saved = Saved {
+                length_secs: note.length_secs,
+                bubble: note.bubble,
+            };
+            (Ok(saved), stages)
+        }
+        // Cut off by the abandon time: the browser was slow, not missing a Download item.
+        Err(_) if !timed.open() => (Err(Miss::Slow), stages),
+        Err(miss) => (Err(miss), stages),
+    }
 }
 
 #[cfg(test)]
@@ -636,7 +719,7 @@ mod tests {
             let (_, row) = t.voice_chat(options, download);
             t.hit.set(Some(row));
             let note = found(&t);
-            assert_eq!(save_note(&t, &note, || false), Ok(()));
+            assert_eq!(save_note(&t, &note, || {}, || false), Ok(()));
             assert_eq!(t.invoked(), vec![options.to_string(), download.to_string()]);
         }
     }
@@ -647,7 +730,10 @@ mod tests {
         let (_, row) = t.voice_chat("Reaccionar al mensaje de Ana", "Descargar");
         t.hit.set(Some(row));
         let note = found(&t);
-        assert_eq!(save_note(&t, &note, || false), Err(Miss::CouldNotSave));
+        assert_eq!(
+            save_note(&t, &note, || {}, || false),
+            Err(Miss::CouldNotSave)
+        );
         assert!(t.invoked().is_empty());
     }
 
@@ -658,10 +744,15 @@ mod tests {
         t.hit.set(Some(row));
         let note = found(&t);
         let mut polls = 0;
-        let result = save_note(&t, &note, || {
-            polls += 1;
-            polls < 3
-        });
+        let result = save_note(
+            &t,
+            &note,
+            || {},
+            || {
+                polls += 1;
+                polls < 3
+            },
+        );
         assert_eq!(result, Err(Miss::CouldNotSave));
         assert_eq!(polls, 3);
         assert_eq!(
@@ -681,7 +772,10 @@ mod tests {
         t.failing
             .borrow_mut()
             .push("Abrir opciones del mensaje".into());
-        assert_eq!(save_note(&t, &note, waits()), Err(Miss::CouldNotSave));
+        assert_eq!(
+            save_note(&t, &note, || {}, waits()),
+            Err(Miss::CouldNotSave)
+        );
         assert_eq!(t.invoked(), vec!["Abrir opciones del mensaje"]);
 
         // Download cannot be invoked: the menu is closed again.
@@ -690,7 +784,10 @@ mod tests {
         t.hit.set(Some(row));
         let note = found(&t);
         t.failing.borrow_mut().push("Descargar".into());
-        assert_eq!(save_note(&t, &note, waits()), Err(Miss::CouldNotSave));
+        assert_eq!(
+            save_note(&t, &note, || {}, waits()),
+            Err(Miss::CouldNotSave)
+        );
         assert_eq!(
             t.invoked(),
             vec![
@@ -720,7 +817,7 @@ mod tests {
         t.add(BUTTON, "Descargar", Some(row));
         t.hit.set(Some(row));
         let note = found(&t);
-        assert_eq!(save_note(&t, &note, || false), Ok(()));
+        assert_eq!(save_note(&t, &note, || {}, || false), Ok(()));
         // The Download invoked is the MenuItem; neither Button nor the longer item is touched.
         assert_eq!(
             t.invoked_typed(),
@@ -739,10 +836,15 @@ mod tests {
         let note = found(&t);
         t.menu_manual.set(true);
         // The budget runs out, but the menu opened meanwhile: one last poll finds it.
-        let result = save_note(&t, &note, || {
-            t.menu_open.set(true);
-            false
-        });
+        let result = save_note(
+            &t,
+            &note,
+            || {},
+            || {
+                t.menu_open.set(true);
+                false
+            },
+        );
         assert_eq!(result, Ok(()));
         assert_eq!(t.invoked(), vec!["Abrir opciones del mensaje", "Descargar"]);
     }
@@ -877,7 +979,11 @@ mod tests {
         }
     }
 
-    fn pick(t: &FakeTree, clock: &Clock, sleep_by: Duration) -> Result<Saved, Miss> {
+    fn pick_staged(
+        t: &FakeTree,
+        clock: &Clock,
+        sleep_by: Duration,
+    ) -> (Result<Saved, Miss>, Stages) {
         find_and_save(
             t,
             100,
@@ -886,6 +992,10 @@ mod tests {
             || clock.now(),
             clock.sleep_by(sleep_by),
         )
+    }
+
+    fn pick(t: &FakeTree, clock: &Clock, sleep_by: Duration) -> Result<Saved, Miss> {
+        pick_staged(t, clock, sleep_by).0
     }
 
     #[test]
@@ -942,7 +1052,7 @@ mod tests {
         let clock = Clock::new();
         // A hung app: the one wait lasts past the abandon time. The menu then opens, but the
         // pick neither invokes Download nor closes the menu any more.
-        let result = find_and_save(
+        let (result, stages) = find_and_save(
             &t,
             100,
             150,
@@ -953,8 +1063,101 @@ mod tests {
                 t.menu_open.set(true);
             },
         );
-        assert_eq!(result, Err(Miss::CouldNotSave));
+        // The browser did not answer in time: its own miss, not "could not save".
+        assert_eq!(result, Err(Miss::Slow));
         assert_eq!(t.invoked(), vec!["Abrir opciones del mensaje"]);
+        // The note was found at once; the menu and the download never came.
+        assert_eq!(stages.found, Some(0));
+        assert_eq!(stages.menu, None);
+        assert_eq!(stages.download, None);
+    }
+
+    #[test]
+    fn a_menu_without_download_inside_the_time_is_not_slow() {
+        let t = FakeTree::new();
+        let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Fijar");
+        t.hit.set(Some(row));
+        let clock = Clock::new();
+        // The whole menu second ran and ended well before the abandon time.
+        let (result, stages) = pick_staged(&t, &clock, MENU_POLL);
+        assert_eq!(result, Err(Miss::CouldNotSave));
+        assert_eq!(stages.menu, None);
+    }
+
+    #[test]
+    fn stages_say_when_each_step_finished() {
+        let t = FakeTree::new();
+        let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
+        t.hit.set(Some(row));
+        t.menu_manual.set(true);
+        let clock = Clock::new();
+        clock.advance(Duration::from_millis(300));
+        // The menu opens during the first wait, 50 ms after the options button.
+        let (result, stages) = find_and_save(
+            &t,
+            100,
+            150,
+            clock.pressed,
+            || clock.now(),
+            |_| {
+                clock.advance(MENU_POLL);
+                t.menu_open.set(true);
+            },
+        );
+        assert!(result.is_ok());
+        assert_eq!(
+            stages,
+            Stages {
+                point: Some(300),
+                found: Some(300),
+                menu: Some(350),
+                download: Some(350),
+            }
+        );
+    }
+
+    #[test]
+    fn stages_of_a_miss_stop_where_it_stopped() {
+        // Nothing under the pointer: the lookup returned, nothing was found.
+        let t = FakeTree::new();
+        let clock = Clock::new();
+        let (result, stages) = pick_staged(&t, &clock, MENU_POLL);
+        assert_eq!(result, Err(Miss::NotANote));
+        assert_eq!(
+            stages,
+            Stages {
+                point: Some(0),
+                ..Stages::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_line_shows_every_stage_and_a_dash_for_each_missing_one() {
+        let all = PressTimings {
+            checks: Some(1),
+            window: Some(2),
+            queued: Some(3),
+            stages: Stages {
+                point: Some(4),
+                found: Some(5),
+                menu: Some(6),
+                download: Some(7),
+            },
+        };
+        assert_eq!(
+            all.line(),
+            "voice notes: pick stages ms: checks=1 window=2 queued=3 point=4 found=5 menu=6 download=7"
+        );
+        let abandoned = PressTimings {
+            checks: Some(1),
+            window: Some(2),
+            ..PressTimings::default()
+        };
+        assert_eq!(
+            abandoned.line(),
+            "voice notes: pick stages ms: checks=1 window=2 queued=- point=- found=- menu=- download=-"
+        );
     }
 
     #[cfg(windows)]

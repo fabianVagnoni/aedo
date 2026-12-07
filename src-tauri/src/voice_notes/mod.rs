@@ -59,7 +59,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use log::{info, warn};
+use log::{debug, info, warn};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::async_runtime::block_on;
@@ -75,7 +75,7 @@ use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 
 use claim::{belongs, earliest_created, expired, Claim};
 use files::{neutral_name, App};
-use pick::{Miss, Picked};
+use pick::{Miss, Picked, PressTimings};
 use store::{to_delete, to_delete_at_start, Entry, IdStore, KEEP};
 use watch::{DiskFolder, Taken, Watcher};
 
@@ -192,6 +192,7 @@ static BUSY: Busy = Busy(AtomicBool::new(false));
 /// The overlay's hints (keys under `overlay.hint`).
 const HINT_POINT: &str = "pointAtVoiceNote";
 const HINT_NOT_SAVED: &str = "couldNotSaveVoiceNote";
+const HINT_SLOW: &str = "whatsappSlow";
 const HINT_MODEL: &str = "modelNotReady";
 
 /// The shortcut went down: `spoil_read_aloud_tap`, then `pick`. Win+Alt+V holds read aloud's
@@ -214,10 +215,20 @@ fn ms_since(at: Instant) -> u128 {
     at.elapsed().as_millis()
 }
 
+/// The overlay's hint for a pick that missed.
+fn hint_for(miss: Miss) -> &'static str {
+    match miss {
+        Miss::NotANote => HINT_POINT,
+        Miss::CouldNotSave => HINT_NOT_SAVED,
+        Miss::Slow => HINT_SLOW,
+    }
+}
+
 /// A press of Win+Alt+V (spec §5.3). Ignored during a dictation, a read aloud, a pick or a
 /// claim; without a ready speech model it only says so. Otherwise, if the pointer is over
 /// WhatsApp (plain Win32, no UI Automation anywhere else), the pick runs on a thread of its
-/// own and this returns at once. Logs ms from the press and fixed outcomes only.
+/// own and this returns at once. Logs ms from the press and fixed outcomes only, and one debug
+/// line of stage timings per press that got past the busy checks.
 pub(crate) fn on_press(app: &AppHandle) {
     let pressed = Instant::now();
     let Some(state) = app.try_state::<VoiceNotes>() else {
@@ -234,18 +245,30 @@ pub(crate) fn on_press(app: &AppHandle) {
         info!("voice notes: shortcut ignored, a pick is running");
         return;
     };
-    if !model_ready(app) {
+    let ready = model_ready(app);
+    let timings = PressTimings {
+        checks: Some(ms_since(pressed)),
+        ..PressTimings::default()
+    };
+    if !ready {
         info!("voice notes: shortcut, no model");
+        debug!("{}", timings.line());
         crate::overlay::show_overlay_hint(app, HINT_MODEL);
         return;
     }
-    start_pick(app, guard, pressed);
+    start_pick(app, guard, pressed, timings);
 }
 
 #[cfg(windows)]
-fn start_pick(app: &AppHandle, guard: BusyGuard<'static>, pressed: Instant) {
-    let Some(pointer) = pick_uia::whatsapp_at_pointer() else {
+fn start_pick(app: &AppHandle, guard: BusyGuard<'static>, pressed: Instant, checked: PressTimings) {
+    let pointer = pick_uia::whatsapp_at_pointer();
+    let checked = PressTimings {
+        window: Some(ms_since(pressed)),
+        ..checked
+    };
+    let Some(pointer) = pointer else {
         info!("voice notes: pick, not WhatsApp, {} ms", ms_since(pressed));
+        debug!("{}", checked.line());
         crate::overlay::show_overlay_hint(app, HINT_POINT);
         return;
     };
@@ -255,11 +278,16 @@ fn start_pick(app: &AppHandle, guard: BusyGuard<'static>, pressed: Instant) {
         .spawn(move || {
             // Held until the claim is marked open: no second pick slips in between.
             let _guard = guard;
-            let result = catch_unwind(AssertUnwindSafe(|| {
+            let (result, worked) = catch_unwind(AssertUnwindSafe(|| {
                 pick_uia::run_pick(pointer.x, pointer.y, pressed, pointer.window)
             }))
-            .unwrap_or(Err(Miss::CouldNotSave));
-            finish_pick(&app, result, pressed);
+            .unwrap_or((Err(Miss::CouldNotSave), PressTimings::default()));
+            let timings = PressTimings {
+                checks: checked.checks,
+                window: checked.window,
+                ..worked
+            };
+            finish_pick(&app, result, pressed, &timings);
         });
     if spawned.is_err() {
         warn!("voice notes: the pick thread could not start");
@@ -267,9 +295,22 @@ fn start_pick(app: &AppHandle, guard: BusyGuard<'static>, pressed: Instant) {
 }
 
 #[cfg(not(windows))]
-fn start_pick(_app: &AppHandle, _guard: BusyGuard<'static>, _pressed: Instant) {}
+fn start_pick(
+    _app: &AppHandle,
+    _guard: BusyGuard<'static>,
+    _pressed: Instant,
+    _checked: PressTimings,
+) {
+}
 
-fn finish_pick(app: &AppHandle, result: Result<Picked, Miss>, pressed: Instant) {
+fn finish_pick(
+    app: &AppHandle,
+    result: Result<Picked, Miss>,
+    pressed: Instant,
+    timings: &PressTimings,
+) {
+    // One line per press, for every outcome, so a stall shows where it happened.
+    debug!("{}", timings.line());
     match result {
         Ok(picked) => {
             let Some(state) = app.try_state::<VoiceNotes>() else {
@@ -283,16 +324,21 @@ fn finish_pick(app: &AppHandle, result: Result<Picked, Miss>, pressed: Instant) 
             }
             info!("voice notes: pick saved, {} ms", ms_since(pressed));
         }
-        Err(Miss::NotANote) => {
-            info!(
-                "voice notes: pick, not a voice note, {} ms",
-                ms_since(pressed)
-            );
-            crate::overlay::show_overlay_hint(app, HINT_POINT);
-        }
-        Err(Miss::CouldNotSave) => {
-            info!("voice notes: pick, not saved, {} ms", ms_since(pressed));
-            crate::overlay::show_overlay_hint(app, HINT_NOT_SAVED);
+        Err(miss) => {
+            match miss {
+                Miss::NotANote => info!(
+                    "voice notes: pick, not a voice note, {} ms",
+                    ms_since(pressed)
+                ),
+                Miss::CouldNotSave => {
+                    info!("voice notes: pick, not saved, {} ms", ms_since(pressed))
+                }
+                Miss::Slow => info!(
+                    "voice notes: pick, the browser was slow, {} ms",
+                    ms_since(pressed)
+                ),
+            }
+            crate::overlay::show_overlay_hint(app, hint_for(miss));
         }
     }
 }
@@ -1459,6 +1505,13 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
     use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn each_miss_has_its_own_hint() {
+        assert_eq!(hint_for(Miss::Slow), "whatsappSlow");
+        assert_eq!(hint_for(Miss::CouldNotSave), "couldNotSaveVoiceNote");
+        assert_eq!(hint_for(Miss::NotANote), "pointAtVoiceNote");
+    }
 
     #[test]
     fn downloads_found_only_when_the_folder_lists() {

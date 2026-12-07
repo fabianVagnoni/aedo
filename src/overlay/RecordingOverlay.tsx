@@ -35,6 +35,7 @@ type ReadAloudHint =
   | "downloading"
   | "pointAtVoiceNote"
   | "couldNotSaveVoiceNote"
+  | "whatsappSlow"
   | "modelNotReady";
 
 const isNoticeState = (state: OverlayState) =>
