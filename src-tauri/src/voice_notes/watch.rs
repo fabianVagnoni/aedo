@@ -5,7 +5,7 @@
 //! the few candidates it found are probed on each tick. All file system access goes through
 //! `Folder`, so the rules are tested with a fake folder and a clock passed in as arguments.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -22,6 +22,10 @@ const CANDIDATE_TIMEOUT: Duration = Duration::from_secs(30);
 const TELEGRAM_FOLDER: &str = "Telegram Desktop";
 /// Enough to hold the Ogg page header and the Opus header.
 const HEAD_BYTES: u64 = 64;
+/// A folder whose last-write time is this close to the moment it was listed may have
+/// changed again within the same timestamp tick, so it is listed once more (git calls
+/// such an entry "racily clean").
+const RACY_WINDOW: Duration = Duration::from_secs(2);
 
 /// What one look at a file tells.
 #[derive(Clone, Debug)]
@@ -38,8 +42,8 @@ pub(crate) struct Probe {
 pub(crate) trait Folder {
     /// The folder's last-write time; None when it does not exist.
     fn last_write(&self, dir: &Path) -> Option<SystemTime>;
-    /// The names of the entries in the folder.
-    fn names(&self, dir: &Path) -> Vec<String>;
+    /// The names of the entries in the folder; None when it cannot be read.
+    fn names(&self, dir: &Path) -> Option<Vec<String>>;
     fn probe(&self, path: &Path) -> Option<Probe>;
     /// The first bytes of the file (at most 64).
     fn head(&self, path: &Path) -> Option<Vec<u8>>;
@@ -53,13 +57,15 @@ impl Folder for DiskFolder {
         std::fs::metadata(dir).ok()?.modified().ok()
     }
 
-    fn names(&self, dir: &Path) -> Vec<String> {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return Vec::new();
-        };
-        entries
-            .filter_map(|e| e.ok()?.file_name().into_string().ok())
-            .collect()
+    fn names(&self, dir: &Path) -> Option<Vec<String>> {
+        let mut names = Vec::new();
+        for entry in std::fs::read_dir(dir).ok()? {
+            // A name that is not UTF-8 can't be a voice note we know; skip it every time.
+            if let Ok(name) = entry.ok()?.file_name().into_string() {
+                names.push(name);
+            }
+        }
+        Some(names)
     }
 
     fn probe(&self, path: &Path) -> Option<Probe> {
@@ -112,8 +118,26 @@ pub(crate) struct Taken {
 struct Dir {
     path: PathBuf,
     telegram: bool,
+    /// The folder's last-write time at the last successful listing.
     last_write: Option<SystemTime>,
+    /// When that listing happened.
+    listed_at: Option<SystemTime>,
     seen: HashSet<String>,
+}
+
+impl Dir {
+    /// True when the last listing was so soon after the folder's last write that a
+    /// further change could have left the same last-write time.
+    fn racy(&self, last_write: SystemTime) -> bool {
+        self.listed_at.is_some_and(|listed| {
+            let gap = match listed.duration_since(last_write) {
+                Ok(gap) => gap,
+                // A last-write time slightly ahead of our clock counts as just now.
+                Err(ahead) => ahead.duration(),
+            };
+            gap < RACY_WINDOW
+        })
+    }
 }
 
 /// A file that might be a voice note, waiting for its size to settle.
@@ -129,8 +153,9 @@ struct Candidate {
 pub(crate) struct Watcher {
     dirs: [Dir; 2],
     candidates: Vec<Candidate>,
-    /// Files already handed out, by (path, size, modified).
-    taken: HashSet<(PathBuf, u64, SystemTime)>,
+    /// Files already handed out: path to (size, creation time). The modified time is not
+    /// part of it: Windows rewrites it on a file that did not change (Mark of the Web).
+    taken: HashMap<PathBuf, (u64, SystemTime)>,
 }
 
 impl Watcher {
@@ -142,12 +167,13 @@ impl Watcher {
             path,
             telegram,
             last_write: None,
+            listed_at: None,
             seen: HashSet::new(),
         };
         let mut watcher = Watcher {
             dirs: [dir(downloads, false), dir(telegram, true)],
             candidates: Vec::new(),
-            taken: HashSet::new(),
+            taken: HashMap::new(),
         };
         let now = Instant::now();
         for i in 0..watcher.dirs.len() {
@@ -167,8 +193,10 @@ impl Watcher {
             if now.saturating_duration_since(c.first_seen) > CANDIDATE_TIMEOUT {
                 return false;
             }
+            // A file that can't be looked at right now (a folder that went away, a lock)
+            // may come back before the timeout.
             let Some(probe) = folder.probe(&c.path) else {
-                return false;
+                return true;
             };
             let previous = c.last_size.replace(probe.size);
             let settled =
@@ -181,7 +209,7 @@ impl Watcher {
             {
                 return false;
             }
-            taken.insert((c.path.clone(), probe.size, probe.modified));
+            taken.insert(c.path.clone(), (probe.size, probe.created));
             out.push(Taken {
                 path: c.path.clone(),
                 size: probe.size,
@@ -194,20 +222,26 @@ impl Watcher {
         out
     }
 
-    /// Lists folder `i` if its last-write time changed (or it just appeared), turning new
+    /// Lists folder `i` if its last-write time changed (or it just appeared, or it was
+    /// changed so recently that the time may not show a further change), turning new
     /// voice-note names into candidates. With `baseline` nothing becomes a candidate.
+    ///
+    /// A folder that is missing or can't be read is left as it was, so that when it is
+    /// back, files it held before are not mistaken for new ones.
     fn scan(&mut self, i: usize, folder: &dyn Folder, now: Instant, baseline: bool) {
         let dir = &mut self.dirs[i];
-        let last_write = folder.last_write(&dir.path);
-        if last_write == dir.last_write {
+        let Some(last_write) = folder.last_write(&dir.path) else {
+            return;
+        };
+        if dir.last_write == Some(last_write) && !dir.racy(last_write) {
             return;
         }
-        dir.last_write = last_write;
-        let listed: HashSet<String> = if last_write.is_some() {
-            folder.names(&dir.path).into_iter().collect()
-        } else {
-            HashSet::new()
+        let Some(names) = folder.names(&dir.path) else {
+            return;
         };
+        dir.last_write = Some(last_write);
+        dir.listed_at = Some(SystemTime::now());
+        let listed: HashSet<String> = names.into_iter().collect();
 
         let mut found = Vec::new();
         for name in &listed {
@@ -218,13 +252,13 @@ impl Watcher {
             }
             if is_new {
                 found.push((name.clone(), path));
-            } else if let Some(old) = self.taken.iter().find(|k| k.0 == path).cloned() {
+            } else if let Some(&(size, created)) = self.taken.get(&path) {
                 // Handed out before and still there: it counts again only if it is another file.
                 if folder
                     .probe(&path)
-                    .is_some_and(|p| (p.size, p.modified) != (old.1, old.2))
+                    .is_some_and(|p| (p.size, p.created) != (size, created))
                 {
-                    self.taken.remove(&old);
+                    self.taken.remove(&path);
                     found.push((name.clone(), path));
                 }
             }
@@ -243,7 +277,7 @@ impl Watcher {
         }
 
         let dir_path = dir.path.clone();
-        self.taken.retain(|(path, _, _)| {
+        self.taken.retain(|path, _| {
             path.parent() != Some(dir_path.as_path())
                 || path
                     .file_name()
@@ -286,22 +320,34 @@ mod tests {
     #[derive(Default)]
     struct FakeFolder {
         files: RefCell<HashMap<PathBuf, Entry>>,
-        stamps: RefCell<HashMap<PathBuf, u64>>,
+        stamps: RefCell<HashMap<PathBuf, SystemTime>>,
         clock: Cell<u64>,
         names_calls: Cell<usize>,
+        names_fail: Cell<bool>,
     }
 
     impl FakeFolder {
         fn bump(&self, dir: &Path) {
             self.clock.set(self.clock.get() + 1);
-            self.stamps
-                .borrow_mut()
-                .insert(dir.to_path_buf(), self.clock.get());
+            let stamp = SystemTime::UNIX_EPOCH + Duration::from_secs(self.clock.get());
+            self.set_stamp(dir, stamp);
+        }
+        fn set_stamp(&self, dir: &Path, stamp: SystemTime) {
+            self.stamps.borrow_mut().insert(dir.to_path_buf(), stamp);
+        }
+        /// The folder goes away (its files are still remembered for when it comes back).
+        fn rmdir(&self, dir: &Path) {
+            self.stamps.borrow_mut().remove(dir);
         }
         fn mkdir(&self, dir: &Path) {
             self.bump(dir);
         }
         fn add(&self, dir: &Path, name: &str, size: u64, head: Vec<u8>) {
+            self.put(dir, name, size, head);
+            self.bump(dir);
+        }
+        /// Adds a file without changing the folder's last-write time.
+        fn put(&self, dir: &Path, name: &str, size: u64, head: Vec<u8>) {
             let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000 + self.clock.get());
             let probe = Probe {
                 size,
@@ -313,7 +359,6 @@ mod tests {
             self.files
                 .borrow_mut()
                 .insert(dir.join(name), Entry { probe, head });
-            self.bump(dir);
         }
         fn rename(&self, dir: &Path, from: &str, to: &str) {
             let entry = self.files.borrow_mut().remove(&dir.join(from)).unwrap();
@@ -334,17 +379,21 @@ mod tests {
 
     impl Folder for FakeFolder {
         fn last_write(&self, dir: &Path) -> Option<SystemTime> {
-            let stamp = *self.stamps.borrow().get(dir)?;
-            Some(SystemTime::UNIX_EPOCH + Duration::from_secs(stamp))
+            self.stamps.borrow().get(dir).copied()
         }
-        fn names(&self, dir: &Path) -> Vec<String> {
+        fn names(&self, dir: &Path) -> Option<Vec<String>> {
             self.names_calls.set(self.names_calls.get() + 1);
-            self.files
-                .borrow()
-                .keys()
-                .filter(|p| p.parent() == Some(dir))
-                .map(|p| p.file_name().unwrap().to_str().unwrap().to_owned())
-                .collect()
+            if self.names_fail.get() {
+                return None;
+            }
+            Some(
+                self.files
+                    .borrow()
+                    .keys()
+                    .filter(|p| p.parent() == Some(dir))
+                    .map(|p| p.file_name().unwrap().to_str().unwrap().to_owned())
+                    .collect(),
+            )
         }
         fn probe(&self, path: &Path) -> Option<Probe> {
             Some(self.files.borrow().get(path)?.probe.clone())
@@ -586,6 +635,115 @@ mod tests {
         assert_eq!(w.tick(at(t0, 5), &fake).len(), 1);
     }
 
+    #[test]
+    fn a_second_change_with_the_same_last_write_is_still_found() {
+        let fake = FakeFolder::default();
+        // The folder changed just now, so a later change may leave the same time.
+        fake.set_stamp(&dl(), SystemTime::now());
+        let mut w = Watcher::new(dl(), &fake);
+        let t0 = Instant::now();
+        fake.put(&dl(), NOTE, 500, fixture());
+        assert!(w.tick(at(t0, 1), &fake).is_empty());
+        assert_eq!(w.tick(at(t0, 2), &fake).len(), 1);
+    }
+
+    #[test]
+    fn a_folder_that_settled_is_not_listed_again() {
+        let fake = FakeFolder::default();
+        fake.set_stamp(&dl(), SystemTime::now() - Duration::from_secs(10));
+        let mut w = Watcher::new(dl(), &fake);
+        let t0 = Instant::now();
+        fake.names_calls.set(0);
+        fake.put(&dl(), NOTE, 500, fixture());
+        for k in 1..=4 {
+            assert!(w.tick(at(t0, k), &fake).is_empty());
+        }
+        assert_eq!(fake.names_calls.get(), 0);
+    }
+
+    #[test]
+    fn downloads_gone_then_back_old_files_are_not_taken() {
+        let fake = FakeFolder::default();
+        fake.add(&dl(), "WhatsApp Ptt old.ogg", 500, fixture());
+        let mut w = Watcher::new(dl(), &fake);
+        let t0 = Instant::now();
+        fake.add(&dl(), NOTE, 500, fixture());
+        w.tick(at(t0, 1), &fake);
+        assert_eq!(w.tick(at(t0, 2), &fake).len(), 1);
+        fake.rmdir(&dl());
+        for k in 3..=5 {
+            assert!(w.tick(at(t0, k), &fake).is_empty());
+        }
+        fake.bump(&dl());
+        for k in 6..=10 {
+            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+        }
+    }
+
+    #[test]
+    fn names_fails_listing_is_retried_and_nothing_is_rearmed() {
+        let fake = FakeFolder::default();
+        fake.add(&dl(), "WhatsApp Ptt old.ogg", 500, fixture());
+        let mut w = Watcher::new(dl(), &fake);
+        let t0 = Instant::now();
+        fake.add(&dl(), NOTE, 500, fixture());
+        fake.names_fail.set(true);
+        fake.names_calls.set(0);
+        assert!(w.tick(at(t0, 1), &fake).is_empty());
+        assert!(w.tick(at(t0, 2), &fake).is_empty());
+        // Tried again on the second tick: the change was not marked as handled.
+        assert_eq!(fake.names_calls.get(), 2);
+        fake.names_fail.set(false);
+        assert!(w.tick(at(t0, 3), &fake).is_empty());
+        let taken = w.tick(at(t0, 4), &fake);
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].path, dl().join(NOTE));
+        for k in 5..=8 {
+            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+        }
+    }
+
+    #[test]
+    fn telegram_folder_back_after_a_gap_keeps_what_it_held() {
+        let fake = FakeFolder::default();
+        fake.add(&tg(), "audio_old.ogg", 500, fixture());
+        let mut w = Watcher::new(dl(), &fake);
+        let t0 = Instant::now();
+        fake.rmdir(&tg());
+        assert!(w.tick(at(t0, 1), &fake).is_empty());
+        fake.bump(&tg());
+        for k in 2..=5 {
+            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+        }
+    }
+
+    #[test]
+    fn a_change_to_the_modified_time_alone_is_not_a_new_file() {
+        let (fake, mut w, t0) = setup();
+        fake.add(&dl(), NOTE, 500, fixture());
+        w.tick(at(t0, 1), &fake);
+        assert_eq!(w.tick(at(t0, 2), &fake).len(), 1);
+        // Mark of the Web and the like rewrite the time, not the file.
+        fake.change(&dl().join(NOTE), |p| {
+            p.modified += Duration::from_secs(60);
+        });
+        fake.bump(&dl());
+        for k in 3..=6 {
+            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_probed_for_a_while_is_kept() {
+        let (fake, mut w, t0) = setup();
+        fake.add(&dl(), NOTE, 500, fixture());
+        assert!(w.tick(at(t0, 1), &fake).is_empty());
+        let entry = fake.files.borrow_mut().remove(&dl().join(NOTE)).unwrap();
+        assert!(w.tick(at(t0, 2), &fake).is_empty());
+        fake.files.borrow_mut().insert(dl().join(NOTE), entry);
+        assert_eq!(w.tick(at(t0, 3), &fake).len(), 1);
+    }
+
     // The real file system.
 
     /// A temp directory removed on drop, so a failed assertion leaves nothing behind.
@@ -615,9 +773,6 @@ mod tests {
         std::fs::write(&partial, fixture()).unwrap();
         let mut w = Watcher::new(dir.clone(), &DiskFolder);
         let t0 = Instant::now();
-        // The folder's time has a coarse granularity: without a pause the rename can land
-        // in the same tick as the baseline and the folder would look unchanged.
-        std::thread::sleep(Duration::from_millis(50));
         let note = dir.join("WhatsApp Ptt x.ogg");
         std::fs::rename(&partial, &note).unwrap();
 
@@ -638,6 +793,8 @@ mod tests {
         for i in 0..5000 {
             std::fs::write(tmp.0.join(format!("file {i}.txt")), b"x").unwrap();
         }
+        // A folder changed a moment ago is listed again for a while; measure it at rest.
+        std::thread::sleep(RACY_WINDOW + Duration::from_millis(200));
         let mut w = Watcher::new(tmp.0.clone(), &DiskFolder);
         let t0 = Instant::now();
         let start = Instant::now();
