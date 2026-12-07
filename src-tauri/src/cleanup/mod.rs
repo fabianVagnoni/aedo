@@ -245,7 +245,7 @@ impl CleanupEngine {
     /// Starts the server from verified assets on the device cleanup may use
     /// and returns a session on it. `Err(None)` when there is no such device.
     /// Needs no app, so the on-device test drives it directly.
-    async fn start_with(
+    pub(crate) async fn start_with(
         &self,
         server_dir: &Path,
         model: &Path,
@@ -371,7 +371,7 @@ impl CleanupEngine {
     }
 
     /// A session on the live server, if there is one; forgets one that died.
-    fn running_session(&self) -> Option<CleanupSession> {
+    pub(crate) fn running_session(&self) -> Option<CleanupSession> {
         let mut running = lock(&self.shared.running);
         if let Some(status) = running.as_mut().and_then(Running::exited) {
             log::warn!("llama-server exited on its own ({status}); it will be started again");

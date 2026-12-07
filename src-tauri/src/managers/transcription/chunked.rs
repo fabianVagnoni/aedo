@@ -13,6 +13,7 @@ use crate::engine_supervisor::{CancelMark, EngineError, LoadedInfo};
 use crate::language_detection::Plan;
 use crate::managers::audio::create_detector;
 use crate::settings::{AppSettings, VadBackend};
+use crate::vocabulary::TicketRef;
 
 /// How a chunked decode's runs are set up: known up front (a whole clip), or
 /// once the first chunk's audio can pick the language (a live recording).
@@ -26,13 +27,21 @@ pub(super) struct PendingSetup {
     pub plan: Plan,
     pub info: LoadedInfo,
     pub settings: AppSettings,
+    /// Local Voice: the dictation's vocabulary ticket.
+    pub vocab: Option<TicketRef>,
 }
 
 impl ChunkSetup {
     /// The setup, resolving a pending one with `audio`.
     fn resolve(&mut self, tm: &TranscriptionManager, audio: &[f32]) -> &RunSetup {
         if let Self::Pending(pending) = self {
-            let setup = tm.setup_for(&pending.info, &pending.settings, &pending.plan, audio);
+            let setup = tm.setup_for(
+                &pending.info,
+                &pending.settings,
+                &pending.plan,
+                audio,
+                pending.vocab.as_deref(),
+            );
             *self = Self::Ready(Box::new(setup));
         }
         match self {
@@ -162,12 +171,13 @@ impl<'a> ChunkedDecode<'a> {
                 return;
             }
             // The first chunk picks the language for every chunk.
-            let run_options = self.setup.resolve(self.tm, &chunk).run_options.clone();
+            let setup = self.setup.resolve(self.tm, &chunk);
+            let (run_options, echo_words) = (setup.run_options.clone(), setup.echo_words.clone());
             let audio_secs = chunk.len() as f64 / 16_000.0;
             let started = Instant::now();
             match self
                 .tm
-                .run_batch(self.mark, chunk, &run_options, &self.model_id)
+                .run_batch(self.mark, chunk, &run_options, &echo_words, &self.model_id)
             {
                 Ok(transcript) => {
                     if let Some(preview) = &mut self.preview {

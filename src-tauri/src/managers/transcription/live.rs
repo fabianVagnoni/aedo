@@ -17,6 +17,7 @@ use super::{
 use crate::audio_toolkit::OutputLanguageEvidence;
 use crate::engine_supervisor::{EngineError, LoadedInfo, StreamHandle, StreamProgress};
 use crate::settings::{get_settings, AppSettings, OverlayStyle};
+use crate::vocabulary::TicketRef;
 
 /// One recording's live decode.
 pub(super) struct LiveSession<'a> {
@@ -36,12 +37,13 @@ type Decoded = (String, Option<String>);
 impl<'a> LiveSession<'a> {
     /// Begins the live decode `mode` picks on the loaded model. `None` when
     /// there is none or it couldn't begin: the recording is then transcribed
-    /// in batch when it stops.
+    /// in batch when it stops. `vocab` is the dictation's vocabulary ticket.
     pub(super) fn begin(
         tm: &'a TranscriptionManager,
         mode: LiveDecode,
         info: &LoadedInfo,
         model_id: &str,
+        vocab: Option<TicketRef>,
     ) -> Option<Self> {
         if mode == LiveDecode::None {
             return None;
@@ -55,7 +57,7 @@ impl<'a> LiveSession<'a> {
             LiveDecode::Stream => {
                 // A stream's language is fixed before any audio, so it can't
                 // be detected; a detect plan falls back.
-                let setup = tm.setup_for(info, &settings, &plan, &[]);
+                let setup = tm.setup_for(info, &settings, &plan, &[], vocab.as_deref());
                 let stream = StreamSession::begin(tm, info, &settings, &setup, model_id)?;
                 LiveDecoder::Stream(stream, Box::new(setup))
             }
@@ -70,6 +72,7 @@ impl<'a> LiveSession<'a> {
                         plan,
                         info: info.clone(),
                         settings,
+                        vocab,
                     })),
                     model_id,
                     backend,

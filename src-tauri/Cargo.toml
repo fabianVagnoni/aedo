@@ -70,6 +70,9 @@ reqwest = { version = "0.12", features = ["json", "stream", "gzip", "brotli", "d
 futures-util = "0.3"
 rustfft = "6.4.0"
 strsim = "0.11.0"
+# Double Metaphone keys for the custom vocabulary. No default features exist; the
+# optional `embedded*` ones only bundle Beider-Morse data we do not use.
+rphonetic = "4.0.2"
 natural = "0.5.0"
 regex = "1"
 # Text-based language ID (filler-word removal fallback); isolang bridges the
@@ -226,6 +229,10 @@ tempfile = "3"
 # Test-only tokio features for the local socket servers exercising the
 # resumable HTTP downloader; normal builds keep the leaner feature set.
 tokio = { version = "1.43.0", features = ["macros", "net", "io-util", "sync", "time", "rt-multi-thread"] }
+
+# Test-only: the screen capture cost benchmark reads apps' memory and CPU time.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.61.3", features = ["Win32_System_ProcessStatus"] }
 
 [profile.release]
 lto = true

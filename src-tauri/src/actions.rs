@@ -603,8 +603,10 @@ impl ShortcutAction for TranscribeAction {
             long_form: false,
         };
         let live = live_decode(expected_model, settings.long_form_chunking);
+        // Local Voice: this dictation's vocabulary ticket.
+        let vocab = crate::vocabulary::begin(app, settings.screen_words_enabled);
         if live != LiveDecode::None {
-            tm.start_stream();
+            tm.start_stream(Some(vocab));
         }
         let plan_elapsed = plan_started.elapsed();
 
@@ -697,6 +699,7 @@ impl ShortcutAction for TranscribeAction {
             // Starting failed (for example due to blocked microphone permissions).
             // Revert UI state so we don't stay stuck in the recording overlay.
             tm.cancel_stream();
+            crate::vocabulary::on_cancel(app); // Local Voice: no stale ticket.
             set_tray_state(app, TrayIconState::Idle);
             if let Some(err) = recording_error {
                 notices::raise(
@@ -756,6 +759,7 @@ impl ShortcutAction for TranscribeAction {
         // Local Voice: the cleanup this recording started, taken before the
         // next recording can replace it.
         let cleanup = (!post_process).then(|| crate::cleanup::dictation::take_ticket(app));
+        let vocab = crate::vocabulary::take_ticket(app);
         let cancel_generation = rm.cancel_generation();
 
         tauri::async_runtime::spawn(async move {
@@ -806,7 +810,7 @@ impl ShortcutAction for TranscribeAction {
                     // otherwise a batch run of the samples. A cancel is surfaced
                     // as an error, so it never starts a batch run.
                     let transcription_time = Instant::now();
-                    let transcription_result = tm.transcribe_recording(samples);
+                    let transcription_result = tm.transcribe_recording(samples, vocab.clone());
 
                     // Await WAV save and verify
                     let wav_saved = match wav_handle.await {
@@ -872,6 +876,13 @@ impl ShortcutAction for TranscribeAction {
                                                 &mut processed.final_text,
                                                 &mut processed.post_processed_text,
                                             );
+                                        if let Some(vocab) = &vocab {
+                                            crate::vocabulary::second_pass(
+                                                vocab,
+                                                &mut processed.final_text,
+                                                &mut processed.post_processed_text,
+                                            );
+                                        }
                                     }
                                     processed
                                 },
@@ -928,6 +939,8 @@ impl ShortcutAction for TranscribeAction {
                                 let post_process_failed = processed.post_process_failed;
                                 let cleanup_notice = processed.cleanup_notice;
                                 let rm_for_paste = Arc::clone(&rm);
+                                // Local Voice: `paste` takes the text, the memory keeps a copy.
+                                let typed_text = final_text.clone();
                                 // Taken before the paste thread exists, and so
                                 // before the next session can start.
                                 let session = RECORDING_SESSION.load(Ordering::SeqCst);
@@ -1016,6 +1029,11 @@ impl ShortcutAction for TranscribeAction {
                                         // once dictation works.
                                         if outcome == TranscriptionOutcome::Typed {
                                             crate::cleanup::download::on_dictation_typed(&ah_clone);
+                                            crate::vocabulary::on_dictation_typed(
+                                                &ah_clone,
+                                                vocab.as_deref(),
+                                                &typed_text,
+                                            );
                                         }
                                     })
                                     .map(|_| ())

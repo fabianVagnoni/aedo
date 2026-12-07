@@ -192,7 +192,7 @@ impl CleanupEngine {
 /// for the server. A server that couldn't start adds no notice here: the
 /// Cleanup source already reports a failed start or download, and no GPU is
 /// by design.
-async fn clean_with(
+pub(crate) async fn clean_with(
     prepared: impl Future<Output = Prepared>,
     raw: &str,
     model: &str,

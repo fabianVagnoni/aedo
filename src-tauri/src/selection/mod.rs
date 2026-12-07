@@ -16,7 +16,7 @@
 pub(crate) mod history;
 pub(crate) mod probe;
 #[cfg(windows)]
-mod uia;
+pub(crate) mod uia;
 
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
@@ -423,7 +423,7 @@ pub(crate) fn capture_with<C: probe::Clipboard>(
 }
 
 #[cfg(windows)]
-mod windows_desktop {
+pub(crate) mod windows_desktop {
     use windows::core::PWSTR;
     use windows::Win32::Foundation::{CloseHandle, HWND};
     use windows::Win32::System::Threading::{
@@ -500,7 +500,7 @@ mod windows_desktop {
         (!hwnd.is_invalid()).then_some(hwnd.0 as isize)
     }
 
-    unsafe fn exe_name(hwnd: HWND) -> Option<String> {
+    pub(crate) unsafe fn exe_name(hwnd: HWND) -> Option<String> {
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         if pid == 0 {

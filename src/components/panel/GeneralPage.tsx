@@ -10,6 +10,8 @@ import { ShortcutInput } from "../settings/ShortcutInput";
 import { PreferredLanguages } from "../settings/PreferredLanguages";
 import { CleanupToggle } from "../settings/CleanupToggle";
 import { AutostartToggle } from "../settings/AutostartToggle";
+import { ScreenWordsToggle } from "../settings/ScreenWordsToggle";
+import { NavRow } from "./PanelPage";
 
 /**
  * Settings' short page: what most people change. Every row says what it
@@ -17,11 +19,14 @@ import { AutostartToggle } from "../settings/AutostartToggle";
  * info icon. Everything else, as Handy
  * has it, is under Advanced.
  */
-export const GeneralPage: React.FC = () => {
+export const GeneralPage: React.FC<{ onOpenMyWords: () => void }> = ({
+  onOpenMyWords,
+}) => {
   const { t } = useTranslation();
   const windows = useOsType() === "windows";
   const { getSetting, updateSetting, isUpdating } = useSettings();
   const speed = getSetting("read_aloud_speed") ?? 1;
+  const wordCount = (getSetting("custom_words") ?? []).length;
 
   return (
     <div className="w-full space-y-5">
@@ -54,6 +59,13 @@ export const GeneralPage: React.FC = () => {
       <SettingsGroup title={t("settings.panel.dictation")}>
         <PreferredLanguages descriptionMode="inline" layout="stacked" grouped />
         <CleanupToggle descriptionMode="inline" grouped />
+        <NavRow
+          label={t("settings.panel.myWords")}
+          inset
+          detail={t("settings.panel.myWordsDetail", { count: wordCount })}
+          onClick={onOpenMyWords}
+        />
+        <ScreenWordsToggle descriptionMode="inline" grouped />
       </SettingsGroup>
       {windows && (
         <SettingsGroup title={t("settings.panel.readAloud")}>

@@ -467,6 +467,9 @@ pub struct AppSettings {
     pub log_level: LogLevel,
     #[serde(default)]
     pub custom_words: Vec<String>,
+    /// Opt-in: spell names from the app being dictated into (vocabulary). Off by default.
+    #[serde(default)]
+    pub screen_words_enabled: bool,
     #[serde(default)]
     pub model_unload_timeout: ModelUnloadTimeout,
     #[serde(default = "default_word_correction_threshold")]
@@ -1085,6 +1088,7 @@ pub fn get_default_settings() -> AppSettings {
         debug_mode: false,
         log_level: default_log_level(),
         custom_words: Vec::new(),
+        screen_words_enabled: false,
         model_unload_timeout: ModelUnloadTimeout::default(),
         word_correction_threshold: default_word_correction_threshold(),
         history_limit: default_history_limit(),
@@ -2244,6 +2248,17 @@ mod tests {
         assert!(!provider.supports_structured_output);
         assert!(!provider.allow_base_url_edit);
         assert!(!settings.post_process_models["local_builtin"].is_empty());
+    }
+
+    #[test]
+    fn screen_words_are_off_by_default_and_old_stores_load() {
+        assert!(!get_default_settings().screen_words_enabled);
+        let old: AppSettings = serde_json::from_value(serde_json::json!({
+            "custom_words": ["Handy"]
+        }))
+        .unwrap();
+        assert!(!old.screen_words_enabled);
+        assert_eq!(old.custom_words, vec!["Handy".to_string()]);
     }
 
     #[test]

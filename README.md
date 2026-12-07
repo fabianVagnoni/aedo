@@ -13,6 +13,10 @@ the voice all run on your graphics card. Nothing you say or select leaves the co
 - **Hold Ctrl + Win and talk.** Let go, and what you said is typed where your cursor is, in any app. A
   short tap starts hands-free dictation; tap again to stop.
 - **Select text and tap Alt + Win.** Local Voice reads it aloud. Tap again, or press Esc, to stop.
+- **Add the names it gets wrong.** Put names, products and jargon in My words and dictation helps spell them as you
+  wrote them. "Use words on screen" (off until you turn it on) also picks up names from the app you are
+  dictating into. Nothing you say or see on screen leaves the computer. The only words kept are the ones you add and, with the switch on, a few
+  names it saw on screen.
 
 Both shortcuts can be changed in Settings.
 

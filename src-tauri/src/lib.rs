@@ -41,6 +41,7 @@ mod tray;
 mod tray_i18n;
 pub mod tts;
 mod utils;
+pub mod vocabulary;
 pub mod webkit_renderer;
 
 pub use cli::CliArgs;
@@ -756,6 +757,9 @@ pub fn run(cli_args: CliArgs) {
             shortcut::change_vad_backend_setting,
             shortcut::change_filler_word_removal_enabled_setting,
             cleanup::change_cleanup_enabled_setting,
+            vocabulary::change_screen_words_enabled_setting,
+            vocabulary::list_learned_words,
+            vocabulary::remove_learned_word,
             shortcut::change_chinese_script_setting,
             shortcut::change_app_language_setting,
             shortcut::change_update_checks_setting,
@@ -975,7 +979,10 @@ pub fn run(cli_args: CliArgs) {
         ))
         .manage(cli_args.clone())
         .manage(notices::NoticeStore::default())
+        .manage(vocabulary::VocabularyState::default())
         .setup(move |app| {
+            vocabulary::warm_up_in_background();
+            vocabulary::use_data_dir(app.handle());
             #[cfg(target_os = "windows")]
             log::info!(
                 "Vulkan layer policy: VK_LOADER_LAYERS_DISABLE={:?}, HANDY_KEEP_VULKAN_IMPLICIT_LAYERS={}",
