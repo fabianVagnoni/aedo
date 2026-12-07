@@ -148,6 +148,15 @@ pub(crate) fn run_pick(x: i32, y: i32, pressed: Instant, window: Rect) -> Result
     }
 }
 
+/// Starts the worker ahead of the first press, so that press doesn't spend its find budget
+/// starting COM and UI Automation.
+pub(crate) fn warm() {
+    let mut slot = lock(&WORKER);
+    if slot.is_none() {
+        *slot = spawn_worker();
+    }
+}
+
 /// Queues `job` on an idle worker, starting one if needed: the worker's generation, or `None`
 /// when it can't run.
 fn submit(job: Job, now: Instant) -> Option<u64> {
@@ -252,8 +261,9 @@ fn run(generation: u64, inbox: Receiver<Job>) {
                     warn!("voice notes: the pick panicked");
                     Err(Miss::CouldNotSave)
                 });
-                let _ = job.reply.send(result);
+                // Idle before the caller hears back, so its next pick finds the worker free.
                 finish(generation);
+                let _ = job.reply.send(result);
             }
             drop(tree);
         }

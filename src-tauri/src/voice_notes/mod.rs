@@ -374,6 +374,9 @@ pub(crate) fn start(app: &AppHandle) {
         claim_open: AtomicBool::new(false),
     });
     card::create(app);
+    // The first press then doesn't spend its find budget starting UI Automation.
+    #[cfg(windows)]
+    pick_uia::warm();
 
     let feed_app = app.clone();
     let feed_msgs = tx.clone();
