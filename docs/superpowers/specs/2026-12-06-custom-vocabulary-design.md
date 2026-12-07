@@ -6,6 +6,8 @@ Revision 4: section 5.6 learns only from the decoder's own evidence and never le
 
 Revision 5, from the owner's first real use: a project name shown on screen as "Unisam Admin" (a WhatsApp group), `Unisam2025` and `UNISAM-MVP-Backend` (a GitHub page) was never spelled right, because extraction kept only those whole forms and the person said "Unisam". Section 5.4 now also takes the name out of such forms, and section 5.7's same-letters rule rebuilds a long rare word the transcriber split ("Uni Sam"). Both are marked **[rev 5]**. On holdout2 the recall, insertions and WER are unchanged, and the over-correction corpus still has 0 false changes in 10,000 sentences.
 
+Revision 6, from the owner's second round: `CHUS`, said in Spanish, came out as "choose", which the corrector protected as a common word; and the repository `Izluks-Media-Engine`, said as "Islux", was too far in spelling. Section 5.7 now treats an English-only common word in a Spanish sentence as uncommon, and counts `x` as `ks` in spelling distance. Both are marked **[rev 6]**. On all three halves recall is unchanged or one clip better, and the over-correction corpus still passes its gate (0, 1 and 0 false changes in 10,000 sentences; the one is `Iñaki` for "Anki" on dev, there before this revision).
+
 Status: the owner made the builder the lead for this feature ("write the spec, read it and critique it, iterate"). Choices the owner made are marked **[owner]**. Choices the builder made are marked **[builder call]**.
 
 Background: [docs/reports/Custom vocabulary and screen context.md](../../reports/Custom%20vocabulary%20and%20screen%20context.md) covers industry practice, evidence and failure modes. GitHub issue #2 tracks the feature.
@@ -306,12 +308,13 @@ Handy's own post-processing path (`transcribe_with_post_process`) skips our clea
    - **Short common onset [rev 4].** A span of 2 or 3 words may start with a common word of at most 2 letters when the rest is not common and the whole span is within 0.2 in spelling distance ("PR Zybilski" for Przybylski). To be re-evaluated on real voices (7.5).
    - **Two common words run together [rev 4].** For this rule, a token that is two common words of at least 4 letters each, run together, counts as common ("Superbase" for "super base"). The same-letters rule (2) still treats it as a name.
    - **Known-word guard [rev 4].** A span the transcriber wrote as real words is never respelled by sound. That is a span where every token is common or known, and at least one is known. A token is known when it has no digits, at least 5 letters (`min_known_letters`), and a Zipf frequency of at least 2.0 (`min_known_zipf`) in the bundled lexicon `known_words.txt`. The lexicon holds wordfreq's English and Spanish words beyond the common lists.
+   - **English words in Spanish [rev 6].** In a Spanish sentence (at least 2 words common only in Spanish, and more than twice as many as those common only in English), a word common only in English does not count as common, for this rule and the onset rule. "Esto es una prueba para ver si choose es capturado" gives `CHUS`; "You can choose the color" is unchanged.
    - English key: a Double Metaphone primary or alternate key per word, joined.
    - Spanish key: lowercase, accents folded, with b/v merged, c before e or i and z merged to s, h dropped, ll and y merged, qu and k merged, then repeated letters collapsed.
    - The plan compares two variants on the evaluation: English keys only, and both languages. It keeps both only if Spanish recall improves without new false corrections. What ships uses English keys only (`phonetic.rs`).
 4. **Accept** when two conditions hold. Thresholds are tuned on the tuning half of the evaluation and frozen by tests.
    - **Keys.** The edit distance between the keys is at most 1 when at least one of the two keys has 4 or more characters, and 0 when both are shorter. **[rev 4]** One long key is enough; before, both keys had to be long. To be re-evaluated on real voices (7.5).
-   - **Spelling.** The normalized spelling distance is at most 0.5. When the keys differ, it is at most 0.4 (`max_spelling_distance_near_key`, added by the benchmark).
+   - **Spelling.** The normalized spelling distance is at most 0.5. When the keys differ, it is at most 0.4 (`max_spelling_distance_near_key`, added by the benchmark). **[rev 6]** `x` counts as `ks` in it, so "Islux" is as close to `Izluks` as it sounds.
 5. **Choose.** The closest match wins; on a tie, the span that covers more words. Spans never overlap or cross punctuation.
 6. **Spell exactly as listed**, with no case changes. The punctuation around the span stays.
 

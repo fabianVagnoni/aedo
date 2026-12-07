@@ -8,7 +8,10 @@
 //! word is never respelled by sound. Everything outside a replaced span is kept byte for byte.
 
 use super::phonetic::{english_keys, key_distance};
-use super::terms::{fold, is_common, known_word_tenths, normalize_term, spoken_parts};
+use super::terms::{
+    fold, is_common, is_common_english_only, is_common_spanish_only, known_word_tenths,
+    normalize_term, spoken_parts,
+};
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -198,6 +201,19 @@ fn is_two_common_words(token: &str) -> bool {
         let (left, right) = token.split_at(chars[i].0);
         is_common(left) && is_common(right)
     })
+}
+
+/// Fewest Spanish-only common words a sentence needs to count as Spanish.
+const MIN_SPANISH_WORDS: usize = 2;
+
+/// Whether the words read as Spanish: at least `MIN_SPANISH_WORDS` common only in Spanish,
+/// and more than twice as many as those common only in English. In a Spanish sentence an
+/// English-only word is not protected as ordinary: the transcriber writes "choose" for a
+/// spoken `CHUS` it doesn't know, and the speaker didn't say the English word.
+fn is_spanish(words: &[&str]) -> bool {
+    let spanish = words.iter().filter(|w| is_common_spanish_only(w)).count();
+    let english = words.iter().filter(|w| is_common_english_only(w)).count();
+    spanish >= MIN_SPANISH_WORDS && spanish > 2 * english
 }
 
 fn is_token_char(c: char) -> bool {
@@ -523,7 +539,7 @@ impl Corrector {
             return Vec::new();
         }
         let core = |t: &Token| &text[t.start..t.core_end];
-        let common: Vec<bool> = tokens.iter().map(|t| token_is_ordinary(core(t))).collect();
+        let cores: Vec<&str> = tokens.iter().map(core).collect();
         let spanish = is_spanish(&cores);
         let common: Vec<bool> = cores
             .iter()
@@ -1133,6 +1149,29 @@ mod tests {
         assert_eq!(
             correct("y Slux es capturado", &terms),
             "y Izluks es capturado"
+        );
+    }
+
+    #[test]
+    fn an_english_word_in_a_spanish_sentence_is_not_protected() {
+        // Seen in real use: the term CHUS, said in Spanish, came out as "choose".
+        let terms = list(&["CHUS"]);
+        assert_eq!(
+            correct(
+                "Esto es una prueba para ver si choose es capturado.",
+                &terms
+            ),
+            "Esto es una prueba para ver si CHUS es capturado."
+        );
+        // In English the word is the speaker's.
+        assert_eq!(
+            correct("You can choose the color.", &terms),
+            "You can choose the color."
+        );
+        // A sentence with as much English as Spanish is not Spanish.
+        assert_eq!(
+            correct("choose una option please", &terms),
+            "choose una option please"
         );
     }
 }

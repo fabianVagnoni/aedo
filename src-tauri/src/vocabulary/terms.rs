@@ -158,6 +158,18 @@ pub fn is_common(word: &str) -> bool {
     EN_WORDS.contains(folded.as_str()) || ES_WORDS.contains(folded.as_str())
 }
 
+/// Whether `word` is in the English list and not the Spanish one, ignoring case and accents.
+pub fn is_common_english_only(word: &str) -> bool {
+    let folded = fold(word);
+    EN_WORDS.contains(folded.as_str()) && !ES_WORDS.contains(folded.as_str())
+}
+
+/// Whether `word` is in the Spanish list and not the English one, ignoring case and accents.
+pub fn is_common_spanish_only(word: &str) -> bool {
+    let folded = fold(word);
+    ES_WORDS.contains(folded.as_str()) && !EN_WORDS.contains(folded.as_str())
+}
+
 /// The parts of a term as it would be spoken: split at spaces, `_`, `-` and `.`, and inside
 /// words at camelCase and PascalCase boundaries. An acronym run stays whole
 /// (`HTTPServer` gives `HTTP`, `Server`). Digits stay with the letters before them.
