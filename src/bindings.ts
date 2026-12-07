@@ -1216,7 +1216,7 @@ voiceNotesChanged: "voice-notes-changed"
 /**
  * The messenger a voice note came from, as far as the file tells.
  */
-export type App = "whats_app" | "telegram" | "signal" | "unknown"
+export type App = "whatsapp" | "telegram" | "signal" | "unknown"
 /**
  * The container-level `serde(default)` (backed by the `Default` impl below)
  * guarantees every field — including ones added in the future — falls back to

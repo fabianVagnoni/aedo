@@ -15,7 +15,12 @@
 //!
 //! Upstream's job events arrive through a listener that only forwards them into the module
 //! thread's channel: Tauri runs it on the emitting thread, sometimes a tokio worker inside an
-//! async command, so it must never block.
+//! async command, so it must never block. They can arrive late and out of order (Tauri holds
+//! back an event emitted while another emit runs, and delivers it after the next one), so a
+//! job never moves back: see [`stale`].
+//!
+//! A panic while handling one message, one tick or one file is caught and logged, so the
+//! feature never stops silently.
 //!
 //! Logs hold History entry ids, counts, sizes in KB, timings in ms and fixed reasons, never a
 //! file name, a path or an error's text (both can hold a contact's name).
@@ -27,6 +32,7 @@ mod store;
 mod watch;
 
 use std::collections::{HashSet, VecDeque};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -111,6 +117,10 @@ pub(crate) enum Msg {
     },
     /// The feed reached a file too big to transcribe by itself.
     TooLong { card_id: u64 },
+    /// The feed dropped a file whose item was cancelled before its turn.
+    Skipped { card_id: u64 },
+    /// Read the setting, onboarding and the model again now.
+    Recheck,
     /// The card's Cancel on an item.
     #[allow(dead_code)] // Sent by the card (Task 5).
     Cancel(u64),
@@ -121,7 +131,6 @@ pub(crate) enum Msg {
 
 /// The module's managed state.
 pub(crate) struct VoiceNotes {
-    #[allow(dead_code)] // The card's commands send through it (Task 5).
     tx: Mutex<Sender<Msg>>,
     /// A copy of the module thread's list, for [`voice_notes_list`].
     notes: Mutex<Vec<VoiceNote>>,
@@ -142,6 +151,7 @@ pub(crate) fn start(app: &AppHandle) {
     }
     let (tx, rx) = mpsc::channel();
     let (feed_tx, feed_rx) = mpsc::channel();
+    let skip: Skip = Arc::default();
     app.manage(VoiceNotes {
         tx: Mutex::new(tx.clone()),
         notes: Mutex::new(Vec::new()),
@@ -149,9 +159,10 @@ pub(crate) fn start(app: &AppHandle) {
 
     let feed_app = app.clone();
     let feed_msgs = tx.clone();
+    let feed_skip = Arc::clone(&skip);
     if thread::Builder::new()
         .name("voice-notes-feed".into())
-        .spawn(move || run_feed(feed_app, feed_rx, feed_msgs))
+        .spawn(move || run_feed(feed_app, feed_rx, &feed_skip, feed_msgs))
         .is_err()
     {
         warn!("voice notes: the feed thread could not start");
@@ -160,7 +171,7 @@ pub(crate) fn start(app: &AppHandle) {
     let module_app = app.clone();
     if thread::Builder::new()
         .name("voice-notes".into())
-        .spawn(move || Module::new(module_app, feed_tx).run(rx))
+        .spawn(move || Module::new(module_app, feed_tx, skip).run(rx))
         .is_err()
     {
         warn!("voice notes: the module thread could not start");
@@ -198,6 +209,10 @@ pub fn change_voice_notes_enabled_setting(app: AppHandle, enabled: bool) -> Resu
     let mut settings = crate::settings::get_settings(&app);
     settings.voice_notes_enabled = enabled;
     crate::settings::write_settings(&app, settings);
+    // Turned off, no new file is taken from now on.
+    if let Some(state) = app.try_state::<VoiceNotes>() {
+        let _ = lock(&state.tx).send(Msg::Recheck);
+    }
     Ok(())
 }
 
@@ -239,7 +254,7 @@ fn copy_path(base: &Path, millis: u128, app: App, ext: &str) -> PathBuf {
 
 /// The last job status of the most recent History entries. `transcribe_file` emits `Queued`
 /// before it returns the entry's id, so events can come before the module knows the id is
-/// one of its own.
+/// one of its own; they can also come after it (see the module docs).
 #[derive(Default)]
 struct Recent {
     last: VecDeque<(i64, TranscriptionJobStatus)>,
@@ -262,11 +277,63 @@ impl Recent {
     }
 }
 
+/// True when a job event arrived after a later one and must be dropped. A job only moves
+/// forward: `Queued`, `Running` with a rising percent, then one of `Finished` or `Failed`.
+/// After an end only `Queued` counts: that is a retry from History.
+fn stale(previous: Option<&TranscriptionJobStatus>, next: &TranscriptionJobStatus) -> bool {
+    use TranscriptionJobStatus::{Failed, Finished, Queued, Running};
+    match (previous, next) {
+        (Some(Finished | Failed { .. }), Queued) => false,
+        (Some(Finished | Failed { .. }), _) => true,
+        (Some(Running { .. }), Queued) => true,
+        (Some(Running { percent: was }), Running { percent }) => percent < was,
+        _ => false,
+    }
+}
+
+/// Upstream's jobs as the events tell them.
+#[derive(Default)]
+struct Tracker {
+    recent: Recent,
+    /// History entries queued or running.
+    in_flight: HashSet<i64>,
+}
+
+impl Tracker {
+    /// Records a job event; false when it is [`stale`] and was dropped.
+    fn accept(&mut self, entry_id: i64, status: &TranscriptionJobStatus) -> bool {
+        if stale(self.recent.get(entry_id), status) {
+            return false;
+        }
+        match status {
+            TranscriptionJobStatus::Queued | TranscriptionJobStatus::Running { .. } => {
+                self.in_flight.insert(entry_id);
+            }
+            _ => {
+                self.in_flight.remove(&entry_id);
+            }
+        }
+        self.recent.record(entry_id, status.clone());
+        true
+    }
+
+    fn last(&self, entry_id: i64) -> Option<&TranscriptionJobStatus> {
+        self.recent.get(entry_id)
+    }
+
+    fn in_flight(&self, entry_id: i64) -> bool {
+        self.in_flight.contains(&entry_id)
+    }
+}
+
 /// A taken file and its card item.
 type Feed = (u64, Taken);
 
+/// Card ids whose items were cancelled while their files waited for the feed.
+type Skip = Arc<Mutex<HashSet<u64>>>;
+
 /// The feed thread: copies the neutral copy, then hands it to upstream.
-fn run_feed(app: AppHandle, rx: Receiver<Feed>, tx: Sender<Msg>) {
+fn run_feed(app: AppHandle, rx: Receiver<Feed>, skip: &Mutex<HashSet<u64>>, tx: Sender<Msg>) {
     let dir = crate::portable::app_data_dir(&app)
         .ok()
         .map(|dir| dir.join(COPY_FOLDER));
@@ -279,6 +346,7 @@ fn run_feed(app: AppHandle, rx: Receiver<Feed>, tx: Sender<Msg>) {
     feed_loop(
         rx,
         dir.as_deref(),
+        skip,
         // The error can hold the path: it is never logged.
         |copy: &Path| {
             jobs.transcribe_file(copy.to_path_buf())
@@ -300,19 +368,33 @@ fn empty_folder(dir: &Path) {
 }
 
 /// Takes files in the order they were taken, one at a time: a file is handed over only
-/// after the one before it was decoded and queued (`submit` returns then).
+/// after the one before it was decoded and queued (`submit` returns then). A file whose
+/// card id is in `skip` is dropped before anything is copied.
 fn feed_loop(
     rx: Receiver<Feed>,
     dir: Option<&Path>,
+    skip: &Mutex<HashSet<u64>>,
     mut submit: impl FnMut(&Path) -> Result<i64, ()>,
     mut send: impl FnMut(Msg),
 ) {
     for (card_id, taken) in rx {
+        if lock(skip).remove(&card_id) {
+            send(Msg::Skipped { card_id });
+            continue;
+        }
         if taken.too_big {
             send(Msg::TooLong { card_id });
             continue;
         }
-        let result = feed_one(dir, &taken, &mut submit);
+        let result = catch_unwind(AssertUnwindSafe(|| feed_one(dir, &taken, &mut submit)))
+            .unwrap_or_else(|_| {
+                warn!("voice note: handing the file over panicked");
+                // Only one copy exists at a time: whatever the panic left is this file's.
+                if let Some(dir) = dir {
+                    empty_folder(dir);
+                }
+                Err(())
+            });
         send(Msg::Queued { card_id, result });
     }
 }
@@ -374,29 +456,29 @@ fn unfinished(state: &NoteState) -> bool {
 struct Module {
     app: AppHandle,
     feed: Sender<Feed>,
+    /// Shared with the feed: items cancelled while their files wait for it.
+    skip: Skip,
     store: IdStore,
     /// Newest first.
     items: Vec<Item>,
     next_card: u64,
-    recent: Recent,
-    /// History entries queued or running, from the job events.
-    in_flight: HashSet<i64>,
+    jobs: Tracker,
     watcher: Option<Watcher>,
     checked_at: Option<Instant>,
     told_no_downloads: bool,
 }
 
 impl Module {
-    fn new(app: AppHandle, feed: Sender<Feed>) -> Self {
+    fn new(app: AppHandle, feed: Sender<Feed>, skip: Skip) -> Self {
         let store = IdStore::load(&app);
         Self {
             app,
             feed,
+            skip,
             store,
             items: Vec::new(),
             next_card: 0,
-            recent: Recent::default(),
-            in_flight: HashSet::new(),
+            jobs: Tracker::default(),
             watcher: None,
             checked_at: None,
             told_no_downloads: false,
@@ -404,17 +486,25 @@ impl Module {
     }
 
     fn run(mut self, rx: Receiver<Msg>) {
-        self.clean_at_start();
+        if catch_unwind(AssertUnwindSafe(|| self.clean_at_start())).is_err() {
+            warn!("voice notes: the start cleanup panicked");
+        }
         let mut next_tick = Instant::now();
         loop {
             // Ticks keep their pace while job events stream in.
             let now = Instant::now();
             if now >= next_tick {
-                self.tick(now);
+                if catch_unwind(AssertUnwindSafe(|| self.tick(now))).is_err() {
+                    warn!("voice notes: a tick panicked");
+                }
                 next_tick = now + POLL;
             }
             match rx.recv_timeout(next_tick.saturating_duration_since(Instant::now())) {
-                Ok(msg) => self.handle(msg),
+                Ok(msg) => {
+                    if catch_unwind(AssertUnwindSafe(|| self.handle(msg))).is_err() {
+                        warn!("voice notes: handling a message panicked");
+                    }
+                }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -426,20 +516,25 @@ impl Module {
             .checked_at
             .is_none_or(|at| now.saturating_duration_since(at) >= READINESS_EVERY)
         {
-            self.checked_at = Some(now);
-            if !watching(&self.app) {
-                if self.watcher.take().is_some() {
-                    info!("voice notes: stopped watching Downloads");
-                }
-            } else if self.watcher.is_none() {
-                self.watcher = self.new_watcher();
-            }
+            self.check_readiness(now);
         }
         let Some(watcher) = self.watcher.as_mut() else {
             return;
         };
         for taken in watcher.tick(now, &DiskFolder) {
             self.on_taken(taken);
+        }
+    }
+
+    /// Starts or stops the watcher as [`watching`] says.
+    fn check_readiness(&mut self, now: Instant) {
+        self.checked_at = Some(now);
+        if !watching(&self.app) {
+            if self.watcher.take().is_some() {
+                info!("voice notes: stopped watching Downloads");
+            }
+        } else if self.watcher.is_none() {
+            self.watcher = self.new_watcher();
         }
     }
 
@@ -491,6 +586,10 @@ impl Module {
     }
 
     fn handle(&mut self, msg: Msg) {
+        if let Msg::Queued { card_id, .. } | Msg::TooLong { card_id } = msg {
+            // The feed is done with the card: a cancel that came too late is forgotten.
+            lock(&self.skip).remove(&card_id);
+        }
         match msg {
             Msg::Job(job) => self.on_job(job),
             Msg::Queued {
@@ -513,6 +612,13 @@ impl Module {
             Msg::TooLong { card_id } => {
                 self.set_state(card_id, NoteState::TooLong);
             }
+            Msg::Skipped { card_id } => {
+                if let Some(pos) = self.items.iter().position(|item| item.note.id == card_id) {
+                    self.items.remove(pos);
+                    self.publish();
+                }
+            }
+            Msg::Recheck => self.check_readiness(Instant::now()),
             Msg::Cancel(card_id) => self.cancel(card_id),
             Msg::Close => self.close(),
         }
@@ -520,15 +626,9 @@ impl Module {
 
     fn on_job(&mut self, job: TranscriptionJob) {
         let TranscriptionJob { entry_id, status } = job;
-        match status {
-            TranscriptionJobStatus::Queued | TranscriptionJobStatus::Running { .. } => {
-                self.in_flight.insert(entry_id);
-            }
-            _ => {
-                self.in_flight.remove(&entry_id);
-            }
+        if !self.jobs.accept(entry_id, &status) {
+            return;
         }
-        self.recent.record(entry_id, status.clone());
         if self.items.iter().any(|item| item.entry == Some(entry_id)) {
             self.apply(entry_id, &status);
         }
@@ -542,8 +642,8 @@ impl Module {
         };
         item.entry = Some(entry_id);
         self.store.add(&self.app, entry_id);
-        // Events that came before the id was known.
-        match self.recent.get(entry_id).cloned() {
+        // Events that came before the id was known; later ones are applied as they come.
+        match self.jobs.last(entry_id).cloned() {
             Some(status) => self.apply(entry_id, &status),
             None => self.publish(),
         }
@@ -604,8 +704,14 @@ impl Module {
             return;
         };
         let item = self.items.remove(pos);
-        if let Some(entry_id) = item.entry.filter(|_| unfinished(&item.note.state)) {
-            self.delete(&[entry_id]);
+        if unfinished(&item.note.state) {
+            match item.entry {
+                Some(entry_id) => self.delete(&[entry_id]),
+                // Still waiting for the feed: it drops the file.
+                None => {
+                    lock(&self.skip).insert(card_id);
+                }
+            }
         }
         self.publish();
     }
@@ -613,12 +719,19 @@ impl Module {
     /// Clears the card: unfinished notes are cancelled and their entries deleted; finished
     /// ones stay in History, within retention.
     fn close(&mut self) {
-        let unfinished_entries: Vec<i64> = self
+        let pending: Vec<&Item> = self
             .items
             .iter()
             .filter(|item| unfinished(&item.note.state))
-            .filter_map(|item| item.entry)
             .collect();
+        let unfinished_entries: Vec<i64> = pending.iter().filter_map(|i| i.entry).collect();
+        // Those still waiting for the feed: it drops their files.
+        lock(&self.skip).extend(
+            pending
+                .iter()
+                .filter(|item| item.entry.is_none())
+                .map(|item| item.note.id),
+        );
         self.items.clear();
         self.delete(&unfinished_entries);
         self.retain();
@@ -657,7 +770,7 @@ impl Module {
                         finished: if at_start {
                             has_text
                         } else {
-                            !self.in_flight.contains(&id)
+                            !self.jobs.in_flight(id)
                         },
                         saved: entry.saved,
                         has_text,
@@ -803,6 +916,136 @@ mod tests {
         assert!(recent.get(3).is_some());
     }
 
+    #[test]
+    fn finished_then_running_keeps_the_item_done() {
+        let mut jobs = Tracker::default();
+        assert!(jobs.accept(7, &TranscriptionJobStatus::Queued));
+        assert!(jobs.accept(7, &TranscriptionJobStatus::Running { percent: 10 }));
+        assert!(jobs.in_flight(7));
+        assert!(jobs.accept(7, &TranscriptionJobStatus::Finished));
+        assert!(!jobs.in_flight(7));
+        // A Running that Tauri held back and delivered after Finished changes nothing.
+        assert!(!jobs.accept(7, &TranscriptionJobStatus::Running { percent: 90 }));
+        assert!(!jobs.accept(7, &TranscriptionJobStatus::Failed { error: "x".into() }));
+        assert!(!jobs.in_flight(7));
+        assert_eq!(jobs.last(7), Some(&TranscriptionJobStatus::Finished));
+        // A retry from History starts over with Queued.
+        assert!(jobs.accept(7, &TranscriptionJobStatus::Queued));
+        assert!(jobs.in_flight(7));
+    }
+
+    #[test]
+    fn late_events_never_move_a_job_back() {
+        let mut jobs = Tracker::default();
+        assert!(jobs.accept(3, &TranscriptionJobStatus::Running { percent: 40 }));
+        // The Queued emitted before it, delivered late.
+        assert!(!jobs.accept(3, &TranscriptionJobStatus::Queued));
+        assert!(!jobs.accept(3, &TranscriptionJobStatus::Running { percent: 20 }));
+        assert!(jobs.accept(3, &TranscriptionJobStatus::Running { percent: 60 }));
+        assert_eq!(
+            jobs.last(3).and_then(next_state),
+            Some(NoteState::Transcribing { percent: 60 })
+        );
+        assert!(jobs.accept(3, &TranscriptionJobStatus::Failed { error: "x".into() }));
+        assert!(!jobs.accept(3, &TranscriptionJobStatus::Finished));
+        assert_eq!(jobs.last(3).and_then(next_state), Some(NoteState::Failed));
+    }
+
+    /// Source files `0..n` in `downloads`, each holding its card id, sent to a feed channel.
+    fn feed_of(downloads: &Path, n: u64, too_big: &[u64]) -> mpsc::Receiver<Feed> {
+        std::fs::create_dir_all(downloads).unwrap();
+        let (feed_tx, feed_rx) = mpsc::channel();
+        for card_id in 0..n {
+            let path = downloads.join(format!("WhatsApp Ptt {card_id}.ogg"));
+            std::fs::write(&path, card_id.to_le_bytes()).unwrap();
+            let taken = Taken {
+                path,
+                size: 8,
+                app: App::WhatsApp,
+                created: SystemTime::now(),
+                too_big: too_big.contains(&card_id),
+            };
+            feed_tx.send((card_id, taken)).unwrap();
+        }
+        feed_rx
+    }
+
+    fn copies_left(copies: &Path) -> usize {
+        std::fs::read_dir(copies)
+            .map(|d| d.count())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn cancelled_files_are_skipped_before_decoding() {
+        let tmp = TempDir::new();
+        let copies = tmp.0.join("voice_notes");
+        let feed_rx = feed_of(&tmp.0.join("Downloads"), 10, &[7]);
+        let skip = Mutex::new(HashSet::from([3, 7]));
+        let mut submitted = Vec::new();
+        let mut out = Vec::new();
+        feed_loop(
+            feed_rx,
+            Some(&copies),
+            &skip,
+            |copy: &Path| {
+                let bytes = std::fs::read(copy).unwrap();
+                let card_id = u64::from_le_bytes(bytes.try_into().unwrap());
+                submitted.push(card_id);
+                Ok(card_id as i64)
+            },
+            |msg| out.push(msg),
+        );
+        assert_eq!(submitted, vec![0, 1, 2, 4, 5, 6, 8, 9]);
+        let skipped: Vec<u64> = out
+            .iter()
+            .filter_map(|msg| match msg {
+                Msg::Skipped { card_id } => Some(*card_id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(skipped, vec![3, 7]);
+        assert_eq!(out.len(), 10);
+        assert!(lock(&skip).is_empty());
+        assert_eq!(copies_left(&copies), 0);
+    }
+
+    #[test]
+    fn a_panic_on_one_file_fails_only_that_file() {
+        let tmp = TempDir::new();
+        let copies = tmp.0.join("voice_notes");
+        let feed_rx = feed_of(&tmp.0.join("Downloads"), 4, &[]);
+        let skip = Mutex::new(HashSet::new());
+        let mut out = Vec::new();
+        feed_loop(
+            feed_rx,
+            Some(&copies),
+            &skip,
+            |copy: &Path| {
+                let bytes = std::fs::read(copy).unwrap();
+                let card_id = u64::from_le_bytes(bytes.try_into().unwrap());
+                if card_id == 1 {
+                    panic!("decoder blew up");
+                }
+                Ok(card_id as i64)
+            },
+            |msg| out.push(msg),
+        );
+        let results: Vec<(u64, Result<i64, ()>)> = out
+            .iter()
+            .map(|msg| match msg {
+                Msg::Queued { card_id, result } => (*card_id, *result),
+                _ => panic!("unexpected message"),
+            })
+            .collect();
+        assert_eq!(
+            results,
+            vec![(0, Ok(0)), (1, Err(())), (2, Ok(2)), (3, Ok(3))]
+        );
+        // The copy the panic left behind is gone too.
+        assert_eq!(copies_left(&copies), 0);
+    }
+
     /// A temp directory removed on drop.
     struct TempDir(PathBuf);
     impl TempDir {
@@ -845,11 +1088,13 @@ mod tests {
         drop(feed_tx);
 
         let busy = AtomicBool::new(false);
+        let skip = Mutex::new(HashSet::new());
         let mut submitted = Vec::new();
         let mut out = Vec::new();
         feed_loop(
             feed_rx,
             Some(&copies),
+            &skip,
             |copy: &Path| {
                 assert!(!busy.swap(true, Ordering::SeqCst), "two files at once");
                 // The neutral copy exists while upstream decodes it, under a neutral name.

@@ -9,6 +9,7 @@ use specta::Type;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum App {
+    #[serde(rename = "whatsapp")]
     WhatsApp,
     Telegram,
     Signal,
@@ -171,6 +172,15 @@ mod tests {
         assert_eq!(app_of("signal-2026.aac", false), App::Signal);
         assert_eq!(app_of("x.ogg", false), App::Unknown);
     }
+    #[test]
+    fn app_codes_are_plain_names() {
+        let code = |app| serde_json::to_string(&app).unwrap();
+        assert_eq!(code(App::WhatsApp), "\"whatsapp\"");
+        assert_eq!(code(App::Telegram), "\"telegram\"");
+        assert_eq!(code(App::Signal), "\"signal\"");
+        assert_eq!(code(App::Unknown), "\"unknown\"");
+    }
+
     #[test]
     fn neutral_name_hides_the_original() {
         assert_eq!(
