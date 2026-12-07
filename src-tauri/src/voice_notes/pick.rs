@@ -1,0 +1,640 @@
+//! Finding the WhatsApp voice note under the pointer, and saving it through WhatsApp's own
+//! "Download" menu item. Pure logic over the [`Tree`] trait: the real UI Automation tree and the
+//! shortcut that drives this come later; the tests use a fake tree.
+//!
+//! The pick reads only control types, rectangles, a slider's value and the names of buttons and
+//! menu items it compares with known labels. It never reads message text.
+//!
+//! Design: docs/superpowers/specs/2026-12-07-voice-notes-design.md §1 and §5.3.
+
+use crate::vocabulary::capture::Rect;
+
+/// UIA control type ids (`UIA_ButtonControlTypeId` and so on), here so the pure logic builds
+/// without the Windows SDK. A test pins them to the SDK.
+pub(crate) const BUTTON: i32 = 50000;
+pub(crate) const MENU_ITEM: i32 = 50011;
+pub(crate) const SLIDER: i32 = 50015;
+pub(crate) const DATA_ITEM: i32 = 50029;
+pub(crate) const DOCUMENT: i32 = 50030;
+
+/// Labels of the button that opens a message's menu. The Spanish one is from the probe, the
+/// English one is provisional until checked on the device.
+pub(crate) const OPTIONS_LABELS: [&str; 2] = ["Abrir opciones del mensaje", "Open message options"];
+/// Labels of the menu item that saves the voice note.
+pub(crate) const DOWNLOAD_LABELS: [&str; 2] = ["Descargar", "Download"];
+
+/// How far up from the hit, and then from the row, the walks go.
+const MAX_PARENTS: usize = 12;
+
+/// Browsers whose window title says whether WhatsApp Web is open.
+const BROWSERS: [&str; 4] = ["chrome.exe", "msedge.exe", "brave.exe", "firefox.exe"];
+const WHATSAPP_DESKTOP: &str = "WhatsApp.Root.exe";
+
+/// Whether the process `exe` (image name) with window `title` shows WhatsApp.
+pub(crate) fn is_whatsapp(exe: &str, title: &str) -> bool {
+    if exe.eq_ignore_ascii_case(WHATSAPP_DESKTOP) {
+        return true;
+    }
+    BROWSERS.iter().any(|b| exe.eq_ignore_ascii_case(b))
+        && title.to_lowercase().contains("whatsapp")
+}
+
+/// `m:ss` or `h:mm:ss` in seconds.
+fn parse_clock(text: &str) -> Option<u32> {
+    let mut parts = Vec::with_capacity(3);
+    for part in text.trim().split(':') {
+        if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        parts.push(part.parse::<u64>().ok()?);
+    }
+    let secs = match parts[..] {
+        [m, s] => m * 60 + s,
+        [h, m, s] => h * 3600 + m * 60 + s,
+        _ => return None,
+    };
+    u32::try_from(secs).ok()
+}
+
+/// The length of a voice note from its slider's value, `position/length` (`0:00/1:34` is 94
+/// seconds). Anything else, such as a lone `0:12`, is not a voice note's slider.
+pub(crate) fn parse_length(slider_value: &str) -> Option<u32> {
+    let (position, length) = slider_value.split_once('/')?;
+    parse_clock(position)?;
+    parse_clock(length)
+}
+
+/// The accessibility tree as the search needs it. An element is a cheap handle; `find_all`
+/// returns elements with control type, name and rectangle already cached.
+pub(crate) trait Tree {
+    type El: Clone;
+    fn at(&self, x: i32, y: i32) -> Option<Self::El>;
+    fn control_type(&self, e: &Self::El) -> Option<i32>;
+    fn name(&self, e: &Self::El) -> Option<String>;
+    fn rect(&self, e: &Self::El) -> Option<Rect>;
+    fn parent(&self, e: &Self::El) -> Option<Self::El>;
+    fn find_all(&self, root: &Self::El, control_type: i32) -> Vec<Self::El>;
+    fn value(&self, e: &Self::El) -> Option<String>;
+    fn invoke(&self, e: &Self::El) -> bool;
+}
+
+/// A voice note found under the pointer.
+pub(crate) struct Note<E> {
+    pub row: E,
+    /// The chat's document: the menu opens under it.
+    pub document: E,
+    pub length_secs: Option<u32>,
+    /// Where the card goes beside: the slider's parent (the bubble), else the row.
+    pub bubble: Rect,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Miss {
+    /// The pointer is not on a voice note.
+    NotANote,
+    /// The note was found but WhatsApp's Download item was not reached.
+    CouldNotSave,
+}
+
+fn contains(r: Rect, x: i32, y: i32) -> bool {
+    r.left <= x && x < r.right && r.top <= y && y < r.bottom
+}
+
+fn area(r: Rect) -> i64 {
+    i64::from(r.right - r.left) * i64::from(r.bottom - r.top)
+}
+
+/// The first ancestor of `from` (not `from` itself) of control type `want`, within
+/// [`MAX_PARENTS`] steps.
+fn ancestor<T: Tree>(t: &T, from: &T::El, want: i32) -> Option<T::El> {
+    let mut at = from.clone();
+    for _ in 0..MAX_PARENTS {
+        at = t.parent(&at)?;
+        if t.control_type(&at) == Some(want) {
+            return Some(at);
+        }
+    }
+    None
+}
+
+/// The voice note under (x, y), if there is one.
+pub(crate) fn find_note<T: Tree>(t: &T, x: i32, y: i32) -> Result<Note<T::El>, Miss> {
+    let hit = t.at(x, y).ok_or(Miss::NotANote)?;
+
+    // Walk up from the hit (step 0) to a row, or to the document when the hit missed the rows.
+    let mut row = None;
+    let mut document = None;
+    let mut at = hit;
+    for step in 0..=MAX_PARENTS {
+        match t.control_type(&at) {
+            Some(DATA_ITEM) => {
+                row = Some(at.clone());
+                break;
+            }
+            Some(DOCUMENT) => {
+                document = Some(at.clone());
+                break;
+            }
+            _ => {}
+        }
+        if step == MAX_PARENTS {
+            break;
+        }
+        match t.parent(&at) {
+            Some(p) => at = p,
+            None => break,
+        }
+    }
+
+    let (row, document) = match (row, document) {
+        (Some(row), _) => {
+            let document = ancestor(t, &row, DOCUMENT).ok_or(Miss::NotANote)?;
+            (row, document)
+        }
+        (None, Some(document)) => {
+            // Hit-testing over a waveform often returns the document: take the row whose
+            // rectangle holds the pointer (the smallest, should rows ever nest).
+            let row = t
+                .find_all(&document, DATA_ITEM)
+                .into_iter()
+                .filter_map(|r| {
+                    t.rect(&r)
+                        .filter(|&b| contains(b, x, y))
+                        .map(|b| (area(b), r))
+                })
+                .min_by_key(|(a, _)| *a)
+                .map(|(_, r)| r)
+                .ok_or(Miss::NotANote)?;
+            (row, document)
+        }
+        (None, None) => return Err(Miss::NotANote),
+    };
+
+    // A voice note holds a slider whose value reads position/length.
+    let (slider, length) = t
+        .find_all(&row, SLIDER)
+        .into_iter()
+        .find_map(|s| {
+            let length = parse_length(&t.value(&s)?)?;
+            Some((s, length))
+        })
+        .ok_or(Miss::NotANote)?;
+    let bubble = t
+        .parent(&slider)
+        .and_then(|p| t.rect(&p))
+        .or_else(|| t.rect(&row))
+        .or_else(|| t.rect(&slider))
+        .ok_or(Miss::NotANote)?;
+
+    Ok(Note {
+        row,
+        document,
+        length_secs: Some(length),
+        bubble,
+    })
+}
+
+fn named_in<T: Tree>(t: &T, e: &T::El, labels: &[&str]) -> bool {
+    t.name(e).is_some_and(|n| labels.contains(&n.as_str()))
+}
+
+/// Opens the note's message menu and invokes its Download item. `wait` is called between polls
+/// for the menu: it sleeps a little and returns false once the menu's time budget is gone.
+pub(crate) fn save_note<T: Tree>(
+    t: &T,
+    note: &Note<T::El>,
+    mut wait: impl FnMut() -> bool,
+) -> Result<(), Miss> {
+    // No fallback by position: the same menu holds the reactions.
+    let options = t
+        .find_all(&note.row, BUTTON)
+        .into_iter()
+        .find(|b| named_in(t, b, &OPTIONS_LABELS))
+        .ok_or(Miss::CouldNotSave)?;
+    if !t.invoke(&options) {
+        return Err(Miss::CouldNotSave);
+    }
+
+    loop {
+        let download = t
+            .find_all(&note.document, MENU_ITEM)
+            .into_iter()
+            .find(|m| named_in(t, m, &DOWNLOAD_LABELS));
+        if let Some(download) = download {
+            if t.invoke(&download) {
+                return Ok(());
+            }
+            break;
+        }
+        if !wait() {
+            break;
+        }
+    }
+    // Close the menu again.
+    t.invoke(&options);
+    Err(Miss::CouldNotSave)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::{Cell, RefCell};
+
+    struct Node {
+        control_type: i32,
+        name: Option<String>,
+        rect: Option<Rect>,
+        value: Option<String>,
+        parent: Option<usize>,
+        /// Only visible once the options button was invoked.
+        in_menu: bool,
+    }
+
+    /// A tree of nodes by index. Invoking an options button opens "the menu": nodes flagged
+    /// `in_menu` only show up in `find_all` from then on, and invoking it again closes it.
+    struct FakeTree {
+        nodes: RefCell<Vec<Node>>,
+        hit: Cell<Option<usize>>,
+        menu_open: Cell<bool>,
+        invoked: RefCell<Vec<String>>,
+        /// Names whose invoke fails.
+        failing: RefCell<Vec<String>>,
+    }
+
+    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> Rect {
+        Rect {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    impl FakeTree {
+        fn new() -> Self {
+            FakeTree {
+                nodes: RefCell::new(Vec::new()),
+                hit: Cell::new(None),
+                menu_open: Cell::new(false),
+                invoked: RefCell::new(Vec::new()),
+                failing: RefCell::new(Vec::new()),
+            }
+        }
+
+        fn add(&self, control_type: i32, name: &str, parent: Option<usize>) -> usize {
+            let mut nodes = self.nodes.borrow_mut();
+            nodes.push(Node {
+                control_type,
+                name: (!name.is_empty()).then(|| name.to_string()),
+                rect: None,
+                value: None,
+                parent,
+                in_menu: false,
+            });
+            nodes.len() - 1
+        }
+
+        fn with_rect(&self, i: usize, r: Rect) -> usize {
+            self.nodes.borrow_mut()[i].rect = Some(r);
+            i
+        }
+
+        fn with_value(&self, i: usize, v: &str) -> usize {
+            self.nodes.borrow_mut()[i].value = Some(v.to_string());
+            i
+        }
+
+        fn menu_item(&self, name: &str, document: usize) {
+            let i = self.add(MENU_ITEM, name, Some(document));
+            self.nodes.borrow_mut()[i].in_menu = true;
+        }
+
+        fn is_under(&self, mut i: usize, root: usize) -> bool {
+            loop {
+                let Some(p) = self.nodes.borrow()[i].parent else {
+                    return false;
+                };
+                if p == root {
+                    return true;
+                }
+                i = p;
+            }
+        }
+
+        fn invoked(&self) -> Vec<String> {
+            self.invoked.borrow().clone()
+        }
+
+        /// A chat: document > row (DataItem) > bubble > slider "0:00/1:34", with a hover group
+        /// holding the options button, and Download in the menu. Returns (document, row).
+        fn voice_chat(&self, options: &str, download: &str) -> (usize, usize) {
+            let doc = self.add(DOCUMENT, "", None);
+            let row = self.add(DATA_ITEM, "", Some(doc));
+            self.with_rect(row, rect(0, 100, 500, 200));
+            let bubble = self.add(50026, "", Some(row));
+            self.with_rect(bubble, rect(50, 110, 300, 190));
+            let slider = self.add(
+                SLIDER,
+                "Barra deslizante de progreso de nota de voz",
+                Some(bubble),
+            );
+            self.with_value(slider, "0:00/1:34");
+            self.add(BUTTON, "Reproducir mensaje de voz", Some(bubble));
+            let group = self.add(50026, "Acciones de mensajes", Some(row));
+            self.add(BUTTON, "Responder al mensaje", Some(group));
+            self.add(BUTTON, options, Some(group));
+            for label in ["Responder", "Copiar selección"] {
+                self.menu_item(label, doc);
+            }
+            self.menu_item(download, doc);
+            self.menu_item("Eliminar", doc);
+            (doc, row)
+        }
+    }
+
+    impl Tree for FakeTree {
+        type El = usize;
+
+        fn at(&self, _x: i32, _y: i32) -> Option<usize> {
+            self.hit.get()
+        }
+        fn control_type(&self, e: &usize) -> Option<i32> {
+            Some(self.nodes.borrow()[*e].control_type)
+        }
+        fn name(&self, e: &usize) -> Option<String> {
+            self.nodes.borrow()[*e].name.clone()
+        }
+        fn rect(&self, e: &usize) -> Option<Rect> {
+            self.nodes.borrow()[*e].rect
+        }
+        fn parent(&self, e: &usize) -> Option<usize> {
+            self.nodes.borrow()[*e].parent
+        }
+        fn find_all(&self, root: &usize, control_type: i32) -> Vec<usize> {
+            let count = self.nodes.borrow().len();
+            (0..count)
+                .filter(|&i| {
+                    let nodes = self.nodes.borrow();
+                    let n = &nodes[i];
+                    n.control_type == control_type && (!n.in_menu || self.menu_open.get())
+                })
+                .filter(|&i| self.is_under(i, *root))
+                .collect()
+        }
+        fn value(&self, e: &usize) -> Option<String> {
+            self.nodes.borrow()[*e].value.clone()
+        }
+        fn invoke(&self, e: &usize) -> bool {
+            let name = self.nodes.borrow()[*e].name.clone().unwrap_or_default();
+            self.invoked.borrow_mut().push(name.clone());
+            if self.failing.borrow().contains(&name) {
+                return false;
+            }
+            if OPTIONS_LABELS.contains(&name.as_str()) {
+                self.menu_open.set(!self.menu_open.get());
+            }
+            true
+        }
+    }
+
+    fn found(t: &FakeTree) -> Note<usize> {
+        match find_note(t, 100, 150) {
+            Ok(n) => n,
+            Err(e) => panic!("no note: {e:?}"),
+        }
+    }
+
+    #[test]
+    fn voice_row_under_slider_is_found_with_its_length() {
+        let t = FakeTree::new();
+        let (doc, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
+        let slider = t.find_all(&row, SLIDER)[0];
+        t.hit.set(Some(slider));
+        let note = found(&t);
+        assert_eq!(note.row, row);
+        assert_eq!(note.document, doc);
+        assert_eq!(note.length_secs, Some(94));
+        assert_eq!(note.bubble, rect(50, 110, 300, 190));
+    }
+
+    #[test]
+    fn document_hit_searches_the_rows() {
+        let t = FakeTree::new();
+        let (doc, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
+        // A text row above and below, so the rectangle decides.
+        let above = t.add(DATA_ITEM, "", Some(doc));
+        t.with_rect(above, rect(0, 0, 500, 100));
+        let below = t.add(DATA_ITEM, "", Some(doc));
+        t.with_rect(below, rect(0, 200, 500, 300));
+        t.hit.set(Some(doc));
+        let note = found(&t);
+        assert_eq!(note.row, row);
+        assert_eq!(note.document, doc);
+
+        // Between rows: nothing.
+        let t2 = FakeTree::new();
+        let (doc2, _) = t2.voice_chat("Abrir opciones del mensaje", "Descargar");
+        t2.hit.set(Some(doc2));
+        assert_eq!(find_note(&t2, 100, 700).err(), Some(Miss::NotANote));
+    }
+
+    #[test]
+    fn text_row_is_not_a_voice_note() {
+        let t = FakeTree::new();
+        let doc = t.add(DOCUMENT, "", None);
+        let row = t.add(DATA_ITEM, "", Some(doc));
+        t.with_rect(row, rect(0, 100, 500, 200));
+        let text = t.add(50020, "hola", Some(row));
+        // A slider whose value is not a voice note's position/length does not count either.
+        let slider = t.add(SLIDER, "Volumen", Some(row));
+        t.with_value(slider, "50");
+        t.add(BUTTON, "Abrir opciones del mensaje", Some(row));
+        t.hit.set(Some(text));
+        assert_eq!(find_note(&t, 100, 150).err(), Some(Miss::NotANote));
+        assert!(t.invoked().is_empty());
+    }
+
+    #[test]
+    fn english_and_spanish_labels_save_the_note() {
+        for (options, download) in [
+            ("Abrir opciones del mensaje", "Descargar"),
+            ("Open message options", "Download"),
+        ] {
+            let t = FakeTree::new();
+            let (_, row) = t.voice_chat(options, download);
+            t.hit.set(Some(row));
+            let note = found(&t);
+            assert_eq!(save_note(&t, &note, || false), Ok(()));
+            assert_eq!(t.invoked(), vec![options.to_string(), download.to_string()]);
+        }
+    }
+
+    #[test]
+    fn reaction_only_menu_invokes_nothing() {
+        let t = FakeTree::new();
+        let (_, row) = t.voice_chat("Reaccionar al mensaje de Ana", "Descargar");
+        t.hit.set(Some(row));
+        let note = found(&t);
+        assert_eq!(save_note(&t, &note, || false), Err(Miss::CouldNotSave));
+        assert!(t.invoked().is_empty());
+    }
+
+    #[test]
+    fn menu_without_download_closes_the_menu() {
+        let t = FakeTree::new();
+        let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Fijar");
+        t.hit.set(Some(row));
+        let note = found(&t);
+        let mut polls = 0;
+        let result = save_note(&t, &note, || {
+            polls += 1;
+            polls < 3
+        });
+        assert_eq!(result, Err(Miss::CouldNotSave));
+        assert_eq!(polls, 3);
+        assert_eq!(
+            t.invoked(),
+            vec!["Abrir opciones del mensaje", "Abrir opciones del mensaje"]
+        );
+        assert!(!t.menu_open.get());
+    }
+
+    #[test]
+    fn failed_invokes_are_a_miss() {
+        // The options button cannot be invoked: nothing else is tried.
+        let t = FakeTree::new();
+        let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
+        t.hit.set(Some(row));
+        let note = found(&t);
+        t.failing
+            .borrow_mut()
+            .push("Abrir opciones del mensaje".into());
+        assert_eq!(save_note(&t, &note, || true), Err(Miss::CouldNotSave));
+        assert_eq!(t.invoked(), vec!["Abrir opciones del mensaje"]);
+
+        // Download cannot be invoked: the menu is closed again.
+        let t = FakeTree::new();
+        let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
+        t.hit.set(Some(row));
+        let note = found(&t);
+        t.failing.borrow_mut().push("Descargar".into());
+        assert_eq!(save_note(&t, &note, || true), Err(Miss::CouldNotSave));
+        assert_eq!(
+            t.invoked(),
+            vec![
+                "Abrir opciones del mensaje",
+                "Descargar",
+                "Abrir opciones del mensaje"
+            ]
+        );
+    }
+
+    #[test]
+    fn download_button_of_a_never_loaded_note_is_not_the_menu_item() {
+        let t = FakeTree::new();
+        let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
+        t.add(BUTTON, "Descargar mensaje de voz", Some(row));
+        // Even a Button named exactly "Descargar" is not a MenuItem.
+        t.add(BUTTON, "Descargar", Some(row));
+        t.hit.set(Some(row));
+        let note = found(&t);
+        assert_eq!(save_note(&t, &note, || false), Ok(()));
+        assert_eq!(t.invoked(), vec!["Abrir opciones del mensaje", "Descargar"]);
+        // The invoked "Descargar" is the menu item, not the button: the menu closed nothing.
+        assert!(t.menu_open.get());
+    }
+
+    /// document > row > chain of `depth - 1` panes > hit: the hit is `depth` steps below the row.
+    fn deep_hit(depth: usize) -> FakeTree {
+        let t = FakeTree::new();
+        let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
+        let mut at = row;
+        for _ in 0..depth {
+            at = t.add(50026, "", Some(at));
+        }
+        t.hit.set(Some(at));
+        t
+    }
+
+    #[test]
+    fn walk_stops_after_twelve_parents() {
+        assert!(find_note(&deep_hit(12), 100, 150).is_ok());
+        assert_eq!(
+            find_note(&deep_hit(13), 100, 150).err(),
+            Some(Miss::NotANote)
+        );
+    }
+
+    #[test]
+    fn walk_to_the_document_is_bounded_too() {
+        // A row 13 levels below its document is not used: save_note could not find the menu.
+        let t = FakeTree::new();
+        let doc = t.add(DOCUMENT, "", None);
+        let mut at = doc;
+        for _ in 0..12 {
+            at = t.add(50026, "", Some(at));
+        }
+        let row = t.add(DATA_ITEM, "", Some(at));
+        t.with_rect(row, rect(0, 100, 500, 200));
+        let slider = t.add(SLIDER, "", Some(row));
+        t.with_value(slider, "0:00/0:10");
+        t.hit.set(Some(slider));
+        assert_eq!(find_note(&t, 100, 150).err(), Some(Miss::NotANote));
+    }
+
+    #[test]
+    fn bubble_falls_back_to_the_row() {
+        let t = FakeTree::new();
+        let doc = t.add(DOCUMENT, "", None);
+        let row = t.add(DATA_ITEM, "", Some(doc));
+        t.with_rect(row, rect(0, 100, 500, 200));
+        let slider = t.add(SLIDER, "", Some(row));
+        t.with_value(slider, "0:00/0:10");
+        t.hit.set(Some(slider));
+        assert_eq!(found(&t).bubble, rect(0, 100, 500, 200));
+    }
+
+    #[test]
+    fn nothing_under_the_pointer_is_not_a_note() {
+        let t = FakeTree::new();
+        assert_eq!(find_note(&t, 1, 1).err(), Some(Miss::NotANote));
+    }
+
+    #[test]
+    fn slider_lengths_parse() {
+        assert_eq!(parse_length("0:00/1:34"), Some(94));
+        assert_eq!(parse_length("1:02:03/1:10:00"), Some(4200));
+        assert_eq!(parse_length("0:12"), None);
+        assert_eq!(parse_length(""), None);
+        assert_eq!(parse_length("abc"), None);
+        assert_eq!(parse_length("0:00/abc"), None);
+        assert_eq!(parse_length("abc/1:34"), None);
+        assert_eq!(parse_length("0:00/1:34/2:00"), None);
+        assert_eq!(parse_length("0:00/"), None);
+        assert_eq!(parse_length("0:00/-1:34"), None);
+        assert_eq!(parse_length("0:00/99999999999:00"), None);
+    }
+
+    #[test]
+    fn whatsapp_windows_are_recognised() {
+        assert!(is_whatsapp("chrome.exe", "(3) WhatsApp - Google Chrome"));
+        assert!(is_whatsapp("WhatsApp.Root.exe", "WhatsApp"));
+        assert!(is_whatsapp("MSEDGE.EXE", "whatsapp web"));
+        assert!(!is_whatsapp("Code.exe", "WhatsApp notes"));
+        assert!(!is_whatsapp("chrome.exe", "Gmail"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn control_type_ids_match_the_sdk() {
+        use windows::Win32::UI::Accessibility::{
+            UIA_ButtonControlTypeId, UIA_DataItemControlTypeId, UIA_DocumentControlTypeId,
+            UIA_MenuItemControlTypeId, UIA_SliderControlTypeId,
+        };
+        assert_eq!(BUTTON, UIA_ButtonControlTypeId.0);
+        assert_eq!(MENU_ITEM, UIA_MenuItemControlTypeId.0);
+        assert_eq!(SLIDER, UIA_SliderControlTypeId.0);
+        assert_eq!(DATA_ITEM, UIA_DataItemControlTypeId.0);
+        assert_eq!(DOCUMENT, UIA_DocumentControlTypeId.0);
+    }
+}

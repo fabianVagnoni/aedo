@@ -29,6 +29,8 @@
 
 pub(crate) mod card;
 mod files;
+#[allow(dead_code)] // until the shortcut lands (Task 7)
+mod pick;
 mod store;
 mod watch;
 
