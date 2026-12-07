@@ -9,9 +9,14 @@
 //! single spaces) that equals the term. Tokens are cut at anything that is not a letter,
 //! digit, `_` or `-`, so `Zyphrex` counts inside `(Zyphrex)` and `Zyphrex, Inc`, but not
 //! inside `Zyphrexa` or `Zyphrex-based`. Text inside an email address or URL is not counted.
-//! Counting a part of a run ("Halcyra" inside "Halcyra Health") is deliberate: the term
-//! `Halcyra` is a candidate only when it stands alone somewhere, but then all its
-//! occurrences count.
+//! Counting a part of a run ("Halcyra" inside "Halcyra Health") is deliberate: all its
+//! occurrences count once `Halcyra` is a candidate, which it is when it stands alone somewhere
+//! or when the run ends in a common word.
+//!
+//! **Names inside other words.** A run that ends in a common word gives its names too
+//! (`Unisam` from "Unisam Admin"), and a compound token gives the rare word in it (`Unisam`
+//! from `Unisam2025`, `UNISAM` from `UNISAM-MVP-Backend`): people say the name alone. These
+//! count wherever the token or run shows.
 //!
 //! **Score across sources.** A term found in several parts keeps one entry. Its score is the
 //! sum over parts of `weight * (1 + ln count in that part)`, not the max, so a word that shows
@@ -219,8 +224,14 @@ fn collect_candidates(toks: &[Tok], emit: &mut dyn FnMut(&str)) {
     while i < toks.len() {
         let tok = &toks[i];
         match tok.class {
-            Class::Ident => emit(tok.text),
-            Class::Lower if tok.letters >= MIN_RARE_LETTERS => emit(tok.text),
+            Class::Ident => {
+                emit(tok.text);
+                for_each_sub_term(tok, &mut |sub| emit(sub));
+            }
+            Class::Lower if tok.letters >= MIN_RARE_LETTERS => {
+                emit(tok.text);
+                for_each_sub_term(tok, &mut |sub| emit(sub));
+            }
             Class::Name => {
                 // A run of capitalized, not-common tokens, ending early at one common one.
                 let mut end = i;
@@ -237,8 +248,18 @@ fn collect_candidates(toks: &[Tok], emit: &mut dyn FnMut(&str)) {
                 if end > i {
                     let run: Vec<&str> = toks[i..=end].iter().map(|t| t.text).collect();
                     emit(&run.join(" "));
+                    // A run that ends in a common word ("Unisam Admin") is often said
+                    // without it, so its names are a term too.
+                    if toks[end].class == Class::CommonCap {
+                        let names = &run[..run.len() - 1];
+                        if names.len() > 1 || !tok.sentence_start || tok.letters >= MIN_RARE_LETTERS
+                        {
+                            emit(&names.join(" "));
+                        }
+                    }
                 } else if !tok.sentence_start || tok.letters >= MIN_RARE_LETTERS || tok.has_digits {
                     emit(tok.text);
+                    for_each_sub_term(tok, &mut |sub| emit(sub));
                 }
                 i = end;
             }
@@ -257,6 +278,7 @@ fn for_each_ngram(toks: &[Tok], f: &mut dyn FnMut(&str)) {
             continue;
         }
         f(tok.text);
+        for_each_sub_term(tok, &mut |sub| f(sub));
         if tok.class != Class::Name {
             continue;
         }
@@ -274,6 +296,33 @@ fn for_each_ngram(toks: &[Tok], f: &mut dyn FnMut(&str)) {
             key.push_str(toks[j + 1].text);
             f(&key);
             j += 1;
+        }
+    }
+}
+
+/// Calls `f` with the names inside a compound token: the letters before a trailing number
+/// (`Unisam` in `Unisam2025`) and the parts of a hyphenated word (`UNISAM` in
+/// `UNISAM-MVP-Backend`). A person says the name, not the year or the repository suffix. Each
+/// must be a rare word of at least `MIN_RARE_LETTERS` letters by the same rules as a token, so
+/// `RTX` in `RTX5070` and `Backend` stay out.
+fn for_each_sub_term(tok: &Tok, f: &mut dyn FnMut(&str)) {
+    let rare = |word: &str| {
+        let sub = classify(word);
+        matches!(sub.class, Class::Name | Class::Lower)
+            && !sub.has_digits
+            && sub.letters >= MIN_RARE_LETTERS
+    };
+    if tok.has_digits {
+        let stem = tok.text.trim_end_matches(|c: char| c.is_ascii_digit());
+        if rare(stem) {
+            f(stem);
+        }
+    }
+    if tok.text.contains('-') {
+        for part in tok.text.split('-') {
+            if rare(part) {
+                f(part);
+            }
         }
     }
 }
@@ -597,7 +646,12 @@ mod tests {
     fn picks_names_and_skips_common_words() {
         assert_eq!(
             set(pick(MEETING)),
-            set(strings(&["Zyphrex", "Okonkwo", "Halcyra Health"]))
+            set(strings(&[
+                "Zyphrex",
+                "Okonkwo",
+                "Halcyra Health",
+                "Halcyra"
+            ]))
         );
     }
 
@@ -645,7 +699,10 @@ mod tests {
     #[test]
     fn blocked_words_are_skipped() {
         let got = extract(&window(MEETING), &[], &|t| t == "Okonkwo");
-        assert_eq!(set(got), set(strings(&["Zyphrex", "Halcyra Health"])));
+        assert_eq!(
+            set(got),
+            set(strings(&["Zyphrex", "Halcyra Health", "Halcyra"]))
+        );
     }
 
     /// Distinct letter-only names, 6 letters: `zq`, `x`, and three base-26 letters.
@@ -694,11 +751,16 @@ mod tests {
     }
 
     #[test]
-    fn a_run_absorbs_its_parts() {
-        // "Halcyra" shows once, inside the run, so it is not a term on its own.
+    fn a_run_of_names_absorbs_its_parts() {
+        // A run that ends in a common word also gives its name, which is said alone.
         assert_eq!(
             pick("We met Halcyra Health yesterday."),
-            strings(&["Halcyra Health"])
+            strings(&["Halcyra Health", "Halcyra"])
+        );
+        assert_eq!(pick("Unisam Admin"), strings(&["Unisam Admin", "Unisam"]));
+        assert_eq!(
+            pick("then Qxal Vroz Health"),
+            strings(&["Qxal Vroz Health", "Qxal Vroz"])
         );
         // A run takes at most 3 capitalized tokens.
         let got = pick("then Qxal Vroz Mintu Brelk spoke");
@@ -725,7 +787,7 @@ mod tests {
     fn drops_long_caps_single_letters_and_long_tokens() {
         let long = "x".repeat(31);
         let text = format!("Then ABCDEFG and QZ a {long} KUBERNETES abc12345 Zyphrex2");
-        assert_eq!(pick(&text), strings(&["QZ", "Zyphrex2"]));
+        assert_eq!(pick(&text), strings(&["QZ", "Zyphrex2", "Zyphrex"]));
     }
 
     #[test]
@@ -902,5 +964,27 @@ mod tests {
         // unoptimized build on a shared CI runner takes about 4x a release build here.
         let limit_ms = if cfg!(debug_assertions) { 250 } else { 50 };
         assert!(elapsed.as_millis() < limit_ms, "took {elapsed:?}");
+    }
+
+    #[test]
+    fn names_inside_compound_tokens_are_terms() {
+        // The repository and organisation names from a GitHub page: the person says "Unisam".
+        let got = pick("Unisam2025 / UNISAM-MVP-Backend");
+        assert!(got.contains(&"Unisam".to_string()), "{got:?}");
+        assert!(got.contains(&"Unisam2025".to_string()), "{got:?}");
+        assert!(got.contains(&"UNISAM-MVP-Backend".to_string()), "{got:?}");
+        // `UNISAM` is the same word in other case, so only the better ranked spelling stays.
+        assert_eq!(
+            got.iter().filter(|t| fold(t) == "unisam").count(),
+            1,
+            "{got:?}"
+        );
+        // Short stems, common parts and model numbers give nothing more.
+        assert_eq!(pick("We ordered the RTX5070 units"), strings(&["RTX5070"]));
+        assert_eq!(
+            pick("see the zyphrex-based build"),
+            strings(&["zyphrex-based", "zyphrex"])
+        );
+        assert_eq!(pick("open the Windows11 page"), strings(&["Windows11"]));
     }
 }
