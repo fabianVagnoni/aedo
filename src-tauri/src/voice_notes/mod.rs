@@ -11,3 +11,6 @@ mod files;
 // Until the module thread lands (Task 4).
 #[allow(dead_code)]
 mod watch;
+// Until the module thread lands (Task 4).
+#[allow(dead_code)]
+mod store;
