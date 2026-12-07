@@ -27,6 +27,7 @@
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
+pub(crate) mod card;
 mod files;
 mod store;
 mod watch;
@@ -122,11 +123,11 @@ pub(crate) enum Msg {
     /// Read the setting, onboarding and the model again now.
     Recheck,
     /// The card's Cancel on an item.
-    #[allow(dead_code)] // Sent by the card (Task 5).
     Cancel(u64),
     /// The card's ×.
-    #[allow(dead_code)] // Sent by the card (Task 5).
     Close,
+    /// Debug builds: one item per state ([`card::voice_notes_demo`]).
+    Demo,
 }
 
 /// The module's managed state.
@@ -156,6 +157,7 @@ pub(crate) fn start(app: &AppHandle) {
         tx: Mutex::new(tx.clone()),
         notes: Mutex::new(Vec::new()),
     });
+    card::create(app);
 
     let feed_app = app.clone();
     let feed_msgs = tx.clone();
@@ -590,6 +592,8 @@ impl Module {
                 entry: None,
             },
         );
+        // Before the list goes out: the page's height report for it then reveals the card.
+        card::show(&self.app, card::Anchor::Corner);
         self.publish();
     }
 
@@ -629,6 +633,7 @@ impl Module {
             Msg::Recheck => self.check_readiness(Instant::now()),
             Msg::Cancel(card_id) => self.cancel(card_id),
             Msg::Close => self.close(),
+            Msg::Demo => self.demo(),
         }
     }
 
@@ -743,6 +748,17 @@ impl Module {
         self.items.clear();
         self.delete_unless_done(&unfinished_entries);
         self.retain();
+        self.publish();
+    }
+
+    /// Debug builds: one item per state, with no file or History entry behind them.
+    fn demo(&mut self) {
+        for mut note in card::demo_notes().into_iter().rev() {
+            note.id = self.next_card;
+            self.next_card += 1;
+            self.items.insert(0, Item { note, entry: None });
+        }
+        card::show(&self.app, card::Anchor::Corner);
         self.publish();
     }
 

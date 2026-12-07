@@ -483,6 +483,43 @@ async changeVoiceNotesEnabledSetting(enabled: boolean) : Promise<Result<null, st
 async voiceNotesList() : Promise<VoiceNote[]> {
     return await TAURI_INVOKE("voice_notes_list");
 },
+/**
+ * The page's content height in CSS px (logical px before the text scale).
+ */
+async voiceNotesCardHeight(height: number) : Promise<void> {
+    await TAURI_INVOKE("voice_notes_card_height", { height });
+},
+/**
+ * Copies a note's text. Through Rust because the card never has focus. An ordinary copy:
+ * it shows in Win+V history like any copy the user makes.
+ */
+async voiceNoteCopy(id: number) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("voice_note_copy", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The card's Cancel on an item: cancels its job and deletes its entry.
+ */
+async voiceNoteCancel(id: number) : Promise<void> {
+    await TAURI_INVOKE("voice_note_cancel", { id });
+},
+/**
+ * The card's ×: hides it, cancels its unfinished notes; finished ones stay in History.
+ */
+async voiceNotesClose() : Promise<void> {
+    await TAURI_INVOKE("voice_notes_close");
+},
+/**
+ * Debug builds: fills the card with one item per state, to look at it. Does nothing in a
+ * release build.
+ */
+async voiceNotesDemo() : Promise<void> {
+    await TAURI_INVOKE("voice_notes_demo");
+},
 async changeChineseScriptSetting(script: ChineseScript) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("change_chinese_script_setting", { script }) };

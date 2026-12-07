@@ -1,0 +1,587 @@
+//! The card: a small window of our own that shows the voice notes and their text (spec §5.6).
+//!
+//! [`create`] builds it hidden at start; it never takes focus. [`show`] resolves where it goes
+//! (the monitor, its work area and scales, once per new note, so the card doesn't follow the
+//! pointer around) and waits for the page's height before showing it: a transparent area
+//! would still catch clicks meant for the app below, so the window is exactly as tall as its
+//! content. The page reports its height through [`voice_notes_card_height`] when the list
+//! changes and when its content resizes; the first report after [`show`] reveals the window,
+//! or [`SHOW_WITHOUT_HEIGHT`] does at the last height reported (72 px before any). Each
+//! report re-places the window keeping its bottom edge, so the card grows upward.
+//!
+//! Every window call runs on the main thread (`run_on_main_thread`), so [`show`] returns at
+//! once on the module thread and the card's state is only touched there.
+
+use std::sync::Mutex;
+use std::thread;
+use std::time::Duration;
+
+use log::{debug, warn};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_clipboard_manager::ClipboardExt;
+
+use super::files::App;
+use super::{has_text, lock, Msg, NoteState, VoiceNote, VoiceNotes};
+use crate::vocabulary::capture::Rect;
+
+/// The card window's label.
+const LABEL: &str = "voice_notes_card";
+/// Sizes in logical px; the size also follows the text scale, gaps and margins don't.
+const WIDTH: f64 = 360.0;
+const MIN_HEIGHT: f64 = 72.0;
+const MAX_HEIGHT: f64 = 360.0;
+/// Between the bubble and the card.
+const GAP: f64 = 8.0;
+/// From the work area's edges, in the corner.
+const MARGIN: f64 = 12.0;
+/// The bottom of WhatsApp's window, where the user types: never covered.
+const TYPING_AREA: f64 = 100.0;
+/// How long a [`show`] waits for the page's height.
+const SHOW_WITHOUT_HEIGHT: Duration = Duration::from_millis(500);
+
+/// Where the card goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Anchor {
+    /// Beside a voice note's bubble inside WhatsApp's window (physical px).
+    #[allow(dead_code)] // Built by the claim (Task 7).
+    Bubble { bubble: Rect, window: Rect },
+    /// The bottom-right corner of the work area of the monitor the pointer is on.
+    Corner,
+}
+
+/// The card's rectangle in the monitor's physical px. Width 360 logical px; height
+/// `height_logical` clamped to 72..360; both times `scale` and `text_scale`.
+///
+/// Beside a bubble: on its right (incoming notes) when the card fits inside `window` there,
+/// else on its left (outgoing notes at the right edge), else the corner. Its bottom is the
+/// bubble's bottom, never lower than `window`'s bottom less 100 logical px (the typing area).
+/// Corner: bottom-right of `work_area`, 12 logical px in. Then pulled inside `work_area`.
+pub(crate) fn card_bounds(
+    anchor: &Anchor,
+    work_area: Rect,
+    scale: f64,
+    text_scale: f64,
+    height_logical: f64,
+) -> Rect {
+    let content = scale * text_scale;
+    let height_logical = if height_logical.is_finite() {
+        height_logical.clamp(MIN_HEIGHT, MAX_HEIGHT)
+    } else {
+        MIN_HEIGHT
+    };
+    let width = px(WIDTH * content);
+    let height = px(height_logical * content);
+    let corner = || {
+        let margin = px(MARGIN * scale);
+        (work_area.right - margin - width, work_area.bottom - margin)
+    };
+    let (left, bottom) = match anchor {
+        Anchor::Bubble { bubble, window } => {
+            beside(bubble, window, width, scale).unwrap_or_else(corner)
+        }
+        Anchor::Corner => corner(),
+    };
+    // Inside the work area; if the card is bigger than it, its top-left edges win.
+    let left = left.min(work_area.right - width).max(work_area.left);
+    let top = (bottom - height)
+        .min(work_area.bottom - height)
+        .max(work_area.top);
+    Rect {
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+    }
+}
+
+/// The card's left and bottom beside the bubble, or `None` when neither side has room.
+fn beside(bubble: &Rect, window: &Rect, width: i32, scale: f64) -> Option<(i32, i32)> {
+    let gap = px(GAP * scale);
+    let right_side = bubble.right + gap;
+    let left_side = bubble.left - gap - width;
+    let left = if right_side + width <= window.right {
+        right_side
+    } else if left_side >= window.left {
+        left_side
+    } else {
+        return None;
+    };
+    let bottom = bubble.bottom.min(window.bottom - px(TYPING_AREA * scale));
+    Some((left, bottom))
+}
+
+fn px(value: f64) -> i32 {
+    value.round() as i32
+}
+
+/// Where the card goes, resolved when a note asks for it.
+#[derive(Clone, Copy)]
+struct Target {
+    anchor: Anchor,
+    work_area: Rect,
+    scale: f64,
+    text_scale: f64,
+}
+
+/// The card's state; touched only on the main thread.
+#[derive(Default)]
+struct CardState {
+    target: Option<Target>,
+    /// The page's last height report, in logical px.
+    height: Option<f64>,
+    visible: bool,
+    /// A [`show`] waiting for the page's height: its generation.
+    waiting: Option<u64>,
+    generation: u64,
+}
+
+impl CardState {
+    fn height(&self) -> f64 {
+        self.height.unwrap_or(MIN_HEIGHT)
+    }
+}
+
+/// The card's managed state.
+struct Card(Mutex<CardState>);
+
+/// Builds the card window, hidden. Called from [`super::start`] during setup, on the main
+/// thread: building a window inside a sync command deadlocks on Windows.
+pub(crate) fn create(app: &AppHandle) {
+    let mut builder = WebviewWindowBuilder::new(
+        app,
+        LABEL,
+        WebviewUrl::App("src/voicenote/index.html".into()),
+    )
+    .title("Voice notes")
+    .resizable(false)
+    .inner_size(WIDTH, MIN_HEIGHT)
+    .shadow(false)
+    .maximizable(false)
+    .minimizable(false)
+    .closable(false)
+    .accept_first_mouse(true)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .transparent(true)
+    .focusable(false)
+    .focused(false)
+    .visible(false);
+    if let Some(data_dir) = crate::portable::data_dir() {
+        builder = builder.data_directory(data_dir.join("webview"));
+    }
+    match builder.build() {
+        Ok(_) => {
+            app.manage(Card(Mutex::default()));
+            debug!("voice notes: card window created (hidden)");
+        }
+        Err(_) => warn!("voice notes: the card window could not be created"),
+    }
+}
+
+/// Shows the card at `anchor`, or moves it there if it's showing. Returns at once.
+pub(crate) fn show(app: &AppHandle, anchor: Anchor) {
+    let handle = app.clone();
+    if app
+        .run_on_main_thread(move || show_on_main(&handle, anchor))
+        .is_err()
+    {
+        warn!("voice notes: the card could not be shown");
+    }
+}
+
+fn show_on_main(app: &AppHandle, anchor: Anchor) {
+    let (Some(card), Some(window)) = (app.try_state::<Card>(), app.get_webview_window(LABEL))
+    else {
+        return;
+    };
+    let Some(target) = resolve(app, anchor) else {
+        warn!("voice notes: no monitor for the card");
+        return;
+    };
+    let mut state = lock(&card.0);
+    state.target = Some(target);
+    if state.visible {
+        place(&window, &target, state.height());
+        return;
+    }
+    state.generation += 1;
+    let generation = state.generation;
+    state.waiting = Some(generation);
+    drop(state);
+    let app = app.clone();
+    let spawned = thread::Builder::new()
+        .name("voice-notes-card".into())
+        .spawn(move || {
+            thread::sleep(SHOW_WITHOUT_HEIGHT);
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                let (Some(card), Some(window)) =
+                    (handle.try_state::<Card>(), handle.get_webview_window(LABEL))
+                else {
+                    return;
+                };
+                let mut state = lock(&card.0);
+                if state.waiting == Some(generation) {
+                    debug!("voice notes: the card shows without a height report");
+                    reveal(&window, &mut state);
+                }
+            });
+        });
+    if spawned.is_err() {
+        warn!("voice notes: the card's timer could not start");
+    }
+}
+
+/// The monitor for `anchor`: the bubble's, else the pointer's.
+fn resolve(app: &AppHandle, anchor: Anchor) -> Option<Target> {
+    let at_bubble = match anchor {
+        Anchor::Bubble { bubble, .. } => app
+            .monitor_from_point(
+                (bubble.left + bubble.right) as f64 / 2.0,
+                (bubble.top + bubble.bottom) as f64 / 2.0,
+            )
+            .ok()
+            .flatten(),
+        Anchor::Corner => None,
+    };
+    let monitor = at_bubble.or_else(|| crate::overlay::get_monitor_with_cursor(app))?;
+    let area = monitor.work_area();
+    Some(Target {
+        anchor,
+        work_area: Rect {
+            left: area.position.x,
+            top: area.position.y,
+            right: area.position.x + area.size.width as i32,
+            bottom: area.position.y + area.size.height as i32,
+        },
+        scale: monitor.scale_factor(),
+        text_scale: text_scale(),
+    })
+}
+
+#[cfg(windows)]
+fn text_scale() -> f64 {
+    crate::overlay::windows_text_scale_factor()
+}
+
+#[cfg(not(windows))]
+fn text_scale() -> f64 {
+    1.0
+}
+
+/// Places, shows, and places again: the first move can cross a DPI boundary, and tao's
+/// reflow on showing clobbers it.
+fn reveal(window: &WebviewWindow, state: &mut CardState) {
+    state.waiting = None;
+    let Some(target) = state.target else {
+        return;
+    };
+    place(window, &target, state.height());
+    if window.show().is_err() {
+        warn!("voice notes: the card window could not be shown");
+        return;
+    }
+    place(window, &target, state.height());
+    state.visible = true;
+}
+
+/// Moves and sizes the card in the target monitor's physical px, topmost, without
+/// activating it.
+fn place(window: &WebviewWindow, target: &Target, height: f64) {
+    let r = card_bounds(
+        &target.anchor,
+        target.work_area,
+        target.scale,
+        target.text_scale,
+        height,
+    );
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE};
+        let Ok(hwnd) = window.hwnd() else {
+            warn!("voice notes: no handle for the card window");
+            return;
+        };
+        let placed = unsafe {
+            SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                r.left,
+                r.top,
+                r.right - r.left,
+                r.bottom - r.top,
+                SWP_NOACTIVATE,
+            )
+        };
+        if placed.is_err() {
+            warn!("voice notes: the card could not be placed");
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window.set_size(tauri::PhysicalSize::new(
+            (r.right - r.left) as u32,
+            (r.bottom - r.top) as u32,
+        ));
+        let _ = window.set_position(tauri::PhysicalPosition::new(r.left, r.top));
+    }
+}
+
+fn hide(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let (Some(card), Some(window)) =
+            (handle.try_state::<Card>(), handle.get_webview_window(LABEL))
+        else {
+            return;
+        };
+        let mut state = lock(&card.0);
+        state.visible = false;
+        state.waiting = None;
+        if window.hide().is_err() {
+            warn!("voice notes: the card window could not be hidden");
+        }
+    });
+}
+
+fn send(app: &AppHandle, msg: Msg) {
+    if let Some(state) = app.try_state::<VoiceNotes>() {
+        let _ = lock(&state.tx).send(msg);
+    }
+}
+
+/// The page's content height in CSS px (logical px before the text scale).
+#[tauri::command]
+#[specta::specta]
+pub fn voice_notes_card_height(app: AppHandle, height: f64) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let (Some(card), Some(window)) =
+            (handle.try_state::<Card>(), handle.get_webview_window(LABEL))
+        else {
+            return;
+        };
+        let mut state = lock(&card.0);
+        state.height = Some(height);
+        if state.visible {
+            if let Some(target) = state.target {
+                place(&window, &target, state.height());
+            }
+        } else if state.waiting.is_some() {
+            reveal(&window, &mut state);
+        }
+    });
+}
+
+/// Copies a note's text. Through Rust because the card never has focus. An ordinary copy:
+/// it shows in Win+V history like any copy the user makes.
+#[tauri::command]
+#[specta::specta]
+pub async fn voice_note_copy(app: AppHandle, id: u64) -> Result<(), String> {
+    // Off the main thread and the async workers: a paste can hold the clipboard lock while
+    // it waits for the main thread.
+    tauri::async_runtime::spawn_blocking(move || copy(&app, id))
+        .await
+        .map_err(|_| "The copy did not finish".to_string())?
+}
+
+fn copy(app: &AppHandle, id: u64) -> Result<(), String> {
+    let text = app
+        .try_state::<VoiceNotes>()
+        .and_then(|state| {
+            lock(&state.notes)
+                .iter()
+                .find(|note| note.id == id)
+                .and_then(|note| note.text.clone())
+        })
+        .filter(|text| has_text(text))
+        .ok_or_else(|| "The note has no text".to_string())?;
+    let _clipboard = crate::selection::clipboard_lock();
+    app.clipboard().write_text(text).map_err(|_| {
+        warn!("voice note: the text could not be copied");
+        "The clipboard could not be written".to_string()
+    })
+}
+
+/// The card's Cancel on an item: cancels its job and deletes its entry.
+#[tauri::command]
+#[specta::specta]
+pub fn voice_note_cancel(app: AppHandle, id: u64) {
+    send(&app, Msg::Cancel(id));
+}
+
+/// The card's ×: hides it, cancels its unfinished notes; finished ones stay in History.
+#[tauri::command]
+#[specta::specta]
+pub fn voice_notes_close(app: AppHandle) {
+    hide(&app);
+    send(&app, Msg::Close);
+}
+
+/// Debug builds: fills the card with one item per state, to look at it. Does nothing in a
+/// release build.
+#[tauri::command]
+#[specta::specta]
+pub fn voice_notes_demo(app: AppHandle) {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    send(&app, Msg::Demo);
+}
+
+/// One item per state, newest first, without ids: the module gives them.
+pub(super) fn demo_notes() -> Vec<VoiceNote> {
+    let note = |app, length_secs, state, text: Option<&str>| VoiceNote {
+        id: 0,
+        app,
+        length_secs,
+        state,
+        text: text.map(str::to_string),
+    };
+    vec![
+        note(App::WhatsApp, Some(94), NoteState::Saving, None),
+        note(App::WhatsApp, Some(12), NoteState::NotSaved, None),
+        note(App::Telegram, None, NoteState::Waiting, None),
+        note(
+            App::WhatsApp,
+            Some(3723),
+            NoteState::Transcribing { percent: 40 },
+            None,
+        ),
+        note(
+            App::WhatsApp,
+            Some(7),
+            NoteState::Done,
+            Some(
+                "Hi! I'm running a bit late, so start without me. \
+                 I'll bring the slides and the printed copies.",
+            ),
+        ),
+        note(App::Signal, None, NoteState::Failed, None),
+        note(App::Unknown, None, NoteState::ModelNotReady, None),
+        note(App::Telegram, None, NoteState::TooLong, None),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> Rect {
+        Rect {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    const WORK_AREA: Rect = Rect {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1040,
+    };
+    const WINDOW: Rect = Rect {
+        left: 0,
+        top: 0,
+        right: 1600,
+        bottom: 1000,
+    };
+
+    fn bubble(bubble: Rect, window: Rect) -> Anchor {
+        Anchor::Bubble { bubble, window }
+    }
+
+    #[test]
+    fn incoming_bubble_gets_the_card_on_its_right() {
+        let anchor = bubble(rect(100, 400, 400, 460), WINDOW);
+        // 8 px gap, 360 wide, bottom on the bubble's bottom, growing upward.
+        assert_eq!(
+            card_bounds(&anchor, WORK_AREA, 1.0, 1.0, 120.0),
+            rect(408, 340, 768, 460)
+        );
+    }
+
+    #[test]
+    fn outgoing_bubble_at_the_right_edge_gets_it_on_its_left() {
+        let anchor = bubble(rect(1200, 400, 1580, 460), WINDOW);
+        assert_eq!(
+            card_bounds(&anchor, WORK_AREA, 1.0, 1.0, 120.0),
+            rect(832, 340, 1192, 460)
+        );
+    }
+
+    #[test]
+    fn card_never_covers_typing_area() {
+        // The bubble sits just above the typing area: the card's bottom stays 100 px above
+        // the window's bottom.
+        let anchor = bubble(rect(100, 920, 400, 980), WINDOW);
+        let card = card_bounds(&anchor, WORK_AREA, 1.0, 1.0, 120.0);
+        assert_eq!(card, rect(408, 780, 768, 900));
+        // At 150 % the typing area is 150 px.
+        let card = card_bounds(&anchor, WORK_AREA, 1.5, 1.0, 120.0);
+        assert_eq!(card.bottom, 850);
+    }
+
+    #[test]
+    fn no_room_either_side_falls_back_to_the_corner() {
+        let narrow = rect(0, 0, 800, 1000);
+        let anchor = bubble(rect(250, 400, 550, 460), narrow);
+        // Bottom-right of the work area, 12 px in.
+        assert_eq!(
+            card_bounds(&anchor, WORK_AREA, 1.0, 1.0, 120.0),
+            rect(1548, 908, 1908, 1028)
+        );
+        assert_eq!(
+            card_bounds(&Anchor::Corner, WORK_AREA, 1.0, 1.0, 120.0),
+            rect(1548, 908, 1908, 1028)
+        );
+    }
+
+    #[test]
+    fn height_is_clamped() {
+        let low = card_bounds(&Anchor::Corner, WORK_AREA, 1.0, 1.0, 10.0);
+        assert_eq!(low.bottom - low.top, 72);
+        let high = card_bounds(&Anchor::Corner, WORK_AREA, 1.0, 1.0, 1000.0);
+        assert_eq!(high.bottom - high.top, 360);
+        // A height the page could not measure counts as the smallest.
+        let nan = card_bounds(&Anchor::Corner, WORK_AREA, 1.0, 1.0, f64::NAN);
+        assert_eq!(nan.bottom - nan.top, 72);
+        // The bottom edge stays where it was: the card grows upward.
+        assert_eq!(low.bottom, high.bottom);
+    }
+
+    #[test]
+    fn scale_150_and_text_scale_125_are_applied() {
+        // The size follows both scales; gaps and margins follow the display scale only.
+        let anchor = bubble(rect(100, 400, 400, 460), WINDOW);
+        let card = card_bounds(&anchor, WORK_AREA, 1.5, 1.25, 100.0);
+        assert_eq!(card, rect(412, 272, 1087, 460));
+        let corner = card_bounds(&Anchor::Corner, WORK_AREA, 1.5, 1.25, 100.0);
+        assert_eq!(corner, rect(1227, 834, 1902, 1022));
+    }
+
+    #[test]
+    fn card_stays_inside_the_work_area() {
+        // A tall card for a bubble near the top moves down rather than off screen.
+        let anchor = bubble(rect(100, 40, 400, 100), WINDOW);
+        let card = card_bounds(&anchor, WORK_AREA, 1.0, 1.0, 300.0);
+        assert_eq!(card, rect(408, 0, 768, 300));
+        // A window wider than the work area: the card is pulled back in on the right.
+        let wide = rect(0, 0, 2400, 1000);
+        let anchor = bubble(rect(1500, 400, 1700, 460), wide);
+        let card = card_bounds(&anchor, WORK_AREA, 1.0, 1.0, 120.0);
+        assert_eq!(card, rect(1560, 340, 1920, 460));
+        // A monitor left of the primary one, at negative coordinates.
+        let left_monitor = rect(-1920, 0, 0, 1040);
+        let card = card_bounds(&Anchor::Corner, left_monitor, 1.0, 1.0, 120.0);
+        assert_eq!(card, rect(-372, 908, -12, 1028));
+        // A window hanging off that monitor's left edge.
+        let off = rect(-2200, 0, -600, 1000);
+        let anchor = bubble(rect(-2190, 400, -2000, 460), off);
+        let card = card_bounds(&anchor, left_monitor, 1.0, 1.0, 120.0);
+        assert_eq!(card, rect(-1920, 340, -1560, 460));
+    }
+}
