@@ -16,12 +16,20 @@ const PREAMBLES: [&str; 5] = ["sure", "here", "claro", "aquí", "aqui"];
 /// How far into the raw transcript a preface word may appear and still count
 /// as the speaker's (fillers can come first: "um here is the plan").
 const PREAMBLE_RAW_WORDS: usize = 4;
+/// A cleanup keeps the speaker's words: every benchmark output (702, all
+/// models) uses only words from its transcript. A reply where fewer than half
+/// of the words are the speaker's was rewritten, most often translated ("Esto
+/// es una prueba..." coming back as "This is a test...", 10-18% kept).
+const MIN_KEPT_WORDS: f64 = 0.5;
+/// Replies shorter than this skip the kept-words check: one changed word in a
+/// short reply ("ok" to "Okay.") is not a rewrite.
+const KEPT_MIN_WORDS: usize = 3;
 
 /// Whether `cleaned` may be pasted in place of `raw`. Rejects an empty reply,
 /// one whose length is outside 0.6-1.4 of the transcript's (for transcripts of
 /// at least 20 characters), one that starts like an assistant's preface the
-/// speaker didn't say, and one that adds a line break the transcript didn't
-/// have.
+/// speaker didn't say, one that adds a line break the transcript didn't have,
+/// and one that is mostly words the speaker didn't say (a translation).
 pub fn accept_cleanup(raw: &str, cleaned: &str) -> bool {
     let (raw, cleaned) = (raw.trim(), cleaned.trim());
     if cleaned.is_empty() {
@@ -37,6 +45,14 @@ pub fn accept_cleanup(raw: &str, cleaned: &str) -> bool {
     let line_break = |s: &str| s.contains(['\n', '\r']);
     if line_break(cleaned) && !line_break(raw) {
         return false;
+    }
+    let spoken: std::collections::HashSet<String> = words(raw).collect();
+    let reply: Vec<String> = words(cleaned).collect();
+    if reply.len() >= KEPT_MIN_WORDS {
+        let kept = reply.iter().filter(|w| spoken.contains(*w)).count();
+        if (kept as f64) < MIN_KEPT_WORDS * reply.len() as f64 {
+            return false;
+        }
     }
     match words(cleaned).next() {
         Some(first) if PREAMBLES.contains(&first.as_str()) => {
@@ -79,6 +95,34 @@ mod tests {
             "eh hola quería preguntarte si podemos mover la reunión al jueves",
             "Hola, quería preguntarte si podemos mover la reunión al jueves."
         ));
+    }
+
+    #[test]
+    fn a_translated_reply_is_rejected() {
+        // Seen in real use: Spanish transcripts with a name came back in English.
+        for (raw, cleaned) in [
+            (
+                "Esto es una prueba para ver si deluxe va a ser capturado.",
+                "This is a test to see if deluxe will be captured.",
+            ),
+            (
+                "Esto es una prueba para ver si Uslar es capturado.",
+                "This is a test to see if Uslar is captured.",
+            ),
+            (
+                "hola luis ya llegó el paquete",
+                "Hi Luis, the package arrived.",
+            ),
+        ] {
+            assert!(!accept_cleanup(raw, cleaned), "{cleaned}");
+        }
+        // The other way round too.
+        assert!(!accept_cleanup(
+            "I will send the report tomorrow morning",
+            "Enviaré el informe mañana por la mañana."
+        ));
+        // Short replies are not judged by it.
+        assert!(accept_cleanup("ok", "Okay."));
     }
 
     #[test]
