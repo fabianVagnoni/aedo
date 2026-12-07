@@ -2,7 +2,7 @@
 //!
 //! Design: docs/superpowers/specs/2026-12-07-voice-notes-design.md.
 //!
-//! Two threads, both started by [`start`]:
+//! Two threads, both started by [`start`], and one per press of the shortcut:
 //!
 //! - `voice-notes` owns everything: the note list, the ids of our History entries
 //!   ([`store::IdStore`]), the Downloads [`watch::Watcher`] and the last job status of recent
@@ -12,6 +12,9 @@
 //! - `voice-notes-feed` hands taken files to upstream's file jobs one at a time: a copy under
 //!   a neutral name (upstream logs and stores the name it is given), `transcribe_file`, then
 //!   the copy is deleted.
+//! - `voice-notes-pick` runs one press of Win+Alt+V ([`on_press`]): the pick on its UI
+//!   Automation worker (`pick_uia`), then the hint, or [`Msg::Picked`]. The module thread then
+//!   holds a [`claim::Claim`] that waits 10 s for the file WhatsApp saves.
 //!
 //! Upstream's job events arrive through a listener that only forwards them into the module
 //! thread's channel: Tauri runs it on the emitting thread, sometimes a tokio worker inside an
@@ -28,15 +31,18 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 pub(crate) mod card;
+mod claim;
 mod files;
-#[allow(dead_code)] // until the shortcut lands (Task 7)
 mod pick;
+#[cfg(windows)]
+mod pick_uia;
 mod store;
 mod watch;
 
 use std::collections::{HashSet, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
@@ -56,7 +62,9 @@ use crate::managers::transcription_jobs::{
 };
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 
+use claim::{belongs, expired, Claim};
 use files::{neutral_name, App};
+use pick::{Miss, Picked};
 use store::{to_delete, to_delete_at_start, Entry, IdStore, KEEP};
 use watch::{DiskFolder, Taken, Watcher};
 
@@ -130,6 +138,174 @@ pub(crate) enum Msg {
     Close,
     /// Debug builds: one item per state ([`card::voice_notes_demo`]).
     Demo,
+    /// The shortcut saved a voice note: open its claim.
+    Picked(Picked),
+}
+
+/// The shortcut's binding: Win+Alt+V on Windows.
+pub(crate) const BINDING: &str = "transcribe_voice_note";
+
+/// A pick in flight: a second press meanwhile is ignored.
+#[derive(Default)]
+pub(crate) struct Busy(AtomicBool);
+
+/// Holds [`Busy`] until dropped.
+pub(crate) struct BusyGuard<'a>(&'a Busy);
+
+impl Busy {
+    /// The guard, or `None` while another pick holds it.
+    pub(crate) fn try_begin(&self) -> Option<BusyGuard<'_>> {
+        self.0
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()
+            .map(|_| BusyGuard(self))
+    }
+}
+
+impl Drop for BusyGuard<'_> {
+    fn drop(&mut self) {
+        self.0 .0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// The pick in flight, if any.
+static BUSY: Busy = Busy(AtomicBool::new(false));
+
+/// The overlay's hints (keys under `overlay.hint`).
+const HINT_POINT: &str = "pointAtVoiceNote";
+const HINT_NOT_SAVED: &str = "couldNotSaveVoiceNote";
+const HINT_MODEL: &str = "modelNotReady";
+
+/// The shortcut went down: `spoil_read_aloud_tap`, then `pick`. Win+Alt+V holds read aloud's
+/// Alt+Win, so its tap must be spoiled before anything else, even when the key watcher that
+/// usually spoils it runs after the blocking hook.
+fn press_in_order(spoil_read_aloud_tap: impl FnOnce(), pick: impl FnOnce()) {
+    spoil_read_aloud_tap();
+    pick();
+}
+
+/// The shortcut's action: read aloud's tap is spoiled, then [`on_press`].
+pub(crate) fn on_shortcut(app: &AppHandle) {
+    press_in_order(
+        || crate::tts::read_aloud::on_other_key(app),
+        || on_press(app),
+    );
+}
+
+fn ms_since(at: Instant) -> u128 {
+    at.elapsed().as_millis()
+}
+
+/// A press of Win+Alt+V (spec §5.3). Ignored during a dictation, a read aloud, a pick or a
+/// claim; without a ready speech model it only says so. Otherwise, if the pointer is over
+/// WhatsApp (plain Win32, no UI Automation anywhere else), the pick runs on a thread of its
+/// own and this returns at once. Logs ms from the press and fixed outcomes only.
+pub(crate) fn on_press(app: &AppHandle) {
+    let pressed = Instant::now();
+    let Some(state) = app.try_state::<VoiceNotes>() else {
+        return;
+    };
+    if crate::tray::dictation_in_progress(app)
+        || crate::tts::read_aloud::is_reading(app)
+        || state.claim_open.load(Ordering::SeqCst)
+    {
+        info!("voice notes: shortcut ignored, busy");
+        return;
+    }
+    let Some(guard) = BUSY.try_begin() else {
+        info!("voice notes: shortcut ignored, a pick is running");
+        return;
+    };
+    if !model_ready(app) {
+        info!("voice notes: shortcut, no model");
+        crate::overlay::show_overlay_hint(app, HINT_MODEL);
+        return;
+    }
+    start_pick(app, guard, pressed);
+}
+
+#[cfg(windows)]
+fn start_pick(app: &AppHandle, guard: BusyGuard<'static>, pressed: Instant) {
+    let Some(pointer) = pick_uia::whatsapp_at_pointer() else {
+        info!("voice notes: pick, not WhatsApp, {} ms", ms_since(pressed));
+        crate::overlay::show_overlay_hint(app, HINT_POINT);
+        return;
+    };
+    let app = app.clone();
+    let spawned = thread::Builder::new()
+        .name("voice-notes-pick".into())
+        .spawn(move || {
+            // Held until the claim is marked open: no second pick slips in between.
+            let _guard = guard;
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                pick_uia::run_pick(pointer.x, pointer.y, pressed, pointer.window)
+            }))
+            .unwrap_or(Err(Miss::CouldNotSave));
+            finish_pick(&app, result, pressed);
+        });
+    if spawned.is_err() {
+        warn!("voice notes: the pick thread could not start");
+    }
+}
+
+#[cfg(not(windows))]
+fn start_pick(_app: &AppHandle, _guard: BusyGuard<'static>, _pressed: Instant) {}
+
+fn finish_pick(app: &AppHandle, result: Result<Picked, Miss>, pressed: Instant) {
+    match result {
+        Ok(picked) => {
+            let Some(state) = app.try_state::<VoiceNotes>() else {
+                return;
+            };
+            state.claim_open.store(true, Ordering::SeqCst);
+            if lock(&state.tx).send(Msg::Picked(picked)).is_err() {
+                state.claim_open.store(false, Ordering::SeqCst);
+                warn!("voice notes: the module thread is gone");
+                return;
+            }
+            info!("voice notes: pick saved, {} ms", ms_since(pressed));
+        }
+        Err(Miss::NotANote) => {
+            info!(
+                "voice notes: pick, not a voice note, {} ms",
+                ms_since(pressed)
+            );
+            crate::overlay::show_overlay_hint(app, HINT_POINT);
+        }
+        Err(Miss::CouldNotSave) => {
+            info!("voice notes: pick, not saved, {} ms", ms_since(pressed));
+            crate::overlay::show_overlay_hint(app, HINT_NOT_SAVED);
+        }
+    }
+}
+
+/// Where a taken file goes.
+#[derive(Debug, PartialEq, Eq)]
+enum Route {
+    /// To the open claim's item.
+    Claimed,
+    /// A new item of its own.
+    Unclaimed,
+    /// Nowhere: the watch runs only for a claim (the setting is off).
+    Ignored,
+}
+
+/// Each taken file goes to the open claim first; a watch that runs only for the claim takes
+/// nothing else.
+fn route(
+    claim: Option<&Claim>,
+    file_name: &str,
+    created: SystemTime,
+    now: Instant,
+    claim_only: bool,
+) -> Route {
+    if claim.is_some_and(|claim| belongs(claim, file_name, created, now)) {
+        Route::Claimed
+    } else if claim_only {
+        Route::Ignored
+    } else {
+        Route::Unclaimed
+    }
 }
 
 /// The module's managed state.
@@ -137,6 +313,9 @@ pub(crate) struct VoiceNotes {
     tx: Mutex<Sender<Msg>>,
     /// A copy of the module thread's list, for [`voice_notes_list`].
     notes: Mutex<Vec<VoiceNote>>,
+    /// A claim waits for its file: the shortcut does nothing meanwhile. Set by the pick before
+    /// it sends [`Msg::Picked`], cleared by the module when the claim ends.
+    claim_open: AtomicBool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -158,6 +337,7 @@ pub(crate) fn start(app: &AppHandle) {
     app.manage(VoiceNotes {
         tx: Mutex::new(tx.clone()),
         notes: Mutex::new(Vec::new()),
+        claim_open: AtomicBool::new(false),
     });
     card::create(app);
 
@@ -483,6 +663,11 @@ struct Module {
     next_card: u64,
     jobs: Tracker,
     watcher: Option<Watcher>,
+    /// The watcher runs only for the open claim (the setting is off): it takes only the
+    /// claimed file, and stops with the claim.
+    claim_only_watcher: bool,
+    /// A pick waiting for its file.
+    claim: Option<Claim>,
     checked_at: Option<Instant>,
     told_no_downloads: bool,
 }
@@ -499,6 +684,8 @@ impl Module {
             next_card: 0,
             jobs: Tracker::default(),
             watcher: None,
+            claim_only_watcher: false,
+            claim: None,
             checked_at: None,
             told_no_downloads: false,
         }
@@ -537,24 +724,107 @@ impl Module {
         {
             self.check_readiness(now);
         }
-        let Some(watcher) = self.watcher.as_mut() else {
-            return;
+        let taken = match self.watcher.as_mut() {
+            Some(watcher) => watcher.tick(now, &DiskFolder),
+            None => Vec::new(),
         };
-        for taken in watcher.tick(now, &DiskFolder) {
-            self.on_taken(taken);
+        for taken in taken {
+            self.on_taken(taken, now);
+        }
+        if self.claim.as_ref().is_some_and(|claim| expired(claim, now)) {
+            info!("voice notes: claim expired without a file");
+            if let Some(claim) = self.end_claim() {
+                if self.is_saving(claim.card_id) {
+                    self.set_state(claim.card_id, NoteState::NotSaved);
+                }
+            }
         }
     }
 
-    /// Starts or stops the watcher as [`watching`] says.
+    /// Starts or stops the watcher as [`watching`] says. One that runs for an open claim
+    /// goes on until the claim ends, taking only the claimed file.
     fn check_readiness(&mut self, now: Instant) {
         self.checked_at = Some(now);
         if !watching(&self.app) {
-            if self.watcher.take().is_some() {
+            if self.claim.is_some() {
+                self.claim_only_watcher = self.watcher.is_some();
+            } else if self.watcher.take().is_some() {
                 info!("voice notes: stopped watching Downloads");
             }
-        } else if self.watcher.is_none() {
-            self.watcher = self.new_watcher();
+        } else {
+            self.claim_only_watcher = false;
+            if self.watcher.is_none() {
+                self.watcher = self.new_watcher();
+            }
         }
+    }
+
+    /// The shortcut saved a voice note: a "Saving" item beside its bubble, and a claim that
+    /// waits for the file. Without a watcher, one runs for the claim, from a fresh baseline.
+    fn on_picked(&mut self, picked: Picked) {
+        if let Some(old) = self.end_claim() {
+            // The shortcut is off while a claim is open; should one be left, it ends here.
+            if self.is_saving(old.card_id) {
+                self.set_state(old.card_id, NoteState::NotSaved);
+            }
+        }
+        let card_id = self.next_card;
+        self.next_card += 1;
+        let anchor = card::Anchor::Bubble {
+            bubble: picked.bubble,
+            window: picked.window,
+        };
+        if self.watcher.is_none() {
+            self.watcher = self.new_watcher();
+            self.claim_only_watcher = self.watcher.is_some();
+        }
+        self.claim = Some(Claim {
+            invoked: SystemTime::now(),
+            opened: Instant::now(),
+            length_secs: picked.length_secs,
+            anchor,
+            card_id,
+        });
+        // The pick set it before sending; ending an old claim above cleared it again.
+        if let Some(state) = self.app.try_state::<VoiceNotes>() {
+            state.claim_open.store(true, Ordering::SeqCst);
+        }
+        self.items.insert(
+            0,
+            Item {
+                note: VoiceNote {
+                    id: card_id,
+                    app: App::WhatsApp,
+                    length_secs: picked.length_secs,
+                    state: NoteState::Saving,
+                    text: None,
+                },
+                entry: None,
+            },
+        );
+        card::show(&self.app, anchor);
+        self.publish();
+        info!("voice notes: claim opened");
+    }
+
+    /// Ends the open claim: its own watcher stops, and the shortcut works again.
+    fn end_claim(&mut self) -> Option<Claim> {
+        let claim = self.claim.take()?;
+        if self.claim_only_watcher {
+            self.watcher = None;
+            self.claim_only_watcher = false;
+        }
+        if let Some(state) = self.app.try_state::<VoiceNotes>() {
+            state.claim_open.store(false, Ordering::SeqCst);
+        }
+        Some(claim)
+    }
+
+    /// Whether the card item `card_id` still says "Saving".
+    fn is_saving(&self, card_id: u64) -> bool {
+        self.items
+            .iter()
+            .any(|item| item.note.id == card_id && item.note.state == NoteState::Saving)
     }
 
     /// A watcher with a fresh baseline: files already in Downloads are never taken.
@@ -575,19 +845,68 @@ impl Module {
         Some(watcher)
     }
 
-    fn on_taken(&mut self, taken: Taken) {
-        let card_id = self.next_card;
-        self.next_card += 1;
+    fn on_taken(&mut self, taken: Taken, now: Instant) {
+        let name = taken
+            .path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        match route(
+            self.claim.as_ref(),
+            name,
+            taken.created,
+            now,
+            self.claim_only_watcher,
+        ) {
+            Route::Claimed => {
+                if let Some(claim) = self.end_claim() {
+                    self.on_claimed(claim, taken);
+                }
+            }
+            Route::Unclaimed => self.on_unclaimed(taken),
+            Route::Ignored => info!("voice notes: a file not for the claim, left alone"),
+        }
+    }
+
+    /// Hands a taken file to the feed: the item's state.
+    fn queue(&mut self, card_id: u64, taken: Taken) -> NoteState {
         info!("voice notes: took a file, {} KB", taken.size / 1024);
-        let app = taken.app;
-        let state = if !model_ready(&self.app) {
+        if !model_ready(&self.app) {
             NoteState::ModelNotReady
         } else if self.feed.send((card_id, taken)).is_err() {
             warn!("voice notes: the feed thread is gone");
             NoteState::Failed
         } else {
             NoteState::Waiting
-        };
+        }
+    }
+
+    /// The claim's file: its "Saving" item takes it, beside the bubble. If the user closed
+    /// that item meanwhile, the file is left alone.
+    fn on_claimed(&mut self, claim: Claim, taken: Taken) {
+        if !self.is_saving(claim.card_id) {
+            info!("voice notes: the claimed file's item was closed; file left alone");
+            return;
+        }
+        let state = self.queue(claim.card_id, taken);
+        if let Some(item) = self
+            .items
+            .iter_mut()
+            .find(|item| item.note.id == claim.card_id)
+        {
+            item.note.state = state;
+            item.note.length_secs = claim.length_secs;
+        }
+        info!("voice notes: claim met");
+        card::show(&self.app, claim.anchor);
+        self.publish();
+    }
+
+    fn on_unclaimed(&mut self, taken: Taken) {
+        let card_id = self.next_card;
+        self.next_card += 1;
+        let app = taken.app;
+        let state = self.queue(card_id, taken);
         self.items.insert(
             0,
             Item {
@@ -643,6 +962,7 @@ impl Module {
             Msg::Cancel(card_id) => self.cancel(card_id),
             Msg::Close => self.close(),
             Msg::Demo => self.demo(),
+            Msg::Picked(picked) => self.on_picked(picked),
         }
     }
 
@@ -904,6 +1224,62 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
     use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn second_press_during_a_pick_is_ignored() {
+        let busy = Busy::default();
+        let first = busy.try_begin();
+        assert!(first.is_some());
+        assert!(busy.try_begin().is_none());
+        drop(first);
+        assert!(busy.try_begin().is_some());
+    }
+
+    /// No seam reaches read aloud's tap state without an app, so the order of the two calls
+    /// the action makes is asserted instead.
+    #[test]
+    fn voice_note_press_spoils_read_aloud_tap() {
+        let calls = std::cell::RefCell::new(Vec::new());
+        press_in_order(
+            || calls.borrow_mut().push("spoil the tap"),
+            || calls.borrow_mut().push("pick"),
+        );
+        assert_eq!(calls.into_inner(), vec!["spoil the tap", "pick"]);
+    }
+
+    #[test]
+    fn a_taken_file_goes_to_the_open_claim_first() {
+        let opened = Instant::now();
+        let invoked = SystemTime::now();
+        let claim = Claim {
+            invoked,
+            opened,
+            length_secs: Some(94),
+            anchor: card::Anchor::Corner,
+            card_id: 4,
+        };
+        let now = opened + Duration::from_secs(2);
+        let created = invoked + Duration::from_secs(1);
+        let ptt = "WhatsApp Ptt 2026-12-05 at 15.48.07.ogg";
+        let other = "voice.ogg";
+        for claim_only in [false, true] {
+            assert_eq!(
+                route(Some(&claim), ptt, created, now, claim_only),
+                Route::Claimed
+            );
+        }
+        // Not the claim's file: a note of its own, unless the watch runs only for the claim.
+        assert_eq!(
+            route(Some(&claim), other, created, now, false),
+            Route::Unclaimed
+        );
+        assert_eq!(
+            route(Some(&claim), other, created, now, true),
+            Route::Ignored
+        );
+        // No claim: every file is a note of its own.
+        assert_eq!(route(None, ptt, created, now, false), Route::Unclaimed);
+    }
 
     #[test]
     fn job_events_map_to_note_states() {

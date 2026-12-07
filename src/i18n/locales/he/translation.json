@@ -392,6 +392,10 @@
           "read_aloud": {
             "name": "קיצור להקראה",
             "description": "הקישו כדי להקריא את הטקסט המסומן; הקישו שוב כדי לעצור."
+          },
+          "transcribe_voice_note": {
+            "name": "Voice note shortcut",
+            "description": "Point at a WhatsApp voice note to save and transcribe it."
           }
         },
         "errors": {
@@ -1093,7 +1097,10 @@
     "hint": {
       "empty": "סמנו טקסט קודם",
       "unsupported": "לא ניתן לקרוא את הבחירה כאן",
-      "downloading": "הקול עדיין בהורדה"
+      "downloading": "הקול עדיין בהורדה",
+      "pointAtVoiceNote": "Point at a voice note",
+      "couldNotSaveVoiceNote": "Couldn't save this note",
+      "modelNotReady": "Speech model isn't ready"
     }
   },
   "secureInput": {

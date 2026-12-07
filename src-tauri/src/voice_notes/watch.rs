@@ -113,7 +113,6 @@ pub(crate) struct Taken {
     pub path: PathBuf,
     pub size: u64,
     pub app: App,
-    #[allow(dead_code)] // Read by the shortcut's claim (Task 7).
     pub created: SystemTime,
     pub too_big: bool,
 }

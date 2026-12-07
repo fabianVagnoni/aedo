@@ -392,6 +392,10 @@
           "read_aloud": {
             "name": "Phím tắt đọc to",
             "description": "Nhấn để đọc to văn bản đã chọn; nhấn lần nữa để dừng."
+          },
+          "transcribe_voice_note": {
+            "name": "Voice note shortcut",
+            "description": "Point at a WhatsApp voice note to save and transcribe it."
           }
         },
         "errors": {
@@ -1093,7 +1097,10 @@
     "hint": {
       "empty": "Hãy chọn văn bản trước",
       "unsupported": "Không đọc được vùng chọn ở đây",
-      "downloading": "Giọng đọc vẫn đang tải"
+      "downloading": "Giọng đọc vẫn đang tải",
+      "pointAtVoiceNote": "Point at a voice note",
+      "couldNotSaveVoiceNote": "Couldn't save this note",
+      "modelNotReady": "Speech model isn't ready"
     }
   },
   "secureInput": {

@@ -392,6 +392,10 @@
           "read_aloud": {
             "name": "Drecera de lectura en veu alta",
             "description": "Prem-la per llegir en veu alta el text seleccionat; torna-la a prémer per aturar."
+          },
+          "transcribe_voice_note": {
+            "name": "Voice note shortcut",
+            "description": "Point at a WhatsApp voice note to save and transcribe it."
           }
         },
         "errors": {
@@ -1093,7 +1097,10 @@
     "hint": {
       "empty": "Selecciona un text primer",
       "unsupported": "No es pot llegir la selecció aquí",
-      "downloading": "La veu encara s'està baixant"
+      "downloading": "La veu encara s'està baixant",
+      "pointAtVoiceNote": "Point at a voice note",
+      "couldNotSaveVoiceNote": "Couldn't save this note",
+      "modelNotReady": "Speech model isn't ready"
     }
   },
   "secureInput": {

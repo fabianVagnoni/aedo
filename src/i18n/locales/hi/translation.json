@@ -392,6 +392,10 @@
           "read_aloud": {
             "name": "ज़ोर से पढ़ने का शॉर्टकट",
             "description": "चुना हुआ टेक्स्ट ज़ोर से पढ़ने के लिए टैप करें; रोकने के लिए फिर टैप करें।"
+          },
+          "transcribe_voice_note": {
+            "name": "Voice note shortcut",
+            "description": "Point at a WhatsApp voice note to save and transcribe it."
           }
         },
         "errors": {
@@ -1093,7 +1097,10 @@
     "hint": {
       "empty": "पहले कुछ टेक्स्ट चुनें",
       "unsupported": "यहाँ चयन पढ़ा नहीं जा सका",
-      "downloading": "आवाज़ अभी डाउनलोड हो रही है"
+      "downloading": "आवाज़ अभी डाउनलोड हो रही है",
+      "pointAtVoiceNote": "Point at a voice note",
+      "couldNotSaveVoiceNote": "Couldn't save this note",
+      "modelNotReady": "Speech model isn't ready"
     }
   },
   "secureInput": {

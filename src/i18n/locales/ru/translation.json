@@ -392,6 +392,10 @@
           "read_aloud": {
             "name": "Сочетание для чтения вслух",
             "description": "Нажмите, чтобы прочитать выделенный текст вслух; нажмите снова, чтобы остановить."
+          },
+          "transcribe_voice_note": {
+            "name": "Voice note shortcut",
+            "description": "Point at a WhatsApp voice note to save and transcribe it."
           }
         },
         "errors": {
@@ -1093,7 +1097,10 @@
     "hint": {
       "empty": "Сначала выделите текст",
       "unsupported": "Здесь не удалось прочитать выделение",
-      "downloading": "Голос ещё загружается"
+      "downloading": "Голос ещё загружается",
+      "pointAtVoiceNote": "Point at a voice note",
+      "couldNotSaveVoiceNote": "Couldn't save this note",
+      "modelNotReady": "Speech model isn't ready"
     }
   },
   "secureInput": {

@@ -392,6 +392,10 @@
           "read_aloud": {
             "name": "Vorlesen-Tastenkürzel",
             "description": "Kurz drücken, um den markierten Text vorzulesen; erneut drücken zum Stoppen."
+          },
+          "transcribe_voice_note": {
+            "name": "Voice note shortcut",
+            "description": "Point at a WhatsApp voice note to save and transcribe it."
           }
         },
         "errors": {
@@ -1093,7 +1097,10 @@
     "hint": {
       "empty": "Markiere zuerst einen Text",
       "unsupported": "Auswahl hier nicht lesbar",
-      "downloading": "Stimme wird noch geladen"
+      "downloading": "Stimme wird noch geladen",
+      "pointAtVoiceNote": "Point at a voice note",
+      "couldNotSaveVoiceNote": "Couldn't save this note",
+      "modelNotReady": "Speech model isn't ready"
     }
   },
   "secureInput": {

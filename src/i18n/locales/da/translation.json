@@ -392,6 +392,10 @@
           "read_aloud": {
             "name": "Genvej til oplæsning",
             "description": "Tryk kort for at læse den markerede tekst op; tryk igen for at stoppe."
+          },
+          "transcribe_voice_note": {
+            "name": "Voice note shortcut",
+            "description": "Point at a WhatsApp voice note to save and transcribe it."
           }
         },
         "errors": {
@@ -1093,7 +1097,10 @@
     "hint": {
       "empty": "Marker først noget tekst",
       "unsupported": "Markeringen kan ikke læses her",
-      "downloading": "Stemmen hentes stadig"
+      "downloading": "Stemmen hentes stadig",
+      "pointAtVoiceNote": "Point at a voice note",
+      "couldNotSaveVoiceNote": "Couldn't save this note",
+      "modelNotReady": "Speech model isn't ready"
     }
   },
   "secureInput": {

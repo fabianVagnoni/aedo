@@ -392,6 +392,10 @@
           "read_aloud": {
             "name": "朗读快捷键",
             "description": "轻按以朗读所选文本；再按一次停止。"
+          },
+          "transcribe_voice_note": {
+            "name": "Voice note shortcut",
+            "description": "Point at a WhatsApp voice note to save and transcribe it."
           }
         },
         "errors": {
@@ -1093,7 +1097,10 @@
     "hint": {
       "empty": "请先选择文本",
       "unsupported": "无法在此读取所选内容",
-      "downloading": "语音仍在下载"
+      "downloading": "语音仍在下载",
+      "pointAtVoiceNote": "Point at a voice note",
+      "couldNotSaveVoiceNote": "Couldn't save this note",
+      "modelNotReady": "Speech model isn't ready"
     }
   },
   "secureInput": {

@@ -392,6 +392,10 @@
           "read_aloud": {
             "name": "소리 내어 읽기 단축키",
             "description": "짧게 눌러 선택한 텍스트를 읽고, 다시 눌러 중지합니다."
+          },
+          "transcribe_voice_note": {
+            "name": "Voice note shortcut",
+            "description": "Point at a WhatsApp voice note to save and transcribe it."
           }
         },
         "errors": {
@@ -1093,7 +1097,10 @@
     "hint": {
       "empty": "먼저 텍스트를 선택하세요",
       "unsupported": "여기서는 선택 영역을 읽을 수 없음",
-      "downloading": "음성을 아직 다운로드 중"
+      "downloading": "음성을 아직 다운로드 중",
+      "pointAtVoiceNote": "Point at a voice note",
+      "couldNotSaveVoiceNote": "Couldn't save this note",
+      "modelNotReady": "Speech model isn't ready"
     }
   },
   "secureInput": {

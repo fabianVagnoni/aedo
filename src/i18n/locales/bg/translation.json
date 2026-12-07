@@ -392,6 +392,10 @@
           "read_aloud": {
             "name": "Клавишна комбинация за четене на глас",
             "description": "Натиснете за кратко, за да прочетете избрания текст на глас; натиснете отново, за да спрете."
+          },
+          "transcribe_voice_note": {
+            "name": "Voice note shortcut",
+            "description": "Point at a WhatsApp voice note to save and transcribe it."
           }
         },
         "errors": {
@@ -1093,7 +1097,10 @@
     "hint": {
       "empty": "Първо изберете текст",
       "unsupported": "Изборът не може да се прочете тук",
-      "downloading": "Гласът още се изтегля"
+      "downloading": "Гласът още се изтегля",
+      "pointAtVoiceNote": "Point at a voice note",
+      "couldNotSaveVoiceNote": "Couldn't save this note",
+      "modelNotReady": "Speech model isn't ready"
     }
   },
   "secureInput": {

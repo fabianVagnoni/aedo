@@ -392,6 +392,10 @@
           "read_aloud": {
             "name": "Kortkommando för uppläsning",
             "description": "Tryck kort för att läsa upp markerad text; tryck igen för att stoppa."
+          },
+          "transcribe_voice_note": {
+            "name": "Voice note shortcut",
+            "description": "Point at a WhatsApp voice note to save and transcribe it."
           }
         },
         "errors": {
@@ -1093,7 +1097,10 @@
     "hint": {
       "empty": "Markera text först",
       "unsupported": "Markeringen går inte att läsa här",
-      "downloading": "Rösten laddas fortfarande ned"
+      "downloading": "Rösten laddas fortfarande ned",
+      "pointAtVoiceNote": "Point at a voice note",
+      "couldNotSaveVoiceNote": "Couldn't save this note",
+      "modelNotReady": "Speech model isn't ready"
     }
   },
   "secureInput": {

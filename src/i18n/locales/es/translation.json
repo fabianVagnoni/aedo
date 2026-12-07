@@ -392,6 +392,10 @@
           "read_aloud": {
             "name": "Atajo de lectura en voz alta",
             "description": "Lee el texto seleccionado. Toca otra vez para parar."
+          },
+          "transcribe_voice_note": {
+            "name": "Atajo de notas de voz",
+            "description": "Apunta a una nota de voz de WhatsApp para guardarla y transcribirla."
           }
         },
         "errors": {
@@ -1093,7 +1097,10 @@
     "hint": {
       "empty": "Selecciona un texto primero",
       "unsupported": "No se pudo leer la selección aquí",
-      "downloading": "La voz aún se está descargando"
+      "downloading": "La voz aún se está descargando",
+      "pointAtVoiceNote": "Apunta a una nota de voz",
+      "couldNotSaveVoiceNote": "No se pudo guardar esta nota",
+      "modelNotReady": "El modelo de voz no está listo"
     }
   },
   "secureInput": {

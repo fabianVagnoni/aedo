@@ -392,6 +392,10 @@
           "read_aloud": {
             "name": "Комбінація для читання вголос",
             "description": "Натисніть, щоб прочитати виділений текст уголос; натисніть знову, щоб зупинити."
+          },
+          "transcribe_voice_note": {
+            "name": "Voice note shortcut",
+            "description": "Point at a WhatsApp voice note to save and transcribe it."
           }
         },
         "errors": {
@@ -1093,7 +1097,10 @@
     "hint": {
       "empty": "Спершу виділіть текст",
       "unsupported": "Тут не вдалося прочитати виділення",
-      "downloading": "Голос ще завантажується"
+      "downloading": "Голос ще завантажується",
+      "pointAtVoiceNote": "Point at a voice note",
+      "couldNotSaveVoiceNote": "Couldn't save this note",
+      "modelNotReady": "Speech model isn't ready"
     }
   },
   "secureInput": {

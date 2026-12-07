@@ -1,0 +1,362 @@
+//! The pick on the real UI Automation tree: which window is under the pointer (plain Win32,
+//! no UI Automation), and a worker thread, `voice-notes-uia`, that runs [`find_and_save`].
+//!
+//! UI Automation calls cross into the browser's process and block until it answers, so they
+//! run on one worker with COM initialized multithreaded and its own `IUIAutomation`, as in
+//! `vocabulary/capture.rs`. The caller waits for the pick until [`ABANDON_AFTER`] (plus a
+//! little grace) and then abandons the worker: the next pick starts a new one, and the old one
+//! exits when its call returns, which UIA's own timeouts bound. Past [`ABANDON_AFTER`] the
+//! pick itself reads and invokes nothing (see [`find_and_save`]).
+//!
+//! Elements come with their control type, name and rectangle cached; the only other things
+//! read are a slider's value. Never message text.
+
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
+use std::sync::{Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use log::{info, warn};
+use windows::Win32::Foundation::{POINT, RECT};
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Accessibility::{
+    IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationInvokePattern,
+    IUIAutomationTreeWalker, IUIAutomationValuePattern, TreeScope_Descendants,
+    UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_InvokePatternId,
+    UIA_NamePropertyId, UIA_ValuePatternId,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetAncestor, GetCursorPos, GetWindowRect, InternalGetWindowText, WindowFromPoint, GA_ROOT,
+};
+
+use super::pick::{find_and_save, is_whatsapp, Miss, Picked, Saved, Tree, ABANDON_AFTER};
+use crate::vocabulary::capture::Rect;
+
+/// How long past [`ABANDON_AFTER`] the caller still waits: an answer the pick sends right at
+/// its cutoff is not lost.
+const GRACE: Duration = Duration::from_millis(200);
+/// Longest window title read, in UTF-16 units.
+const MAX_TITLE: usize = 512;
+
+/// Where the pointer is and the WhatsApp window under it (physical px).
+pub(crate) struct Pointer {
+    pub x: i32,
+    pub y: i32,
+    pub window: Rect,
+}
+
+fn to_rect(r: RECT) -> Rect {
+    Rect {
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
+    }
+}
+
+/// The pointer, when it is over a WhatsApp window: WhatsApp's desktop app, or a browser whose
+/// title says WhatsApp. Plain Win32 queries; `InternalGetWindowText` sends no message, so a
+/// hung window can't block it. No UI Automation call.
+pub(crate) fn whatsapp_at_pointer() -> Option<Pointer> {
+    // SAFETY: plain Win32 queries on handles they return; buffers outlive the calls.
+    unsafe {
+        let mut at = POINT::default();
+        GetCursorPos(&mut at).ok()?;
+        let hit = WindowFromPoint(at);
+        if hit.is_invalid() {
+            return None;
+        }
+        let root = GetAncestor(hit, GA_ROOT);
+        if root.is_invalid() {
+            return None;
+        }
+        let exe = crate::selection::windows_desktop::exe_name(root)?;
+        let mut buffer = [0u16; MAX_TITLE];
+        let len = InternalGetWindowText(root, &mut buffer).max(0) as usize;
+        let title = String::from_utf16_lossy(&buffer[..len.min(MAX_TITLE)]);
+        if !is_whatsapp(&exe, &title) {
+            return None;
+        }
+        let mut window = RECT::default();
+        GetWindowRect(root, &mut window).ok()?;
+        Some(Pointer {
+            x: at.x,
+            y: at.y,
+            window: to_rect(window),
+        })
+    }
+}
+
+struct Job {
+    x: i32,
+    y: i32,
+    pressed: Instant,
+    reply: SyncSender<Result<Saved, Miss>>,
+}
+
+/// The running worker. `generation` lets an abandoned worker's finish leave the slot alone.
+struct Worker {
+    generation: u64,
+    jobs: Sender<Job>,
+    /// When the pick it is running started; `None` while idle.
+    busy_since: Option<Instant>,
+}
+
+static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
+static GENERATION: Mutex<u64> = Mutex::new(0);
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Finds the voice note at (x, y) and saves it through WhatsApp's menu, for the press at
+/// `pressed` over `window`. Blocks until the worker answers, at most [`ABANDON_AFTER`] from
+/// the press (plus [`GRACE`]): call it off the shortcut's thread.
+pub(crate) fn run_pick(x: i32, y: i32, pressed: Instant, window: Rect) -> Result<Picked, Miss> {
+    let (reply, answer) = mpsc::sync_channel(1);
+    let job = Job {
+        x,
+        y,
+        pressed,
+        reply,
+    };
+    let Some(generation) = submit(job, Instant::now()) else {
+        return Err(Miss::CouldNotSave);
+    };
+    let until = pressed + ABANDON_AFTER + GRACE;
+    match answer.recv_timeout(until.saturating_duration_since(Instant::now())) {
+        Ok(saved) => saved.map(|saved| Picked {
+            length_secs: saved.length_secs,
+            bubble: saved.bubble,
+            window,
+        }),
+        Err(RecvTimeoutError::Timeout) => {
+            warn!("voice notes: the pick's worker is stuck; abandoned");
+            forget(generation);
+            Err(Miss::CouldNotSave)
+        }
+        Err(RecvTimeoutError::Disconnected) => {
+            forget(generation);
+            Err(Miss::CouldNotSave)
+        }
+    }
+}
+
+/// Queues `job` on an idle worker, starting one if needed: the worker's generation, or `None`
+/// when it can't run.
+fn submit(job: Job, now: Instant) -> Option<u64> {
+    let mut slot = lock(&WORKER);
+    if let Some(since) = slot.as_ref().and_then(|worker| worker.busy_since) {
+        if now.saturating_duration_since(since) < ABANDON_AFTER {
+            info!("voice notes: pick skipped, the previous one is still running");
+            return None;
+        }
+        warn!("voice notes: the pick's worker is stuck; starting a new one");
+        *slot = None;
+    }
+    if slot.is_none() {
+        *slot = spawn_worker();
+    }
+    let worker = slot.as_mut()?;
+    worker.busy_since = Some(now);
+    let generation = worker.generation;
+    if worker.jobs.send(job).is_err() {
+        *slot = None;
+        return None;
+    }
+    Some(generation)
+}
+
+/// Starts a worker without waiting for it: COM and UI Automation start on its thread, and the
+/// first job waits there for them (a cold start counts against the find budget).
+fn spawn_worker() -> Option<Worker> {
+    let generation = {
+        let mut counter = lock(&GENERATION);
+        *counter += 1;
+        *counter
+    };
+    let (jobs, inbox) = mpsc::channel();
+    match thread::Builder::new()
+        .name("voice-notes-uia".into())
+        .spawn(move || run(generation, inbox))
+    {
+        Ok(_) => Some(Worker {
+            generation,
+            jobs,
+            busy_since: None,
+        }),
+        Err(_) => {
+            warn!("voice notes: the pick's thread could not start");
+            None
+        }
+    }
+}
+
+/// The worker `generation` finished a pick.
+fn finish(generation: u64) {
+    if let Some(worker) = lock(&WORKER).as_mut() {
+        if worker.generation == generation {
+            worker.busy_since = None;
+        }
+    }
+}
+
+/// The worker `generation` can't run picks, or was abandoned: the next pick starts a new one.
+fn forget(generation: u64) {
+    let mut slot = lock(&WORKER);
+    if slot.as_ref().map(|worker| worker.generation) == Some(generation) {
+        *slot = None;
+    }
+}
+
+fn run(generation: u64, inbox: Receiver<Job>) {
+    let started = Instant::now();
+    // SAFETY: COM is initialized once on this thread, which owns no windows, and uninitialized
+    // below after every COM object is dropped.
+    if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
+        .ok()
+        .is_err()
+    {
+        warn!("voice notes: COM initialization failed; no pick");
+        // Dropping the queued jobs' reply senders tells their callers.
+        forget(generation);
+        return;
+    }
+    // SAFETY: COM is initialized on this thread.
+    match unsafe { UiaTree::new() } {
+        Some(tree) => {
+            info!(
+                "voice notes: UI Automation ready in {} ms",
+                started.elapsed().as_millis()
+            );
+            for job in inbox.iter() {
+                let result = catch_unwind(AssertUnwindSafe(|| {
+                    find_and_save(
+                        &tree,
+                        job.x,
+                        job.y,
+                        job.pressed,
+                        Instant::now,
+                        thread::sleep,
+                    )
+                }))
+                .unwrap_or_else(|_| {
+                    warn!("voice notes: the pick panicked");
+                    Err(Miss::CouldNotSave)
+                });
+                let _ = job.reply.send(result);
+                finish(generation);
+            }
+            drop(tree);
+        }
+        None => {
+            warn!("voice notes: could not create UI Automation; no pick");
+            forget(generation);
+        }
+    }
+    // SAFETY: balances CoInitializeEx above; nothing COM is alive here.
+    unsafe { CoUninitialize() };
+}
+
+/// The UI Automation tree as [`Tree`]. Elements carry their control type, name and rectangle
+/// in their cache. Lives on the worker thread that created it.
+struct UiaTree {
+    automation: IUIAutomation,
+    cache: IUIAutomationCacheRequest,
+    walker: IUIAutomationTreeWalker,
+}
+
+impl UiaTree {
+    /// Call with COM initialized on this thread.
+    unsafe fn new() -> Option<Self> {
+        let automation = crate::selection::uia::create_automation().ok()?;
+        let cache = automation.CreateCacheRequest().ok()?;
+        for property in [
+            UIA_ControlTypePropertyId,
+            UIA_NamePropertyId,
+            UIA_BoundingRectanglePropertyId,
+        ] {
+            cache.AddProperty(property).ok()?;
+        }
+        let walker = automation.ControlViewWalker().ok()?;
+        Some(Self {
+            automation,
+            cache,
+            walker,
+        })
+    }
+}
+
+// SAFETY (every block below): the tree's COM objects were created on this thread, in its
+// multithreaded apartment, and elements come from them.
+impl Tree for UiaTree {
+    type El = IUIAutomationElement;
+
+    fn at(&self, x: i32, y: i32) -> Option<IUIAutomationElement> {
+        unsafe {
+            self.automation
+                .ElementFromPointBuildCache(POINT { x, y }, &self.cache)
+                .ok()
+        }
+    }
+
+    fn control_type(&self, e: &IUIAutomationElement) -> Option<i32> {
+        unsafe { e.CachedControlType().ok().map(|kind| kind.0) }
+    }
+
+    fn name(&self, e: &IUIAutomationElement) -> Option<String> {
+        unsafe { e.CachedName().ok().map(|name| name.to_string()) }
+    }
+
+    fn rect(&self, e: &IUIAutomationElement) -> Option<Rect> {
+        unsafe { e.CachedBoundingRectangle().ok().map(to_rect) }
+    }
+
+    fn parent(&self, e: &IUIAutomationElement) -> Option<IUIAutomationElement> {
+        unsafe { self.walker.GetParentElementBuildCache(e, &self.cache).ok() }
+    }
+
+    fn find_all(
+        &self,
+        root: &IUIAutomationElement,
+        control_type: i32,
+    ) -> Vec<IUIAutomationElement> {
+        unsafe {
+            let Ok(condition) = self
+                .automation
+                .CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(control_type))
+            else {
+                return Vec::new();
+            };
+            let Ok(found) = root.FindAllBuildCache(TreeScope_Descendants, &condition, &self.cache)
+            else {
+                return Vec::new();
+            };
+            let count = found.Length().unwrap_or(0);
+            (0..count)
+                .filter_map(|i| found.GetElement(i).ok())
+                .collect()
+        }
+    }
+
+    fn value(&self, e: &IUIAutomationElement) -> Option<String> {
+        unsafe {
+            let pattern = e
+                .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                .ok()?;
+            pattern.CurrentValue().ok().map(|value| value.to_string())
+        }
+    }
+
+    fn invoke(&self, e: &IUIAutomationElement) -> bool {
+        unsafe {
+            e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+                .and_then(|pattern| pattern.Invoke())
+                .is_ok()
+        }
+    }
+}

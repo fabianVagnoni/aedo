@@ -392,6 +392,10 @@
           "read_aloud": {
             "name": "ทางลัดอ่านออกเสียง",
             "description": "แตะเพื่ออ่านข้อความที่เลือกออกเสียง แตะอีกครั้งเพื่อหยุด"
+          },
+          "transcribe_voice_note": {
+            "name": "Voice note shortcut",
+            "description": "Point at a WhatsApp voice note to save and transcribe it."
           }
         },
         "errors": {
@@ -1093,7 +1097,10 @@
     "hint": {
       "empty": "เลือกข้อความก่อน",
       "unsupported": "อ่านส่วนที่เลือกตรงนี้ไม่ได้",
-      "downloading": "เสียงยังดาวน์โหลดอยู่"
+      "downloading": "เสียงยังดาวน์โหลดอยู่",
+      "pointAtVoiceNote": "Point at a voice note",
+      "couldNotSaveVoiceNote": "Couldn't save this note",
+      "modelNotReady": "Speech model isn't ready"
     }
   },
   "secureInput": {

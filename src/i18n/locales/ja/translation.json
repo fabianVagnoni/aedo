@@ -392,6 +392,10 @@
           "read_aloud": {
             "name": "読み上げショートカット",
             "description": "短く押すと選択したテキストを読み上げ、もう一度押すと停止します。"
+          },
+          "transcribe_voice_note": {
+            "name": "Voice note shortcut",
+            "description": "Point at a WhatsApp voice note to save and transcribe it."
           }
         },
         "errors": {
@@ -1093,7 +1097,10 @@
     "hint": {
       "empty": "先にテキストを選択してください",
       "unsupported": "ここでは選択範囲を読み取れません",
-      "downloading": "音声をダウンロード中です"
+      "downloading": "音声をダウンロード中です",
+      "pointAtVoiceNote": "Point at a voice note",
+      "couldNotSaveVoiceNote": "Couldn't save this note",
+      "modelNotReady": "Speech model isn't ready"
     }
   },
   "secureInput": {

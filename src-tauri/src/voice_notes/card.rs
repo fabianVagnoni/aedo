@@ -43,7 +43,6 @@ const SHOW_WITHOUT_HEIGHT: Duration = Duration::from_millis(500);
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Anchor {
     /// Beside a voice note's bubble inside WhatsApp's window (physical px).
-    #[allow(dead_code)] // Built by the claim (Task 7).
     Bubble { bubble: Rect, window: Rect },
     /// The bottom-right corner of the work area of the monitor the pointer is on.
     Corner,

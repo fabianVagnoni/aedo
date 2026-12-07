@@ -1,11 +1,14 @@
 //! Finding the WhatsApp voice note under the pointer, and saving it through WhatsApp's own
-//! "Download" menu item. Pure logic over the [`Tree`] trait: the real UI Automation tree and the
-//! shortcut that drives this come later; the tests use a fake tree.
+//! "Download" menu item. Pure logic over the [`Tree`] trait and a clock: the real UI Automation
+//! tree is in `pick_uia`; the tests use a fake tree and a fake clock.
 //!
 //! The pick reads only control types, rectangles, a slider's value and the names of buttons and
 //! menu items it compares with known labels. It never reads message text.
 //!
 //! Design: docs/superpowers/specs/2026-12-07-voice-notes-design.md §1 and §5.3.
+
+use std::cell::Cell;
+use std::time::{Duration, Instant};
 
 use crate::vocabulary::capture::Rect;
 
@@ -22,6 +25,15 @@ pub(crate) const DOCUMENT: i32 = 50030;
 pub(crate) const OPTIONS_LABELS: [&str; 2] = ["Abrir opciones del mensaje", "Open message options"];
 /// Labels of the menu item that saves the voice note.
 pub(crate) const DOWNLOAD_LABELS: [&str; 2] = ["Descargar", "Download"];
+
+/// From the press, how long finding the note may take.
+pub(crate) const FIND_BUDGET: Duration = Duration::from_millis(400);
+/// From the options button's invoke, how long the menu has to show its Download item.
+pub(crate) const MENU_BUDGET: Duration = Duration::from_secs(1);
+/// From the press, when the pick is given up: past it nothing is read or invoked.
+pub(crate) const ABANDON_AFTER: Duration = Duration::from_secs(3);
+/// Between two looks for the menu.
+const MENU_POLL: Duration = Duration::from_millis(50);
 
 /// How far up from the hit the walk goes to find the row.
 const MAX_PARENTS: usize = 12;
@@ -244,10 +256,126 @@ pub(crate) fn save_note<T: Tree>(
     Err(Miss::CouldNotSave)
 }
 
+/// A [`Tree`] that is empty past a cutoff: no call reaches the app any more, and nothing is
+/// invoked. Records when the first invoke (the options button) happened.
+struct Timed<'a, T, C> {
+    tree: &'a T,
+    now: C,
+    cutoff: Cell<Instant>,
+    first_invoke: Cell<Option<Instant>>,
+}
+
+impl<T: Tree, C: Fn() -> Instant> Timed<'_, T, C> {
+    fn open(&self) -> bool {
+        (self.now)() < self.cutoff.get()
+    }
+}
+
+impl<T: Tree, C: Fn() -> Instant> Tree for Timed<'_, T, C> {
+    type El = T::El;
+
+    fn at(&self, x: i32, y: i32) -> Option<T::El> {
+        self.open().then(|| self.tree.at(x, y)).flatten()
+    }
+    fn control_type(&self, e: &T::El) -> Option<i32> {
+        self.open().then(|| self.tree.control_type(e)).flatten()
+    }
+    fn name(&self, e: &T::El) -> Option<String> {
+        self.open().then(|| self.tree.name(e)).flatten()
+    }
+    fn rect(&self, e: &T::El) -> Option<Rect> {
+        self.open().then(|| self.tree.rect(e)).flatten()
+    }
+    fn parent(&self, e: &T::El) -> Option<T::El> {
+        self.open().then(|| self.tree.parent(e)).flatten()
+    }
+    fn find_all(&self, root: &T::El, control_type: i32) -> Vec<T::El> {
+        if self.open() {
+            self.tree.find_all(root, control_type)
+        } else {
+            Vec::new()
+        }
+    }
+    fn value(&self, e: &T::El) -> Option<String> {
+        self.open().then(|| self.tree.value(e)).flatten()
+    }
+    fn invoke(&self, e: &T::El) -> bool {
+        if !self.open() || !self.tree.invoke(e) {
+            return false;
+        }
+        if self.first_invoke.get().is_none() {
+            self.first_invoke.set(Some((self.now)()));
+        }
+        true
+    }
+}
+
+/// A voice note found and saved: what the claim needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Saved {
+    pub length_secs: Option<u32>,
+    pub bubble: Rect,
+}
+
+/// What a pick hands the claim: the note's length and where its bubble and WhatsApp's window
+/// are (physical px).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Picked {
+    pub length_secs: Option<u32>,
+    pub bubble: Rect,
+    pub window: Rect,
+}
+
+/// The whole pick for a press at `pressed`: finds the note under (x, y) within
+/// [`FIND_BUDGET`] (else [`Miss::NotANote`], with nothing invoked), then saves it, giving the
+/// menu [`MENU_BUDGET`] from the options invoke and looking every 50 ms. Past
+/// [`ABANDON_AFTER`] the tree reads as empty and nothing more is invoked. `now` is the clock
+/// and `sleep` waits on it.
+pub(crate) fn find_and_save<T: Tree>(
+    tree: &T,
+    x: i32,
+    y: i32,
+    pressed: Instant,
+    now: impl Fn() -> Instant,
+    mut sleep: impl FnMut(Duration),
+) -> Result<Saved, Miss> {
+    let timed = Timed {
+        tree,
+        now,
+        cutoff: Cell::new(pressed + FIND_BUDGET),
+        first_invoke: Cell::new(None),
+    };
+    let note = find_note(&timed, x, y)?;
+    if !timed.open() {
+        // The last read ran over: too late to act on it.
+        return Err(Miss::NotANote);
+    }
+    timed.cutoff.set(pressed + ABANDON_AFTER);
+    let menu_left = || {
+        timed
+            .first_invoke
+            .get()
+            .and_then(|at| MENU_BUDGET.checked_sub((timed.now)().saturating_duration_since(at)))
+            .filter(|left| !left.is_zero())
+    };
+    let wait = || {
+        if menu_left().is_none() {
+            return false;
+        }
+        sleep(MENU_POLL);
+        menu_left().is_some()
+    };
+    save_note(&timed, &note, wait)?;
+    Ok(Saved {
+        length_secs: note.length_secs,
+        bubble: note.bubble,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
 
     struct Node {
         control_type: i32,
@@ -713,6 +841,119 @@ mod tests {
         assert!(is_whatsapp("MSEDGE.EXE", "whatsapp web"));
         assert!(!is_whatsapp("Code.exe", "WhatsApp notes"));
         assert!(!is_whatsapp("chrome.exe", "Gmail"));
+    }
+
+    /// A clock that only moves when the test or a sleep moves it.
+    struct Clock {
+        pressed: Instant,
+        at: Cell<Instant>,
+        sleeps: Cell<u32>,
+    }
+
+    impl Clock {
+        fn new() -> Self {
+            let pressed = Instant::now();
+            Clock {
+                pressed,
+                at: Cell::new(pressed),
+                sleeps: Cell::new(0),
+            }
+        }
+        fn now(&self) -> Instant {
+            self.at.get()
+        }
+        fn advance(&self, by: Duration) {
+            self.at.set(self.at.get() + by);
+        }
+        /// A sleep that moves the clock by `by` whatever it was asked for, and gives up the
+        /// test after 100 sleeps instead of hanging it.
+        fn sleep_by(&self, by: Duration) -> impl FnMut(Duration) + '_ {
+            move |_| {
+                self.sleeps.set(self.sleeps.get() + 1);
+                assert!(self.sleeps.get() < 100, "the menu poll never ends");
+                self.advance(by);
+            }
+        }
+    }
+
+    fn pick(t: &FakeTree, clock: &Clock, sleep_by: Duration) -> Result<Saved, Miss> {
+        find_and_save(
+            t,
+            100,
+            150,
+            clock.pressed,
+            || clock.now(),
+            clock.sleep_by(sleep_by),
+        )
+    }
+
+    #[test]
+    fn a_pick_in_time_saves_the_note() {
+        let t = FakeTree::new();
+        let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
+        t.hit.set(Some(row));
+        let clock = Clock::new();
+        assert_eq!(
+            pick(&t, &clock, MENU_POLL),
+            Ok(Saved {
+                length_secs: Some(94),
+                bubble: rect(50, 110, 300, 190),
+            })
+        );
+        assert_eq!(t.invoked(), vec!["Abrir opciones del mensaje", "Descargar"]);
+    }
+
+    #[test]
+    fn find_past_its_budget_is_not_a_note() {
+        let t = FakeTree::new();
+        let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
+        t.hit.set(Some(row));
+        let clock = Clock::new();
+        // A cold worker took the whole budget before the first read.
+        clock.advance(FIND_BUDGET);
+        assert_eq!(pick(&t, &clock, MENU_POLL), Err(Miss::NotANote));
+        assert!(t.invoked().is_empty());
+    }
+
+    #[test]
+    fn the_menu_gets_one_second_from_the_options_invoke() {
+        let t = FakeTree::new();
+        // The menu never shows Download.
+        let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Fijar");
+        t.hit.set(Some(row));
+        let clock = Clock::new();
+        // Found 300 ms after the press: the menu's second starts at the invoke, not the press.
+        clock.advance(Duration::from_millis(300));
+        assert_eq!(pick(&t, &clock, MENU_POLL), Err(Miss::CouldNotSave));
+        assert_eq!(clock.sleeps.get(), 20, "1 s in 50 ms looks");
+        assert_eq!(
+            t.invoked(),
+            vec!["Abrir opciones del mensaje", "Abrir opciones del mensaje"]
+        );
+    }
+
+    #[test]
+    fn a_pick_past_three_seconds_touches_nothing_more() {
+        let t = FakeTree::new();
+        let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
+        t.hit.set(Some(row));
+        t.menu_manual.set(true);
+        let clock = Clock::new();
+        // A hung app: the one wait lasts past the abandon time. The menu then opens, but the
+        // pick neither invokes Download nor closes the menu any more.
+        let result = find_and_save(
+            &t,
+            100,
+            150,
+            clock.pressed,
+            || clock.now(),
+            |_| {
+                clock.advance(ABANDON_AFTER);
+                t.menu_open.set(true);
+            },
+        );
+        assert_eq!(result, Err(Miss::CouldNotSave));
+        assert_eq!(t.invoked(), vec!["Abrir opciones del mensaje"]);
     }
 
     #[cfg(windows)]

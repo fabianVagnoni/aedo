@@ -392,6 +392,10 @@
           "read_aloud": {
             "name": "Read aloud shortcut",
             "description": "Reads selected text. Tap again to stop."
+          },
+          "transcribe_voice_note": {
+            "name": "Voice note shortcut",
+            "description": "Point at a WhatsApp voice note to save and transcribe it."
           }
         },
         "errors": {
@@ -1093,7 +1097,10 @@
     "hint": {
       "empty": "Select some text first",
       "unsupported": "Couldn't read the selection here",
-      "downloading": "Voice is still downloading"
+      "downloading": "Voice is still downloading",
+      "pointAtVoiceNote": "Point at a voice note",
+      "couldNotSaveVoiceNote": "Couldn't save this note",
+      "modelNotReady": "Speech model isn't ready"
     }
   },
   "secureInput": {
