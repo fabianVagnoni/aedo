@@ -349,6 +349,14 @@ mod tests {
         /// A chat: document > row (DataItem) > bubble > slider "0:00/1:34", with a hover group
         /// holding the options button, and Download in the menu. Returns (document, row).
         fn voice_chat(&self, options: &str, download: &str) -> (usize, usize) {
+            self.voice_chat_menu(
+                options,
+                &["Responder", "Copiar selección", download, "Eliminar"],
+            )
+        }
+
+        /// [`Self::voice_chat`] with the menu's items, in order.
+        fn voice_chat_menu(&self, options: &str, menu: &[&str]) -> (usize, usize) {
             let doc = self.add(DOCUMENT, "", None);
             let row = self.add(DATA_ITEM, "", Some(doc));
             self.with_rect(row, rect(0, 100, 500, 200));
@@ -364,11 +372,9 @@ mod tests {
             let group = self.add(50026, "Acciones de mensajes", Some(row));
             self.add(BUTTON, "Responder al mensaje", Some(group));
             self.add(BUTTON, options, Some(group));
-            for label in ["Responder", "Copiar selección"] {
+            for label in menu {
                 self.menu_item(label, doc);
             }
-            self.menu_item(download, doc);
-            self.menu_item("Eliminar", doc);
             (doc, row)
         }
     }
@@ -421,6 +427,16 @@ mod tests {
                 self.menu_open.set(!self.menu_open.get());
             }
             true
+        }
+    }
+
+    /// A `wait` that grants more time about 20 times, then says the budget is gone: a
+    /// regression that keeps polling fails an assertion instead of hanging the test.
+    fn waits() -> impl FnMut() -> bool {
+        let mut calls = 0;
+        move || {
+            calls += 1;
+            calls < 20
         }
     }
 
@@ -536,7 +552,7 @@ mod tests {
         t.failing
             .borrow_mut()
             .push("Abrir opciones del mensaje".into());
-        assert_eq!(save_note(&t, &note, || true), Err(Miss::CouldNotSave));
+        assert_eq!(save_note(&t, &note, waits()), Err(Miss::CouldNotSave));
         assert_eq!(t.invoked(), vec!["Abrir opciones del mensaje"]);
 
         // Download cannot be invoked: the menu is closed again.
@@ -545,7 +561,7 @@ mod tests {
         t.hit.set(Some(row));
         let note = found(&t);
         t.failing.borrow_mut().push("Descargar".into());
-        assert_eq!(save_note(&t, &note, || true), Err(Miss::CouldNotSave));
+        assert_eq!(save_note(&t, &note, waits()), Err(Miss::CouldNotSave));
         assert_eq!(
             t.invoked(),
             vec![
@@ -559,12 +575,20 @@ mod tests {
     #[test]
     fn download_button_of_a_never_loaded_note_is_not_the_menu_item() {
         let t = FakeTree::new();
-        let (doc, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
+        // A menu item that only starts with the label, listed before the real one: a prefix
+        // or substring match would take it.
+        let (_, row) = t.voice_chat_menu(
+            "Abrir opciones del mensaje",
+            &[
+                "Responder",
+                "Descargar mensaje de voz",
+                "Descargar",
+                "Eliminar",
+            ],
+        );
         // The never-loaded note's button, and a Button named exactly like the menu item.
         t.add(BUTTON, "Descargar mensaje de voz", Some(row));
         t.add(BUTTON, "Descargar", Some(row));
-        // A menu item that only starts with the label.
-        t.menu_item("Descargar mensaje de voz", doc);
         t.hit.set(Some(row));
         let note = found(&t);
         assert_eq!(save_note(&t, &note, || false), Ok(()));
@@ -675,6 +699,11 @@ mod tests {
         assert_eq!(parse_length("0:00/18446744073709551615:00"), None);
         assert_eq!(parse_length("0:00/18446744073709551615:00:00"), None);
         assert_eq!(parse_length("0:00/0:18446744073709551615"), None);
+        // Each part fits a u64, but minutes * 60 + seconds overflows in the add.
+        assert_eq!(
+            parse_length("0:00/307445734561825860:18446744073709551615"),
+            None
+        );
     }
 
     #[test]
