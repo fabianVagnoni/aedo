@@ -42,6 +42,7 @@ mod tray_i18n;
 pub mod tts;
 mod utils;
 pub mod vocabulary;
+mod voice_notes;
 pub mod webkit_renderer;
 
 pub use cli::CliArgs;
