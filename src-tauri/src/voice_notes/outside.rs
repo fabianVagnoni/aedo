@@ -13,6 +13,7 @@
 //! Nothing here logs the press point.
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use super::NoteState;
 
@@ -29,28 +30,41 @@ pub(crate) fn is_outside(rect: (i32, i32, i32, i32), x: i32, y: i32) -> bool {
     !(left <= x && x < right && top <= y && y < bottom)
 }
 
+/// How long after the card's items last changed an outside press is ignored: the user may
+/// have pressed before the card showed the change, and must see the new text before a press
+/// can close it.
+pub(crate) const SETTLE: Duration = Duration::from_millis(250);
+
+/// Whether a note in `state` is finished: not Saving, Waiting or Transcribing.
+pub(crate) fn is_finished(state: &NoteState) -> bool {
+    !matches!(
+        state,
+        NoteState::Saving | NoteState::Waiting | NoteState::Transcribing { .. }
+    )
+}
+
 /// Whether an outside press closes the card holding items in `items`: only when it has
 /// items and none is unfinished (Saving, Waiting or Transcribing). A click back into the chat
 /// right after Win+Alt+V must not cancel the note being transcribed.
 pub(crate) fn closes_on_outside_press(items: &[NoteState]) -> bool {
-    !items.is_empty()
-        && !items.iter().any(|state| {
-            matches!(
-                state,
-                NoteState::Saving | NoteState::Waiting | NoteState::Transcribing { .. }
-            )
-        })
+    !items.is_empty() && items.iter().all(is_finished)
+}
+
+/// Whether an outside press handled at `now` counts, the card's items having last changed
+/// (an item added, or one reaching a finished state) at `last_change`: only [`SETTLE`] or
+/// more after it.
+pub(crate) fn outside_press_counts(last_change: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(last_change) >= SETTLE
 }
 
 #[cfg(windows)]
 mod hook {
     use std::cell::RefCell;
     use std::panic::{catch_unwind, AssertUnwindSafe};
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::mpsc::{self, Sender, SyncSender};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::sync::mpsc::Sender;
     use std::sync::{Arc, TryLockError};
     use std::thread::{self, JoinHandle};
-    use std::time::Duration;
 
     use log::warn;
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
@@ -65,9 +79,7 @@ mod hook {
     use super::{is_outside, CardRect};
     use crate::voice_notes::Msg;
 
-    /// How long [`OutsideHook::start`] waits for the thread to install its hook.
-    const START_WAIT: Duration = Duration::from_secs(1);
-    /// The loop also wakes this often to check its flag, should WM_QUIT be lost.
+    /// The loop also wakes this often to check its flag, should WM_QUIT not reach it.
     const WAKE_MS: u32 = 100;
 
     /// What the callback reads: set by the hook thread before it installs the hook.
@@ -83,71 +95,67 @@ mod hook {
     /// The running hook: [`Drop`] removes it and ends its thread.
     pub(crate) struct OutsideHook {
         thread: Option<JoinHandle<()>>,
-        thread_id: u32,
+        /// The hook thread's id once its queue exists and its hook is installed; 0 before.
+        thread_id: Arc<AtomicU32>,
         running: Arc<AtomicBool>,
     }
 
     impl OutsideHook {
-        /// Starts the hook on a thread of its own and waits until it is installed. A press
-        /// off `rect` sends [`Msg::OutsidePress`] on `on_press`. If the hook can't be
-        /// installed, logs it and returns one that does nothing.
+        /// Starts the hook on a thread of its own and returns at once: the caller (the main
+        /// thread) never waits for the install. A press off `rect` sends
+        /// [`Msg::OutsidePress`] on `on_press`. A hook that can't be installed is logged by
+        /// its thread, which then ends.
         pub(crate) fn start(rect: CardRect, on_press: Sender<Msg>) -> OutsideHook {
             let running = Arc::new(AtomicBool::new(true));
-            let flag = Arc::clone(&running);
-            let (ready_tx, ready_rx) = mpsc::sync_channel(1);
+            let thread_id = Arc::new(AtomicU32::new(0));
+            let (flag, id) = (Arc::clone(&running), Arc::clone(&thread_id));
             let spawned = thread::Builder::new()
                 .name("voice-notes-outside".into())
-                .spawn(move || run(Context { rect, on_press }, &flag, ready_tx));
-            let thread = match spawned {
-                Ok(thread) => thread,
-                Err(_) => {
-                    warn!("voice notes: the outside-click hook could not start");
-                    return OutsideHook {
-                        thread: None,
-                        thread_id: 0,
-                        running,
-                    };
-                }
-            };
-            match ready_rx.recv_timeout(START_WAIT) {
-                Ok(Some(thread_id)) => OutsideHook {
-                    thread: Some(thread),
-                    thread_id,
-                    running,
-                },
-                _ => {
-                    warn!("voice notes: the outside-click hook could not start");
-                    // The thread ends by itself on the flag; not joined, so a start that hangs
-                    // can't hang the caller.
-                    running.store(false, Ordering::SeqCst);
-                    OutsideHook {
-                        thread: None,
-                        thread_id: 0,
-                        running,
-                    }
-                }
+                .spawn(move || run(Context { rect, on_press }, &flag, &id));
+            if spawned.is_err() {
+                warn!("voice notes: the outside-click hook could not start");
+            }
+            OutsideHook {
+                thread: spawned.ok(),
+                thread_id,
+                running,
             }
         }
 
-        /// Whether the hook is installed and its thread runs.
+        /// Waits up to `timeout` for the hook to be installed.
         #[cfg(test)]
-        pub(crate) fn installed(&self) -> bool {
-            self.thread.is_some()
+        pub(crate) fn wait_installed(&self, timeout: std::time::Duration) -> bool {
+            let until = std::time::Instant::now() + timeout;
+            while std::time::Instant::now() < until {
+                if self.thread_id.load(Ordering::SeqCst) != 0 {
+                    return true;
+                }
+                thread::sleep(std::time::Duration::from_millis(5));
+            }
+            false
         }
     }
 
     impl Drop for OutsideHook {
-        /// Tells the thread to quit and waits for it: it unhooks on its way out. The callback
-        /// never blocks, so this can't wait on it for long, whichever thread drops.
+        /// Clears the flag, posts WM_QUIT once the thread has published its id, and waits for
+        /// the thread: it unhooks on its way out. The thread publishes its id, then reads the
+        /// flag; this clears the flag, then reads the id (all `SeqCst`). So either this sees
+        /// the id and the WM_QUIT wakes the loop, or the thread sees the cleared flag before
+        /// it enters the loop, even when this runs before the thread has started; failing
+        /// both, the loop reads the flag every `WAKE_MS`. The callback never blocks, so the
+        /// wait is short whichever thread drops.
         fn drop(&mut self) {
             self.running.store(false, Ordering::SeqCst);
             let Some(thread) = self.thread.take() else {
                 return;
             };
-            // SAFETY: posts a message to a thread id; a failure only means the thread is gone
-            // or falls back to the flag, which the loop reads every `WAKE_MS`.
-            unsafe {
-                let _ = PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0));
+            let thread_id = self.thread_id.load(Ordering::SeqCst);
+            if thread_id != 0 {
+                // SAFETY: posts a message to a thread id; a failure only means the thread is
+                // gone or the flag ends it.
+                unsafe {
+                    let _ = PostThreadMessageW(thread_id, WM_QUIT, WPARAM(0), LPARAM(0));
+                }
             }
             if thread.join().is_err() {
                 warn!("voice notes: the outside-click hook's thread panicked");
@@ -155,8 +163,9 @@ mod hook {
         }
     }
 
-    /// The hook thread: its message queue, the hook, then the loop until WM_QUIT or the flag.
-    fn run(context: Context, running: &AtomicBool, ready: SyncSender<Option<u32>>) {
+    /// The hook thread: its message queue, the hook, its id published, then the loop until
+    /// WM_QUIT or the flag.
+    fn run(context: Context, running: &AtomicBool, published_id: &AtomicU32) {
         let mut msg = MSG::default();
         // SAFETY: peeks this thread's own queue into a local; it makes the queue, so the
         // WM_QUIT from `Drop` has somewhere to go.
@@ -170,12 +179,12 @@ mod hook {
             Ok(hook) => hook,
             Err(_) => {
                 CONTEXT.with(|cell| *cell.borrow_mut() = None);
-                let _ = ready.send(None);
+                warn!("voice notes: the outside-click hook could not start");
                 return;
             }
         };
         // SAFETY: no arguments.
-        let _ = ready.send(Some(unsafe { GetCurrentThreadId() }));
+        published_id.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);
         'running: while running.load(Ordering::SeqCst) {
             // SAFETY: this thread's own queue, into a local. The hook's callback runs inside
             // these calls.
@@ -239,7 +248,9 @@ mod hook {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use std::sync::mpsc;
         use std::sync::Mutex;
+        use std::time::Duration;
 
         /// Drops `hook` on another thread: true when that took under 2 s.
         fn drops_in_time(hook: OutsideHook) -> bool {
@@ -251,16 +262,17 @@ mod hook {
             done_rx.recv_timeout(Duration::from_secs(2)).is_ok()
         }
 
-        /// On-device: installs a real hook. Injects no mouse input.
+        /// On-device: installs a real hook. Injects no mouse input; with no rectangle, no
+        /// press would be sent anyway.
         #[test]
         #[ignore = "installs a system-wide mouse hook"]
         fn hook_starts_and_stops_cleanly() {
-            let rect: CardRect = Arc::new(Mutex::new(Some((100, 200, 460, 320))));
-            let (tx, rx) = mpsc::channel();
+            let rect: CardRect = Arc::new(Mutex::new(None));
+            let (tx, _rx) = mpsc::channel();
             for _ in 0..2 {
                 let hook = OutsideHook::start(Arc::clone(&rect), tx.clone());
-                assert!(hook.installed());
-                let thread_id = hook.thread_id;
+                assert!(hook.wait_installed(Duration::from_secs(2)));
+                let thread_id = hook.thread_id.load(Ordering::SeqCst);
                 assert!(drops_in_time(hook), "the hook's thread did not end");
                 // The thread is gone: nothing can be posted to it any more.
                 // SAFETY: posts to a thread id.
@@ -268,9 +280,9 @@ mod hook {
                     unsafe { PostThreadMessageW(thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) };
                 assert!(posted.is_err());
             }
-            drop(tx);
-            // Nothing was pressed, so nothing was sent.
-            assert!(rx.try_recv().is_err());
+            // Dropped at once, before the thread can have published its id: it still ends.
+            let hook = OutsideHook::start(Arc::clone(&rect), tx.clone());
+            assert!(drops_in_time(hook), "a hook dropped at start did not end");
         }
     }
 }
@@ -342,6 +354,26 @@ mod tests {
             assert!(!closes_on_outside_press(&items), "{unfinished:?}");
             assert!(!closes_on_outside_press(&[unfinished]));
         }
+    }
+
+    #[test]
+    fn outside_press_counts_only_once_the_items_settled() {
+        let changed = Instant::now();
+        assert!(!outside_press_counts(changed, changed));
+        assert!(!outside_press_counts(
+            changed,
+            changed + Duration::from_millis(249)
+        ));
+        assert!(outside_press_counts(changed, changed + SETTLE));
+        assert!(outside_press_counts(
+            changed,
+            changed + Duration::from_secs(5)
+        ));
+        // A change recorded after the press was taken from the clock never lets it count.
+        assert!(!outside_press_counts(
+            changed + Duration::from_millis(10),
+            changed
+        ));
     }
 
     #[test]

@@ -815,6 +815,9 @@ struct Module {
     told_no_downloads: bool,
     /// The download popup tip was shown for good (`download_tip_shown`).
     tip_shown: bool,
+    /// When an item was last added or reached a finished state: an outside press within
+    /// [`outside::SETTLE`] of it is ignored.
+    last_change: Instant,
 }
 
 impl Module {
@@ -835,6 +838,7 @@ impl Module {
             checked_at: None,
             told_no_downloads: false,
             tip_shown,
+            last_change: Instant::now(),
         }
     }
 
@@ -964,6 +968,7 @@ impl Module {
                 claimed: true,
             },
         );
+        self.mark_changed();
         card::show(&self.app, anchor);
         self.publish();
         info!("voice notes: claim opened");
@@ -1042,6 +1047,9 @@ impl Module {
         }
         let saved = claimed_file(claim.length_secs, &taken);
         let state = self.queue(claim.card_id, taken);
+        if outside::is_finished(&state) {
+            self.mark_changed();
+        }
         if let Some(item) = self
             .items
             .iter_mut()
@@ -1062,6 +1070,7 @@ impl Module {
         let app = taken.app;
         let state = self.queue(card_id, taken);
         self.items.insert(0, unclaimed_item(card_id, app, state));
+        self.mark_changed();
         // Before the list goes out: the page's height report for it then reveals the card.
         card::show(&self.app, card::Anchor::Corner);
         self.publish();
@@ -1168,6 +1177,9 @@ impl Module {
         }
         match state {
             Some(state) => {
+                if outside::is_finished(&state) {
+                    self.mark_changed();
+                }
                 let ended = matches!(state, NoteState::Done | NoteState::Failed);
                 let tip_on_card = self.items.iter().any(|item| item.note.tip);
                 let tip = gets_tip(self.items[pos].claimed, &state, self.tip_shown, tip_on_card);
@@ -1219,7 +1231,11 @@ impl Module {
         let Some(item) = self.items.iter_mut().find(|item| item.note.id == card_id) else {
             return false;
         };
+        let finished = outside::is_finished(&state);
         item.note.state = state;
+        if finished {
+            self.mark_changed();
+        }
         self.publish();
         true
     }
@@ -1268,13 +1284,21 @@ impl Module {
     }
 
     /// A press off the card: once every item is finished, it closes the card as × does (the
-    /// hide, then [`Self::close`]); while one is unfinished it does nothing.
+    /// hide, then [`Self::close`]); while one is unfinished, or within [`outside::SETTLE`] of
+    /// the items' last change, it does nothing.
     fn on_outside_press(&mut self) {
-        if outside::closes_on_outside_press(&note_states(&self.items)) {
+        if outside::outside_press_counts(self.last_change, Instant::now())
+            && outside::closes_on_outside_press(&note_states(&self.items))
+        {
             info!("voice notes: closed by an outside click");
             card::hide(&self.app);
             self.close();
         }
+    }
+
+    /// An item was added or reached a finished state.
+    fn mark_changed(&mut self) {
+        self.last_change = Instant::now();
     }
 
     /// Got it on the download popup tip: shown for good, and off the card.
@@ -1309,6 +1333,7 @@ impl Module {
                 },
             );
         }
+        self.mark_changed();
         card::show(&self.app, card::Anchor::Corner);
         self.publish();
     }

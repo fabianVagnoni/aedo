@@ -459,8 +459,8 @@ pub(super) fn hide(app: &AppHandle) {
         }
         // The rectangle first, so no press is sent while the hook stops.
         *lock(&card.rect) = None;
-        let outside = lock(&card.outside).take();
-        drop(outside);
+        // Taking the hook out drops it: it unhooks and its thread ends.
+        lock(&card.outside).take();
         if window.hide().is_err() {
             warn!("voice notes: the card window could not be hidden");
         }
