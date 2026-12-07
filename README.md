@@ -18,7 +18,16 @@ the voice all run on your graphics card. Nothing you say or select leaves the co
   dictating into. Nothing you say or see on screen leaves the computer. The only words kept are the ones you add and, with the switch on, a few
   names it saw on screen.
 
-Both shortcuts can be changed in Settings.
+- **Read a voice note instead of playing it (Windows).** Save a voice note from WhatsApp, Telegram or Signal
+  to Downloads and its text appears in a small card that stays out of your way and never takes focus.
+  In WhatsApp Web, point at a voice note and press **Win + Alt + V**: WhatsApp saves it for you and the text
+  shows beside it. Nothing plays, and nothing leaves your computer. The last ten voice notes stay in
+  History, and "Transcribe voice notes I save" in Settings → General turns the watching of Downloads off.
+  Win + Alt + V is checked in Chrome with WhatsApp Web in Spanish. Edge, Firefox, Brave, WhatsApp Web in
+  English and the WhatsApp desktop app are not checked yet. Chrome shows its downloads bubble each time;
+  to stop that, turn off Chrome → Settings → Downloads → "Show downloads when they're done".
+
+All three shortcuts can be changed in Settings.
 
 ## Install
 
@@ -75,10 +84,10 @@ download finishes.
 ## Settings
 
 Local Voice lives in the tray, by the clock. Click its icon to open the panel: it shows whether
-everything is ready, your two shortcuts, and a box to try them in. The gear opens Settings:
+everything is ready, your shortcuts, and a box to try them in. The gear opens Settings:
 
-- **General:** microphone, both shortcuts, your languages, dictation clean-up, voice speed, and starting
-  Local Voice when you log in.
+- **General:** microphone, the shortcuts, your languages, dictation clean-up, voice speed, voice notes, and
+  starting Local Voice when you log in.
 - **Advanced:** the speech model, sounds, how text is typed, history, and the rest of the options
   inherited from Handy.
 

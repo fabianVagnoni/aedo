@@ -44,6 +44,7 @@ Fork features sit in new files and directories so upstream merges rarely touch t
 - `src-tauri/src/tts/` - text-to-speech
 - `src-tauri/src/selection/` - reading the current selection
 - `src-tauri/src/vocabulary/` - custom vocabulary: My words, words from the screen, learned words and the corrector that spells them
+- `src-tauri/src/voice_notes/` and `src/voicenote/` - voice notes saved from a messenger, or saved by Win+Alt+V in WhatsApp Web: watching Downloads, the shortcut, the card that shows the text
 - `src-tauri/src/clipboard_privacy.rs` - the dictation paste through the clipboard, out of clipboard history and cloud sync
 - `src-tauri/src/panel.rs` - the main window as a tray panel: placement over the tray icon, show and hide rules
 - `src-tauri/src/licenses.rs` - opens the license notices bundled with the app
@@ -262,6 +263,87 @@ Job Object (kill on close) + no console window; the worker also exits when its s
   - **S4, learning: strict replay not met.** Replaying the 127 near-collision clips five times with the colliding word on screen taught 1 word (a boost insertion, `Kirkegaard`) where the gate says none. The rules (phonetic fixes give no sighting, common words and compounds are never learned) cut it from 12. With 200 learned words, false changes stay at 0.0 to 0.4 per 2,000 sentences.
 - **Headless end to end** (`--transcribe-file` through the real binary, portable data directory, on the RTX 5070). All 458 fixture clips, each with its own 100-term My words list, gave text identical to the benchmark's boost plus corrector: identical text on 458 of 458 clips, the same recall (139/170 English, 104/156 Spanish) and the same 10 insertions. The CLI path has no ticket, so the switch has nothing to toggle there. A malformed `vocabulary.json`, the same file in a read-only data directory and an unreadable one each start, log a count-only warning and transcribe. A 1,000-word My words list opens in 0.3 s and adds or removes a word in about 0.15 s in the panel (0.02 s at 100 words), and the binary still uses only the newest 100 of it.
 - **On-device checks.** `cargo test --lib vocabulary:: -- --ignored --nocapture --test-threads=1`, with `LOCAL_VOICE_MODEL` (the GGUF) and `LOCAL_VOICE_GPU` set. `vocabulary_bench_on_device` (`LOCAL_VOICE_VOCAB_HALF`), `overcorrection_on_device`, `learning_replay_on_device` and `allowed_chars_tokenize_on_device` run in `bench.rs`; `capture_cost_on_device` and `screen_words_end_to_end_on_device` in `capture/tests.rs`. The capture tests open small windows without activating them and read only windows the person already has open; they print counts. Still to do with the owner: the real-window junk rate, real incognito titles, a clean Chrome memory measurement, real-voice clips and the live end to end in Notepad with `HoldTrial` (`scripts/ondevice/OnDevice.cs`); the list is in the benchmark doc.
+
+## Voice notes
+
+`src-tauri/src/voice_notes/` turns a voice note from a messenger into text on a small card. Two ways in, one path out. A voice note the user saves (WhatsApp, Telegram or Signal: an Ogg Opus file) lands in Downloads, and the app takes it from there. Or the user points at a WhatsApp Web voice note and presses Win+Alt+V (binding `transcribe_voice_note`), and the app asks WhatsApp's own menu to save it, then takes the file the same way. The design and its reviews are in [the spec](superpowers/specs/2026-12-07-voice-notes-design.md); accuracy and timings are in [docs/benchmarks/voice-notes.md](benchmarks/voice-notes.md).
+
+The setting `voice_notes_enabled` (on by default, Windows only, in General) turns the Downloads watching on or off. The shortcut works with the setting off too: the pick then watches Downloads by itself for the 10 seconds its file may take.
+
+```text
+ WhatsApp / Telegram / Signal          Local Voice (voice_notes)
+ ------------------------------        -----------------------------------------------------------
+ user: right-click > Download  ─┐
+                                ├──>  Downloads ─> watch ─> claim? ─> neutral copy ─> file job ─> card
+ Win+Alt+V on a WhatsApp note ──┘        ^
+   pick: find the note,                  │
+   invoke Options > Download ────────────┘
+```
+
+| Module        | Does                                                                                                                                                                   |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mod.rs`      | Wiring: `start`, the module thread and its message channel, the shortcut entry `on_shortcut`, the commands, the note list the card shows                               |
+| `watch.rs`    | The Downloads watcher, behind a `Folder` trait so the rules are tested with a fake folder and a passed-in clock                                                        |
+| `files.rs`    | What counts as a voice note (extension, partial names, the mono Ogg Opus header, the 32 MB cap), which app a file came from, the neutral name                          |
+| `pick.rs`     | The press of Win+Alt+V: is it WhatsApp, find the voice note under the pointer, open its options, choose Download. Written against a `Tree` trait so fake trees test it |
+| `pick_uia.rs` | The `Tree` over real UI Automation, on the pick's own worker                                                                                                           |
+| `claim.rs`    | A pick waiting up to 10 s for the file WhatsApp saves, so the card item gets the note's length and the bubble's position                                               |
+| `store.rs`    | Retention: the ids of the History entries this module created (`voice_notes.json`), and which of them to delete                                                        |
+| `card.rs`     | The card window: creation, placement beside the bubble or in a corner, the height protocol, Copy, Cancel and close                                                     |
+
+Threads. `voice-notes` owns everything: the note list, the id store, the watcher and every History read and delete; it polls the watcher every 250 ms while `watching()` is true and re-reads the readiness (setting, onboarding done, speech model ready) every 2 s. Each time it turns true the watcher takes a fresh baseline, so files already in Downloads are never taken. `voice-notes-feed` hands taken files to upstream's file jobs one at a time. `voice-notes-pick` runs one press of the shortcut, with its own UI Automation worker that is abandoned after 3 s. The module doc in `mod.rs` has the details, including why upstream's job events can arrive late and out of order.
+
+Flow.
+
+1. **Watch.** Downloads (Known Folder API, through Tauri's `download_dir()`) and its `Telegram Desktop` subfolder, top level only. The watcher reads each folder's last-write time and lists it only when that changed. A file counts when it is Ogg Opus with one channel (voice notes are mono; music and most podcasts are not), or another audio file named like WhatsApp's (`WhatsApp Ptt`, `WhatsApp Audio`) or Signal's (`signal-`). A file is taken when its size is above zero and unchanged across two looks 250 ms apart and it opens for reading; partial names (`.crdownload`, `.part`) and cloud placeholders are skipped, and a candidate is dropped after 30 s. Over 32 MB it isn't taken, and the card says so.
+2. **Pick (the shortcut).** Without UI Automation first: the window under the pointer must be `WhatsApp.Root.exe`, or Chrome, Edge, Brave or Firefox with "WhatsApp" in its title. Otherwise the overlay hint says to point at a voice note, and no UI Automation call is made. Then, on the worker, it finds the message row under the pointer (a voice note's row holds a slider whose value reads `m:ss/m:ss`), invokes the row's "message options" button, waits up to 1 s for the menu and invokes its "Download" item. It never clicks, types, moves the mouse or takes focus, and never touches a reaction (the other person would see it).
+3. **Claim.** A pick opens a claim. The first voice-note file the watcher takes within 10 s, named like WhatsApp's and created after the invoke, belongs to it. After 10 s the item says WhatsApp didn't save it to Downloads (a Save As dialog, or a browser set to ask where to save).
+4. **Neutral copy.** The file is copied into the app's own `voice_notes` folder as `Voice note from WhatsApp.<ext>` (Telegram, Signal, or just `Voice note`), because upstream logs the path it decodes and stores the file name in History. The copy is deleted once `transcribe_file` returns, and the folder is emptied at start.
+5. **Transcribe.** Upstream's file jobs (`transcribe_file`): one at a time, in chunks, waiting for any dictation, with My words and learned words. File jobs don't run cleanup: it is someone else's speech.
+6. **Card.** Shows each note's state (saving, waiting, transcribing with progress and Cancel, the text with Copy, or why it failed) and stays until the user closes it.
+7. **Retention.** History keeps the newest 10 finished voice notes of ours, and only entries whose ids this module recorded; starred ones and ones still on the card are kept. A file dropped on the panel is never touched.
+
+The card never takes focus (`focusable(false)`, `WS_EX_NOACTIVATE`), so Copy goes through a Rust command. Its window is exactly as tall as its content, because a transparent area would still catch clicks meant for WhatsApp; the page reports its height and Rust re-places the window with the bottom edge fixed, so it grows upward. It sits beside the bubble inside WhatsApp's window, never over the bottom 100 logical px where the user types, or in the bottom-right corner of the monitor's work area when there is no room.
+
+Hooks into upstream files, each a few lines: `settings.rs` (the setting and the default binding), `actions.rs` (the `ACTION_MAP` entry), `lib.rs` (start the module, register commands and the event), `overlay.rs` (two helpers made `pub(crate)`), `capabilities/default.json` and `vite.config.ts` (the card window), `src/overlay/RecordingOverlay.tsx` (the hint types), `src/stores/settingsStore.ts` (the setting's command), `GeneralPage.tsx` (the switch and the shortcut), the locales.
+
+Privacy rules.
+
+- Nothing is sent anywhere and no network call is added. The only download is WhatsApp's own, to the user's Downloads.
+- The watcher reads folder times, file names, sizes and attributes, the first 64 bytes of Ogg candidates, and opens only the files it takes.
+- The pick checks the process and window title without UI Automation, and reads UI Automation only in WhatsApp, only on the key press: control types, rectangles, one slider value and the names of buttons and menu items it compares with known labels. It never reads message text.
+- Logs hold counts, durations, History entry ids and fixed reason strings. Never a file name, a Downloads path, a window title, a UI Automation label or any transcript text. Errors from `transcribe_file` are never logged with their text, since they can hold a path.
+- Stored: the text and recording of the last 10 voice notes, in History under a neutral name, and their ids in `voice_notes.json`. Nothing in Downloads is moved or deleted.
+
+### The labels the pick relies on
+
+WhatsApp Web has no stable API for this, so the pick matches two names exactly, in `pick.rs`:
+
+| Constant          | Control                                     | Spanish                      | English                |
+| ----------------- | ------------------------------------------- | ---------------------------- | ---------------------- |
+| `OPTIONS_LABELS`  | The button on a message that opens its menu | "Abrir opciones del mensaje" | "Open message options" |
+| `DOWNLOAD_LABELS` | The menu item that saves the voice note     | "Descargar"                  | "Download"             |
+
+The Spanish labels were verified live in Chrome, with WhatsApp Web in Spanish. The English ones are provisional: written from WhatsApp's own wording and not yet checked on a device. No match means no click: the pick says "Couldn't save this note" and the user can still save the note by hand, which the watcher picks up. Matching is exact on purpose. There is no fallback by position, because the same menu holds the reaction buttons.
+
+To add or update a label (WhatsApp changed a wording, or a new language is wanted):
+
+1. Find the exact name: with the pointer on a voice note in WhatsApp Web, read the name of the options button and of the menu's Download item with a UI Automation inspector (Accessibility Insights for Windows, or Inspect). Copy the text as shown, including accents and capitals. Do not paste a chat name or message text into the code or an issue.
+2. Add the string to the constant in `pick.rs`. That is the only code change.
+3. Add the pair to the list in the test `english_and_spanish_labels_save_the_note`, so it fails if the label is removed or stops matching.
+4. Run `cargo test --lib -j 6 -- voice_notes::pick`, and update the table above.
+
+### What is verified
+
+On the owner's machine, Win+Alt+V in Chrome with WhatsApp Web in Spanish: the pick saved the note in 219 ms, the file was taken about 1 s later and the claim was met. Not verified: Edge, Firefox, Brave, English labels, and WhatsApp Desktop (it wraps the same web app and is in the window check, but nobody has run it). Telegram and Signal work only through saving the file by hand, and Signal's file naming is unverified.
+
+Chrome shows its downloads bubble when the pick saves a note, which makes the shortcut feel less natural. Turn it off in Chrome → Settings → Downloads → "Show downloads when they're done". The app's own text doesn't mention this.
+
+### Deferred
+
+- Moving the file the pick saved to the Recycle Bin. It was designed and reviewed, then left out: it needs strict matching of the file, a COM file operation and a real check that the volume has a bin (a delete that can't be recycled is permanent). Until then every saved voice note stays in Downloads, as if the user had saved it.
+- Telegram and Signal through the shortcut, files saved in Explorer, and WhatsApp's own transcripts when they reach WhatsApp Web.
+- A voice note saved while the setting is off, or before the app started, is not transcribed by itself. It can be dropped on the panel.
 
 ## Contrast
 
