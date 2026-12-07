@@ -387,7 +387,8 @@ pub(crate) struct Picked {
 }
 
 /// The whole pick for a press at `pressed`: finds the note under (x, y) within
-/// [`FIND_BUDGET`] (else [`Miss::NotANote`], with nothing invoked), then saves it, giving the
+/// [`FIND_BUDGET`] (a tree with no note there is [`Miss::NotANote`]; one that ran out of the budget is
+/// [`Miss::Slow`]; nothing is invoked either way), then saves it, giving the
 /// menu [`MENU_BUDGET`] from the options invoke and looking every 50 ms. Past
 /// [`ABANDON_AFTER`] the tree reads as empty and nothing more is invoked: a save that fails
 /// after that is [`Miss::Slow`], not [`Miss::CouldNotSave`]. `now` is the clock and `sleep`
@@ -413,12 +414,15 @@ pub(crate) fn find_and_save<T: Tree>(
     stages.point = timed.pointed.get().map(since_press);
     let note = match found {
         Ok(note) => note,
+        // Past the find budget the tree reads as empty: "no note" is then the cutoff's
+        // doing, not the chat's, so it must not tell the user to point elsewhere.
+        Err(_) if !timed.open() => return (Err(Miss::Slow), stages),
         Err(miss) => return (Err(miss), stages),
     };
     stages.found = Some(since_press((timed.now)()));
     if !timed.open() {
         // The last read ran over: too late to act on it.
-        return (Err(Miss::NotANote), stages);
+        return (Err(Miss::Slow), stages);
     }
     timed.cutoff.set(pressed + ABANDON_AFTER);
     let menu_left = || {
@@ -1015,15 +1019,120 @@ mod tests {
     }
 
     #[test]
-    fn find_past_its_budget_is_not_a_note() {
+    fn find_past_its_budget_is_slow() {
         let t = FakeTree::new();
         let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
         t.hit.set(Some(row));
         let clock = Clock::new();
-        // A cold worker took the whole budget before the first read.
+        // A cold worker took the whole budget before the first read: the browser was slow,
+        // the pointer may well be on a note.
         clock.advance(FIND_BUDGET);
-        assert_eq!(pick(&t, &clock, MENU_POLL), Err(Miss::NotANote));
+        assert_eq!(pick(&t, &clock, MENU_POLL), Err(Miss::Slow));
         assert!(t.invoked().is_empty());
+    }
+
+    /// A tree whose every read takes `per_read` on the clock.
+    struct SlowTree<'a> {
+        inner: &'a FakeTree,
+        clock: &'a Clock,
+        per_read: Duration,
+    }
+
+    impl Tree for SlowTree<'_> {
+        type El = usize;
+
+        fn at(&self, x: i32, y: i32) -> Option<usize> {
+            self.clock.advance(self.per_read);
+            self.inner.at(x, y)
+        }
+        fn control_type(&self, e: &usize) -> Option<i32> {
+            self.clock.advance(self.per_read);
+            self.inner.control_type(e)
+        }
+        fn name(&self, e: &usize) -> Option<String> {
+            self.clock.advance(self.per_read);
+            self.inner.name(e)
+        }
+        fn rect(&self, e: &usize) -> Option<Rect> {
+            self.clock.advance(self.per_read);
+            self.inner.rect(e)
+        }
+        fn parent(&self, e: &usize) -> Option<usize> {
+            self.clock.advance(self.per_read);
+            self.inner.parent(e)
+        }
+        fn find_all(&self, root: &usize, control_type: i32) -> Vec<usize> {
+            self.clock.advance(self.per_read);
+            self.inner.find_all(root, control_type)
+        }
+        fn value(&self, e: &usize) -> Option<String> {
+            self.clock.advance(self.per_read);
+            self.inner.value(e)
+        }
+        fn invoke(&self, e: &usize) -> bool {
+            self.clock.advance(self.per_read);
+            self.inner.invoke(e)
+        }
+    }
+
+    fn slow_pick(inner: &FakeTree, clock: &Clock, per_read: Duration) -> Result<Saved, Miss> {
+        let t = SlowTree {
+            inner,
+            clock,
+            per_read,
+        };
+        find_and_save(
+            &t,
+            100,
+            150,
+            clock.pressed,
+            || clock.now(),
+            clock.sleep_by(MENU_POLL),
+        )
+        .0
+    }
+
+    #[test]
+    fn a_find_that_runs_out_of_its_budget_is_slow_not_a_missing_note() {
+        // Nothing under the pointer, but the very first read took longer than the budget:
+        // the answer is not to be trusted.
+        let t = FakeTree::new();
+        let clock = Clock::new();
+        assert_eq!(
+            slow_pick(&t, &clock, FIND_BUDGET + Duration::from_millis(1)),
+            Err(Miss::Slow)
+        );
+        // A note is there, but the walk to it ran over the budget.
+        let t = FakeTree::new();
+        let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
+        t.hit.set(Some(row));
+        let clock = Clock::new();
+        assert_eq!(
+            slow_pick(&t, &clock, Duration::from_millis(100)),
+            Err(Miss::Slow)
+        );
+        assert!(t.invoked().is_empty());
+    }
+
+    #[test]
+    fn a_quick_look_with_no_note_is_not_a_note() {
+        let t = FakeTree::new();
+        let clock = Clock::new();
+        assert_eq!(
+            slow_pick(&t, &clock, Duration::from_millis(1)),
+            Err(Miss::NotANote)
+        );
+        // A text row, read quickly.
+        let t = FakeTree::new();
+        let doc = t.add(DOCUMENT, "", None);
+        let row = t.add(DATA_ITEM, "", Some(doc));
+        t.with_rect(row, rect(0, 100, 500, 200));
+        t.hit.set(Some(row));
+        let clock = Clock::new();
+        assert_eq!(
+            slow_pick(&t, &clock, Duration::from_millis(1)),
+            Err(Miss::NotANote)
+        );
     }
 
     #[test]

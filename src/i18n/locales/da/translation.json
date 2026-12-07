@@ -1104,7 +1104,7 @@
       "downloading": "Stemmen hentes stadig",
       "pointAtVoiceNote": "Point at a voice note",
       "couldNotSaveVoiceNote": "Couldn't save this note",
-      "whatsappSlow": "WhatsApp was slow to answer. Press again.",
+      "whatsappSlow": "WhatsApp was slow. Press again.",
       "modelNotReady": "Speech model isn't ready"
     }
   },
