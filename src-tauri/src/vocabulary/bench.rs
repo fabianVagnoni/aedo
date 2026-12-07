@@ -62,10 +62,10 @@ type Lists = HashMap<String, BTreeMap<usize, Vec<String>>>;
 type AggKey = (String, String, usize, String);
 
 #[derive(Deserialize)]
-struct Manifest {
+pub(crate) struct Manifest {
     terms: Vec<TermEntry>,
     distractors: Vec<String>,
-    clips: Vec<Clip>,
+    pub(crate) clips: Vec<Clip>,
 }
 
 #[derive(Deserialize)]
@@ -80,12 +80,12 @@ struct TermEntry {
 
 /// A clip. The manifest's `voice`, `kokoro_lang`, `say` and `screen` are for the generator.
 #[derive(Deserialize)]
-struct Clip {
-    id: String,
-    lang: String,
-    half: String,
+pub(crate) struct Clip {
+    pub(crate) id: String,
+    pub(crate) lang: String,
+    pub(crate) half: String,
     class: String,
-    text: String,
+    pub(crate) text: String,
     /// Listed terms the clip says.
     terms: Vec<String>,
     /// Listed terms the clip does not say (the near-collision term of a neutral clip).
@@ -93,7 +93,7 @@ struct Clip {
     listed: Vec<String>,
 }
 
-fn manifest() -> Manifest {
+pub(crate) fn manifest() -> Manifest {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/vocab_fixtures.json");
     let raw = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let manifest: Manifest = serde_json::from_str(&raw).expect("the manifest parses");
@@ -123,7 +123,7 @@ fn manifest() -> Manifest {
     manifest
 }
 
-pub(super) fn vocab_dir() -> PathBuf {
+pub(crate) fn vocab_dir() -> PathBuf {
     std::env::var_os("LOCAL_VOICE_VOCAB_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("../.bench/vocab"))
@@ -296,7 +296,7 @@ fn key_of(device: &Device) -> String {
 
 /// Loads Parakeet on the NVIDIA GPU (or `LOCAL_VOICE_DEVICE`), the way `bench_stt` does for a
 /// saved GPU choice: `Backend::Auto` plus that exact device. Panics rather than fall back.
-pub(super) fn load_model() -> Model {
+pub(crate) fn load_model() -> Model {
     let path = std::env::var("LOCAL_VOICE_MODEL").expect("set LOCAL_VOICE_MODEL to the GGUF");
     transcribe_cpp::init_backends_default().expect("transcribe.cpp backends initialize");
     let gpus: Vec<Device> = transcribe_cpp::devices()
@@ -344,7 +344,7 @@ pub(super) fn load_model() -> Model {
     model
 }
 
-pub(super) fn read_wav(path: &Path) -> Vec<f32> {
+pub(crate) fn read_wav(path: &Path) -> Vec<f32> {
     let mut reader = hound::WavReader::open(path).unwrap_or_else(|e| {
         panic!(
             "{}: {e}; run scripts/make_vocab_fixtures.py first",
@@ -364,7 +364,7 @@ pub(super) fn read_wav(path: &Path) -> Vec<f32> {
         .collect()
 }
 
-pub(super) fn run(session: &mut Session, pcm: &[f32], vocabulary: &[String]) -> String {
+pub(crate) fn run(session: &mut Session, pcm: &[f32], vocabulary: &[String]) -> String {
     let options = RunOptions {
         vocabulary: vocabulary.to_vec(),
         ..Default::default()
@@ -578,6 +578,15 @@ fn align(r: &[Word], h: &[Word]) -> Alignment {
         }
     }
     a
+}
+
+/// Word errors of `hypothesis` against `reference` (substitutions, deletions and insertions of
+/// the same normalisation the vocabulary bench scores with) and the reference's word count.
+pub(crate) fn word_errors(reference: &str, hypothesis: &str) -> (usize, usize) {
+    let (r, h) = (words(reference), words(hypothesis));
+    let a = align(&r, &h);
+    let errors = a.ok.iter().filter(|&&ok| !ok).count() + a.insertions.len();
+    (errors, r.len())
 }
 
 /// A listed term's occurrence in a clip's reference.

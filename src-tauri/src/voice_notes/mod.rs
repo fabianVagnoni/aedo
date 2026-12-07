@@ -39,6 +39,9 @@ mod pick_uia;
 mod store;
 mod watch;
 
+#[cfg(test)]
+mod bench;
+
 use std::collections::{HashSet, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
