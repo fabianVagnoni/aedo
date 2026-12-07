@@ -50,12 +50,14 @@ pub(crate) enum Anchor {
 }
 
 /// The card's rectangle in the monitor's physical px. Width 360 logical px; height
-/// `height_logical` clamped to 72..360; both times `scale` and `text_scale`.
+/// `height_logical` clamped to 72..360; both times `scale` and `text_scale`, the height
+/// rounded up and never taller than the work area.
 ///
 /// Beside a bubble: on its right (incoming notes) when the card fits inside `window` there,
-/// else on its left (outgoing notes at the right edge), else the corner. Its bottom is the
-/// bubble's bottom, never lower than `window`'s bottom less 100 logical px (the typing area).
-/// Corner: bottom-right of `work_area`, 12 logical px in. Then pulled inside `work_area`.
+/// else on its left (outgoing notes at the right edge). Its bottom is the bubble's bottom,
+/// never lower than `window`'s bottom less 100 logical px (the typing area). Pulled inside
+/// `work_area`, it must still leave the bubble and the typing area free; when it can't, or
+/// neither side has room, it goes to the corner: bottom-right of `work_area`, 12 logical px in.
 pub(crate) fn card_bounds(
     anchor: &Anchor,
     work_area: Rect,
@@ -70,27 +72,24 @@ pub(crate) fn card_bounds(
         MIN_HEIGHT
     };
     let width = px(WIDTH * content);
-    let height = px(height_logical * content);
+    // Up: a fraction of a pixel short would give the list a scrollbar.
+    let height = px_up(height_logical * content).min(work_area.bottom - work_area.top);
     let corner = || {
         let margin = px(MARGIN * scale);
-        (work_area.right - margin - width, work_area.bottom - margin)
+        inside(
+            work_area,
+            work_area.right - margin - width,
+            work_area.bottom - margin,
+            width,
+            height,
+        )
     };
-    let (left, bottom) = match anchor {
-        Anchor::Bubble { bubble, window } => {
-            beside(bubble, window, width, scale).unwrap_or_else(corner)
-        }
+    match anchor {
+        Anchor::Bubble { bubble, window } => beside(bubble, window, width, scale)
+            .map(|(left, bottom)| inside(work_area, left, bottom, width, height))
+            .filter(|card| leaves_free(card, bubble, window, scale))
+            .unwrap_or_else(corner),
         Anchor::Corner => corner(),
-    };
-    // Inside the work area; if the card is bigger than it, its top-left edges win.
-    let left = left.min(work_area.right - width).max(work_area.left);
-    let top = (bottom - height)
-        .min(work_area.bottom - height)
-        .max(work_area.top);
-    Rect {
-        left,
-        top,
-        right: left + width,
-        bottom: top + height,
     }
 }
 
@@ -110,8 +109,36 @@ fn beside(bubble: &Rect, window: &Rect, width: i32, scale: f64) -> Option<(i32, 
     Some((left, bottom))
 }
 
+/// The card pulled inside the work area; if it is bigger, its top-left edges win.
+fn inside(work_area: Rect, left: i32, bottom: i32, width: i32, height: i32) -> Rect {
+    let left = left.min(work_area.right - width).max(work_area.left);
+    let top = (bottom - height)
+        .min(work_area.bottom - height)
+        .max(work_area.top);
+    Rect {
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+    }
+}
+
+/// The card covers neither the bubble nor the window's typing area.
+fn leaves_free(card: &Rect, bubble: &Rect, window: &Rect, scale: f64) -> bool {
+    let covers_bubble = card.left < bubble.right
+        && bubble.left < card.right
+        && card.top < bubble.bottom
+        && bubble.top < card.bottom;
+    !covers_bubble && card.bottom <= window.bottom - px(TYPING_AREA * scale)
+}
+
 fn px(value: f64) -> i32 {
     value.round() as i32
+}
+
+/// Rounded up, ignoring float noise (72 · 1.5 · 1.25 must stay 135).
+fn px_up(value: f64) -> i32 {
+    (value - 1e-6).ceil() as i32
 }
 
 /// Where the card goes, resolved when a note asks for it.
@@ -138,6 +165,47 @@ struct CardState {
 impl CardState {
     fn height(&self) -> f64 {
         self.height.unwrap_or(MIN_HEIGHT)
+    }
+
+    /// Ends a wait for the page's height: where to reveal the card, if anywhere.
+    fn take_reveal(&mut self) -> Next {
+        self.waiting = None;
+        match self.target {
+            Some(target) => Next::Reveal(target, self.height()),
+            None => Next::Nothing,
+        }
+    }
+
+    /// Records a height report and says what it does to the window.
+    fn on_height(&mut self, height: f64) -> Next {
+        let changed = self.height != Some(height);
+        self.height = Some(height);
+        if self.visible {
+            match self.target {
+                Some(target) if changed => Next::Place(target, height),
+                _ => Next::Nothing,
+            }
+        } else if self.waiting.is_some() {
+            self.take_reveal()
+        } else {
+            Next::Nothing
+        }
+    }
+}
+
+/// What to do to the window, decided under the state's lock and done after it.
+#[derive(Clone, Copy)]
+enum Next {
+    Nothing,
+    Place(Target, f64),
+    Reveal(Target, f64),
+}
+
+fn act(card: &Card, window: &WebviewWindow, next: Next) {
+    match next {
+        Next::Nothing => {}
+        Next::Place(target, height) => place(window, &target, height),
+        Next::Reveal(target, height) => reveal(card, window, &target, height),
     }
 }
 
@@ -199,16 +267,24 @@ fn show_on_main(app: &AppHandle, anchor: Anchor) {
         warn!("voice notes: no monitor for the card");
         return;
     };
-    let mut state = lock(&card.0);
-    state.target = Some(target);
-    if state.visible {
-        place(&window, &target, state.height());
-        return;
-    }
-    state.generation += 1;
-    let generation = state.generation;
-    state.waiting = Some(generation);
-    drop(state);
+    let waiting = {
+        let mut state = lock(&card.0);
+        state.target = Some(target);
+        if state.visible {
+            Err(state.height())
+        } else {
+            state.generation += 1;
+            state.waiting = Some(state.generation);
+            Ok(state.generation)
+        }
+    };
+    let generation = match waiting {
+        Ok(generation) => generation,
+        Err(height) => {
+            place(&window, &target, height);
+            return;
+        }
+    };
     let app = app.clone();
     let spawned = thread::Builder::new()
         .name("voice-notes-card".into())
@@ -221,11 +297,15 @@ fn show_on_main(app: &AppHandle, anchor: Anchor) {
                 else {
                     return;
                 };
-                let mut state = lock(&card.0);
-                if state.waiting == Some(generation) {
-                    debug!("voice notes: the card shows without a height report");
-                    reveal(&window, &mut state);
-                }
+                let next = {
+                    let mut state = lock(&card.0);
+                    if state.waiting != Some(generation) {
+                        return;
+                    }
+                    state.take_reveal()
+                };
+                debug!("voice notes: the card shows without a height report");
+                act(&card, &window, next);
             });
         });
     if spawned.is_err() {
@@ -272,18 +352,14 @@ fn text_scale() -> f64 {
 
 /// Places, shows, and places again: the first move can cross a DPI boundary, and tao's
 /// reflow on showing clobbers it.
-fn reveal(window: &WebviewWindow, state: &mut CardState) {
-    state.waiting = None;
-    let Some(target) = state.target else {
-        return;
-    };
-    place(window, &target, state.height());
+fn reveal(card: &Card, window: &WebviewWindow, target: &Target, height: f64) {
+    place(window, target, height);
     if window.show().is_err() {
         warn!("voice notes: the card window could not be shown");
         return;
     }
-    place(window, &target, state.height());
-    state.visible = true;
+    place(window, target, height);
+    lock(&card.0).visible = true;
 }
 
 /// Moves and sizes the card in the target monitor's physical px, topmost, without
@@ -328,7 +404,9 @@ fn place(window: &WebviewWindow, target: &Target, height: f64) {
     }
 }
 
-fn hide(app: &AppHandle) {
+/// Hides the card, through the same main-thread queue as [`show`], so the two stay in the
+/// order they were asked for. Returns at once.
+pub(super) fn hide(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let (Some(card), Some(window)) =
@@ -336,9 +414,11 @@ fn hide(app: &AppHandle) {
         else {
             return;
         };
-        let mut state = lock(&card.0);
-        state.visible = false;
-        state.waiting = None;
+        {
+            let mut state = lock(&card.0);
+            state.visible = false;
+            state.waiting = None;
+        }
         if window.hide().is_err() {
             warn!("voice notes: the card window could not be hidden");
         }
@@ -362,15 +442,8 @@ pub fn voice_notes_card_height(app: AppHandle, height: f64) {
         else {
             return;
         };
-        let mut state = lock(&card.0);
-        state.height = Some(height);
-        if state.visible {
-            if let Some(target) = state.target {
-                place(&window, &target, state.height());
-            }
-        } else if state.waiting.is_some() {
-            reveal(&window, &mut state);
-        }
+        let next = lock(&card.0).on_height(height);
+        act(&card, &window, next);
     });
 }
 
@@ -551,6 +624,88 @@ mod tests {
         assert_eq!(nan.bottom - nan.top, 72);
         // The bottom edge stays where it was: the card grows upward.
         assert_eq!(low.bottom, high.bottom);
+        // Rounded up: 100 · 1.25 · 1.25 = 156.25 needs 157 px, and float noise doesn't add
+        // one (72 · 1.5 · 1.25 = 135).
+        let up = card_bounds(&Anchor::Corner, WORK_AREA, 1.25, 1.25, 100.0);
+        assert_eq!(up.bottom - up.top, 157);
+        let exact = card_bounds(&Anchor::Corner, WORK_AREA, 1.5, 1.25, 72.0);
+        assert_eq!(exact.bottom - exact.top, 135);
+        // Never taller than the work area.
+        let short_area = rect(0, 0, 1920, 200);
+        let capped = card_bounds(&Anchor::Corner, short_area, 1.0, 1.0, 360.0);
+        assert_eq!(capped, rect(1548, 0, 1908, 200));
+    }
+
+    #[test]
+    fn short_window_with_a_bubble_near_the_top() {
+        let short = rect(0, 0, 1600, 300);
+        let anchor = bubble(rect(100, 40, 400, 100), short);
+        // A small card fits beside the bubble.
+        assert_eq!(
+            card_bounds(&anchor, WORK_AREA, 1.0, 1.0, 72.0),
+            rect(408, 28, 768, 100)
+        );
+        // A tall one, pulled down into the work area, would cover the typing area: corner.
+        assert_eq!(
+            card_bounds(&anchor, WORK_AREA, 1.0, 1.0, 300.0),
+            rect(1548, 728, 1908, 1028)
+        );
+    }
+
+    #[test]
+    fn window_spanning_two_monitors() {
+        // WhatsApp's window runs from the primary monitor onto one at its right; the card
+        // stays on the bubble's monitor.
+        let spanning = rect(1000, 0, 3000, 1000);
+        let anchor = bubble(rect(1100, 400, 1300, 460), spanning);
+        assert_eq!(
+            card_bounds(&anchor, WORK_AREA, 1.0, 1.0, 120.0),
+            rect(1308, 340, 1668, 460)
+        );
+        // A bubble at the primary's right edge: the right side is inside the window but on
+        // the other monitor; pulled back it would cover the bubble, so: corner.
+        let anchor = bubble(rect(1500, 400, 1900, 460), spanning);
+        assert_eq!(
+            card_bounds(&anchor, WORK_AREA, 1.0, 1.0, 120.0),
+            rect(1548, 908, 1908, 1028)
+        );
+    }
+
+    fn target() -> Target {
+        Target {
+            anchor: Anchor::Corner,
+            work_area: WORK_AREA,
+            scale: 1.0,
+            text_scale: 1.0,
+        }
+    }
+
+    #[test]
+    fn an_unchanged_height_is_not_placed_again() {
+        let mut state = CardState {
+            target: Some(target()),
+            visible: true,
+            ..CardState::default()
+        };
+        assert!(matches!(state.on_height(120.0), Next::Place(_, h) if h == 120.0));
+        assert!(matches!(state.on_height(120.0), Next::Nothing));
+        assert!(matches!(state.on_height(140.0), Next::Place(_, h) if h == 140.0));
+    }
+
+    #[test]
+    fn a_waiting_card_shows_on_any_height_report() {
+        let mut state = CardState {
+            target: Some(target()),
+            height: Some(120.0),
+            waiting: Some(1),
+            ..CardState::default()
+        };
+        // The same height as before still reveals it.
+        assert!(matches!(state.on_height(120.0), Next::Reveal(_, h) if h == 120.0));
+        assert_eq!(state.waiting, None);
+        // Hidden and not waiting (closed): a report only records the height.
+        assert!(matches!(state.on_height(90.0), Next::Nothing));
+        assert_eq!(state.height, Some(90.0));
     }
 
     #[test]
@@ -569,11 +724,12 @@ mod tests {
         let anchor = bubble(rect(100, 40, 400, 100), WINDOW);
         let card = card_bounds(&anchor, WORK_AREA, 1.0, 1.0, 300.0);
         assert_eq!(card, rect(408, 0, 768, 300));
-        // A window wider than the work area: the card is pulled back in on the right.
+        // A window wider than the work area: pulled back in, the card would cover the
+        // bubble, so it goes to the corner.
         let wide = rect(0, 0, 2400, 1000);
         let anchor = bubble(rect(1500, 400, 1700, 460), wide);
         let card = card_bounds(&anchor, WORK_AREA, 1.0, 1.0, 120.0);
-        assert_eq!(card, rect(1560, 340, 1920, 460));
+        assert_eq!(card, rect(1548, 908, 1908, 1028));
         // A monitor left of the primary one, at negative coordinates.
         let left_monitor = rect(-1920, 0, 0, 1040);
         let card = card_bounds(&Anchor::Corner, left_monitor, 1.0, 1.0, 120.0);

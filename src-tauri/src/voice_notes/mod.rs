@@ -458,6 +458,13 @@ fn delete_on_cancel(read: Result<Option<&str>, ()>) -> bool {
     matches!(read, Ok(Some(text)) if !has_text(text))
 }
 
+/// Whether the card hides after items left it by a cancel, a skip or an entry gone: only
+/// when that left it empty. Close hides the card itself, in its command. The module never
+/// sends Close for the user: it would cancel a note that arrived meanwhile.
+fn hides_card(before: usize, after: usize) -> bool {
+    before > 0 && after == 0
+}
+
 fn unfinished(state: &NoteState) -> bool {
     matches!(state, NoteState::Waiting | NoteState::Transcribing { .. })
 }
@@ -626,7 +633,7 @@ impl Module {
             }
             Msg::Skipped { card_id } => {
                 if let Some(pos) = self.items.iter().position(|item| item.note.id == card_id) {
-                    self.items.remove(pos);
+                    self.remove_item(pos);
                     self.publish();
                 }
             }
@@ -696,10 +703,22 @@ impl Module {
             }
             None => {
                 info!("voice note: entry {entry_id} cancelled");
-                self.items.remove(pos);
+                self.remove_item(pos);
             }
         }
         self.publish();
+    }
+
+    /// Takes an item off the card; an empty card hides (see [`hides_card`]). The hide goes
+    /// through the same main-thread queue as [`card::show`], so a note that comes next
+    /// shows the card again.
+    fn remove_item(&mut self, pos: usize) -> Item {
+        let before = self.items.len();
+        let item = self.items.remove(pos);
+        if hides_card(before, self.items.len()) {
+            card::hide(&self.app);
+        }
+        item
     }
 
     /// Sets a card item's state; false when the item is gone.
@@ -716,7 +735,7 @@ impl Module {
         let Some(pos) = self.items.iter().position(|item| item.note.id == card_id) else {
             return;
         };
-        let item = self.items.remove(pos);
+        let item = self.remove_item(pos);
         if unfinished(&item.note.state) {
             match item.entry {
                 Some(entry_id) => self.delete_unless_done(&[entry_id]),
@@ -917,6 +936,14 @@ mod tests {
         // Gone already, or unreadable: nothing is deleted on a guess.
         assert!(!delete_on_cancel(Ok(None)));
         assert!(!delete_on_cancel(Err(())));
+    }
+
+    #[test]
+    fn the_card_hides_only_when_a_removal_empties_it() {
+        assert!(hides_card(1, 0));
+        assert!(!hides_card(2, 1));
+        // Nothing was there: no hide (a stray cancel must not hide a card being shown).
+        assert!(!hides_card(0, 0));
     }
 
     #[test]
