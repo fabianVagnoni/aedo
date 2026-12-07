@@ -23,8 +23,11 @@ pub(crate) const OPTIONS_LABELS: [&str; 2] = ["Abrir opciones del mensaje", "Ope
 /// Labels of the menu item that saves the voice note.
 pub(crate) const DOWNLOAD_LABELS: [&str; 2] = ["Descargar", "Download"];
 
-/// How far up from the hit, and then from the row, the walks go.
+/// How far up from the hit the walk goes to find the row.
 const MAX_PARENTS: usize = 12;
+/// How far up from the row the walk goes to find the chat's document. Rows may sit deep below
+/// it and the depth is unmeasured; the bound only stops a cycle or a runaway tree.
+const MAX_DOCUMENT_PARENTS: usize = 64;
 
 /// Browsers whose window title says whether WhatsApp Web is open.
 const BROWSERS: [&str; 4] = ["chrome.exe", "msedge.exe", "brave.exe", "firefox.exe"];
@@ -49,8 +52,11 @@ fn parse_clock(text: &str) -> Option<u32> {
         parts.push(part.parse::<u64>().ok()?);
     }
     let secs = match parts[..] {
-        [m, s] => m * 60 + s,
-        [h, m, s] => h * 3600 + m * 60 + s,
+        [m, s] => m.checked_mul(60)?.checked_add(s)?,
+        [h, m, s] => h
+            .checked_mul(3600)?
+            .checked_add(m.checked_mul(60)?)?
+            .checked_add(s)?,
         _ => return None,
     };
     u32::try_from(secs).ok()
@@ -105,10 +111,10 @@ fn area(r: Rect) -> i64 {
 }
 
 /// The first ancestor of `from` (not `from` itself) of control type `want`, within
-/// [`MAX_PARENTS`] steps.
+/// [`MAX_DOCUMENT_PARENTS`] steps.
 fn ancestor<T: Tree>(t: &T, from: &T::El, want: i32) -> Option<T::El> {
     let mut at = from.clone();
-    for _ in 0..MAX_PARENTS {
+    for _ in 0..MAX_DOCUMENT_PARENTS {
         at = t.parent(&at)?;
         if t.control_type(&at) == Some(want) {
             return Some(at);
@@ -215,6 +221,8 @@ pub(crate) fn save_note<T: Tree>(
         return Err(Miss::CouldNotSave);
     }
 
+    // Poll, wait, and poll once more after the last wait: the menu may open during it.
+    let mut last = false;
     loop {
         let download = t
             .find_all(&note.document, MENU_ITEM)
@@ -226,9 +234,10 @@ pub(crate) fn save_note<T: Tree>(
             }
             break;
         }
-        if !wait() {
+        if last {
             break;
         }
+        last = !wait();
     }
     // Close the menu again.
     t.invoke(&options);
@@ -256,7 +265,10 @@ mod tests {
         nodes: RefCell<Vec<Node>>,
         hit: Cell<Option<usize>>,
         menu_open: Cell<bool>,
-        invoked: RefCell<Vec<String>>,
+        /// (control type, name) of every invoked element, in order.
+        invoked: RefCell<Vec<(i32, String)>>,
+        /// The menu opens only when the test says so, not when the options button is invoked.
+        menu_manual: Cell<bool>,
         /// Names whose invoke fails.
         failing: RefCell<Vec<String>>,
     }
@@ -277,6 +289,7 @@ mod tests {
                 hit: Cell::new(None),
                 menu_open: Cell::new(false),
                 invoked: RefCell::new(Vec::new()),
+                menu_manual: Cell::new(false),
                 failing: RefCell::new(Vec::new()),
             }
         }
@@ -322,6 +335,14 @@ mod tests {
         }
 
         fn invoked(&self) -> Vec<String> {
+            self.invoked
+                .borrow()
+                .iter()
+                .map(|(_, n)| n.clone())
+                .collect()
+        }
+
+        fn invoked_typed(&self) -> Vec<(i32, String)> {
             self.invoked.borrow().clone()
         }
 
@@ -385,12 +406,18 @@ mod tests {
             self.nodes.borrow()[*e].value.clone()
         }
         fn invoke(&self, e: &usize) -> bool {
-            let name = self.nodes.borrow()[*e].name.clone().unwrap_or_default();
-            self.invoked.borrow_mut().push(name.clone());
+            let (control_type, name) = {
+                let nodes = self.nodes.borrow();
+                (
+                    nodes[*e].control_type,
+                    nodes[*e].name.clone().unwrap_or_default(),
+                )
+            };
+            self.invoked.borrow_mut().push((control_type, name.clone()));
             if self.failing.borrow().contains(&name) {
                 return false;
             }
-            if OPTIONS_LABELS.contains(&name.as_str()) {
+            if OPTIONS_LABELS.contains(&name.as_str()) && !self.menu_manual.get() {
                 self.menu_open.set(!self.menu_open.get());
             }
             true
@@ -532,16 +559,39 @@ mod tests {
     #[test]
     fn download_button_of_a_never_loaded_note_is_not_the_menu_item() {
         let t = FakeTree::new();
-        let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
+        let (doc, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
+        // The never-loaded note's button, and a Button named exactly like the menu item.
         t.add(BUTTON, "Descargar mensaje de voz", Some(row));
-        // Even a Button named exactly "Descargar" is not a MenuItem.
         t.add(BUTTON, "Descargar", Some(row));
+        // A menu item that only starts with the label.
+        t.menu_item("Descargar mensaje de voz", doc);
         t.hit.set(Some(row));
         let note = found(&t);
         assert_eq!(save_note(&t, &note, || false), Ok(()));
+        // The Download invoked is the MenuItem; neither Button nor the longer item is touched.
+        assert_eq!(
+            t.invoked_typed(),
+            vec![
+                (BUTTON, "Abrir opciones del mensaje".to_string()),
+                (MENU_ITEM, "Descargar".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn menu_that_opens_during_the_last_wait_is_still_used() {
+        let t = FakeTree::new();
+        let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
+        t.hit.set(Some(row));
+        let note = found(&t);
+        t.menu_manual.set(true);
+        // The budget runs out, but the menu opened meanwhile: one last poll finds it.
+        let result = save_note(&t, &note, || {
+            t.menu_open.set(true);
+            false
+        });
+        assert_eq!(result, Ok(()));
         assert_eq!(t.invoked(), vec!["Abrir opciones del mensaje", "Descargar"]);
-        // The invoked "Descargar" is the menu item, not the button: the menu closed nothing.
-        assert!(t.menu_open.get());
     }
 
     /// document > row > chain of `depth - 1` panes > hit: the hit is `depth` steps below the row.
@@ -565,13 +615,12 @@ mod tests {
         );
     }
 
-    #[test]
-    fn walk_to_the_document_is_bounded_too() {
-        // A row 13 levels below its document is not used: save_note could not find the menu.
+    /// document > `panes` panes > row > slider: the row is `panes + 1` steps below the document.
+    fn deep_row(panes: usize) -> FakeTree {
         let t = FakeTree::new();
         let doc = t.add(DOCUMENT, "", None);
         let mut at = doc;
-        for _ in 0..12 {
+        for _ in 0..panes {
             at = t.add(50026, "", Some(at));
         }
         let row = t.add(DATA_ITEM, "", Some(at));
@@ -579,7 +628,17 @@ mod tests {
         let slider = t.add(SLIDER, "", Some(row));
         t.with_value(slider, "0:00/0:10");
         t.hit.set(Some(slider));
-        assert_eq!(find_note(&t, 100, 150).err(), Some(Miss::NotANote));
+        t
+    }
+
+    #[test]
+    fn walk_to_the_document_allows_deep_rows_but_is_bounded() {
+        // The row is 64 steps below the document: found. 65: given up.
+        assert!(find_note(&deep_row(63), 100, 150).is_ok());
+        assert_eq!(
+            find_note(&deep_row(64), 100, 150).err(),
+            Some(Miss::NotANote)
+        );
     }
 
     #[test]
@@ -613,6 +672,9 @@ mod tests {
         assert_eq!(parse_length("0:00/"), None);
         assert_eq!(parse_length("0:00/-1:34"), None);
         assert_eq!(parse_length("0:00/99999999999:00"), None);
+        assert_eq!(parse_length("0:00/18446744073709551615:00"), None);
+        assert_eq!(parse_length("0:00/18446744073709551615:00:00"), None);
+        assert_eq!(parse_length("0:00/0:18446744073709551615"), None);
     }
 
     #[test]
