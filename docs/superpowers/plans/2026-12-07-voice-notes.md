@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust (Tauri 2, tauri-specta, `windows` 0.61: UI Automation, WindowsAndMessaging), React + TypeScript + Tailwind, i18next, `tauri-plugin-store`, `tauri-plugin-clipboard-manager`, symphonia + libopus (upstream's decoder).
 
-**Spec:** `docs/superpowers/specs/2026-12-07-voice-notes-design.md` (revision 5; Tasks 11–12 implement revision 4, Task 13 revision 5). Read it before any task; § numbers refer to it.
+**Spec:** `docs/superpowers/specs/2026-12-07-voice-notes-design.md` (revision 5; Tasks 11–12 implement revision 4, Tasks 13–14 revision 5). Read it before any task; § numbers refer to it.
 
 Revision 2 of this plan answers a review against the code (3 critical, 10 important, 20 minor): the module starts after the managers and event registry exist; job events only enter a channel; files are fed to upstream one at a time; the overlay's helpers become `pub(crate)`; frontend tests use `bun` + `node:assert`; `.amr` is dropped; the Downloads path comes from Tauri.
 
@@ -348,6 +348,14 @@ Two commits.
 - [ ] **Step 1: Failing tests:** `is_outside` (inside, each edge, outside on each side, a negative-coordinate monitor); `closes_on_outside_press` (all finished → true; any Saving/Waiting/Transcribing → false; empty → false); `outside_press_closes_like_x_and_persists_tip` against the module's pure close path if one exists, otherwise a pure helper. An `#[ignore]` on-device test `hook_starts_and_stops_cleanly` (start, drop, start again; no mouse input injected).
 - [ ] **Step 2–4:** Implement; the hook callback only handles `WM_LBUTTONDOWN`, `WM_RBUTTONDOWN`, `WM_MBUTTONDOWN` (and `WM_NCxBUTTONDOWN` is not delivered to LL hooks, nothing more needed), reads the rect without blocking (`try_lock` or atomics), sends on a channel, and always returns `CallNextHookEx`. Logs: `voice notes: closed by an outside click` only. `cargo test --lib -j 6 -- voice_notes`, `cargo fmt --check`; run the ignored test once with `--exact`.
 - [ ] **Step 5:** Commit `feat(voice-notes): a click outside closes the card`; update `docs/architecture.md`'s card paragraph and the README sentence about closing the card if there is one.
+
+### Task 14: A slow browser gets its own hint, and each press logs its stage timings (spec §5.3, revision 5)
+
+**Files:** Modify `voice_notes/pick.rs` (`Miss` gains `Slow`), `voice_notes/pick_uia.rs` (abandon and a busy-past-budget submit return `Miss::Slow`; stage timings), `voice_notes/mod.rs` (`HINT_SLOW = "whatsappSlow"`; `on_press`/`start_pick` stage timings), locales (`overlay.hint.whatsappSlow`: en "WhatsApp was slow to answer. Press again.", es "WhatsApp tardó en responder. Vuelve a pulsar.", English elsewhere).
+
+- [ ] **Step 1: Failing tests:** `pick.rs` — a pick whose tree never answers within `ABANDON_AFTER` (existing fake clock) maps to `Miss::Slow` where it can be decided purely; `mod.rs` — `hint_for(Miss::Slow) == "whatsappSlow"`, `hint_for(Miss::CouldNotSave) == "couldNotSaveVoiceNote"`, `hint_for(Miss::NotANote) == "pointAtVoiceNote"` (extract `hint_for` as a pure fn).
+- [ ] **Step 2–4:** Implement. `RecvTimeoutError::Timeout` in `run_pick` → `Miss::Slow`; `submit` returning `None` because the previous pick is still running stays `CouldNotSave`'s sibling "pick skipped" (unchanged). Stage timings: one `debug!` line per press, fixed format `voice notes: pick stages ms: checks=… window=… queued=… point=… found=… menu=… download=…` (absent stages as `-`), measured with `Instant` from the press; never coordinates, names or labels. `cargo test --lib -j 6 -- voice_notes`, `cargo fmt --check`, `bun run check:translations`, prettier on changed JSON.
+- [ ] **Step 5:** Commit `feat(voice-notes): a slow browser gets its own hint, and a press logs its stage timings`.
 
 ## Self-review notes
 

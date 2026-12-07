@@ -137,6 +137,8 @@ The pick reads only control types, rectangles, the slider's value and the names 
 
 Hints use the overlay's hint pill (keys `overlay.hint.pointAtVoiceNote`, `overlay.hint.couldNotSaveVoiceNote`, `overlay.hint.modelNotReady`; the hint type in `RecordingOverlay.tsx` gains them). With the overlay turned off they don't show; the switch's description explains the shortcut.
 
+**A browser slow to answer [builder call].** When the pick is abandoned because the browser didn't answer in time (the worker still busy past its budget), the hint is "WhatsApp was slow to answer. Press again." (key `overlay.hint.whatsappSlow`), not "Couldn't save this note": the owner's first press after a long idle was dropped this way once (2026-12-07, not reproduced). No automatic retry: by then the chat may have scrolled and another note may be under the point. Each press logs, at debug level, how many ms each stage took (checks, window lookup, worker start, element under the pointer, the note found, the menu, Download), so the next occurrence shows where it stalled.
+
 ### 5.4 Claiming (G2)
 
 A claim holds: the time Download was invoked, the note's length from the slider, the bubble's rectangle and the WhatsApp window's rectangle. The first voice-note file the watcher takes within 10 s, named `WhatsApp Ptt …` or `WhatsApp Audio …` and created after the invoke, belongs to it: its card item takes the claim's position and length. If the setting is off, the claim runs its own watch of Downloads for those 10 s (with a fresh baseline at the invoke).
