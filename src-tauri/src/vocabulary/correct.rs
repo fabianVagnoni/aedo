@@ -9,8 +9,8 @@
 
 use super::phonetic::{english_keys, key_distance};
 use super::terms::{
-    fold, is_common, is_common_english_only, is_common_spanish_only, known_word_tenths,
-    normalize_term, spoken_parts,
+    common_languages, fold, is_common, is_common_english_only, is_common_spanish_only,
+    known_word_tenths, normalize_term, spoken_parts,
 };
 use std::collections::HashMap;
 use std::ops::Range;
@@ -193,14 +193,30 @@ const MIN_JOINED_WORD: usize = 4;
 
 /// Whether `token`, all letters, is two common words of at least `MIN_JOINED_WORD` letters.
 fn is_two_common_words(token: &str) -> bool {
+    two_word_splits(token).next().is_some()
+}
+
+/// Every way to cut `token`, all letters, into two common words of the same language, each of
+/// at least `MIN_JOINED_WORD` letters. A transcriber runs together two words of one language
+/// ("Superbase"); "Fachabore" is Spanish "facha" and English "bore", so it is a name.
+fn two_word_splits(token: &str) -> impl Iterator<Item = (&str, &str)> {
     let chars: Vec<(usize, char)> = token.char_indices().collect();
-    if chars.len() < 2 * MIN_JOINED_WORD || !chars.iter().all(|(_, c)| c.is_alphabetic()) {
-        return false;
-    }
-    (MIN_JOINED_WORD..=chars.len() - MIN_JOINED_WORD).any(|i| {
-        let (left, right) = token.split_at(chars[i].0);
-        is_common(left) && is_common(right)
-    })
+    let cuts = if chars.len() < 2 * MIN_JOINED_WORD || !chars.iter().all(|(_, c)| c.is_alphabetic())
+    {
+        Vec::new()
+    } else {
+        chars[MIN_JOINED_WORD..=chars.len() - MIN_JOINED_WORD]
+            .iter()
+            .map(|&(at, _)| at)
+            .collect()
+    };
+    cuts.into_iter()
+        .map(move |at| token.split_at(at))
+        .filter(|(left, right)| {
+            let (left_en, left_es) = common_languages(left);
+            let (right_en, right_es) = common_languages(right);
+            (left_en && right_en) || (left_es && right_es)
+        })
 }
 
 /// Fewest Spanish-only common words a sentence needs to count as Spanish.
@@ -355,16 +371,25 @@ impl Corrector {
             by_alnum.entry(alnum).or_default().push(infos.len());
             let parts: Vec<String> = spoken.iter().map(|p| alnum_of(p)).collect();
             let letters = letters_of(&text);
-            let joinable = parts.len() == 1
+            let one_rare_word = parts.len() == 1
                 && parts[0] == letters
                 && letters.chars().count() >= MIN_JOINED_TERM
-                && !token_is_ordinary(&text)
+                && !token_is_common(&text)
                 && known_word_tenths(&letters).is_none();
+            let joinable = one_rare_word && !is_two_common_words(&text);
+            let mut split_parts = digit_splits(&parts);
+            // A rare word made of two common words lines up with those two words said
+            // apart: "facha pobre" is `Fachapobre`.
+            if one_rare_word {
+                for (left, right) in two_word_splits(&letters) {
+                    split_parts.push(vec![left.to_string(), right.to_string()]);
+                }
+            }
             infos.push(TermInfo {
                 joinable,
                 numbers: numbers_of(&text),
                 letters,
-                split_parts: digit_splits(&parts),
+                split_parts,
                 parts,
                 possessive: text.ends_with("'s") || text.ends_with("'S"),
                 keys: english_keys(&joined),
@@ -1173,5 +1198,36 @@ mod tests {
             correct("choose una option please", &terms),
             "choose una option please"
         );
+    }
+
+    #[test]
+    fn a_rare_word_of_two_common_words_lines_up_with_them() {
+        // Seen in real use: `fachapobre` on a Reddit page, heard as "facha pobre" in Spanish
+        // and as "Fachabore" in English.
+        let terms = list(&["fachapobre"]);
+        assert_eq!(
+            correct("Vamos a ver si la palabra facha pobre es captada.", &terms),
+            "Vamos a ver si la palabra fachapobre es captada."
+        );
+        assert_eq!(
+            correct("Let's see if the word Fachabore is captured.", &terms),
+            "Let's see if the word fachapobre is captured."
+        );
+        // Only the split into those two words, and never for a common or known word.
+        assert_eq!(correct("la facha y pobre", &terms), "la facha y pobre");
+        assert_eq!(
+            correct("I was not able to", &list(&["Notable"])),
+            "I was not able to"
+        );
+        assert_eq!(
+            correct("a sun flower", &list(&["Sunflower"])),
+            "a sun flower"
+        );
+    }
+
+    #[test]
+    fn two_common_words_run_together_are_one_language() {
+        assert!(is_two_common_words("Superbase"));
+        assert!(!is_two_common_words("Fachabore"));
     }
 }

@@ -158,6 +158,15 @@ pub fn is_common(word: &str) -> bool {
     EN_WORDS.contains(folded.as_str()) || ES_WORDS.contains(folded.as_str())
 }
 
+/// Whether `word` is in the English list and in the Spanish list, ignoring case and accents.
+pub fn common_languages(word: &str) -> (bool, bool) {
+    let folded = fold(word);
+    (
+        EN_WORDS.contains(folded.as_str()),
+        ES_WORDS.contains(folded.as_str()),
+    )
+}
+
 /// Whether `word` is in the English list and not the Spanish one, ignoring case and accents.
 pub fn is_common_english_only(word: &str) -> bool {
     let folded = fold(word);
