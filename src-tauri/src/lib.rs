@@ -42,6 +42,7 @@ mod tray_i18n;
 pub mod tts;
 mod utils;
 pub mod vocabulary;
+mod voice_notes;
 pub mod webkit_renderer;
 
 pub use cli::CliArgs;
@@ -760,6 +761,15 @@ pub fn run(cli_args: CliArgs) {
             vocabulary::change_screen_words_enabled_setting,
             vocabulary::list_learned_words,
             vocabulary::remove_learned_word,
+            voice_notes::change_voice_notes_enabled_setting,
+            voice_notes::voice_notes_list,
+            voice_notes::voice_notes_downloads_found,
+            voice_notes::card::voice_notes_card_height,
+            voice_notes::card::voice_note_copy,
+            voice_notes::card::voice_note_cancel,
+            voice_notes::card::voice_notes_close,
+            voice_notes::card::voice_notes_tip_seen,
+            voice_notes::card::voice_notes_demo,
             shortcut::change_chinese_script_setting,
             shortcut::change_app_language_setting,
             shortcut::change_update_checks_setting,
@@ -860,6 +870,7 @@ pub fn run(cli_args: CliArgs) {
             notices::NoticesChanged,
             tts::read_aloud::VoiceAssetsProgress,
             tts::read_aloud::ReadAloudStarted,
+            voice_notes::VoiceNotesChanged,
         ]);
 
     #[cfg(debug_assertions)] // <- Only export on non-release builds
@@ -1140,6 +1151,8 @@ pub fn run(cli_args: CliArgs) {
             app.manage(TranscriptionCoordinator::new(app_handle.clone()));
 
             initialize_core_logic(&app_handle);
+            // Local Voice: transcribe voice notes saved into Downloads.
+            voice_notes::start(&app_handle);
 
             // Secure Input monitor (macOS): detects stuck secure input that
             // silently blocks keyed shortcuts, warns the user, and activates

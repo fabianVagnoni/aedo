@@ -392,6 +392,10 @@
           "read_aloud": {
             "name": "Drecera de lectura en veu alta",
             "description": "Prem-la per llegir en veu alta el text seleccionat; torna-la a prémer per aturar."
+          },
+          "transcribe_voice_note": {
+            "name": "Voice note shortcut",
+            "description": "Point at a WhatsApp voice note to save and transcribe it."
           }
         },
         "errors": {
@@ -447,6 +451,10 @@
       "voiceSpeed": "Voice speed",
       "voiceSpeedDescription": "How fast read aloud speaks.",
       "voiceSpeedValue": "{{speed}}×",
+      "voiceNotes": "Voice notes",
+      "voiceNotesLabel": "Transcribe voice notes I save",
+      "voiceNotesDescription": "When you save a voice note to Downloads, its text appears in a card. Or point at a WhatsApp voice note and press {{shortcut}}.",
+      "voiceNotesNoDownloads": "Local Voice can't find your Downloads folder.",
       "inheritedGeneral": "Dictation and sound",
       "inheritedAdvanced": "App and output",
       "myWords": "My words",
@@ -1093,7 +1101,11 @@
     "hint": {
       "empty": "Selecciona un text primer",
       "unsupported": "No es pot llegir la selecció aquí",
-      "downloading": "La veu encara s'està baixant"
+      "downloading": "La veu encara s'està baixant",
+      "pointAtVoiceNote": "Point at a voice note",
+      "couldNotSaveVoiceNote": "Couldn't save this note",
+      "whatsappSlow": "WhatsApp was slow. Press again.",
+      "modelNotReady": "Speech model isn't ready"
     }
   },
   "secureInput": {
@@ -1106,5 +1118,34 @@
     "learnMore": "Com es resol",
     "recorderBlocked": "Ara no se'n poden enregistrar dreceres: l'entrada segura del macOS bloca els esdeveniments de tecla. Resol primer l'avís d'entrada segura.",
     "dismiss": "Descarta"
+  },
+  "voiceNote": {
+    "title": "Voice notes",
+    "close": "Close",
+    "cancel": "Cancel",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyFailed": "Couldn't copy",
+    "copyAria": "Copy text: {{note}}",
+    "cancelAria": "Cancel: {{note}}",
+    "noteWithLength": "{{app}}, {{length}}",
+    "downloadTip": "To hide the browser's download popup: in Chrome, Settings → Downloads → turn off \"Show downloads when they're done\"; in Edge, Settings → Downloads → turn off \"Show downloads menu when a download starts\".",
+    "gotIt": "Got it",
+    "app": {
+      "whatsapp": "WhatsApp",
+      "telegram": "Telegram",
+      "signal": "Signal",
+      "unknown": "Voice note"
+    },
+    "state": {
+      "saving": "Saving…",
+      "notSaved": "WhatsApp didn't save it to Downloads",
+      "waiting": "Waiting…",
+      "transcribing": "Transcribing…",
+      "done": "Transcript",
+      "failed": "Couldn't transcribe it",
+      "modelNotReady": "Speech model isn't ready",
+      "tooLong": "Too long for a voice note. Drop it on Local Voice to transcribe it."
+    }
   }
 }

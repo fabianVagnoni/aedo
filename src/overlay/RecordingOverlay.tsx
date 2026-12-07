@@ -27,8 +27,16 @@ type OverlayState =
   | "reading"
   | "hint";
 
-// The keys under `overlay.hint`, sent by `show_overlay_hint` in overlay.rs.
-type ReadAloudHint = "empty" | "unsupported" | "downloading";
+// The keys under `overlay.hint`, sent by `show_overlay_hint` in overlay.rs: read
+// aloud's, then the voice-note shortcut's (voice_notes/mod.rs).
+type ReadAloudHint =
+  | "empty"
+  | "unsupported"
+  | "downloading"
+  | "pointAtVoiceNote"
+  | "couldNotSaveVoiceNote"
+  | "whatsappSlow"
+  | "modelNotReady";
 
 const isNoticeState = (state: OverlayState) =>
   state === "notice" || state === "live_notice";

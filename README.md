@@ -5,7 +5,7 @@ the voice all run on your graphics card. Nothing you say or select leaves the co
 
 <p>
   <img src="docs/screenshots/panel-home-light.png" alt="The Local Voice panel: Ready, hold Ctrl Win to dictate, tap Alt Win to read aloud, and a box to try it in" width="300">
-  <img src="docs/screenshots/panel-settings-general.png" alt="General settings: microphone, the two shortcuts, languages and clean-up" width="300">
+  <img src="docs/screenshots/panel-settings-general.png" alt="General settings: microphone, shortcuts, languages and clean-up" width="300">
 </p>
 
 ## What it does
@@ -17,8 +17,17 @@ the voice all run on your graphics card. Nothing you say or select leaves the co
   wrote them. "Use words on screen" (off until you turn it on) also picks up names from the app you are
   dictating into. Nothing you say or see on screen leaves the computer. The only words kept are the ones you add and, with the switch on, a few
   names it saw on screen.
+- **Read a voice note instead of playing it (Windows).** Save a voice note from WhatsApp, Telegram or Signal
+  to Downloads and its text appears in a small card that stays out of your way and never takes focus.
+  In WhatsApp Web, point at a voice note and press **Win + Alt + V**: WhatsApp saves it for you and the text
+  shows beside it. Nothing plays, and nothing leaves your computer. Once transcribed, the note Win + Alt + V
+  saved goes to the Recycle Bin; notes you save yourself stay. The last ten voice notes stay in
+  History, and "Transcribe voice notes I save" in Settings → General turns the watching of Downloads off.
+  Win + Alt + V is checked in Chrome and Edge with WhatsApp Web in Spanish. Firefox, Brave, WhatsApp Web in
+  English, the WhatsApp desktop app, and saving voice notes by hand from Telegram or Signal are not checked yet. Chrome and Edge show their
+  download popup each time; after the first note the shortcut saves, the card shows once how to turn it off.
 
-Both shortcuts can be changed in Settings.
+All three shortcuts can be changed in Settings.
 
 ## Install
 
@@ -75,10 +84,10 @@ download finishes.
 ## Settings
 
 Local Voice lives in the tray, by the clock. Click its icon to open the panel: it shows whether
-everything is ready, your two shortcuts, and a box to try them in. The gear opens Settings:
+everything is ready, your shortcuts, and a box to try them in. The gear opens Settings:
 
-- **General:** microphone, both shortcuts, your languages, dictation clean-up, voice speed, and starting
-  Local Voice when you log in.
+- **General:** microphone, the shortcuts, your languages, dictation clean-up, voice speed, voice notes, and
+  starting Local Voice when you log in.
 - **Advanced:** the speech model, sounds, how text is typed, history, and the rest of the options
   inherited from Handy.
 

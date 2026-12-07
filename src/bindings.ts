@@ -469,6 +469,70 @@ async removeLearnedWord(word: string) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
+async changeVoiceNotesEnabledSetting(enabled: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_voice_notes_enabled_setting", { enabled }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The card's items, newest first.
+ */
+async voiceNotesList() : Promise<VoiceNote[]> {
+    return await TAURI_INVOKE("voice_notes_list");
+},
+/**
+ * Whether the Downloads folder resolves and can be read. General says so under the switch
+ * when it doesn't, since nothing is watched then.
+ */
+async voiceNotesDownloadsFound() : Promise<boolean> {
+    return await TAURI_INVOKE("voice_notes_downloads_found");
+},
+/**
+ * The page's content height in CSS px (logical px before the text scale).
+ */
+async voiceNotesCardHeight(height: number) : Promise<void> {
+    await TAURI_INVOKE("voice_notes_card_height", { height });
+},
+/**
+ * Copies a note's text. Through Rust because the card never has focus. An ordinary copy:
+ * it shows in Win+V history like any copy the user makes.
+ */
+async voiceNoteCopy(id: number) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("voice_note_copy", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The card's Cancel on an item: cancels its job and deletes its entry.
+ */
+async voiceNoteCancel(id: number) : Promise<void> {
+    await TAURI_INVOKE("voice_note_cancel", { id });
+},
+/**
+ * The card's ×: hides it, cancels its unfinished notes; finished ones stay in History.
+ */
+async voiceNotesClose() : Promise<void> {
+    await TAURI_INVOKE("voice_notes_close");
+},
+/**
+ * The card's Got it on the download popup tip: it is shown for good and leaves the card.
+ */
+async voiceNotesTipSeen() : Promise<void> {
+    await TAURI_INVOKE("voice_notes_tip_seen");
+},
+/**
+ * Debug builds: fills the card with one item per state, to look at it. Does nothing in a
+ * release build.
+ */
+async voiceNotesDemo() : Promise<void> {
+    await TAURI_INVOKE("voice_notes_demo");
+},
 async changeChineseScriptSetting(script: ChineseScript) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("change_chinese_script_setting", { script }) };
@@ -1178,7 +1242,8 @@ streamPhaseEvent: StreamPhaseEvent,
 streamTextEvent: StreamTextEvent,
 transcriptionCompleteEvent: TranscriptionCompleteEvent,
 transcriptionJob: TranscriptionJob,
-voiceAssetsProgress: VoiceAssetsProgress
+voiceAssetsProgress: VoiceAssetsProgress,
+voiceNotesChanged: VoiceNotesChanged
 }>({
 historyUpdatePayload: "history-update-payload",
 noticesChanged: "notices-changed",
@@ -1188,7 +1253,8 @@ streamPhaseEvent: "stream-phase-event",
 streamTextEvent: "stream-text-event",
 transcriptionCompleteEvent: "transcription-complete-event",
 transcriptionJob: "transcription-job",
-voiceAssetsProgress: "voice-assets-progress"
+voiceAssetsProgress: "voice-assets-progress",
+voiceNotesChanged: "voice-notes-changed"
 })
 
 /** user-defined constants **/
@@ -1197,6 +1263,10 @@ voiceAssetsProgress: "voice-assets-progress"
 
 /** user-defined types **/
 
+/**
+ * The messenger a voice note came from, as far as the file tells.
+ */
+export type App = "whatsapp" | "telegram" | "signal" | "unknown"
 /**
  * The container-level `serde(default)` (backed by the `Default` impl below)
  * guarantees every field — including ones added in the future — falls back to
@@ -1246,7 +1316,11 @@ spoken_languages?: string[]; overlay_position?: OverlayPosition; debug_mode?: bo
 /**
  * Opt-in: spell names from the app being dictated into (vocabulary). Off by default.
  */
-screen_words_enabled?: boolean; model_unload_timeout?: ModelUnloadTimeout; word_correction_threshold?: number; history_limit?: number; recording_retention_period?: RecordingRetentionPeriod; paste_method?: PasteMethod; clipboard_handling?: ClipboardHandling; auto_submit?: boolean; auto_submit_key?: AutoSubmitKey; post_process_enabled?: boolean; post_process_provider_id?: string; post_process_providers?: PostProcessProvider[]; post_process_api_keys?: SecretMap; post_process_models?: Partial<{ [key in string]: string }>; post_process_prompts?: LLMPrompt[]; post_process_selected_prompt_id?: string | null; mute_while_recording?: boolean; append_trailing_space?: boolean; app_language?: string; theme?: Theme; experimental_enabled?: boolean; lazy_stream_close?: boolean; 
+screen_words_enabled?: boolean; 
+/**
+ * Local Voice: transcribe voice notes saved into Downloads (voice_notes). On by default.
+ */
+voice_notes_enabled?: boolean; model_unload_timeout?: ModelUnloadTimeout; word_correction_threshold?: number; history_limit?: number; recording_retention_period?: RecordingRetentionPeriod; paste_method?: PasteMethod; clipboard_handling?: ClipboardHandling; auto_submit?: boolean; auto_submit_key?: AutoSubmitKey; post_process_enabled?: boolean; post_process_provider_id?: string; post_process_providers?: PostProcessProvider[]; post_process_api_keys?: SecretMap; post_process_models?: Partial<{ [key in string]: string }>; post_process_prompts?: LLMPrompt[]; post_process_selected_prompt_id?: string | null; mute_while_recording?: boolean; append_trailing_space?: boolean; app_language?: string; theme?: Theme; experimental_enabled?: boolean; lazy_stream_close?: boolean; 
 /**
  * Experimental, macOS only: move a Bluetooth headset (AirPods) to this
  * Mac while recording, so its microphone does not return silence while
@@ -1458,6 +1532,34 @@ sha256: string | null } } |
  */
 "Local"
 export type ModelUnloadTimeout = "never" | "immediately" | "min_2" | "min_5" | "min_10" | "min_15" | "hour_1" | "sec_15"
+/**
+ * A voice note's state, as the card shows it.
+ */
+export type NoteState = 
+/**
+ * A pick by the shortcut, before its file lands.
+ */
+{ state: "saving" } | 
+/**
+ * A pick by the shortcut whose file never landed in Downloads.
+ */
+{ state: "not_saved" } | 
+/**
+ * Queued behind other files, or behind a dictation.
+ */
+{ state: "waiting" } | { state: "transcribing"; percent: number } | 
+/**
+ * The text is in [`VoiceNote::text`].
+ */
+{ state: "done" } | { state: "failed" } | 
+/**
+ * No speech model installed, or one downloading: nothing was queued.
+ */
+{ state: "model_not_ready" } | 
+/**
+ * Over 32 MB: not transcribed by itself.
+ */
+{ state: "too_long" }
 export type Notice = { code: NoticeCode; level: NoticeLevel; source: NoticeSource; 
 /**
  * What only Rust knows, such as a model name or a raw error.
@@ -1701,6 +1803,27 @@ export type VoiceAssetsState = "downloading" | "ready" | "failed" |
  * voice isn't fetched.
  */
 "unneeded"
+/**
+ * One item on the card.
+ */
+export type VoiceNote = { 
+/**
+ * The card's id for the item (not a History id).
+ */
+id: number; app: App; 
+/**
+ * The note's length, when the shortcut read it from WhatsApp.
+ */
+length_secs: number | null; state: NoteState; text: string | null; 
+/**
+ * The one-time tip on turning off the browser's download popup shows under this note's
+ * text, until Got it or ×.
+ */
+tip: boolean }
+/**
+ * The card's items changed. Newest first.
+ */
+export type VoiceNotesChanged = { notes: VoiceNote[] }
 export type WindowsMicrophonePermissionStatus = { supported: boolean; overall_access: PermissionAccess; device_access: PermissionAccess; app_access: PermissionAccess; desktop_app_access: PermissionAccess }
 
 /** tauri-specta globals **/

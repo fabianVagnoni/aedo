@@ -470,6 +470,9 @@ pub struct AppSettings {
     /// Opt-in: spell names from the app being dictated into (vocabulary). Off by default.
     #[serde(default)]
     pub screen_words_enabled: bool,
+    /// Local Voice: transcribe voice notes saved into Downloads (voice_notes). On by default.
+    #[serde(default = "default_voice_notes_enabled")]
+    pub voice_notes_enabled: bool,
     #[serde(default)]
     pub model_unload_timeout: ModelUnloadTimeout,
     #[serde(default = "default_word_correction_threshold")]
@@ -596,6 +599,10 @@ fn default_settings_schema_version() -> u32 {
 
 fn default_hold_threshold_ms() -> u64 {
     300
+}
+
+fn default_voice_notes_enabled() -> bool {
+    true
 }
 
 fn default_always_on_microphone() -> bool {
@@ -1060,6 +1067,24 @@ pub fn get_default_settings() -> AppSettings {
             current_binding: default_read_aloud_shortcut.to_string(),
         },
     );
+    // Local Voice: Win+Alt+V saves the WhatsApp voice note under the pointer
+    // (Windows only, where the pick can work; unbound elsewhere).
+    let default_voice_note_shortcut = if cfg!(target_os = "windows") {
+        "alt+super+v"
+    } else {
+        ""
+    };
+    bindings.insert(
+        crate::voice_notes::BINDING.to_string(),
+        ShortcutBinding {
+            id: crate::voice_notes::BINDING.to_string(),
+            name: "Transcribe Voice Note".to_string(),
+            description: "Saves the WhatsApp voice note under the pointer and transcribes it."
+                .to_string(),
+            default_binding: default_voice_note_shortcut.to_string(),
+            current_binding: default_voice_note_shortcut.to_string(),
+        },
+    );
 
     AppSettings {
         settings_schema_version: default_settings_schema_version(),
@@ -1089,6 +1114,7 @@ pub fn get_default_settings() -> AppSettings {
         log_level: default_log_level(),
         custom_words: Vec::new(),
         screen_words_enabled: false,
+        voice_notes_enabled: default_voice_notes_enabled(),
         model_unload_timeout: ModelUnloadTimeout::default(),
         word_correction_threshold: default_word_correction_threshold(),
         history_limit: default_history_limit(),
@@ -1635,6 +1661,22 @@ mod tests {
         assert_eq!(read_aloud.current_binding, "alt+super");
         let hotkey = "alt+super".parse::<handy_keys::Hotkey>().unwrap();
         assert!(hotkey.key.is_none(), "modifier-only, like Ctrl+Win");
+    }
+
+    /// Local Voice saves the WhatsApp voice note under the pointer on Win+Alt+V: a real key, so
+    /// no modifier is swallowed. Unbound where the shortcut can't work.
+    #[test]
+    fn windows_voice_note_defaults_to_win_alt_v() {
+        let voice_note = &get_default_settings().bindings[crate::voice_notes::BINDING];
+        let expected = if cfg!(target_os = "windows") {
+            "alt+super+v"
+        } else {
+            ""
+        };
+        assert_eq!(voice_note.default_binding, expected);
+        assert_eq!(voice_note.current_binding, expected);
+        let hotkey = "alt+super+v".parse::<handy_keys::Hotkey>().unwrap();
+        assert!(hotkey.key.is_some(), "holds a real key");
     }
 
     #[test]
@@ -2259,6 +2301,20 @@ mod tests {
         .unwrap();
         assert!(!old.screen_words_enabled);
         assert_eq!(old.custom_words, vec!["Handy".to_string()]);
+    }
+
+    #[test]
+    fn voice_notes_are_on_by_default() {
+        assert!(get_default_settings().voice_notes_enabled);
+    }
+
+    #[test]
+    fn voice_notes_are_on_in_an_old_store() {
+        let old: AppSettings = serde_json::from_value(serde_json::json!({
+            "custom_words": ["Handy"]
+        }))
+        .unwrap();
+        assert!(old.voice_notes_enabled);
     }
 
     #[test]

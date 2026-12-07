@@ -1,0 +1,217 @@
+# Voice notes benchmark
+
+Goal: know whether Parakeet TDT 0.6B v3 hears speech as well from a WhatsApp-style voice note (mono Ogg
+Opus, about 20 kbit/s) as from the same speech as WAV, and how long a 2-minute note takes from file to
+text. Gate (voice-notes plan, Task 9): **Opus WER at most 1.0 point above WAV WER, per language.**
+
+**Result: the gate fails for Spanish and passes for English.** English: WAV 11.17%, Opus 11.24%
+(+0.07). Spanish: WAV 11.91%, Opus 13.06% (**+1.15**, gate +1.0). The Spanish difference is 10 word
+errors in 873 words. The gate is kept and the miss is recorded as it is. There is no decoder-side lever:
+the loss is in the codec of WhatsApp's own file, and a higher bit rate in this bench would say nothing
+about the app. A 2-minute note (123.6 s) costs, warm, about 0.2 s to decode (optimised build), 0.17 s
+to cut at pauses with Silero and 1.1 to 2.1 s to transcribe on a quiet machine (see "Timings").
+
+**In the app, the plan's timing gate is missed.** In a release build, the first long note after start
+(123.6 s of audio) took about 4 s from landing in Downloads to text, against the gate of at most 2 s.
+See "Release build and live tests".
+
+## Method
+
+- Test: [`src-tauri/src/voice_notes/bench.rs`](../../src-tauri/src/voice_notes/bench.rs),
+  `voice_note_accuracy_on_device` (ignored; it needs the clips and the GPU), with the timing and Silero
+  tests described below. It reuses the vocabulary
+  bench's model loader, WAV reader, manifest and word normalisation
+  ([`vocabulary/bench.rs`](../../src-tauri/src/vocabulary/bench.rs), made `pub(crate)`), so the model
+  loads the way `bench_stt` does: `Backend::Auto` plus the NVIDIA GPU, no fallback to another device.
+- Clips: the English and Spanish clips of the vocabulary fixtures
+  ([`scripts/vocab_fixtures.json`](../../scripts/vocab_fixtures.json), Kokoro speech, 16 kHz mono WAV) of
+  the halves `tune` and `gate` (which together are the vocabulary bench's `dev` set) and `holdout2`:
+  309 clips, 2,252 reference words, 1,003 s of speech (188 English and 121 Spanish). The manifest
+  has no half named `dev`, it is the two halves `tune` and `gate`; `holdout` is not used. The clips are
+  synthetic speech, so absolute WER is not a claim about real voices: the point is the difference.
+- Opus files: [`scripts/make_voice_note_fixtures.py`](../../scripts/make_voice_note_fixtures.py), in
+  `.bench/voicenotes/` (git-ignored). 16 kHz to 48 kHz by band-limited upsampling (the spectrum zero-padded
+  to 3 times the length and transformed back with numpy's FFT, which is exact for a 16 kHz signal and
+  adds no aliasing), then libsndfile 1.2.2's libopus encoder through `soundfile` with
+  `format='OGG', subtype='OPUS', compression_level=0.95`, mono. That level gives **20.6 kbit/s on
+  average over the 309 files** (the script prints it and refuses a value outside 18 to 24 kbit/s; the
+  file size counts the Ogg headers, which weigh on 3-second clips). Levels tried on 10 clips:
+  0.90 gave 31.7, 0.94 gave 22.7, 0.96 gave 18.5 kbit/s.
+- Decoding: upstream's `decode_audio_file` (symphonia's Ogg demuxer, libopus, rubato to 16 kHz), the
+  decoder the voice-notes feature uses.
+- Transcription: `Session::run` on the whole clip, no vocabulary, once from the WAV and once from the
+  decoded Opus, in the same session, after one throwaway transcription. WER is the vocabulary bench's:
+  word-level edit distance over the reference word count, after lowercasing and keeping letters,
+  digits and apostrophes, summed over a language's clips (not averaged per clip).
+- Gate: per language, Opus WER minus WAV WER at most 1.0 percentage point. The test prints everything,
+  then asserts.
+- Timings, in their own test (`voice_note_timing_on_device`). Model load: the first `load_model` in
+  the process, cold in the sense that this process has not loaded a model before (backends, device and
+  file included). Warm: after one throwaway transcription of a short clip, and after one throwaway run of
+  the whole note. The 2-minute note, `.bench/voicenotes/long_2min.ogg`, is built by the script from the
+  clips in manifest order with 0.6 s of silence between them (123.6 s, 17.4 kbit/s). Each run is decode,
+  cut at pauses (`Chunker`, as the app's file jobs do for audio over 40 s) and transcription of each
+  chunk in turn; the throwaway run is printed apart and three runs follow. The figure is the median of
+  each stage over those three, and the "total" is the **sum of the per-stage medians**, not the median
+  of the run totals. Silero is the app's detector, but it registers transcribe.cpp's CPU backends and the
+  model's GPU registration already took this process's one go (the app keeps them in two processes), so
+  the timing test cuts with Earshot (not counted) and Silero is timed on its own in
+  `voice_note_silero_cuts_on_device` (no model loaded). Both tests assert that the note was cut into
+  more than one chunk: `Chunker` falls back to one uncut chunk, silently, when its detector fails, and
+  that would time the wrong thing. The cuts differ a little between detectors; the chunk count (4) does
+  not.
+
+## Environment
+
+- Windows 11 Pro, AMD Ryzen AI 7 350, 31 GB RAM. GPU: NVIDIA GeForce RTX 5070 Laptop GPU (8 GB, driver
+  610.91), Vulkan (`Vulkan1`, key `["vulkan","id","0000:04:00.0"]`), the device the test bound.
+- Model: Parakeet TDT 0.6B v3 Q8_0, `handy-computer/parakeet-tdt-0.6b-v3-gguf`, 739508576 bytes,
+  SHA-256 `5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7` (the catalog's pinned file;
+  hash checked by hand). transcribe-cpp 0.5.0.
+- Python: 3.13, `soundfile` 0.14.0 (libsndfile 1.2.2), `numpy` 2.5.5, pinned with hashes in
+  [`scripts/requirements-voice-notes.txt`](../../scripts/requirements-voice-notes.txt).
+- **The machine was not idle** (the owner's session, a dev app and other builds were running), at
+  below-normal priority for the test. WER does not depend on that; times do.
+- **The tests ran as debug test builds**, as `cargo test` builds them, with the default profile. That
+  makes upstream's Rust decoder (`decode.rs`, symphonia, rubato) slow, so the timing test was run again
+  with those crates and `handy` at `opt-level=3` through `cargo --config
+profile.dev.package.<crate>.opt-level=3`. The native parts (ggml, the transcription itself) are
+  optimised in both. The optimised figures are the closer ones to the shipped app, which builds with
+  `lto = true`; no release build was run.
+- **What the accuracy delta measures.** The WAV path is the clip as synthesised. The Opus path is that
+  clip through the 16 kHz to 48 kHz FFT upsampling, the libopus encoder at 20.6 kbit/s, libopus decoding
+  and rubato's 48 kHz to 16 kHz resampling. The delta is the cost of that whole round trip, not of Opus
+  alone; the resampling steps were not measured apart (a WAV-only 16 to 48 to 16 kHz control was not
+  run).
+
+Command:
+
+```text
+cargo test --lib -j 6 -- --ignored --exact --nocapture voice_notes::bench::voice_note_accuracy_on_device
+cargo test --lib -j 6 -- --ignored --exact --nocapture voice_notes::bench::voice_note_timing_on_device
+cargo test --lib -j 6 -- --ignored --exact --nocapture voice_notes::bench::voice_note_silero_cuts_on_device
+```
+
+with `LOCAL_VOICE_MODEL` set to the GGUF. The Silero test needs its own process.
+
+## Accuracy
+
+WER in percent. "Changed" is clips whose Opus transcript differs from the WAV one by at least one word;
+"worse" and "better" are clips with more, or fewer, word errors from Opus than from WAV.
+
+| Language | Half     | Clips | Words | WAV WER | Opus WER | Delta | Changed | Worse | Better |
+| -------- | -------- | ----: | ----: | ------: | -------: | ----: | ------: | ----: | -----: |
+| en       | gate     |    52 |   385 |   10.65 |     9.87 | -0.78 |       8 |     1 |      3 |
+| en       | holdout2 |    85 |   592 |   12.16 |    12.33 | +0.17 |      14 |     3 |      3 |
+| en       | tune     |    51 |   402 |   10.20 |    10.95 | +0.75 |       5 |     2 |      0 |
+| es       | gate     |    29 |   225 |   10.22 |     9.78 | -0.44 |       5 |     0 |      1 |
+| es       | holdout2 |    64 |   440 |   12.27 |    14.77 | +2.50 |      19 |     7 |      1 |
+| es       | tune     |    28 |   208 |   12.98 |    12.98 | +0.00 |       8 |     1 |      1 |
+| **en**   | all      |   188 |  1379 |   11.17 |    11.24 | +0.07 |      27 |     6 |      6 |
+| **es**   | all      |   121 |   873 |   11.91 |    13.06 | +1.15 |      32 |     8 |      3 |
+| both     | all      |   309 |  2252 |   11.46 |    11.94 | +0.49 |      59 |    14 |      9 |
+
+Gate (at most +1.0 point per language): **English PASS (+0.07), Spanish FAIL (+1.15).** The WER
+was identical in every run of the session (decoding is deterministic).
+
+Reading it:
+
+- English is flat: 154 word errors from WAV, 155 from Opus, and as many clips better as worse.
+- Spanish is 104 errors from WAV and 114 from Opus. The excess is in `holdout2` (54 to 65 errors); on
+  the `dev` halves (`tune` and `gate`) Opus has one error fewer than WAV (50 against 49). That split
+  is descriptive, not a finding: it was looked at after the result, `holdout2` Spanish is 64 clips,
+  and a few clips decide it. The sign test over Spanish clips (8 worse, 3 better) is two-sided and
+  counts clips, while the gate counts words, so its p of about 0.23 says only that the clip counts
+  alone would not rule out chance; it does not turn the gate result into a pass.
+- 59 of 309 transcripts changed in at least one word, in both directions, which is what a small
+  perturbation of the audio does to a model with a 10 to 12 percent baseline error on these clips.
+- Per clip, warm, GPU: transcription 52 to 60 ms median from either source (p95 up to 180 ms when the
+  machine was busy). Decoding one Opus clip: 100 ms median in the debug build, 6.9 ms optimised.
+
+## Timings
+
+Model load, cold: 1.0 to 1.2 s (`load_model`'s own line says 0.8 to 0.9 s; the rest is backend and
+device setup). First transcription after the load (throwaway, a short clip): 98 and 123 ms.
+
+The 2-minute note (123.6 s, 4 chunks, longest 36.9 s), after one throwaway run of the whole note, in
+ms. "Sum" is the sum of the two per-stage medians, cuts not included:
+
+| Build                                | Decode, 3 runs | Transcribe, 3 runs | Median decode | Median transcribe |  Sum |
+| ------------------------------------ | -------------- | ------------------ | ------------: | ----------------: | ---: |
+| debug test build                     | 4219 4882 4972 | 1464 1485 1432     |          4882 |              1464 | 6346 |
+| decoder crates and `handy` optimised | 341 223 192    | 2106 1519 1100     |           223 |              1519 | 1742 |
+
+The throwaway run took 4289 ms to decode and 1320 ms to transcribe in the debug build, and 222 and
+2601 ms in the optimised one.
+
+- **Decode** is about 0.2 s when optimised and about 4.9 s in the debug build, which is the debug
+  build's Rust decoder (`decode.rs`), not what the app pays. Optimising only the dependencies (symphonia,
+  rubato, libopus) left it at 3.4 s in an earlier run; optimising `handy` too brought it to 0.2 to 0.3 s.
+  Per clip: 100 ms median in debug, 6.9 ms optimised.
+- **Cutting at pauses with Silero**: 166 ms for the note (median of three runs, 170 166 166; the
+  throwaway 189), each run loading the detector as every note does. Not in the sums above.
+- **Transcribe** is the 4 chunks one after the other: 1.1 to 2.1 s in the optimised run, 1.4 to 1.5 s in
+  the debug one (the transcription itself is native and optimised in both; the spread is the machine's
+  load, on a laptop in use).
+- So a 2-minute note takes about **2 s from file to text, warm, on a quiet machine** (0.2 s decode,
+  0.17 s cuts, 1.5 s transcription), with an optimised decoder. This is an order of magnitude from the
+  bench, not the app: the release build measured in the app took about 4 s (next section).
+- Earlier runs, on a busier machine and before the whole-note throwaway run existed (5 runs of earlier
+  versions of the test), showed 1.4 to 5.5 s of transcription and three first-run outliers of 10 to
+  16 s. They are anecdotal: with the whole-note throwaway the first run took 1.3 and 2.6 s, so the
+  outliers are not shown to be a first-input cost, and they coincided with other builds running. Their
+  logs were not kept in the repo and the committed tests do not reproduce them.
+
+## Release build and live tests
+
+Measured in the running app, from its log, on the same laptop, not by the bench tests. The plan's
+gates (Task 10): press to Download invoked at most 500 ms; file landing to text at most 2 s for a
+2-minute note; 400 idle ticks of the watcher over 5,000 files in under 100 ms.
+
+- **Release build, the first long note after start** (123.6 s of audio, saved into Downloads): about
+  4 s from landing to text. That is about 0.5 s for the file to count as complete (two looks 250 ms
+  apart), 0.6 s to copy and decode it, and 2.8 s of transcription. **The ≤ 2 s gate is missed.**
+- **Warm runs** of a long note in the same release build: 2.7 s and 5.6 s of transcription.
+- **The engine's occasional slow decoding.** Now and then the speech model's decoding steps take 80 to
+  320 ms each instead of about 1 ms. It was seen in a debug build and once in the release build, where a
+  15 s clip took 13 s and then 6 s. It was not reproduced on demand, and the app's priority (normal or
+  below normal) made no difference on a quiet machine. It is in the shared transcription engine, not in
+  this feature, possibly contention with other processes for the GPU or CPU. It is a follow-up.
+- **Live picks** (the owner, WhatsApp Web in Spanish, in Chrome and Edge, Win+Alt+V): each pick saved
+  the note in 0.2 to 0.6 s (the first one measured, in a debug build, in 219 ms). The slowest presses
+  are over the 500 ms gate. For short notes the text was on the card about 1 to 2 s after the press.
+  One press, the first after 25 minutes idle, got no answer from the browser in time and saved nothing;
+  the next press worked, and a cold probe later answered in 90 ms. The pick now says "WhatsApp was
+  slow. Press again." for that case and logs each stage's time.
+- **The watcher's idle cost over 5,000 files was not measured.** The ignored test
+  `voice_notes::watch::tests::watcher_idle_cost_with_5000_files` holds the gate, but no result of it is
+  recorded.
+
+## Gate
+
+**Fails, for Spanish: Opus WER 13.06% against WAV 11.91%, +1.15 points, gate +1.0.** English passes. The
+test's assertion fails, as it should. Nothing was changed to make it pass: the encoder level (20.6
+kbit/s on average, inside WhatsApp's range) and the clip halves were fixed before the run, and the
+clips were not filtered.
+
+Ruling: the gate is kept and the miss is recorded as it is. There is no decoder-side lever to pull:
+the loss is in the codec of WhatsApp's own file, and a higher bit rate in this bench would say nothing
+about what the app receives. The live tests transcribed real voice notes in a release build (see
+"Release build and live tests"), but did not measure their WER.
+
+What this does and does not show:
+
+- The audio is synthetic, clean speech, resampled and encoded by a library encoder at one bit rate, and
+  the delta includes the resampling round trip as well as Opus (see Environment). Real voice notes
+  probably carry room noise that Opus at 16 to 24 kbit/s hurts more than it hurts clean TTS; that is
+  untested here.
+- The Spanish miss is 10 words. The clip-level sign test (two-sided, 8 worse against 3 better, p about
+  0.23) and the `holdout2` / `dev` split are descriptions of where the words fell, not findings; the
+  gate is on words and is not met.
+
+## Reproducing
+
+1. `scripts/make_vocab_fixtures.py` (the WAV clips, `.bench/vocab/clips/`).
+2. `.bench\venv-audio\Scripts\python.exe -I scripts\make_voice_note_fixtures.py` (the Opus files and
+   `long_2min.ogg`, `.bench/voicenotes/`; prints the average bit rate).
+3. The three `cargo test` commands above, with `LOCAL_VOICE_MODEL` set.

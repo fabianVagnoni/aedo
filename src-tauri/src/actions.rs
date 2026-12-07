@@ -1138,6 +1138,18 @@ impl ShortcutAction for ReadAloudAction {
     }
 }
 
+// Local Voice: save the WhatsApp voice note under the pointer. It fires on
+// press; read aloud's Alt+Win tap is spoiled first (`voice_notes::on_shortcut`).
+struct VoiceNoteAction;
+
+impl ShortcutAction for VoiceNoteAction {
+    fn start(&self, app: &AppHandle, _binding_id: &str, _shortcut_str: &str) {
+        crate::voice_notes::on_shortcut(app);
+    }
+
+    fn stop(&self, _app: &AppHandle, _binding_id: &str, _shortcut_str: &str) {}
+}
+
 // Test Action
 struct TestAction;
 
@@ -1181,6 +1193,10 @@ pub static ACTION_MAP: Lazy<HashMap<String, Arc<dyn ShortcutAction>>> = Lazy::ne
     map.insert(
         crate::tts::read_aloud::BINDING.to_string(),
         Arc::new(ReadAloudAction) as Arc<dyn ShortcutAction>,
+    );
+    map.insert(
+        crate::voice_notes::BINDING.to_string(),
+        Arc::new(VoiceNoteAction) as Arc<dyn ShortcutAction>,
     );
     map.insert(
         "test".to_string(),
