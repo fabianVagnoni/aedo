@@ -329,15 +329,15 @@ The Spanish labels were verified live in Chrome, with WhatsApp Web in Spanish. T
 To add or update a label (WhatsApp changed a wording, or a new language is wanted):
 
 1. Find the exact name: with the pointer on a voice note in WhatsApp Web, read the name of the options button and of the menu's Download item with a UI Automation inspector (Accessibility Insights for Windows, or Inspect). Copy the text as shown, including accents and capitals. Do not paste a chat name or message text into the code or an issue.
-2. Add the string to the constant in `pick.rs`. That is the only code change.
+2. Add the string to the constant in `pick.rs`. That is the only change outside the test.
 3. Add the pair to the list in the test `english_and_spanish_labels_save_the_note`, so it fails if the label is removed or stops matching.
 4. Run `cargo test --lib -j 6 -- voice_notes::pick`, and update the table above.
 
 ### What is verified
 
-On the owner's machine, Win+Alt+V in Chrome with WhatsApp Web in Spanish: the pick saved the note in 219 ms, the file was taken about 1 s later and the claim was met. Not verified: Edge, Firefox, Brave, English labels, and WhatsApp Desktop (it wraps the same web app and is in the window check, but nobody has run it). Telegram and Signal work only through saving the file by hand, and Signal's file naming is unverified.
+On the owner's machine, Win+Alt+V in Chrome with WhatsApp Web in Spanish: the pick saved the note in 219 ms (measured in a debug build), the file was taken about 1 s later and the claim was met. Not verified: Edge, Firefox, Brave, English labels, and WhatsApp Desktop (it wraps the same web app and is in the window check, but nobody has run it). Telegram and Signal are meant to work by saving the file by hand, but were not tried; Signal's file naming is unverified.
 
-Chrome shows its downloads bubble when the pick saves a note, which makes the shortcut feel less natural. Turn it off in Chrome → Settings → Downloads → "Show downloads when they're done". The app's own text doesn't mention this.
+Chrome shows its downloads bubble when the pick saves a note, which makes the shortcut feel less natural. Turn it off in Chrome → Settings → Downloads → "Show downloads when they're done". A note in the app's own text is a possible follow-up.
 
 ### Deferred
 

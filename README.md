@@ -5,7 +5,7 @@ the voice all run on your graphics card. Nothing you say or select leaves the co
 
 <p>
   <img src="docs/screenshots/panel-home-light.png" alt="The Local Voice panel: Ready, hold Ctrl Win to dictate, tap Alt Win to read aloud, and a box to try it in" width="300">
-  <img src="docs/screenshots/panel-settings-general.png" alt="General settings: microphone, the two shortcuts, languages and clean-up" width="300">
+  <img src="docs/screenshots/panel-settings-general.png" alt="General settings: microphone, shortcuts, languages and clean-up" width="300">
 </p>
 
 ## What it does
@@ -17,14 +17,13 @@ the voice all run on your graphics card. Nothing you say or select leaves the co
   wrote them. "Use words on screen" (off until you turn it on) also picks up names from the app you are
   dictating into. Nothing you say or see on screen leaves the computer. The only words kept are the ones you add and, with the switch on, a few
   names it saw on screen.
-
 - **Read a voice note instead of playing it (Windows).** Save a voice note from WhatsApp, Telegram or Signal
   to Downloads and its text appears in a small card that stays out of your way and never takes focus.
   In WhatsApp Web, point at a voice note and press **Win + Alt + V**: WhatsApp saves it for you and the text
   shows beside it. Nothing plays, and nothing leaves your computer. The last ten voice notes stay in
   History, and "Transcribe voice notes I save" in Settings → General turns the watching of Downloads off.
   Win + Alt + V is checked in Chrome with WhatsApp Web in Spanish. Edge, Firefox, Brave, WhatsApp Web in
-  English and the WhatsApp desktop app are not checked yet. Chrome shows its downloads bubble each time;
+  English, the WhatsApp desktop app, and saving voice notes by hand from Telegram or Signal are not checked yet. Chrome shows its downloads bubble each time;
   to stop that, turn off Chrome → Settings → Downloads → "Show downloads when they're done".
 
 All three shortcuts can be changed in Settings.
