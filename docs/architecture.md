@@ -290,8 +290,9 @@ The setting `voice_notes_enabled` (on by default, Windows only, in General) turn
 | `claim.rs`    | A pick waiting up to 10 s for the file WhatsApp saves, so the card item gets the note's length and the bubble's position                                               |
 | `store.rs`    | Retention: the ids of the History entries this module created (`voice_notes.json`), and which of them to delete                                                        |
 | `card.rs`     | The card window: creation, placement beside the bubble or in a corner, the height protocol, Copy, Cancel and close                                                     |
+| `tidy.rs`     | The rules that let the shortcut's file go to the Recycle Bin, and the recycle itself (a COM file operation on its own thread)                                          |
 
-Threads. `voice-notes` owns everything: the note list, the id store, the watcher and every History read and delete; it polls the watcher every 250 ms while `watching()` is true and re-reads the readiness (setting, onboarding done, speech model ready) every 2 s. Each time it turns true the watcher takes a fresh baseline, so files already in Downloads are never taken. `voice-notes-feed` hands taken files to upstream's file jobs one at a time. `voice-notes-pick` runs one press of the shortcut, with its own UI Automation worker that is abandoned after 3 s. The module doc in `mod.rs` has the details, including why upstream's job events can arrive late and out of order.
+Threads. `voice-notes` owns everything: the note list, the id store, the watcher and every History read and delete; it polls the watcher every 250 ms while `watching()` is true and re-reads the readiness (setting, onboarding done, speech model ready) every 2 s. Each time it turns true the watcher takes a fresh baseline, so files already in Downloads are never taken. `voice-notes-feed` hands taken files to upstream's file jobs one at a time. `voice-notes-pick` runs one press of the shortcut, with its own UI Automation worker that is abandoned after 3 s. `voice-notes-tidy` is one short-lived thread per file the shortcut saved, so the module thread never waits on COM. The module doc in `mod.rs` has the details, including why upstream's job events can arrive late and out of order.
 
 Flow.
 
@@ -302,6 +303,7 @@ Flow.
 5. **Transcribe.** Upstream's file jobs (`transcribe_file`): one at a time, in chunks, waiting for any dictation, with My words and learned words. File jobs don't run cleanup: it is someone else's speech.
 6. **Card.** Shows each note's state (saving, waiting, transcribing with progress and Cancel, the text with Copy, or why it failed) and stays until the user closes it.
 7. **Retention.** History keeps the newest 10 finished voice notes of ours, and only entries whose ids this module recorded; starred ones and ones still on the card are kept. A file dropped on the panel is never touched.
+8. **Tidy.** Once a claimed note's transcript is in History, the file the shortcut made WhatsApp save goes to the Recycle Bin (`tidy.rs`). Every rule must hold, or it stays in Downloads: the file was claimed by a press; its decoded length (from History's WAV header) is within 1 s of the slider's, when the slider gave one; it still has the size and creation time it had when taken, looked at again just before the move; the job finished with text (a failed, cancelled or too-long note keeps its file); and the volume's bin takes it. That last rule means `SHQueryRecycleBinW` succeeds on the volume root, and the registry shows neither the "Turn off Recycle Bin" policy (`NoRecycleFiles`), nor "Don't move files to the Recycle Bin" for that volume (`NukeOnDelete`), nor a bin smaller than the file (`MaxCapacity`): with `FOF_NOCONFIRMATION` a file the bin won't take would be deleted for good. The move is `IFileOperation::DeleteItem` with `FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOFX_RECYCLEONDELETE` on a COM apartment-threaded thread of its own, and a file still there afterwards counts as a failure. A note the user saved by hand is never moved. The log says `tidied the saved note` or `kept the saved note (<reason>)`, nothing else. History's copy of the audio lasts as long as the note's History entry: the newest 10 voice notes, and starred ones (step 7).
 
 The card never takes focus (`focusable(false)`, `WS_EX_NOACTIVATE`), so Copy goes through a Rust command. Its window is exactly as tall as its content, because a transparent area would still catch clicks meant for WhatsApp; the page reports its height and Rust re-places the window with the bottom edge fixed, so it grows upward. It sits beside the bubble inside WhatsApp's window, never over the bottom 100 logical px where the user types, or in the bottom-right corner of the monitor's work area when there is no room.
 
@@ -313,7 +315,7 @@ Privacy rules.
 - The watcher reads folder times, file names, sizes and attributes, the first 64 bytes of Ogg candidates, and opens only the files it takes.
 - The pick checks the process and window title without UI Automation, and reads UI Automation only in WhatsApp, only on the key press: control types, rectangles, one slider value and the names of buttons and menu items it compares with known labels. It never reads message text.
 - Logs hold counts, durations, History entry ids and fixed reason strings. Never a file name, a Downloads path, a window title, a UI Automation label or any transcript text. Errors from `transcribe_file` are never logged with their text, since they can hold a path.
-- Stored: the text and recording of the last 10 voice notes, in History under a neutral name, and their ids in `voice_notes.json`. Nothing in Downloads is moved or deleted.
+- Stored: the text and recording of the last 10 voice notes, in History under a neutral name, and their ids in `voice_notes.json`. The only file in Downloads the app touches is the one a press of Win+Alt+V made WhatsApp save: once its transcript is in History it goes to the Recycle Bin, never deleted outright (step 8). Notes the user saved by hand stay.
 
 ### The labels the pick relies on
 
@@ -341,7 +343,6 @@ Chrome shows its downloads bubble when the pick saves a note, which makes the sh
 
 ### Deferred
 
-- Moving the file the pick saved to the Recycle Bin. It was designed and reviewed, then left out: it needs strict matching of the file, a COM file operation and a real check that the volume has a bin (a delete that can't be recycled is permanent). Until then every saved voice note stays in Downloads, as if the user had saved it.
 - Telegram and Signal through the shortcut, files saved in Explorer, and WhatsApp's own transcripts when they reach WhatsApp Web.
 - A voice note saved while the setting is off, or before the app started, is not transcribed by itself. It can be dropped on the panel.
 

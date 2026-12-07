@@ -20,7 +20,8 @@ the voice all run on your graphics card. Nothing you say or select leaves the co
 - **Read a voice note instead of playing it (Windows).** Save a voice note from WhatsApp, Telegram or Signal
   to Downloads and its text appears in a small card that stays out of your way and never takes focus.
   In WhatsApp Web, point at a voice note and press **Win + Alt + V**: WhatsApp saves it for you and the text
-  shows beside it. Nothing plays, and nothing leaves your computer. The last ten voice notes stay in
+  shows beside it. Nothing plays, and nothing leaves your computer. Once transcribed, the note Win + Alt + V
+  saved goes to the Recycle Bin; notes you save yourself stay. The last ten voice notes stay in
   History, and "Transcribe voice notes I save" in Settings → General turns the watching of Downloads off.
   Win + Alt + V is checked in Chrome with WhatsApp Web in Spanish. Edge, Firefox, Brave, WhatsApp Web in
   English, the WhatsApp desktop app, and saving voice notes by hand from Telegram or Signal are not checked yet. Chrome shows its downloads bubble each time;
