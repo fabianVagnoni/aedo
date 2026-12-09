@@ -7,10 +7,10 @@
 //! - **A sticker** ends [`STICKER_TAIL`] after its sound: the level was above [`SILENCE_DBFS`]
 //!   at some window, then stayed at or below it for a full second. Its sound plays once, so
 //!   silence before the sound does not end it.
-//! - **An Instagram message** has no silence rule (speech has gaps). It ends when its slider
-//!   reaches its maximum within [`SLIDER_END_SLACK`], or is [`Stop::Paused`] when the slider
-//!   has not moved for [`SLIDER_STILL`] after sound was heard; stillness before the first
-//!   sound does not count.
+//! - **An Instagram message** has no silence rule (speech has gaps). Once sound has been heard
+//!   it ends when its slider reaches its maximum within [`SLIDER_END_SLACK`], and is
+//!   [`Stop::Paused`] when the slider has not moved for [`SLIDER_STILL`]. Before the first
+//!   sound neither counts: the slider may still show the maximum of a message played earlier.
 //! - **Nothing heard** within [`NOTHING_HEARD`] of the press ends either kind, as does the cap
 //!   ([`STICKER_CAP`], [`INSTAGRAM_CAP`]).
 //! - **Putting things back**: a sticker still sounding at the stop is pressed again
@@ -105,12 +105,15 @@ impl Rules {
     }
 
     /// One reading of Instagram's slider, `at` since the press: its value and maximum, in
-    /// seconds. Never stops a sticker.
+    /// seconds. Never stops a sticker. Its end and its pause both count only once sound has
+    /// been heard.
     pub(crate) fn slider(&mut self, at: Duration, value: f64, max: Option<f64>) -> Option<Stop> {
         if self.kind == Kind::Sticker {
             return None;
         }
-        if let Some(max) = max {
+        // Before any sound the slider may still show the old maximum of a message that was
+        // played before; only nothing-heard ends a listen that never hears anything.
+        if let (Some(max), true) = (max, self.heard()) {
             if max - value <= SLIDER_END_SLACK + SLIDER_EPSILON {
                 return Some(Stop::Ended);
             }
@@ -276,7 +279,24 @@ mod tests {
         assert_eq!(rules.slider(secs(12), 11.8, Some(12.0)), Some(Stop::Ended));
         // Exactly the slack away counts.
         let mut rules = Rules::new(Kind::VoiceMessage);
+        assert_eq!(rules.window(ms(20), LOUD), None);
         assert_eq!(rules.slider(secs(1), 11.7, Some(12.0)), Some(Stop::Ended));
+    }
+
+    #[test]
+    fn instagram_slider_at_max_before_sound_does_not_end_it() {
+        let mut rules = Rules::new(Kind::VoiceMessage);
+        // The old maximum of a message played before is still on the slider.
+        assert_eq!(rules.slider(ms(100), 12.0, Some(12.0)), None);
+        assert_eq!(rules.slider(secs(1), 12.0, Some(12.0)), None);
+        assert!(!rules.heard());
+        // Once sound is heard, the slider at its end ends the listen.
+        assert_eq!(rules.window(ms(1020), LOUD), None);
+        assert_eq!(rules.slider(ms(1100), 12.0, Some(12.0)), Some(Stop::Ended));
+        // With no sound at all, nothing-heard still ends it.
+        let mut rules = Rules::new(Kind::VoiceMessage);
+        assert_eq!(rules.slider(secs(1), 12.0, Some(12.0)), None);
+        assert_eq!(rules.window(secs(5), QUIET), Some(Stop::NothingHeard));
     }
 
     #[test]
