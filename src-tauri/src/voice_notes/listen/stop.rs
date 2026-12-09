@@ -46,8 +46,8 @@ pub(crate) const INSTAGRAM_CAP: Duration = Duration::from_secs(600);
 pub(crate) const SLIDER_END_SLACK: f64 = 0.3;
 /// How long the slider may stand still, after sound was heard, before the message is paused.
 pub(crate) const SLIDER_STILL: Duration = Duration::from_secs(2);
-/// How long, at most, to wait for silence after pressing a sticker again (the caller's wait;
-/// [`may_restore`] answers the question of the moment).
+/// How long after the stop the volume may stay down before the listen logs that it still
+/// does ([`PutBack`] decides when it goes back).
 pub(crate) const PUT_BACK_SILENCE: Duration = Duration::from_secs(2);
 /// The longest the volume stays down after the stop.
 pub(crate) const QUIET_CAP: Duration = Duration::from_secs(10);
