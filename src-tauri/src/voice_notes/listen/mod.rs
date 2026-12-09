@@ -12,8 +12,11 @@
 //! - `worker`: the Windows glue the pick's UI Automation worker calls, right after the pick
 //!   found a sticker or a player, with the elements it found (they never leave that thread).
 //!
-//! One listen at a time: [`listening`] is true from just before the pick hears back until the
-//! volume is back. [`stop`] and [`cancel`] only set flags the listen reads every 20 ms.
+//! One listen at a time: a listen takes the one [`Owner`] before its checks, so
+//! [`listening`] is true from then until the volume is back, and a late listen (from a pick
+//! abandoned meanwhile) can neither begin nor end over a live one. Once the app exits
+//! ([`shut`]), no listen begins. [`stop`] and [`cancel`] only set flags the listen reads every
+//! 20 ms.
 
 mod capture;
 mod run;
@@ -38,10 +41,17 @@ use crate::vocabulary::capture::Rect;
 static LISTENING: AtomicBool = AtomicBool::new(false);
 static STOP: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
+static SHUT: AtomicBool = AtomicBool::new(false);
 
-/// Whether a listen runs (from just before the pick hears back until the volume is back).
+/// Whether a listen runs (from before its checks until the volume is back).
 pub(crate) fn listening() -> bool {
     LISTENING.load(Ordering::SeqCst)
+}
+
+/// The app is exiting: no listen begins from now on. Call before looking at [`listening`] to
+/// cancel the one that runs: a listen that began before this is seen as listening.
+pub(crate) fn shut() {
+    SHUT.store(true, Ordering::SeqCst);
 }
 
 /// Stops the listen: what it heard is kept (Stop on the card, Win+Alt+V).
@@ -54,16 +64,31 @@ pub(crate) fn cancel() {
     CANCEL.store(true, Ordering::SeqCst);
 }
 
-/// A listen begins: earlier requests are forgotten.
-fn begin() {
-    STOP.store(false, Ordering::SeqCst);
-    CANCEL.store(false, Ordering::SeqCst);
-    LISTENING.store(true, Ordering::SeqCst);
+/// The one listen that runs. Dropping it ends the listen: only once its volume is back.
+pub(crate) struct Owner(());
+
+impl Owner {
+    /// Begins a listen, earlier requests forgotten; `None` while another runs or once the app
+    /// is exiting.
+    pub(crate) fn take() -> Option<Owner> {
+        LISTENING
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()?;
+        STOP.store(false, Ordering::SeqCst);
+        CANCEL.store(false, Ordering::SeqCst);
+        // After the flag: an exit that shuts later sees this listen and cancels it.
+        if SHUT.load(Ordering::SeqCst) {
+            LISTENING.store(false, Ordering::SeqCst);
+            return None;
+        }
+        Some(Owner(()))
+    }
 }
 
-/// The listen is over, its volume back.
-fn end() {
-    LISTENING.store(false, Ordering::SeqCst);
+impl Drop for Owner {
+    fn drop(&mut self) {
+        LISTENING.store(false, Ordering::SeqCst);
+    }
 }
 
 /// A stop or a cancel asked for since [`begin`]; a cancel wins.
@@ -169,19 +194,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_cancel_wins_over_a_stop_and_a_new_listen_forgets_both() {
+    fn one_listen_at_a_time_a_cancel_wins_and_none_after_exit() {
         // The one test that touches the flags, so no other test races it.
-        begin();
+        let owner = Owner::take().expect("no listen runs");
+        assert!(listening());
+        // A late listen from an abandoned pick neither begins nor ends over this one.
+        assert!(Owner::take().is_none(), "a second listen began");
         assert!(listening());
         assert_eq!(requested(), None);
         stop();
         assert_eq!(requested(), Some(Interrupt::Stop));
         cancel();
         assert_eq!(requested(), Some(Interrupt::Cancel));
-        end();
+        drop(owner);
         assert!(!listening());
-        begin();
+        let owner = Owner::take().expect("the first listen ended");
         assert_eq!(requested(), None);
-        end();
+        drop(owner);
+        // The app exits: nothing begins any more.
+        shut();
+        assert!(Owner::take().is_none());
+        assert!(!listening());
     }
 }

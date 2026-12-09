@@ -671,15 +671,21 @@ const EXIT_RESTORE_WAIT: Duration = Duration::from_secs(2);
 /// the volume back itself.
 const EXIT_LISTEN_WAIT: Duration = Duration::from_secs(1);
 
-/// On `RunEvent::Exit`: stops the description server; cancels the listen, if any, and gives it
-/// [`EXIT_LISTEN_WAIT`] to stop the browser's sound and put its volume back; then puts back every
-/// journaled browser volume (spec §5.6 layer 2), on a fresh thread that starts COM multithreaded
-/// (tao's main thread is already STA), waited for at most [`EXIT_RESTORE_WAIT`].
+/// On `RunEvent::Exit`, the browser's volume first: no listen begins any more; the running one,
+/// if any, is cancelled and given [`EXIT_LISTEN_WAIT`] to stop the browser's sound and put its
+/// volume back; then every journaled browser volume is put back (spec §5.6 layer 2), on a fresh
+/// thread that starts COM multithreaded (tao's main thread is already STA), waited for at most
+/// [`EXIT_RESTORE_WAIT`]. Only then is the description server stopped.
 pub(crate) fn on_exit(app: &AppHandle) {
-    describe::stop_on_exit(app);
-    if !cfg!(windows) {
-        return;
+    if cfg!(windows) {
+        restore_volume_on_exit(app);
     }
+    describe::stop_on_exit(app);
+}
+
+fn restore_volume_on_exit(app: &AppHandle) {
+    // Before the look: a listen that began earlier is seen and cancelled.
+    listen::shut();
     if listen::listening() {
         listen::cancel();
         let until = Instant::now() + EXIT_LISTEN_WAIT;

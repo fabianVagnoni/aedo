@@ -3,14 +3,18 @@
 //! the app. Every COM object the listen makes (the mixer's, the session watch, the device
 //! watch) is created and dropped on this thread; the capture runs on its own.
 //!
-//! - The pick hears back ([`Hooks::ready`]) once the checks passed, with [`listening`] already
-//!   true; a listen that stops at its checks still answers the pick, at the end.
+//! - The listen takes the one [`Owner`] before its checks, so [`listening`] is true from
+//!   there; a late listen (its pick abandoned) finds it taken and touches nothing. The pick
+//!   hears back ([`Hooks::ready`]) once the checks passed; a cancel asked by then (the app
+//!   exiting) ends the listen there, with nothing touched. A listen that stops at its checks
+//!   still answers the pick, at the end.
 //! - [`listening`] turns false only once the volume is back (or the guard was dropped in a
 //!   panic, which restores too).
 //! - The module hears [`Msg::Listening`] when the card should show the item, and always one
 //!   [`Msg::Listened`] at the end.
 //!
 //! [`listening`]: super::listening
+//! [`Owner`]: super::Owner
 
 use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -22,7 +26,7 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
 
 use super::run::{self, Frame, Hooks, Interrupt, OnCreated, Page, Plan, SystemClock, Volume};
-use super::{begin, end, requested, ListenEnd, ListenJob, Live};
+use super::{requested, ListenEnd, ListenJob, Live, Owner};
 use crate::vocabulary::capture::Rect;
 use crate::voice_notes::volume::{self, SessionWatch, WasapiMixer};
 use crate::voice_notes::{card, frames, Msg};
@@ -31,13 +35,25 @@ use crate::voice_notes::{card, frames, Msg};
 /// the pick (`false` when nobody waits for it any more); it is called exactly once.
 pub(crate) fn run(app: &AppHandle, job: ListenJob, page: &impl Page, reply: impl FnOnce() -> bool) {
     let started = Instant::now();
+    let Some(owner) = Owner::take() else {
+        info!("voice notes: listen skipped, another runs or the app is exiting");
+        reply();
+        card::send(
+            app,
+            Msg::Listened {
+                card_id: job.card_id,
+                end: ListenEnd::Cancelled,
+            },
+        );
+        return;
+    };
     let reply = Cell::new(Some(reply));
     let ended =
         catch_unwind(AssertUnwindSafe(|| listen(app, &job, page, &reply))).unwrap_or_else(|_| {
             warn!("voice notes: the listen panicked");
             ListenEnd::CouldNotPlay
         });
-    end();
+    drop(owner);
     if let Some(reply) = reply.take() {
         reply();
     }
@@ -98,8 +114,8 @@ impl<F: FnOnce() -> bool> Hooks for WorkerHooks<'_, F> {
     type Watch = SessionWatch;
 
     fn ready(&self) -> bool {
-        begin();
-        self.reply.take().is_none_or(|reply| reply())
+        let waited_for = self.reply.take().is_none_or(|reply| reply());
+        waited_for && requested() != Some(Interrupt::Cancel)
     }
 
     fn ensure_guardian(&self) {

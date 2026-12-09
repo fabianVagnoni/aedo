@@ -11,7 +11,7 @@
 //!   capture starts, activation included; [`CaptureError::Unsupported`] is
 //!   [`ListenEnd::Unsupported`] and any other failure [`ListenEnd::CouldNotPlay`].
 //! - **The pick hears back next** ([`Hooks::ready`]), before anything is turned down: nobody
-//!   waiting is a cancel, with nothing touched.
+//!   waiting, or a cancel already asked, is a cancel, with nothing touched.
 //! - **Then the volume.** The guardian is ensured, the browser turned down (journal first), and
 //!   its new sessions watched; only then the card shows the item and the button is pressed.
 //! - **Both rule streams.** Every [`TICK`] the capture's windows feed [`Rules::window`] (a tick
@@ -148,7 +148,8 @@ pub(crate) type OnCreated = Box<dyn Fn(&str, &str, f32) + Send + Sync>;
 pub(crate) trait Hooks {
     /// Watches the browser's new sessions; dropping it unregisters.
     type Watch;
-    /// The checks passed: the pick hears back now. `false` when nobody waits for it.
+    /// The checks passed: the pick hears back now. `false` when nobody waits for it, or a
+    /// cancel came first (the app exiting): then nothing is touched.
     fn ready(&self) -> bool;
     /// The volume guardian runs (layer 3), before anything is turned down.
     fn ensure_guardian(&self);
