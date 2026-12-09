@@ -218,7 +218,7 @@ pub(crate) fn refusal(browser: &[Session], peaks_over_200ms: &[f32]) -> Option<R
 
 /// The original to journal for a session found at `volume`: a left-over of ours comes back
 /// to full volume, anything else is the user's.
-fn original_of(volume: f32) -> f32 {
+pub(crate) fn original_of(volume: f32) -> f32 {
     if is_leftover(volume) {
         1.0
     } else {

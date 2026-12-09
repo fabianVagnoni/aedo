@@ -50,6 +50,9 @@ mod files;
 // other item in the file, down to its constants, waits for it, so the allow covers the module.
 #[allow(dead_code)]
 mod frames;
+// The listen (Task 12) is the first caller of the capture.
+#[allow(dead_code)]
+mod listen;
 mod outside;
 mod pick;
 #[cfg(windows)]
