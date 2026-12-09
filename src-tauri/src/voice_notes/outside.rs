@@ -342,6 +342,9 @@ mod tests {
             NoteState::NotSaved,
             NoteState::ModelNotReady,
             NoteState::TooLong,
+            NoteState::TooBig,
+            NoteState::NoSound,
+            NoteState::CouldNotPlay,
         ];
         assert!(closes_on_outside_press(&finished));
         for unfinished in [

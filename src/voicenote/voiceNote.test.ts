@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
-import type { NoteState } from "@/bindings";
+import type { Kind, NoteState } from "@/bindings";
 import en from "../i18n/locales/en/translation.json";
-import { formatLength, showsTip, stateKey } from "./voiceNote";
+import {
+  formatLength,
+  kindKey,
+  noWordsKey,
+  showsTip,
+  stateKey,
+} from "./voiceNote";
 
 // Lengths read like WhatsApp's own: m:ss, then h:mm:ss past an hour.
 assert.equal(formatLength(7), "0:07");
@@ -21,16 +27,47 @@ const states: Record<NoteState["state"], string> = {
   failed: "voiceNote.state.failed",
   model_not_ready: "voiceNote.state.modelNotReady",
   too_long: "voiceNote.state.tooLong",
+  too_big: "voiceNote.state.tooBig",
+  no_sound: "voiceNote.state.noSound",
+  could_not_play: "voiceNote.state.couldNotPlay",
 };
-for (const [state, key] of Object.entries(states)) {
-  assert.equal(stateKey(state as NoteState["state"]), key);
-  const text = key
+const inEnglish = (key: string) =>
+  key
     .split(".")
     .reduce<unknown>(
       (node, part) => (node as Record<string, unknown>)?.[part],
       en,
     );
+for (const [state, key] of Object.entries(states)) {
+  assert.equal(stateKey(state as NoteState["state"]), key);
+  assert.equal(typeof inEnglish(key), "string", `${key} is missing in English`);
+}
+
+// Every kind names its header, with the app in it, and each key is in English.
+const kinds: Record<Kind, string> = {
+  voice_note: "voiceNote.kind.voiceNote",
+  video: "voiceNote.kind.video",
+  sticker: "voiceNote.kind.sticker",
+  voice_message: "voiceNote.kind.voiceMessage",
+};
+for (const [kind, key] of Object.entries(kinds)) {
+  assert.equal(kindKey(kind as Kind), key);
+  const text = inEnglish(key);
   assert.equal(typeof text, "string", `${key} is missing in English`);
+  assert.ok((text as string).includes("{{app}}"), `${key} names the app`);
+  // The same header without an app, for a file whose messenger isn't known.
+  assert.equal(typeof inEnglish(`${key}_unknown`), "string");
+}
+assert.equal(typeof en.voiceNote.app.instagram, "string");
+
+// A done item with no words says why, by kind: only a sticker has "no words";
+// a video or a voice message that nobody speaks in has "no speech".
+assert.equal(noWordsKey("sticker"), "voiceNote.state.noWords");
+for (const kind of ["video", "voice_message", "voice_note"] as const) {
+  assert.equal(noWordsKey(kind), "voiceNote.state.noSpeech");
+}
+for (const key of ["voiceNote.state.noWords", "voiceNote.state.noSpeech"]) {
+  assert.equal(typeof inEnglish(key), "string", `${key} is missing in English`);
 }
 
 // The download popup tip shows under a note's text: only on a done note that

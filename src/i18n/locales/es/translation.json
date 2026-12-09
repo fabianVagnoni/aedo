@@ -1138,6 +1138,16 @@
       "instagram": "Instagram",
       "unknown": "Nota de voz"
     },
+    "kind": {
+      "voiceNote": "Nota de voz de {{app}}",
+      "voiceNote_unknown": "Nota de voz",
+      "video": "Vídeo de {{app}}",
+      "video_unknown": "Vídeo",
+      "sticker": "Sticker de {{app}}",
+      "sticker_unknown": "Sticker",
+      "voiceMessage": "Mensaje de voz de {{app}}",
+      "voiceMessage_unknown": "Mensaje de voz"
+    },
     "state": {
       "saving": "Guardando…",
       "notSaved": "WhatsApp no la guardó en Descargas",
@@ -1146,7 +1156,12 @@
       "done": "Transcripción",
       "failed": "No se pudo transcribir",
       "modelNotReady": "El modelo de voz no está listo",
-      "tooLong": "Demasiado larga para una nota de voz. Suéltala en Local Voice para transcribirla."
+      "tooLong": "Demasiado larga para una nota de voz. Suéltala en Local Voice para transcribirla.",
+      "tooBig": "Demasiado grande para transcribirlo solo. Suéltalo en Local Voice para transcribirlo.",
+      "noSound": "Este vídeo no tiene sonido",
+      "noWords": "Este sticker no tiene palabras",
+      "noSpeech": "Nadie habla",
+      "couldNotPlay": "No se pudo reproducir"
     }
   }
 }

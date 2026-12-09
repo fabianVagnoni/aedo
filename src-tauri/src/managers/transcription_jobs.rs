@@ -131,7 +131,6 @@ impl TranscriptionJobManager {
 
     /// As `transcribe_file`, but a recording with no words finishes with an
     /// empty text instead of failing (a laugh, music).
-    #[allow(dead_code)] // called by voice_notes once file jobs queue videos
     pub fn transcribe_file_empty_ok(&self, path: PathBuf) -> Result<HistoryEntry> {
         self.transcribe_file_as(path, true)
     }

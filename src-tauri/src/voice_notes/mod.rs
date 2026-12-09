@@ -11,7 +11,9 @@
 //!   History read and delete, and sends every [`VoiceNotesChanged`].
 //! - `voice-notes-feed` hands taken files to upstream's file jobs one at a time: a copy under
 //!   a neutral name (upstream logs and stores the name it is given), `transcribe_file`, then
-//!   the copy is deleted.
+//!   the copy is deleted. A video is first looked at through Media Foundation on this thread
+//!   ([`frames::video_info`]): one with no sound track is never submitted. Videos, and what
+//!   the shortcut listens to, may finish with no words ([`empty_ok`]).
 //! - `voice-notes-pick` runs one press of Win+Alt+V ([`on_press`]): the pick on its UI
 //!   Automation worker (`pick_uia`), then the hint, or [`Msg::Picked`]. The module thread then
 //!   holds a [`claim::Claim`] that waits 10 s for the file WhatsApp saves.
@@ -39,7 +41,8 @@
 pub(crate) mod card;
 mod claim;
 mod files;
-// Nothing calls it until the feed reads videos (the next task).
+// Only `video_info` is used (by the feed). Frames are read by the description (Task 16): every
+// other item in the file, down to its constants, waits for it, so the allow covers the module.
 #[allow(dead_code)]
 mod frames;
 mod outside;
@@ -109,8 +112,25 @@ pub enum NoteState {
     Failed,
     /// No speech model installed, or one downloading: nothing was queued.
     ModelNotReady,
-    /// Over 32 MB: not transcribed by itself.
+    /// A voice note over 32 MB: not transcribed by itself.
     TooLong,
+    /// A video over 128 MB: not transcribed by itself.
+    TooBig,
+    /// A video with no sound track, or only silence.
+    NoSound,
+    /// Listening to a sticker or an Instagram message did not play it (Task 12).
+    CouldNotPlay,
+}
+
+/// Whether the description of an item is being written, or could not be (Task 16).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum DescribeState {
+    None,
+    #[allow(dead_code)] // set by the description (Task 16)
+    Describing,
+    #[allow(dead_code)] // set by the description (Task 16)
+    Failed,
 }
 
 /// One item on the card.
@@ -119,10 +139,15 @@ pub struct VoiceNote {
     /// The card's id for the item (not a History id).
     pub id: u64,
     pub app: App,
+    pub kind: Kind,
     /// The note's length, when the shortcut read it from WhatsApp.
     pub length_secs: Option<u32>,
     pub state: NoteState,
+    /// The words. `Done` with empty text means no words.
     pub text: Option<String>,
+    /// What a sticker or a video looks and sounds like; never set before Task 16.
+    pub description: Option<String>,
+    pub describe: DescribeState,
     /// The one-time tip on turning off the browser's download popup shows under this note's
     /// text, until Got it or ×.
     pub tip: bool,
@@ -144,7 +169,9 @@ pub(crate) enum Msg {
         result: Result<i64, ()>,
     },
     /// The feed reached a file too big to transcribe by itself.
-    TooLong { card_id: u64 },
+    TooBig { card_id: u64, kind: Kind },
+    /// The feed found a video with no sound track: nothing was queued.
+    NoSound { card_id: u64 },
     /// The feed dropped a file whose item was cancelled before its turn.
     Skipped { card_id: u64 },
     /// Read the setting, onboarding and the model again now.
@@ -542,10 +569,55 @@ fn has_text(text: &str) -> bool {
     !text.trim().is_empty()
 }
 
+/// Whether an item of this kind may finish with no words (a laugh, music, a sticker that only
+/// makes a sound): its job is not an error then, and the item stays on the card.
+fn empty_ok(kind: Kind) -> bool {
+    matches!(kind, Kind::Video | Kind::Sticker | Kind::VoiceMessage)
+}
+
 /// The item's state once its job finished, from the entry's text (`None`: the entry is
-/// gone). Finished without text means cancelled: the item goes away.
-fn on_finished(text: Option<&str>) -> Option<NoteState> {
-    text.filter(|t| has_text(t)).map(|_| NoteState::Done)
+/// gone). Finished without text means cancelled and the item goes away, except for a kind
+/// that may have no words: that one is `Done` with empty text.
+fn on_finished(text: Option<&str>, kind: Kind) -> Option<NoteState> {
+    match text {
+        Some(text) if has_text(text) || empty_ok(kind) => Some(NoteState::Done),
+        _ => None,
+    }
+}
+
+/// Below this level (RMS, in dBFS) a video's sound counts as silence.
+const SILENCE_DBFS: f32 = -50.0;
+
+/// Whether `samples` are silent: their RMS is below -50 dBFS. No samples are silent.
+pub(crate) fn is_silent(samples: &[f32]) -> bool {
+    if samples.is_empty() {
+        return true;
+    }
+    let mean_square = samples
+        .iter()
+        .map(|s| f64::from(*s) * f64::from(*s))
+        .sum::<f64>()
+        / samples.len() as f64;
+    mean_square.sqrt() < 10f64.powf(f64::from(SILENCE_DBFS) / 20.0)
+}
+
+/// The state of an item that finished with no words: a video whose recording is silent has no
+/// sound; anything else just has no words. `samples` reads the recording, and only runs for a
+/// video.
+fn no_words_state(kind: Kind, samples: impl FnOnce() -> Option<Vec<f32>>) -> NoteState {
+    if kind == Kind::Video && samples().is_some_and(|samples| is_silent(&samples)) {
+        NoteState::NoSound
+    } else {
+        NoteState::Done
+    }
+}
+
+/// The card's state for a file too big to transcribe by itself.
+fn too_big_state(kind: Kind) -> NoteState {
+    match kind {
+        Kind::Video => NoteState::TooBig,
+        _ => NoteState::TooLong,
+    }
 }
 
 /// Where the neutral copy of a file goes: `<base>/<millis>/Voice note from <App>.<ext>`
@@ -650,11 +722,18 @@ fn run_feed(app: AppHandle, rx: Receiver<Feed>, skip: &Mutex<HashSet<u64>>, tx: 
         rx,
         dir.as_deref(),
         skip,
+        // Media Foundation starts COM on this thread, which no object of ours holds.
+        frames::video_info,
         // The error can hold the path: it is never logged.
-        |copy: &Path| {
-            jobs.transcribe_file(copy.to_path_buf())
-                .map(|entry| entry.id)
-                .map_err(|_| ())
+        |copy: &Path, kind: Kind| {
+            let path = copy.to_path_buf();
+            if empty_ok(kind) {
+                jobs.transcribe_file_empty_ok(path)
+            } else {
+                jobs.transcribe_file(path)
+            }
+            .map(|entry| entry.id)
+            .map_err(|_| ())
         },
         |msg| {
             let _ = tx.send(msg);
@@ -670,14 +749,26 @@ fn empty_folder(dir: &Path) {
     }
 }
 
+/// What the feed did with a file.
+#[derive(Debug, PartialEq, Eq)]
+enum Handed {
+    /// Upstream has it: its History entry.
+    Queued(i64),
+    /// A video with no sound track: nothing was queued.
+    NoSound,
+}
+
 /// Takes files in the order they were taken, one at a time: a file is handed over only
 /// after the one before it was decoded and queued (`submit` returns then). A file whose
-/// card id is in `skip` is dropped before anything is copied.
+/// card id is in `skip` is dropped before anything is copied. `info` looks at a video's copy
+/// first (`None`: it can't be opened, and it is submitted anyway); `submit` gets the copy and
+/// its kind.
 fn feed_loop(
     rx: Receiver<Feed>,
     dir: Option<&Path>,
     skip: &Mutex<HashSet<u64>>,
-    mut submit: impl FnMut(&Path) -> Result<i64, ()>,
+    mut info: impl FnMut(&Path) -> Option<frames::VideoInfo>,
+    mut submit: impl FnMut(&Path, Kind) -> Result<i64, ()>,
     mut send: impl FnMut(Msg),
 ) {
     for (card_id, taken) in rx {
@@ -686,27 +777,43 @@ fn feed_loop(
             continue;
         }
         if taken.too_big {
-            send(Msg::TooLong { card_id });
+            send(Msg::TooBig {
+                card_id,
+                kind: taken.kind,
+            });
             continue;
         }
-        let result = catch_unwind(AssertUnwindSafe(|| feed_one(dir, &taken, &mut submit)))
-            .unwrap_or_else(|_| {
-                warn!("voice note: handing the file over panicked");
-                // Only one copy exists at a time: whatever the panic left is this file's.
-                if let Some(dir) = dir {
-                    empty_folder(dir);
-                }
-                Err(())
-            });
-        send(Msg::Queued { card_id, result });
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            feed_one(dir, &taken, &mut info, &mut submit)
+        }))
+        .unwrap_or_else(|_| {
+            warn!("voice note: handing the file over panicked");
+            // Only one copy exists at a time: whatever the panic left is this file's.
+            if let Some(dir) = dir {
+                empty_folder(dir);
+            }
+            Err(())
+        });
+        send(match result {
+            Ok(Handed::NoSound) => Msg::NoSound { card_id },
+            Ok(Handed::Queued(entry_id)) => Msg::Queued {
+                card_id,
+                result: Ok(entry_id),
+            },
+            Err(()) => Msg::Queued {
+                card_id,
+                result: Err(()),
+            },
+        });
     }
 }
 
 fn feed_one(
     dir: Option<&Path>,
     taken: &Taken,
-    submit: &mut impl FnMut(&Path) -> Result<i64, ()>,
-) -> Result<i64, ()> {
+    info: &mut impl FnMut(&Path) -> Option<frames::VideoInfo>,
+    submit: &mut impl FnMut(&Path, Kind) -> Result<i64, ()>,
+) -> Result<Handed, ()> {
     let started = Instant::now();
     let Some(dir) = dir else {
         return Err(());
@@ -725,7 +832,11 @@ fn feed_one(
     let folder = dir.join(millis.to_string());
     let copied = std::fs::create_dir_all(&folder).and_then(|()| std::fs::copy(&taken.path, &copy));
     let result = match copied {
-        Ok(_) => submit(&copy),
+        Ok(_) if taken.kind == Kind::Video && info(&copy).is_some_and(|info| !info.has_audio) => {
+            info!("voice note: a video with no sound track");
+            Ok(Handed::NoSound)
+        }
+        Ok(_) => submit(&copy, taken.kind).map(Handed::Queued),
         Err(_) => {
             warn!("voice note: the file could not be copied");
             Err(())
@@ -735,7 +846,7 @@ fn feed_one(
     if std::fs::remove_dir_all(&folder).is_err() {
         warn!("voice note: the copy could not be deleted");
     }
-    if let Ok(entry_id) = result {
+    if let Ok(Handed::Queued(entry_id)) = result {
         info!(
             "voice note: entry {entry_id} queued, {} KB, {} ms",
             taken.size / 1024,
@@ -768,14 +879,17 @@ fn claimed_file(slider_secs: Option<u32>, taken: &Taken) -> tidy::Saved {
 }
 
 /// The item for a file the user saved: no tidy record, so its file is never moved.
-fn unclaimed_item(card_id: u64, app: App, state: NoteState) -> Item {
+fn unclaimed_item(card_id: u64, app: App, kind: Kind, state: NoteState) -> Item {
     Item {
         note: VoiceNote {
             id: card_id,
             app,
+            kind,
             length_secs: None,
             state,
             text: None,
+            description: None,
+            describe: DescribeState::None,
             tip: false,
         },
         entry: None,
@@ -1009,9 +1123,12 @@ impl Module {
                 note: VoiceNote {
                     id: card_id,
                     app: App::WhatsApp,
+                    kind: Kind::VoiceNote,
                     length_secs: picked.length_secs,
                     state: NoteState::Saving,
                     text: None,
+                    description: None,
+                    describe: DescribeState::None,
                     tip: false,
                 },
                 entry: None,
@@ -1097,6 +1214,7 @@ impl Module {
             return;
         }
         let saved = claimed_file(claim.length_secs, &taken);
+        let kind = taken.kind;
         let state = self.queue(claim.card_id, taken);
         if outside::is_finished(&state) {
             self.mark_changed();
@@ -1107,6 +1225,7 @@ impl Module {
             .find(|item| item.note.id == claim.card_id)
         {
             item.note.state = state;
+            item.note.kind = kind;
             item.note.length_secs = claim.length_secs;
             item.saved = Some(saved);
         }
@@ -1118,9 +1237,10 @@ impl Module {
     fn on_unclaimed(&mut self, taken: Taken) {
         let card_id = self.next_card;
         self.next_card += 1;
-        let app = taken.app;
+        let (app, kind) = (taken.app, taken.kind);
         let state = self.queue(card_id, taken);
-        self.items.insert(0, unclaimed_item(card_id, app, state));
+        self.items
+            .insert(0, unclaimed_item(card_id, app, kind, state));
         self.mark_changed();
         // Before the list goes out: the page's height report for it then reveals the card.
         card::show(&self.app, card::Anchor::Corner);
@@ -1128,7 +1248,10 @@ impl Module {
     }
 
     fn handle(&mut self, msg: Msg) {
-        if let Msg::Queued { card_id, .. } | Msg::TooLong { card_id } = msg {
+        if let Msg::Queued { card_id, .. }
+        | Msg::TooBig { card_id, .. }
+        | Msg::NoSound { card_id } = msg
+        {
             // The feed is done with the card: a cancel that came too late is forgotten.
             lock(&self.skip).remove(&card_id);
         }
@@ -1151,8 +1274,11 @@ impl Module {
                     );
                 }
             }
-            Msg::TooLong { card_id } => {
-                self.set_state(card_id, NoteState::TooLong);
+            Msg::TooBig { card_id, kind } => {
+                self.set_state(card_id, too_big_state(kind));
+            }
+            Msg::NoSound { card_id } => {
+                self.set_state(card_id, NoteState::NoSound);
             }
             Msg::Skipped { card_id } => {
                 if let Some(pos) = self.items.iter().position(|item| item.note.id == card_id) {
@@ -1197,6 +1323,14 @@ impl Module {
 
     /// Moves the entry's item to the state a job status gives.
     fn apply(&mut self, entry_id: i64, status: &TranscriptionJobStatus) {
+        let Some(pos) = self
+            .items
+            .iter()
+            .position(|item| item.entry == Some(entry_id))
+        else {
+            return;
+        };
+        let kind = self.items[pos].note.kind;
         let read: Option<FinishedRead> =
             matches!(status, TranscriptionJobStatus::Finished).then(|| {
                 self.read_entry(entry_id)
@@ -1207,17 +1341,11 @@ impl Module {
             None => match &read {
                 Some(Ok(entry)) => {
                     let text = entry.as_ref().map(|(text, _)| text.clone());
-                    (on_finished(text.as_deref()), text)
+                    let wav = entry.as_ref().map(|(_, wav)| wav.as_str());
+                    (self.finished_state(text.as_deref(), kind, wav), text)
                 }
                 _ => (Some(NoteState::Failed), None),
             },
-        };
-        let Some(pos) = self
-            .items
-            .iter()
-            .position(|item| item.entry == Some(entry_id))
-        else {
-            return;
         };
         if let Some((has_text, wav)) = job_end(status, read.as_ref()) {
             // The job ended: the claimed file's one chance at the Recycle Bin. A file the user
@@ -1231,7 +1359,10 @@ impl Module {
                 if outside::is_finished(&state) {
                     self.mark_changed();
                 }
-                let ended = matches!(state, NoteState::Done | NoteState::Failed);
+                let ended = matches!(
+                    state,
+                    NoteState::Done | NoteState::Failed | NoteState::NoSound
+                );
                 let tip_on_card = self.items.iter().any(|item| item.note.tip);
                 let tip = gets_tip(self.items[pos].claimed, &state, self.tip_shown, tip_on_card);
                 let note = &mut self.items[pos].note;
@@ -1251,6 +1382,26 @@ impl Module {
             }
         }
         self.publish();
+    }
+
+    /// The item's state once its job finished ([`on_finished`]); a video with no words is
+    /// `NoSound` when History's recording of it (`wav`) is silent. The recording is read only
+    /// then, and nothing about it is logged.
+    fn finished_state(
+        &self,
+        text: Option<&str>,
+        kind: Kind,
+        wav: Option<&str>,
+    ) -> Option<NoteState> {
+        let state = on_finished(text, kind)?;
+        if text.is_some_and(has_text) {
+            return Some(state);
+        }
+        let history = Arc::clone(&self.app.state::<Arc<HistoryManager>>());
+        Some(no_words_state(kind, || {
+            let path = history.get_audio_file_path(wav?);
+            crate::audio_toolkit::read_wav_samples(path).ok()
+        }))
     }
 
     /// A note's job ended: its claimed file goes to the Recycle Bin when every rule of
@@ -1660,10 +1811,82 @@ mod tests {
 
     #[test]
     fn finished_without_text_removes_the_item() {
-        assert_eq!(on_finished(None), None);
-        assert_eq!(on_finished(Some("")), None);
-        assert_eq!(on_finished(Some("  \n")), None);
-        assert_eq!(on_finished(Some("Hola, ¿qué tal?")), Some(NoteState::Done));
+        let note = Kind::VoiceNote;
+        assert_eq!(on_finished(None, note), None);
+        assert_eq!(on_finished(Some(""), note), None);
+        assert_eq!(on_finished(Some("  \n"), note), None);
+        assert_eq!(
+            on_finished(Some("Hola, ¿qué tal?"), note),
+            Some(NoteState::Done)
+        );
+    }
+
+    #[test]
+    fn videos_and_listened_items_may_have_no_words() {
+        assert!(empty_ok(Kind::Video));
+        assert!(empty_ok(Kind::Sticker));
+        assert!(empty_ok(Kind::VoiceMessage));
+        assert!(!empty_ok(Kind::VoiceNote));
+    }
+
+    #[test]
+    fn finished_without_text_keeps_an_empty_ok_item() {
+        assert_eq!(on_finished(Some(""), Kind::Video), Some(NoteState::Done));
+        assert_eq!(
+            on_finished(Some(" \n"), Kind::Sticker),
+            Some(NoteState::Done)
+        );
+        assert_eq!(
+            on_finished(Some("hola"), Kind::VoiceMessage),
+            Some(NoteState::Done)
+        );
+        // The entry is gone: nothing to keep, whatever the kind.
+        assert_eq!(on_finished(None, Kind::Video), None);
+        // A voice note with no words is a cancel, unchanged.
+        assert_eq!(on_finished(Some(""), Kind::VoiceNote), None);
+    }
+
+    /// Half a second of 16 kHz noise whose RMS is `rms`.
+    fn noise(rms: f32) -> Vec<f32> {
+        (0..8000)
+            .map(|i| if i % 2 == 0 { rms } else { -rms })
+            .collect()
+    }
+
+    #[test]
+    fn silence_is_an_rms_below_minus_50_dbfs() {
+        assert!(is_silent(&[]));
+        assert!(is_silent(&vec![0.0; 16_000]));
+        // -50 dBFS is 0.00316.
+        assert!(is_silent(&noise(0.003)));
+        assert!(!is_silent(&noise(0.0035)));
+        assert!(!is_silent(&noise(0.1)));
+    }
+
+    #[test]
+    fn silent_video_without_words_has_no_sound() {
+        // Zeros: a sound track with nothing in it.
+        assert_eq!(
+            no_words_state(Kind::Video, || Some(vec![0.0; 16_000])),
+            NoteState::NoSound
+        );
+        // Speech-level noise the model found no words in: it has sound.
+        assert_eq!(
+            no_words_state(Kind::Video, || Some(noise(0.05))),
+            NoteState::Done
+        );
+        // A recording that can't be read is not called silent.
+        assert_eq!(no_words_state(Kind::Video, || None), NoteState::Done);
+        // Only a video's recording is read: a sticker listened to has its own states.
+        for kind in [Kind::Sticker, Kind::VoiceMessage] {
+            assert_eq!(no_words_state(kind, || panic!("not read")), NoteState::Done);
+        }
+    }
+
+    #[test]
+    fn too_big_video_is_too_big_not_too_long() {
+        assert_eq!(too_big_state(Kind::Video), NoteState::TooBig);
+        assert_eq!(too_big_state(Kind::VoiceNote), NoteState::TooLong);
     }
 
     #[test]
@@ -1686,6 +1909,13 @@ mod tests {
         assert!(!text.contains(original.trim_end_matches(".ogg")));
         assert!(!text.contains("15.48.07"));
         assert!(!text.contains("Ptt"));
+    }
+
+    #[test]
+    fn copy_path_uses_the_kind() {
+        let base = Path::new("C:/data/voice_notes");
+        let copy = copy_path(base, 7, App::WhatsApp, Kind::Video, "mp4");
+        assert_eq!(copy, base.join("7").join("Video from WhatsApp.mp4"));
     }
 
     #[test]
@@ -1792,7 +2022,8 @@ mod tests {
             feed_rx,
             Some(&copies),
             &skip,
-            |copy: &Path| {
+            |_| None,
+            |copy: &Path, _| {
                 let bytes = std::fs::read(copy).unwrap();
                 let card_id = u64::from_le_bytes(bytes.try_into().unwrap());
                 submitted.push(card_id);
@@ -1825,7 +2056,8 @@ mod tests {
             feed_rx,
             Some(&copies),
             &skip,
-            |copy: &Path| {
+            |_| None,
+            |copy: &Path, _| {
                 let bytes = std::fs::read(copy).unwrap();
                 let card_id = u64::from_le_bytes(bytes.try_into().unwrap());
                 if card_id == 1 {
@@ -1848,6 +2080,117 @@ mod tests {
         );
         // The copy the panic left behind is gone too.
         assert_eq!(copies_left(&copies), 0);
+    }
+
+    /// Video files `0..n` in `downloads`, as the watcher takes them.
+    fn video_feed_of(downloads: &Path, n: u64, too_big: &[u64]) -> mpsc::Receiver<Feed> {
+        std::fs::create_dir_all(downloads).unwrap();
+        let (feed_tx, feed_rx) = mpsc::channel();
+        for card_id in 0..n {
+            let path = downloads.join(format!("WhatsApp Video {card_id}.mp4"));
+            std::fs::write(&path, card_id.to_le_bytes()).unwrap();
+            let taken = Taken {
+                path,
+                size: 8,
+                app: App::WhatsApp,
+                kind: Kind::Video,
+                created: SystemTime::now(),
+                too_big: too_big.contains(&card_id),
+            };
+            feed_tx.send((card_id, taken)).unwrap();
+        }
+        feed_rx
+    }
+
+    fn info(has_audio: bool) -> Option<frames::VideoInfo> {
+        Some(frames::VideoInfo {
+            duration: Duration::from_secs(5),
+            has_audio,
+        })
+    }
+
+    #[test]
+    fn video_without_sound_is_not_submitted() {
+        let tmp = TempDir::new();
+        let copies = tmp.0.join("voice_notes");
+        // 0 has sound, 1 has none, 2 can't be opened (submitted anyway), 3 is too big.
+        let feed_rx = video_feed_of(&tmp.0.join("Downloads"), 4, &[3]);
+        let skip = Mutex::new(HashSet::new());
+        let mut looked_at = Vec::new();
+        let mut submitted = Vec::new();
+        let mut out = Vec::new();
+        feed_loop(
+            feed_rx,
+            Some(&copies),
+            &skip,
+            |copy: &Path| {
+                // The copy under its neutral name is what is looked at.
+                assert_eq!(
+                    copy.file_name().unwrap().to_str().unwrap(),
+                    "Video from WhatsApp.mp4"
+                );
+                let card_id = u64::from_le_bytes(std::fs::read(copy).unwrap().try_into().unwrap());
+                looked_at.push(card_id);
+                match card_id {
+                    0 => info(true),
+                    1 => info(false),
+                    _ => None,
+                }
+            },
+            |copy: &Path, kind| {
+                let card_id = u64::from_le_bytes(std::fs::read(copy).unwrap().try_into().unwrap());
+                submitted.push((card_id, kind));
+                Ok(card_id as i64)
+            },
+            |msg| out.push(msg),
+        );
+        assert_eq!(looked_at, vec![0, 1, 2]);
+        assert_eq!(submitted, vec![(0, Kind::Video), (2, Kind::Video)]);
+        assert_eq!(out.len(), 4);
+        assert!(matches!(
+            out[0],
+            Msg::Queued {
+                card_id: 0,
+                result: Ok(0)
+            }
+        ));
+        assert!(matches!(out[1], Msg::NoSound { card_id: 1 }));
+        assert!(matches!(
+            out[2],
+            Msg::Queued {
+                card_id: 2,
+                result: Ok(2)
+            }
+        ));
+        assert!(matches!(
+            out[3],
+            Msg::TooBig {
+                card_id: 3,
+                kind: Kind::Video
+            }
+        ));
+        assert_eq!(copies_left(&copies), 0);
+    }
+
+    #[test]
+    fn a_voice_note_is_never_looked_at_as_a_video() {
+        let tmp = TempDir::new();
+        let copies = tmp.0.join("voice_notes");
+        let feed_rx = feed_of(&tmp.0.join("Downloads"), 2, &[]);
+        let skip = Mutex::new(HashSet::new());
+        let mut out = Vec::new();
+        feed_loop(
+            feed_rx,
+            Some(&copies),
+            &skip,
+            |_| panic!("only a video is looked at"),
+            |_, kind| {
+                assert_eq!(kind, Kind::VoiceNote);
+                Ok(1)
+            },
+            |msg| out.push(msg),
+        );
+        assert_eq!(out.len(), 2);
     }
 
     /// A temp directory removed on drop.
@@ -1900,7 +2243,8 @@ mod tests {
             feed_rx,
             Some(&copies),
             &skip,
-            |copy: &Path| {
+            |_| None,
+            |copy: &Path, _| {
                 assert!(!busy.swap(true, Ordering::SeqCst), "two files at once");
                 // The neutral copy exists while upstream decodes it, under a neutral name.
                 let bytes = std::fs::read(copy).unwrap();
@@ -1923,7 +2267,9 @@ mod tests {
         for (card_id, msg) in out.iter().enumerate() {
             let card_id = card_id as u64;
             match msg {
-                Msg::TooLong { card_id: c } => assert_eq!((*c, card_id), (5, 5)),
+                Msg::TooBig { card_id: c, kind } => {
+                    assert_eq!((*c, card_id, *kind), (5, 5, Kind::VoiceNote))
+                }
                 Msg::Queued { card_id: c, result } => {
                     assert_eq!(*c, card_id);
                     assert_eq!(*result, Ok(100 + card_id as i64));
@@ -2015,9 +2361,12 @@ mod tests {
 
     #[test]
     fn outside_press_closes_like_x_and_persists_tip() {
-        let mut done = unclaimed_item(1, App::WhatsApp, NoteState::Done);
+        let mut done = unclaimed_item(1, App::WhatsApp, Kind::VoiceNote, NoteState::Done);
         done.note.tip = true;
-        let items = vec![done, unclaimed_item(2, App::Signal, NoteState::Failed)];
+        let items = vec![
+            done,
+            unclaimed_item(2, App::Signal, Kind::VoiceNote, NoteState::Failed),
+        ];
         // Every item finished: the press closes the card through ×'s close, which counts
         // the tip showing on it as seen for good.
         assert!(outside::closes_on_outside_press(&note_states(&items)));
@@ -2026,7 +2375,7 @@ mod tests {
         assert!(!tip_showing(&items[1..]));
         // A tip on a note sent back to waiting is not showing, and the press leaves that
         // card alone.
-        let mut waiting = unclaimed_item(3, App::WhatsApp, NoteState::Waiting);
+        let mut waiting = unclaimed_item(3, App::WhatsApp, Kind::VoiceNote, NoteState::Waiting);
         waiting.note.tip = true;
         let items = vec![waiting];
         assert!(!tip_showing(&items));
@@ -2035,7 +2384,7 @@ mod tests {
 
     #[test]
     fn unclaimed_items_carry_no_tidy_record() {
-        let item = unclaimed_item(7, App::WhatsApp, NoteState::Waiting);
+        let item = unclaimed_item(7, App::WhatsApp, Kind::VoiceNote, NoteState::Waiting);
         assert!(item.saved.is_none());
         assert_eq!(item.note.id, 7);
         assert_eq!(item.note.length_secs, None);

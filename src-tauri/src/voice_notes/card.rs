@@ -24,9 +24,9 @@ use log::{debug, warn};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
-use super::files::App;
+use super::files::{App, Kind};
 use super::outside::{CardRect, OutsideHook};
-use super::{has_text, lock, Msg, NoteState, VoiceNote, VoiceNotes};
+use super::{has_text, lock, DescribeState, Msg, NoteState, VoiceNote, VoiceNotes};
 use crate::vocabulary::capture::Rect;
 
 /// The card window's label.
@@ -556,29 +556,35 @@ pub fn voice_notes_demo(app: AppHandle) {
     send(&app, Msg::Demo);
 }
 
-/// One item per state, newest first, without ids: the module gives them. The done one carries
-/// the download popup tip, so it can be looked at too.
+/// One item per state and kind, newest first, without ids: the module gives them. The done
+/// voice note carries the download popup tip, so it can be looked at too.
 pub(super) fn demo_notes() -> Vec<VoiceNote> {
-    let note = |app, length_secs, state: NoteState, text: Option<&str>| VoiceNote {
+    let note = |app, kind, length_secs, state: NoteState, text: Option<&str>| VoiceNote {
         id: 0,
         app,
+        kind,
         length_secs,
-        tip: state == NoteState::Done,
+        tip: kind == Kind::VoiceNote && state == NoteState::Done,
         state,
         text: text.map(str::to_string),
+        description: None,
+        describe: DescribeState::None,
     };
+    let (voice, video) = (Kind::VoiceNote, Kind::Video);
     vec![
-        note(App::WhatsApp, Some(94), NoteState::Saving, None),
-        note(App::WhatsApp, Some(12), NoteState::NotSaved, None),
-        note(App::Telegram, None, NoteState::Waiting, None),
+        note(App::WhatsApp, voice, Some(94), NoteState::Saving, None),
+        note(App::WhatsApp, voice, Some(12), NoteState::NotSaved, None),
+        note(App::Telegram, voice, None, NoteState::Waiting, None),
         note(
             App::WhatsApp,
+            voice,
             Some(3723),
             NoteState::Transcribing { percent: 40 },
             None,
         ),
         note(
             App::WhatsApp,
+            voice,
             Some(7),
             NoteState::Done,
             Some(
@@ -586,9 +592,62 @@ pub(super) fn demo_notes() -> Vec<VoiceNote> {
                  I'll bring the slides and the printed copies.",
             ),
         ),
-        note(App::Signal, None, NoteState::Failed, None),
-        note(App::Unknown, None, NoteState::ModelNotReady, None),
-        note(App::Telegram, None, NoteState::TooLong, None),
+        note(App::Signal, voice, None, NoteState::Failed, None),
+        note(App::Unknown, voice, None, NoteState::ModelNotReady, None),
+        note(App::Telegram, voice, None, NoteState::TooLong, None),
+        note(
+            App::WhatsApp,
+            video,
+            Some(48),
+            NoteState::Done,
+            Some("The meeting moved to Thursday, same room, same time."),
+        ),
+        note(App::Telegram, video, Some(21), NoteState::Done, Some("")),
+        note(App::WhatsApp, video, Some(9), NoteState::NoSound, None),
+        note(App::Telegram, video, None, NoteState::TooBig, None),
+        note(App::Unknown, video, None, NoteState::Failed, None),
+        note(
+            App::WhatsApp,
+            Kind::Sticker,
+            None,
+            NoteState::Done,
+            Some("Happy birthday!"),
+        ),
+        note(
+            App::WhatsApp,
+            Kind::Sticker,
+            None,
+            NoteState::Done,
+            Some(""),
+        ),
+        note(
+            App::WhatsApp,
+            Kind::Sticker,
+            None,
+            NoteState::CouldNotPlay,
+            None,
+        ),
+        note(
+            App::Instagram,
+            Kind::VoiceMessage,
+            Some(15),
+            NoteState::Done,
+            Some("Call me when you get out, I have news."),
+        ),
+        note(
+            App::Instagram,
+            Kind::VoiceMessage,
+            Some(4),
+            NoteState::Done,
+            Some(""),
+        ),
+        note(
+            App::Instagram,
+            Kind::VoiceMessage,
+            None,
+            NoteState::CouldNotPlay,
+            None,
+        ),
     ]
 }
 

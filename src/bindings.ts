@@ -1410,6 +1410,10 @@ export type ChineseScript =
 "traditional_hk"
 export type ClipboardHandling = "dont_modify" | "copy_to_clipboard"
 export type CustomSounds = { start: boolean; stop: boolean }
+/**
+ * Whether the description of an item is being written, or could not be (Task 16).
+ */
+export type DescribeState = "none" | "describing" | "failed"
 export type GpuDeviceOption = { id: string; name: string; total_vram_mb: number }
 export type HistoryEntry = { id: number; file_name: string; timestamp: number; saved: boolean; title: string; transcription_text: string; post_processed_text: string | null; post_process_prompt: string | null; post_process_requested: boolean; 
 /**
@@ -1445,6 +1449,10 @@ export type KeyboardImplementation = "tauri" | "handy_keys" |
  * (e.g. from a Wayland compositor keybinding).
  */
 "none"
+/**
+ * What a saved file is, which sets its size cap and its neutral name.
+ */
+export type Kind = "voice_note" | "video" | "sticker" | "voice_message"
 export type LLMPrompt = { id: string; name: string; prompt: string }
 /**
  * When Handy's spoken-language detector picks the language for Auto.
@@ -1557,9 +1565,21 @@ export type NoteState =
  */
 { state: "model_not_ready" } | 
 /**
- * Over 32 MB: not transcribed by itself.
+ * A voice note over 32 MB: not transcribed by itself.
  */
-{ state: "too_long" }
+{ state: "too_long" } | 
+/**
+ * A video over 128 MB: not transcribed by itself.
+ */
+{ state: "too_big" } | 
+/**
+ * A video with no sound track, or only silence.
+ */
+{ state: "no_sound" } | 
+/**
+ * Listening to a sticker or an Instagram message did not play it (Task 12).
+ */
+{ state: "could_not_play" }
 export type Notice = { code: NoticeCode; level: NoticeLevel; source: NoticeSource; 
 /**
  * What only Rust knows, such as a model name or a raw error.
@@ -1810,11 +1830,19 @@ export type VoiceNote = {
 /**
  * The card's id for the item (not a History id).
  */
-id: number; app: App; 
+id: number; app: App; kind: Kind; 
 /**
  * The note's length, when the shortcut read it from WhatsApp.
  */
-length_secs: number | null; state: NoteState; text: string | null; 
+length_secs: number | null; state: NoteState; 
+/**
+ * The words. `Done` with empty text means no words.
+ */
+text: string | null; 
+/**
+ * What a sticker or a video looks and sounds like; never set before Task 16.
+ */
+description: string | null; describe: DescribeState; 
 /**
  * The one-time tip on turning off the browser's download popup shows under this note's
  * text, until Got it or ×.

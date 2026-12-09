@@ -1,7 +1,7 @@
 /**
  * The card's small rules, kept out of the component so they can be tested with plain bun.
  */
-import type { NoteState, VoiceNote } from "@/bindings";
+import type { Kind, NoteState, VoiceNote } from "@/bindings";
 
 const twoDigits = (n: number) => String(n).padStart(2, "0");
 
@@ -25,11 +25,37 @@ const STATE_KEYS: Record<NoteState["state"], string> = {
   failed: "voiceNote.state.failed",
   model_not_ready: "voiceNote.state.modelNotReady",
   too_long: "voiceNote.state.tooLong",
+  too_big: "voiceNote.state.tooBig",
+  no_sound: "voiceNote.state.noSound",
+  could_not_play: "voiceNote.state.couldNotPlay",
 };
 
 /** The translation key that names a note's state. */
 export function stateKey(state: NoteState["state"]): string {
   return STATE_KEYS[state];
+}
+
+const KIND_KEYS: Record<Kind, string> = {
+  voice_note: "voiceNote.kind.voiceNote",
+  video: "voiceNote.kind.video",
+  sticker: "voiceNote.kind.sticker",
+  voice_message: "voiceNote.kind.voiceMessage",
+};
+
+/**
+ * The translation key of an item's header, "Video from {{app}}". For a file
+ * whose messenger isn't known, i18next's context `unknown` picks the same key
+ * with `_unknown`, which has no app in it.
+ */
+export function kindKey(kind: Kind): string {
+  return KIND_KEYS[kind];
+}
+
+/** What a done item with no words says: only a sticker is "no words". */
+export function noWordsKey(kind: Kind): string {
+  return kind === "sticker"
+    ? "voiceNote.state.noWords"
+    : "voiceNote.state.noSpeech";
 }
 
 /** Whether the download popup tip shows under the note: it sits under its text. */

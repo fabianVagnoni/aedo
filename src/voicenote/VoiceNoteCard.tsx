@@ -9,7 +9,13 @@ import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { commands, events, type VoiceNote } from "@/bindings";
 import { syncLanguageFromSettings } from "@/i18n";
-import { formatLength, showsTip, stateKey } from "./voiceNote";
+import {
+  formatLength,
+  kindKey,
+  noWordsKey,
+  showsTip,
+  stateKey,
+} from "./voiceNote";
 
 /** How long "Copied" (or "Couldn't copy") replaces Copy. */
 const COPY_FEEDBACK_MS = 1500;
@@ -120,9 +126,18 @@ const VoiceNoteCard: React.FC = () => {
   const copyLabel = (id: number) =>
     copied?.id === id ? copyResult(copied) : t("voiceNote.copy");
 
-  /** Which note a button acts on, for screen readers: its app and length. */
+  /** An item's header: its kind and app, "Video from WhatsApp". */
+  const header = (note: VoiceNote) =>
+    t(
+      kindKey(note.kind),
+      note.app === "unknown"
+        ? { context: "unknown" }
+        : { app: t(`voiceNote.app.${note.app}`) },
+    );
+
+  /** Which note a button acts on, for screen readers: its header and length. */
   const describe = (note: VoiceNote) => {
-    const app = t(`voiceNote.app.${note.app}`);
+    const app = header(note);
     return note.length_secs === null
       ? app
       : t("voiceNote.noteWithLength", {
@@ -146,6 +161,8 @@ const VoiceNoteCard: React.FC = () => {
           </button>
         );
       case "done":
+        // Nothing to copy when there are no words.
+        if (!note.text?.trim()) return null;
         return (
           <button
             type="button"
@@ -167,9 +184,15 @@ const VoiceNoteCard: React.FC = () => {
       case "done":
         return (
           <>
-            <p className="mt-1 cursor-text whitespace-pre-wrap break-words text-[14px] leading-5 text-text select-text">
-              {note.text}
-            </p>
+            {note.text?.trim() ? (
+              <p className="mt-1 cursor-text whitespace-pre-wrap break-words text-[14px] leading-5 text-text select-text">
+                {note.text}
+              </p>
+            ) : (
+              <p className="mt-1 text-small leading-5 text-ink-2">
+                {t(noWordsKey(note.kind))}
+              </p>
+            )}
             {showsTip(note) && (
               <div className="mt-2">
                 <p className="text-small leading-5 text-ink-2">
@@ -249,9 +272,7 @@ const VoiceNoteCard: React.FC = () => {
             <li key={note.id} className="px-3 py-2.5">
               <div className="flex min-h-6 items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-1.5 text-label leading-5 text-ink-2">
-                  <span className="truncate">
-                    {t(`voiceNote.app.${note.app}`)}
-                  </span>
+                  <span className="truncate">{header(note)}</span>
                   {note.length_secs !== null && (
                     <>
                       <span
