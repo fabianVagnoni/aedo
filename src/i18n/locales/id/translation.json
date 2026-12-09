@@ -1135,6 +1135,7 @@
       "whatsapp": "WhatsApp",
       "telegram": "Telegram",
       "signal": "Signal",
+      "instagram": "Instagram",
       "unknown": "Voice note"
     },
     "state": {

@@ -74,10 +74,10 @@ use crate::managers::transcription_jobs::{
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 
 use claim::{belongs, earliest_created, expired, Claim};
-use files::{neutral_name, App};
+use files::{neutral_name, App, Kind};
 use pick::{Miss, Picked, PressTimings};
 use store::{to_delete, to_delete_at_start, Entry, IdStore, KEEP};
-use watch::{DiskFolder, Taken, Watcher};
+use watch::{DiskFolder, Taken, Watcher, WindowFront};
 
 /// How often the watcher looks at Downloads.
 const POLL: Duration = Duration::from_millis(250);
@@ -545,9 +545,11 @@ fn on_finished(text: Option<&str>) -> Option<NoteState> {
     text.filter(|t| has_text(t)).map(|_| NoteState::Done)
 }
 
-/// Where the neutral copy of a file goes: `<base>/<millis>/Voice note from <App>.<ext>`.
-fn copy_path(base: &Path, millis: u128, app: App, ext: &str) -> PathBuf {
-    base.join(millis.to_string()).join(neutral_name(app, ext))
+/// Where the neutral copy of a file goes: `<base>/<millis>/Voice note from <App>.<ext>`
+/// (`Video from <App>` for a video).
+fn copy_path(base: &Path, millis: u128, app: App, kind: Kind, ext: &str) -> PathBuf {
+    base.join(millis.to_string())
+        .join(neutral_name(app, kind, ext))
 }
 
 /// The last job status of the most recent History entries. `transcribe_file` emits `Queued`
@@ -716,7 +718,7 @@ fn feed_one(
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or_default();
-    let copy = copy_path(dir, millis, taken.app, &ext);
+    let copy = copy_path(dir, millis, taken.app, taken.kind, &ext);
     let folder = dir.join(millis.to_string());
     let copied = std::fs::create_dir_all(&folder).and_then(|()| std::fs::copy(&taken.path, &copy));
     let result = match copied {
@@ -922,7 +924,7 @@ impl Module {
             self.check_readiness(now);
         }
         let taken = match self.watcher.as_mut() {
-            Some(watcher) => watcher.tick(now, &DiskFolder),
+            Some(watcher) => watcher.tick(now, &DiskFolder, &WindowFront),
             None => Vec::new(),
         };
         let routes = {
@@ -1665,7 +1667,13 @@ mod tests {
     fn copy_path_never_contains_the_original_stem() {
         let original = "WhatsApp Ptt 2026-12-05 at 15.48.07.ogg";
         let base = Path::new("C:/data/voice_notes");
-        let copy = copy_path(base, 1_765_000_000_123, App::WhatsApp, "ogg");
+        let copy = copy_path(
+            base,
+            1_765_000_000_123,
+            App::WhatsApp,
+            Kind::VoiceNote,
+            "ogg",
+        );
         assert_eq!(
             copy,
             base.join("1765000000123")
@@ -1754,6 +1762,7 @@ mod tests {
                 path,
                 size: 8,
                 app: App::WhatsApp,
+                kind: Kind::VoiceNote,
                 created: SystemTime::now(),
                 too_big: too_big.contains(&card_id),
             };
@@ -1872,6 +1881,7 @@ mod tests {
                 path,
                 size: 8,
                 app: App::WhatsApp,
+                kind: Kind::VoiceNote,
                 created: SystemTime::now(),
                 too_big: card_id == 5,
             };
@@ -2035,6 +2045,7 @@ mod tests {
             path: PathBuf::from("downloads").join("WhatsApp Ptt 1.ogg"),
             size: 41_000,
             app: App::WhatsApp,
+            kind: Kind::VoiceNote,
             created,
             too_big: false,
         };
