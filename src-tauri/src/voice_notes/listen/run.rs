@@ -13,7 +13,8 @@
 //! - **The pick hears back next** ([`Hooks::ready`]), before anything is turned down: nobody
 //!   waiting, or a cancel already asked, is a cancel, with nothing touched.
 //! - **Then the volume.** The guardian is ensured, the browser turned down (journal first), and
-//!   its new sessions watched; only then the card shows the item and the button is pressed.
+//!   its new sessions watched; a session created between the turn-down's read and the watch is
+//!   found by reading once more. Only then the card shows the item and the button is pressed.
 //! - **Both rule streams.** Every [`TICK`] the capture's windows feed [`Rules::window`] (a tick
 //!   with no window counts as one silent window), Instagram's slider is read every
 //!   [`SLIDER_EVERY`] into [`Rules::slider`], and with descriptions on a sticker's area is
@@ -54,7 +55,9 @@ use super::ListenEnd;
 use crate::vocabulary::capture::Rect;
 use crate::voice_notes::files::Kind;
 use crate::voice_notes::frames::{pick_three, to_png};
-use crate::voice_notes::volume::{refusal, turn_down, Journal, Mixer, Session, TurnedDown};
+use crate::voice_notes::volume::{
+    refusal, same_exe, turn_down, Journal, Mixer, Session, TurnedDown,
+};
 
 /// How often the listen looks at the capture: one level window.
 pub(crate) const TICK: Duration = WINDOW;
@@ -407,6 +410,15 @@ where
     if watch.is_none() {
         warn!("voice notes: listen: new sessions can't be watched; listening goes on");
     }
+    // A session created between the turn-down's read and the watch sends no notification.
+    for late in browser_sessions(volume.mixer, &plan.tree) {
+        let known = browser
+            .iter()
+            .any(|s| s.device == late.device && s.id == late.id);
+        if !known && same_exe(&late.exe, &plan.exe) {
+            guard.created(&late.device, &late.id, late.volume);
+        }
+    }
     hooks.listening();
 
     let pressed = clock.now();
@@ -726,6 +738,8 @@ mod tests {
         interrupt_at: Option<(Duration, Interrupt)>,
         /// The callback the watch got, to play a new session.
         on_created: RefCell<Option<OnCreated>>,
+        /// A session that appears just before the watch registers.
+        appears_on_watch: RefCell<Option<(&'static FakeMixer, Session)>>,
     }
 
     impl Hooks for FakeHooks<'_> {
@@ -741,6 +755,9 @@ mod tests {
         }
 
         fn watch_sessions(&self, _exe: &str, on_created: OnCreated) -> Option<FakeWatch> {
+            if let Some((mixer, session)) = self.appears_on_watch.borrow_mut().take() {
+                mixer.sessions.lock().unwrap().push(session);
+            }
             push(&self.log, "watching");
             *self.on_created.borrow_mut() = Some(on_created);
             Some(FakeWatch {
@@ -839,6 +856,7 @@ mod tests {
                 waited_for: true,
                 interrupt_at,
                 on_created: RefCell::default(),
+                appears_on_watch: RefCell::default(),
             }
         }
 
@@ -1283,6 +1301,30 @@ mod tests {
         assert_eq!(w.presses(), 3, "{log:?}");
         assert!(last(&log, "pressed") < last(&log, &back_up()), "{log:?}");
         assert_eq!(w.mixer.volume(), ORIGINAL);
+    }
+
+    #[test]
+    fn a_session_created_before_the_watch_registers_is_turned_down_too() {
+        let w = world("before-watch", session("before-watch"));
+        let hooks = w.hooks(Some((REFUSAL_WINDOW + ms(700), Interrupt::Stop)));
+        // Created after the turn-down read the sessions, before the watch could see it.
+        *hooks.appears_on_watch.borrow_mut() = Some((
+            w.mixer,
+            Session {
+                device: "headphones".into(),
+                id: "late".into(),
+                volume: 0.5,
+                ..session("before-watch")
+            },
+        ));
+        let end = w.run(&hooks, |t| loud_until(t, ms(400)), None);
+        assert!(matches!(end, ListenEnd::Captured { .. }), "{end:?}");
+        let log = lines(&w.log);
+        let quiet = format!("set late {QUIET}");
+        assert!(first(&log, &quiet) < first(&log, "pressed"), "{log:?}");
+        assert!(log.contains(&"set late 0.5".to_string()), "{log:?}");
+        assert_eq!(w.mixer.volume(), ORIGINAL);
+        assert!(!w.volume.path.exists());
     }
 
     /// Loud until `t`, from the capture's start, then quiet.

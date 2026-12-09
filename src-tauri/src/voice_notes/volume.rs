@@ -147,7 +147,7 @@ impl Program {
 }
 
 /// Image paths from the same API, compared as Windows compares paths (ASCII case-insensitive).
-fn same_exe(a: &str, b: &str) -> bool {
+pub(crate) fn same_exe(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b)
 }
 
