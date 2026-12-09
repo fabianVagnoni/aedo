@@ -26,6 +26,14 @@ the voice all run on your graphics card. Nothing you say or select leaves the co
   Win + Alt + V is checked in Chrome and Edge with WhatsApp Web in Spanish. Firefox, Brave, WhatsApp Web in
   English, the WhatsApp desktop app, and saving voice notes by hand from Telegram or Signal are not checked yet. Chrome and Edge show their
   download popup each time; after the first note the shortcut saves, the card shows once how to turn it off.
+- **Stickers, videos and Instagram voice messages (Windows).** The same shortcut works on a WhatsApp video
+  (saved, read and, once transcribed, moved to the Recycle Bin), on a WhatsApp sound sticker and on an
+  Instagram voice message in Chrome, Edge or Brave. A sticker or an Instagram message can't be saved, so Local Voice plays it in the browser at near-silence, captures only that browser's
+  sound, and always turns the volume back up, even if the app crashes. It does nothing while the browser
+  is already playing something. In Settings → General, "Describe stickers and videos" (off until you turn it
+  on) adds one or two sentences about what is heard and seen. It needs a one-time optional download of
+  5.2 GB, and then runs on your graphics card. Everything stays on the computer: the sound, the pictures and
+  the description are never sent anywhere.
 
 All three shortcuts can be changed in Settings.
 

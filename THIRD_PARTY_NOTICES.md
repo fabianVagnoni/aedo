@@ -15,7 +15,8 @@ and in [docs/benchmarks/](docs/benchmarks/).
 | wordfreq word lists         | CC-BY-SA-4.0          | word lists compiled into the app (common and known English and Spanish words)   |
 | Parakeet TDT 0.6B v3        | CC-BY-4.0             | speech model, downloaded on first use                                           |
 | Qwen3-4B-Instruct-2507      | Apache-2.0            | clean-up model, downloaded after the first dictation                            |
-| llama.cpp `llama-server`    | MIT                   | runs the clean-up model, downloaded, run as a separate program                  |
+| llama.cpp `llama-server`    | MIT                   | runs the clean-up and description models, downloaded, run as a separate program |
+| Gemma 4 E4B-it              | Apache-2.0            | description model for stickers and videos, downloaded only if you turn it on    |
 | Kokoro-82M                  | Apache-2.0            | read-aloud model, downloaded on first use                                       |
 | kokoro-onnx model files     | MIT                   | Kokoro's ONNX export and voice pack, downloaded on first use                    |
 | ONNX Runtime (WebGPU)       | MIT                   | runs Kokoro, downloaded on first use                                            |
@@ -97,6 +98,15 @@ its pinned SHA-256 and keeps it in the user's app data folder (`%APPDATA%\com.lo
 - License: Apache License 2.0 (<https://www.apache.org/licenses/LICENSE-2.0>)
 - Quantized GGUF by Unsloth (same license): `Qwen3-4B-Instruct-2507-Q4_K_M.gguf` from
   <https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF>
+
+### Gemma 4 E4B-it (description model for stickers and videos, Q4_0 GGUF with its Q8_0 projector)
+
+- Model: Gemma 4 E4B-it by Google, released under the Apache License 2.0
+  (<https://www.apache.org/licenses/LICENSE-2.0>), as stated on its model card
+- GGUF conversion by ggml-org (same license): `gemma-4-E4B-it-Q4_0.gguf` and the audio and vision projector
+  `mmproj-gemma-4-E4B-it-Q8_0.gguf` from <https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF>
+- Downloaded only when you turn on "Describe stickers and videos" (about 5.2 GB), then run by the
+  `llama-server` below on this computer.
 
 ### llama.cpp (`llama-server`, Windows x64 Vulkan build)
 
