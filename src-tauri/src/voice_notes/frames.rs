@@ -19,7 +19,21 @@
 //! - Any failure gives `None` or fewer frames, logged as a fixed reason: never a path, a file
 //!   name or the text of an HRESULT (a file name can hold a contact's name).
 //!
-//! Off Windows, [`video_info`] gives `None` and [`video_frames`] none.
+//! Screen frames of a WhatsApp sound sticker (section 5.4, screen part), taken while it plays:
+//!
+//! - A screen frame is kept only while the sticker is in plain view ([`keep`]): its window is
+//!   the foreground window, the pointer's window is that same window, the sticker's area is
+//!   where it was when the listen began, and our own card does not overlap it. Rectangles use
+//!   Win32's convention, right and bottom exclusive: a card that shares even one column or row
+//!   with the area overlaps it, a card that only touches its edge does not.
+//! - The screen is copied with GDI ([`grab`]) in physical pixels as BGRA, top-down, and every
+//!   GDI object is released on every path. The pixels belong to the owner's screen: they are
+//!   never logged or written, and the functions here log nothing about where anything is.
+//! - At most three of the kept frames are described: the first, the middle one and the last
+//!   ([`pick_three`]).
+//!
+//! Off Windows, [`video_info`] gives `None`, [`video_frames`] none, [`grab`] `None` and
+//! [`look`] a look that is never kept.
 
 use std::io::Cursor;
 use std::path::Path;
@@ -27,6 +41,8 @@ use std::time::Duration;
 
 use image::imageops::FilterType;
 use image::{ImageFormat, RgbImage};
+
+use crate::vocabulary::capture::Rect;
 
 /// One frame, encoded as PNG.
 pub(crate) type Png = Vec<u8>;
@@ -491,6 +507,257 @@ pub(crate) fn video_frames(_path: &Path, _duration: Duration) -> Vec<Png> {
     Vec::new()
 }
 
+/// What the screen showed around one grab of a sticker's area: every fact [`keep`] needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Look {
+    /// The sticker's top-level window is the foreground window.
+    pub root_in_front: bool,
+    /// The window under the pointer belongs to that same top-level window.
+    pub point_hits_root: bool,
+    /// Where the sticker's area is now; `None` when it cannot be found any more.
+    pub area_now: Option<Rect>,
+    /// Where the area was when the listen began.
+    pub area_then: Rect,
+    /// Our own card, when it is on screen.
+    pub card: Option<Rect>,
+}
+
+/// Whether two rectangles share at least one pixel (right and bottom exclusive).
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+}
+
+/// Whether a frame taken at this look shows the sticker in plain view: its window in front, under
+/// the pointer, unmoved, and not covered by our own card.
+pub(crate) fn keep(look: &Look) -> bool {
+    look.root_in_front
+        && look.point_hits_root
+        && look.area_now == Some(look.area_then)
+        && look.card.is_none_or(|card| !overlaps(card, look.area_then))
+}
+
+/// The first, the middle (`len / 2`) and the last of `kept`; fewer when fewer were kept.
+pub(crate) fn pick_three<T: Clone>(kept: &[T]) -> Vec<T> {
+    let Some(last) = kept.len().checked_sub(1) else {
+        return Vec::new();
+    };
+    let mut indices = vec![0, kept.len() / 2, last];
+    indices.dedup();
+    indices.into_iter().map(|i| kept[i].clone()).collect()
+}
+
+#[cfg(windows)]
+mod screen {
+    use std::ffi::c_void;
+    use std::mem::size_of;
+
+    use windows::Win32::Foundation::{HWND, POINT};
+    use windows::Win32::Graphics::Gdi::{
+        BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC,
+        GetDIBits, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+        HBITMAP, HDC, HGDIOBJ, SRCCOPY,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetAncestor, GetForegroundWindow, WindowFromPoint, GA_ROOT,
+    };
+
+    use super::{Look, Rect};
+
+    /// The largest side of an area to copy, far above any sticker.
+    const MAX_SIDE: i64 = 8192;
+
+    /// The GDI objects of one grab, each released when this is dropped, on every path.
+    struct Gdi {
+        screen: HDC,
+        memory: HDC,
+        bitmap: HBITMAP,
+        /// The bitmap `memory` held before ours was selected into it.
+        previous: HGDIOBJ,
+    }
+
+    impl Gdi {
+        fn new(width: i32, height: i32) -> Option<Gdi> {
+            // SAFETY: each object made below is owned by the value returned, or released here
+            // when a later step fails.
+            unsafe {
+                let screen = GetDC(None);
+                if screen.is_invalid() {
+                    return None;
+                }
+                let memory = CreateCompatibleDC(Some(screen));
+                if memory.is_invalid() {
+                    ReleaseDC(None, screen);
+                    return None;
+                }
+                let bitmap = CreateCompatibleBitmap(screen, width, height);
+                if bitmap.is_invalid() {
+                    let _ = DeleteDC(memory);
+                    ReleaseDC(None, screen);
+                    return None;
+                }
+                let previous = SelectObject(memory, bitmap.into());
+                Some(Gdi {
+                    screen,
+                    memory,
+                    bitmap,
+                    previous,
+                })
+            }
+        }
+    }
+
+    impl Drop for Gdi {
+        fn drop(&mut self) {
+            // SAFETY: the handles were made in `new` and are released once, the bitmap after it
+            // is deselected from the memory DC.
+            unsafe {
+                SelectObject(self.memory, self.previous);
+                let _ = DeleteObject(self.bitmap.into());
+                let _ = DeleteDC(self.memory);
+                ReleaseDC(None, self.screen);
+            }
+        }
+    }
+
+    /// A copy of `area` of the screen as `(BGRA bytes, width, height)`, rows packed top-down, in
+    /// physical pixels (the process is per-monitor DPI aware); `None` for an empty or absurdly
+    /// large area or when GDI refuses. The alpha byte is whatever the copy left.
+    pub(super) fn grab(area: Rect) -> Option<(Vec<u8>, u32, u32)> {
+        let width = i64::from(area.right) - i64::from(area.left);
+        let height = i64::from(area.bottom) - i64::from(area.top);
+        if !(1..=MAX_SIDE).contains(&width) || !(1..=MAX_SIDE).contains(&height) {
+            return None;
+        }
+        let (w, h) = (width as i32, height as i32);
+        let gdi = Gdi::new(w, h)?;
+        // SAFETY: both device contexts and the selected bitmap live as long as `gdi`.
+        unsafe {
+            BitBlt(
+                gdi.memory,
+                0,
+                0,
+                w,
+                h,
+                Some(gdi.screen),
+                area.left,
+                area.top,
+                SRCCOPY,
+            )
+            .ok()?;
+        }
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                // Negative: rows run top-down.
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bytes = vec![0u8; width as usize * height as usize * 4];
+        // GetDIBits needs the bitmap out of every device context.
+        // SAFETY: `bytes` holds `h` rows of `w` 32-bit pixels, as `info` describes.
+        let rows = unsafe {
+            SelectObject(gdi.memory, gdi.previous);
+            let rows = GetDIBits(
+                gdi.memory,
+                gdi.bitmap,
+                0,
+                h as u32,
+                Some(bytes.as_mut_ptr().cast::<c_void>()),
+                &mut info,
+                DIB_RGB_COLORS,
+            );
+            SelectObject(gdi.memory, gdi.bitmap.into());
+            rows
+        };
+        (rows == h).then_some((bytes, w as u32, h as u32))
+    }
+
+    /// The top-level window of `hwnd`, or 0 for no window.
+    fn root_of(hwnd: HWND) -> isize {
+        if hwnd.0.is_null() {
+            return 0;
+        }
+        // SAFETY: GetAncestor takes any window handle and fails with a null result.
+        unsafe { GetAncestor(hwnd, GA_ROOT) }.0 as isize
+    }
+
+    /// The facts about the screen at this moment: is `root` (the sticker's top-level window)
+    /// in front, and under `point`?
+    pub(super) fn look(
+        root: isize,
+        point: (i32, i32),
+        area_then: Rect,
+        area_now: Option<Rect>,
+        card: Option<Rect>,
+    ) -> Look {
+        // SAFETY: both calls only read window state and return null when there is none.
+        let (foreground, under_point) = unsafe {
+            (
+                GetForegroundWindow(),
+                WindowFromPoint(POINT {
+                    x: point.0,
+                    y: point.1,
+                }),
+            )
+        };
+        Look {
+            root_in_front: root != 0 && root_of(foreground) == root,
+            point_hits_root: root != 0 && root_of(under_point) == root,
+            area_now,
+            area_then,
+            card,
+        }
+    }
+}
+
+/// A copy of `area` of the screen as `(BGRA bytes, width, height)`, rows packed top-down, in
+/// physical pixels; `None` when the area is empty or GDI refuses.
+#[cfg(windows)]
+pub(crate) fn grab(area: Rect) -> Option<(Vec<u8>, u32, u32)> {
+    screen::grab(area)
+}
+
+/// The screen's facts for [`keep`]: whether `root` (the sticker's top-level window) is in front
+/// and under `point`, with the area and card as given.
+#[cfg(windows)]
+pub(crate) fn look(
+    root: isize,
+    point: (i32, i32),
+    area_then: Rect,
+    area_now: Option<Rect>,
+    card: Option<Rect>,
+) -> Look {
+    screen::look(root, point, area_then, area_now, card)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn grab(_area: Rect) -> Option<(Vec<u8>, u32, u32)> {
+    None
+}
+
+#[cfg(not(windows))]
+pub(crate) fn look(
+    _root: isize,
+    _point: (i32, i32),
+    area_then: Rect,
+    area_now: Option<Rect>,
+    card: Option<Rect>,
+) -> Look {
+    Look {
+        root_in_front: false,
+        point_hits_root: false,
+        area_now,
+        area_then,
+        card,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -735,5 +1002,133 @@ mod tests {
             let bottom = decoded.get_pixel(403, 282).0;
             assert!(!is_red(bottom), "bottom is red: {bottom:?}");
         }
+    }
+
+    fn area(left: i32, top: i32, right: i32, bottom: i32) -> Rect {
+        Rect {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    /// A look where every rule holds: the sticker's window in front and under the pointer, the
+    /// area where it was, no card.
+    fn plain_view() -> Look {
+        let then = area(100, 100, 200, 200);
+        Look {
+            root_in_front: true,
+            point_hits_root: true,
+            area_now: Some(then),
+            area_then: then,
+            card: None,
+        }
+    }
+
+    #[test]
+    fn frame_is_kept_only_when_every_rule_holds() {
+        assert!(keep(&plain_view()));
+
+        let behind = Look {
+            root_in_front: false,
+            ..plain_view()
+        };
+        assert!(!keep(&behind), "root not in front");
+
+        let covered = Look {
+            point_hits_root: false,
+            ..plain_view()
+        };
+        assert!(!keep(&covered), "something else under the pointer");
+
+        let gone = Look {
+            area_now: None,
+            ..plain_view()
+        };
+        assert!(!keep(&gone), "the sticker's area is not found any more");
+
+        let moved = Look {
+            area_now: Some(area(101, 100, 201, 200)),
+            ..plain_view()
+        };
+        assert!(!keep(&moved), "the area moved by 1 px");
+
+        let resized = Look {
+            area_now: Some(area(100, 100, 200, 201)),
+            ..plain_view()
+        };
+        assert!(!keep(&resized), "the area grew by 1 px");
+
+        // Right and bottom are exclusive: a card starting at x = 199 shares one column with the
+        // area (100..200); one starting at x = 200 only touches its edge.
+        let overlapping_by_one = Look {
+            card: Some(area(199, 50, 300, 150)),
+            ..plain_view()
+        };
+        assert!(!keep(&overlapping_by_one), "card overlapping by 1 px");
+        let overlapping_rows = Look {
+            card: Some(area(50, 199, 150, 300)),
+            ..plain_view()
+        };
+        assert!(!keep(&overlapping_rows), "card overlapping by 1 row");
+        let inside = Look {
+            card: Some(area(120, 120, 130, 130)),
+            ..plain_view()
+        };
+        assert!(!keep(&inside), "card inside the area");
+
+        for touching in [
+            area(200, 100, 300, 200), // right edge
+            area(0, 100, 100, 200),   // left edge
+            area(100, 200, 200, 300), // bottom edge
+            area(100, 0, 200, 100),   // top edge
+        ] {
+            let look = Look {
+                card: Some(touching),
+                ..plain_view()
+            };
+            assert!(keep(&look), "a card that only touches an edge is kept");
+        }
+        let far = Look {
+            card: Some(area(500, 500, 600, 600)),
+            ..plain_view()
+        };
+        assert!(keep(&far), "a card elsewhere on the screen");
+    }
+
+    #[test]
+    fn three_frames_are_first_middle_last() {
+        let seven: Vec<u32> = (0..7).collect();
+        assert!(pick_three::<u32>(&[]).is_empty());
+        assert_eq!(pick_three(&[10]), vec![10]);
+        assert_eq!(pick_three(&[10, 11]), vec![10, 11]);
+        assert_eq!(pick_three(&[10, 11, 12]), vec![10, 11, 12]);
+        assert_eq!(pick_three(&seven), vec![0, 3, 6]);
+        assert_eq!(pick_three(&seven[..4]), vec![0, 2, 3]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "device: copies a small area of the real screen (the bytes are never kept)"]
+    fn grab_returns_the_requested_size() {
+        let (bytes, width, height) = grab(area(0, 0, 64, 48)).expect("grab");
+        assert_eq!((width, height), (64, 48));
+        assert_eq!(bytes.len(), 64 * 48 * 4);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn grab_refuses_an_empty_area() {
+        assert!(grab(area(10, 10, 10, 50)).is_none());
+        assert!(grab(area(10, 10, 5, 5)).is_none());
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn off_windows_the_screen_is_never_in_plain_view() {
+        assert!(grab(area(0, 0, 64, 48)).is_none());
+        let look = look(1, (0, 0), area(0, 0, 1, 1), None, None);
+        assert!(!keep(&look));
     }
 }
