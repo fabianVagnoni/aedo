@@ -33,7 +33,11 @@
 //!
 //! All the browser's sessions share one in-memory journal ([`shared_journal`]) behind one
 //! `Mutex`: the guard, its session-created callback and the start-up watch save through it, so
-//! no save drops another's entry.
+//! no save drops another's entry. That lock is held only to plan, save and commit, never
+//! across a WASAPI call: a restore enumerates first, plans under the lock, sets the volumes
+//! outside it and commits against the journal as it is then. A second lock, `WORK`,
+//! serializes the volume work of our own threads (a turn-down's journaling and hold, every
+//! restore); COM callbacks never take it, so a callback never waits on a thread inside WASAPI.
 //!
 //! WASAPI calls run on threads that started COM multithreaded themselves (session
 //! notifications only reach an MTA). Logs hold counts and fixed strings only, never an exe
@@ -264,45 +268,74 @@ pub(crate) fn plan_created(j: &Journal, exe: &str, device: &str, volume_now: f32
 /// of devices that had live sessions are dropped; the others stay, since Windows may still
 /// remember the quiet volume there. A program leaves the journal once it had live sessions
 /// and no original remains; one with none (not running) stays whole. Programs not in the
-/// journal are never touched.
+/// journal are never touched. The restores themselves go program by program
+/// ([`restore_with_work`]); this is their rule in one call, for the tests.
+#[cfg(test)]
 pub(crate) fn plan_restore(
     j: &Journal,
     live: &[Session],
     exe: Option<&str>,
 ) -> (Journal, Vec<(String, String, f32)>) {
     let mut sets = Vec::new();
-    let mut next = Journal::default();
+    let mut next = j.clone();
     for program in &j.programs {
         if exe.is_some_and(|exe| !same_exe(&program.exe, exe)) {
-            next.programs.push(program.clone());
             continue;
         }
-        let mut reached: HashSet<&str> = HashSet::new();
-        for session in live.iter().filter(|s| same_exe(&s.exe, &program.exe)) {
-            reached.insert(&session.device);
-            let target = match program.original(&session.device) {
-                Some(original) => original,
-                None if is_leftover(session.volume) => 1.0,
-                None => continue,
-            };
-            if session.volume != target {
-                sets.push((session.device.clone(), session.id.clone(), target));
-            }
-        }
-        let remaining: Vec<Original> = program
-            .devices
-            .iter()
-            .filter(|o| !reached.contains(o.device.as_str()))
-            .cloned()
-            .collect();
-        if reached.is_empty() || !remaining.is_empty() {
-            next.programs.push(Program {
-                exe: program.exe.clone(),
-                devices: remaining,
-            });
-        }
+        let plan = plan_program(program, live);
+        forget(&mut next, &plan);
+        sets.extend(plan.sets);
     }
     (next, sets)
+}
+
+/// Putting one program back: the volumes to set, and the devices its live sessions are on.
+struct ProgramRestore {
+    exe: String,
+    sets: Vec<(String, String, f32)>,
+    reached: HashSet<String>,
+}
+
+/// Every live session of `program` to its device's original, or by the left-over rule where
+/// pending.
+fn plan_program(program: &Program, live: &[Session]) -> ProgramRestore {
+    let mut plan = ProgramRestore {
+        exe: program.exe.clone(),
+        sets: Vec::new(),
+        reached: HashSet::new(),
+    };
+    for session in live.iter().filter(|s| same_exe(&s.exe, &program.exe)) {
+        plan.reached.insert(session.device.clone());
+        let target = match program.original(&session.device) {
+            Some(original) => original,
+            None if is_leftover(session.volume) => 1.0,
+            None => continue,
+        };
+        if session.volume != target {
+            plan.sets
+                .push((session.device.clone(), session.id.clone(), target));
+        }
+    }
+    plan
+}
+
+/// `j` once `plan` worked: the originals of the devices it reached are dropped, and the
+/// program goes once it was reached and has no original left. Applied to the journal as it is
+/// at commit time, so an original a session-created callback added meanwhile is kept.
+fn forget(j: &mut Journal, plan: &ProgramRestore) {
+    if plan.reached.is_empty() {
+        return;
+    }
+    let Some(index) = j.programs.iter().position(|p| same_exe(&p.exe, &plan.exe)) else {
+        return;
+    };
+    let program = &mut j.programs[index];
+    program
+        .devices
+        .retain(|o| !plan.reached.contains(&o.device));
+    if program.devices.is_empty() {
+        j.programs.remove(index);
+    }
 }
 
 /// Sets each volume; the number that failed.
@@ -312,20 +345,47 @@ fn apply<M: Mixer + ?Sized>(mixer: &M, sets: &[(String, String, f32)]) -> usize 
         .count()
 }
 
-/// Puts `exe`'s `live` sessions back. The journal changes only when every set worked.
-fn restore_program<M: Mixer + ?Sized>(
+/// Serializes the volume work of our own threads: a turn-down's journaling and hold, and every
+/// restore. A restore then never puts a browser back while a listen turns it down, and a
+/// restore that skips held programs sees every hold. Never taken by a COM callback. The
+/// journal's lock, which callbacks do take, is held only to plan, save and commit, never
+/// across a WASAPI call.
+static WORK: Mutex<()> = Mutex::new(());
+
+/// Puts back the journaled programs `which` picks, from the `live` sessions: plans under the
+/// journal's lock, sets the volumes outside it, then commits each program whose sets all
+/// worked against the journal as it is then (a program with a failed set keeps its entry).
+/// The caller holds [`WORK`]. Returns the journal left.
+fn restore_with_work<M: Mixer + ?Sized>(
     mixer: &M,
-    j: &Journal,
+    journal: &Mutex<Journal>,
+    path: &Path,
     live: &[Session],
-    exe: &str,
+    which: impl Fn(&str) -> bool,
 ) -> Journal {
-    let (next, sets) = plan_restore(j, live, Some(exe));
-    if apply(mixer, &sets) == 0 {
-        next
-    } else {
-        warn!("voice notes: volume: a session could not be put back; kept in the journal");
-        j.clone()
+    let plans: Vec<ProgramRestore> = lock(journal)
+        .programs
+        .iter()
+        .filter(|p| which(&p.exe))
+        .map(|p| plan_program(p, live))
+        .collect();
+    let worked: Vec<ProgramRestore> = plans
+        .into_iter()
+        .filter(|plan| {
+            let ok = apply(mixer, &plan.sets) == 0;
+            if !ok {
+                warn!("voice notes: volume: a session could not be put back; kept in the journal");
+            }
+            ok
+        })
+        .collect();
+    let mut j = lock(journal);
+    let mut next = j.clone();
+    for plan in &worked {
+        forget(&mut next, plan);
     }
+    commit(&mut j, next, path);
+    j.clone()
 }
 
 /// Saves `next` and makes it the journal; on failure the journal stays as it was.
@@ -352,8 +412,8 @@ pub(crate) fn shared_journal(path: &Path) -> &'static Mutex<Journal> {
     JOURNAL.get_or_init(|| Mutex::new(load(path)))
 }
 
-/// Programs a [`TurnedDown`] holds right now (one entry per guard), changed under the
-/// journal's lock. The start-up watch leaves them to their guard.
+/// Programs a [`TurnedDown`] holds right now (one entry per guard), changed under [`WORK`].
+/// The journal's other restores leave them to their guard.
 static TURNED_DOWN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn is_turned_down(exe: &str) -> bool {
@@ -371,7 +431,8 @@ pub(crate) struct TurnedDown<'a, M: Mixer> {
 }
 
 /// Turns `exe`'s `browser` sessions down to [`QUIET`]: saves the journal, and only then sets
-/// the volumes. `Err` when the journal can't be saved; then nothing changed.
+/// the volumes. `Err` when the journal can't be saved; then nothing changed. The guard exists
+/// before the first volume changes, so a panic while setting them restores and lets go.
 pub(crate) fn turn_down<'a, M: Mixer>(
     mixer: &'a M,
     journal: &'a Mutex<Journal>,
@@ -379,14 +440,26 @@ pub(crate) fn turn_down<'a, M: Mixer>(
     exe: &str,
     browser: &[Session],
 ) -> Result<TurnedDown<'a, M>, ()> {
-    let mut j = lock(journal);
-    let (next, sets) = plan_turn_down(&j, exe, browser);
-    if save(journal_path, &next).is_err() {
-        warn!("voice notes: volume: the journal could not be saved; nothing turned down");
-        return Err(());
-    }
-    *j = next;
-    lock(&TURNED_DOWN).push(exe.to_string());
+    let sets = {
+        let _work = lock(&WORK);
+        let mut j = lock(journal);
+        let (next, sets) = plan_turn_down(&j, exe, browser);
+        if save(journal_path, &next).is_err() {
+            warn!("voice notes: volume: the journal could not be saved; nothing turned down");
+            return Err(());
+        }
+        *j = next;
+        lock(&TURNED_DOWN).push(exe.to_string());
+        sets
+    };
+    // Outside both locks: restores skip a held program, so none can put these back meanwhile.
+    let guard = TurnedDown {
+        mixer,
+        journal,
+        journal_path: journal_path.to_path_buf(),
+        exe: exe.to_string(),
+        restored: false,
+    };
     let failed = apply(mixer, &sets);
     if failed > 0 {
         warn!(
@@ -394,28 +467,27 @@ pub(crate) fn turn_down<'a, M: Mixer>(
             sets.len()
         );
     }
-    drop(j);
-    Ok(TurnedDown {
-        mixer,
-        journal,
-        journal_path: journal_path.to_path_buf(),
-        exe: exe.to_string(),
-        restored: false,
-    })
+    Ok(guard)
 }
 
 impl<M: Mixer> TurnedDown<'_, M> {
     /// A session of the program appeared on `device` at `volume_now`: journaled first, then
-    /// turned down. If the journal can't be saved it is left as it is.
+    /// turned down. If the journal can't be saved it is left as it is. Runs on the
+    /// session-created callback's thread: it takes the journal's lock only, which no thread
+    /// holds across a WASAPI call, and sets the volume after letting go of it.
     pub(crate) fn created(&self, device: &str, id: &str, volume_now: f32) {
-        let mut j = lock(self.journal);
-        let next = plan_created(&j, &self.exe, device, volume_now);
-        if next != *j {
-            if save(&self.journal_path, &next).is_err() {
-                warn!("voice notes: volume: the journal could not be saved; session left as is");
-                return;
+        {
+            let mut j = lock(self.journal);
+            let next = plan_created(&j, &self.exe, device, volume_now);
+            if next != *j {
+                if save(&self.journal_path, &next).is_err() {
+                    warn!(
+                        "voice notes: volume: the journal could not be saved; session left as is"
+                    );
+                    return;
+                }
+                *j = next;
             }
-            *j = next;
         }
         if !self.mixer.set_volume(device, id, QUIET) {
             warn!("voice notes: volume: a new session could not be turned down");
@@ -433,10 +505,11 @@ impl<M: Mixer> TurnedDown<'_, M> {
             return;
         }
         let restored = catch_unwind(AssertUnwindSafe(|| {
-            let mut j = lock(self.journal);
+            let _work = lock(&WORK);
             let live = self.mixer.sessions();
-            let next = restore_program(self.mixer, &j, &live, &self.exe);
-            commit(&mut j, next, &self.journal_path);
+            restore_with_work(self.mixer, self.journal, &self.journal_path, &live, |exe| {
+                same_exe(exe, &self.exe)
+            });
             release(&self.exe);
         }));
         if restored.is_err() {
@@ -468,15 +541,26 @@ fn restore_journaled<M: Mixer + ?Sized>(
     path: &Path,
     held_too: bool,
 ) -> Journal {
-    let mut j = lock(journal);
+    let _work = lock(&WORK);
     let live = mixer.sessions();
-    let mut next = j.clone();
-    let exes: Vec<String> = j.programs.iter().map(|p| p.exe.clone()).collect();
-    for exe in exes.iter().filter(|exe| held_too || !is_turned_down(exe)) {
-        next = restore_program(mixer, &next, &live, exe);
-    }
-    commit(&mut j, next, path);
-    j.clone()
+    restore_with_work(mixer, journal, path, &live, |exe| {
+        held_too || !is_turned_down(exe)
+    })
+}
+
+/// A session of a journaled program was created: it alone is put back to its device's
+/// original (which then leaves the journal), unless a guard holds the program. Returns the
+/// journal left.
+fn restore_created<M: Mixer + ?Sized>(
+    mixer: &M,
+    journal: &Mutex<Journal>,
+    path: &Path,
+    new: &Session,
+) -> Journal {
+    let _work = lock(&WORK);
+    restore_with_work(mixer, journal, path, std::slice::from_ref(new), |exe| {
+        same_exe(exe, &new.exe) && !is_turned_down(exe)
+    })
 }
 
 /// `<app data>/listen_volume.json`; `None` when the app data folder can't be resolved.
@@ -670,9 +754,8 @@ mod wasapi {
     };
 
     use super::{
-        commit, guardian_args, guardian_restore, is_turned_down, journal_path, lock,
-        parse_guardian_args, restore_journaled, restore_program, same_exe, shared_journal, Mixer,
-        Session, WasapiMixer,
+        guardian_args, guardian_restore, journal_path, lock, parse_guardian_args, restore_created,
+        restore_journaled, same_exe, shared_journal, Mixer, Session, WasapiMixer,
     };
 
     impl Mixer for WasapiMixer {
@@ -996,22 +1079,31 @@ mod wasapi {
                 let Some(exe) = image_path(pid) else {
                     return;
                 };
-                let mut j = lock(journal);
-                if is_turned_down(&exe) {
-                    return;
-                }
                 let new = Session {
                     device: device.to_string(),
                     id: id.to_string(),
                     pid,
-                    exe: exe.clone(),
+                    exe,
                     volume: volume_now,
                     muted: false,
                     active: false,
                     peak: 0.0,
                 };
-                let next = restore_program(&WasapiMixer, &j, &[new], &exe);
-                commit(&mut j, next, &watch_path);
+                let path = watch_path.clone();
+                // Off the callback's thread: the restore waits for other volume work, which
+                // may be inside WASAPI.
+                let spawned = thread::Builder::new()
+                    .name("voice-notes-volume-new".into())
+                    .spawn(move || {
+                        if start_com() {
+                            restore_created(&WasapiMixer, journal, &path, &new);
+                            // SAFETY: balances `start_com`; no COM object of ours is alive.
+                            unsafe { CoUninitialize() };
+                        }
+                    });
+                if spawned.is_err() {
+                    warn!("voice notes: volume: a new session could not be put back");
+                }
             });
             if watch.is_none() {
                 warn!("voice notes: volume: could not watch for new sessions");
@@ -1457,8 +1549,7 @@ mod tests {
     #[test]
     fn a_new_session_restored_alone_keeps_the_other_devices_original() {
         // Image names of this test only: other tests' guards share the turned-down list.
-        let exe = r"C:
-ew-session-alonerowser.exe";
+        let exe = r"C:\new-session-alone\browser.exe";
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(JOURNAL_FILE);
         save(
@@ -1469,12 +1560,11 @@ ew-session-alonerowser.exe";
         // The start-up watch restores the one session it was told about.
         let new = session("d1", "s1", exe, QUIET);
         let mixer = FakeMixer::new(&path, vec![new.clone()]);
-        let mut j = load(&path);
-        let next = restore_program(&mixer, &j, &[new], exe);
-        commit(&mut j, next, &path);
+        let shared = Mutex::new(load(&path));
+        let left = restore_created(&mixer, &shared, &path, &new);
         assert_eq!(mixer.volume("s1"), 0.7);
         let expected = journal(vec![program(exe, &[("d2", 0.5)])]);
-        assert_eq!(j, expected);
+        assert_eq!(left, expected);
         assert_eq!(load(&path), expected);
     }
 
@@ -1513,6 +1603,94 @@ ew-session-alonerowser.exe";
         assert!(panicked.is_err());
         assert_eq!(mixer.volume("s1"), 0.7);
         assert!(!path.exists());
+    }
+
+    /// Counts the mixer calls made while the journal's lock was held: a COM callback waiting
+    /// on that lock must never wait on a thread inside WASAPI.
+    struct LockWatch<'a> {
+        inner: &'a FakeMixer,
+        journal: &'a Mutex<Journal>,
+        under_lock: std::cell::Cell<usize>,
+    }
+
+    impl LockWatch<'_> {
+        fn check(&self) {
+            if self.journal.try_lock().is_err() {
+                self.under_lock.set(self.under_lock.get() + 1);
+            }
+        }
+    }
+
+    impl Mixer for LockWatch<'_> {
+        fn sessions(&self) -> Vec<Session> {
+            self.check();
+            self.inner.sessions()
+        }
+
+        fn set_volume(&self, device: &str, id: &str, volume: f32) -> bool {
+            self.check();
+            self.inner.set_volume(device, id, volume)
+        }
+    }
+
+    #[test]
+    fn no_mixer_call_runs_under_the_journals_lock() {
+        // Image name of this test only: other tests' guards share the turned-down list.
+        let exe = r"C:\under-lock\browser.exe";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(JOURNAL_FILE);
+        let fake = FakeMixer::new(&path, vec![session("d1", "s1", exe, 0.7)]);
+        let shared = Mutex::new(Journal::default());
+        let mixer = LockWatch {
+            inner: &fake,
+            journal: &shared,
+            under_lock: Default::default(),
+        };
+        let guard = turn_down(&mixer, &shared, &path, exe, &fake.sessions()).unwrap();
+        fake.sessions
+            .borrow_mut()
+            .push(session("d2", "s2", exe, 0.6));
+        guard.created("d2", "s2", 0.6);
+        guard.restore();
+        assert_eq!(fake.volume("s1"), 0.7);
+        assert_eq!(fake.volume("s2"), 0.6);
+        // The journal's restores (start, exit, guardian) too.
+        let pending = journal(vec![program(exe, &[])]);
+        save(&path, &pending).unwrap();
+        *lock(&shared) = pending;
+        fake.sessions
+            .borrow_mut()
+            .push(session("d1", "s3", exe, QUIET));
+        restore_journaled(&mixer, &shared, &path, true);
+        assert_eq!(fake.volume("s3"), 1.0);
+        assert_eq!(mixer.under_lock.get(), 0);
+    }
+
+    #[test]
+    fn a_panic_while_turning_down_puts_back_and_lets_go() {
+        // Image name of this test only: the turned-down list is shared.
+        let exe = r"C:\turn-down-panic\browser.exe";
+        struct Panicking<'a>(&'a FakeMixer);
+        impl Mixer for Panicking<'_> {
+            fn sessions(&self) -> Vec<Session> {
+                self.0.sessions()
+            }
+            fn set_volume(&self, device: &str, id: &str, volume: f32) -> bool {
+                assert!(volume != QUIET, "the turn-down's set panics");
+                self.0.set_volume(device, id, volume)
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(JOURNAL_FILE);
+        let fake = FakeMixer::new(&path, vec![session("d1", "s1", exe, 0.7)]);
+        let shared = Mutex::new(Journal::default());
+        let panicked = catch_unwind(AssertUnwindSafe(|| {
+            let _ = turn_down(&Panicking(&fake), &shared, &path, exe, &fake.sessions());
+        }));
+        assert!(panicked.is_err());
+        assert!(!is_turned_down(exe), "the hold leaked");
+        assert_eq!(fake.volume("s1"), 0.7);
+        assert!(!path.exists(), "the journal kept the entry");
     }
 
     #[test]

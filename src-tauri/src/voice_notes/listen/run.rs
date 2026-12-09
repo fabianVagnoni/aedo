@@ -27,8 +27,8 @@
 //!   within [`STILL_SOUNDING`] short of its end (or, if the slider was never seen moving, when
 //!   sound came within [`SLIDER_STILL`]). The volume comes back once the capture is quiet
 //!   ([`may_restore`]). The session watch is dropped first (never under the journal's
-//!   lock, never from its callback), then the guard restores; the watch's callback holds the
-//!   guard only weakly, so nothing it keeps can delay the restore.
+//!   lock, never from its callback), then the guard restores on this thread; the watch's
+//!   callback holds the guard only weakly, and one caught mid-call is given 1 s to let go.
 //! - **What comes out.** A cancel is discarded; nothing heard, or a press that failed, is
 //!   [`ListenEnd::CouldNotPlay`]; anything else is the capture and up to three frames as PNG.
 //!
@@ -50,7 +50,7 @@ use super::ListenEnd;
 use crate::vocabulary::capture::Rect;
 use crate::voice_notes::files::Kind;
 use crate::voice_notes::frames::{pick_three, to_png};
-use crate::voice_notes::volume::{refusal, turn_down, Journal, Mixer, Session};
+use crate::voice_notes::volume::{refusal, turn_down, Journal, Mixer, Session, TurnedDown};
 
 /// How often the listen looks at the capture: one level window.
 pub(crate) const TICK: Duration = WINDOW;
@@ -67,6 +67,10 @@ const MAX_FRAMES: usize = 120;
 const STILL_SOUNDING: Duration = Duration::from_secs(1);
 /// The level a tick with no window counts as.
 const NO_WINDOW_DBFS: f32 = -120.0;
+/// How long the restore waits for a session-created callback still holding the guard.
+const CALLBACK_WAIT: Duration = Duration::from_secs(1);
+/// How often it looks.
+const CALLBACK_POLL: Duration = Duration::from_millis(5);
 
 /// A screen frame: BGRA bytes, rows packed top-down, its width and height.
 pub(crate) type Frame = (Vec<u8>, u32, u32);
@@ -257,6 +261,27 @@ fn still_playing(
         // Speech has gaps: the slider says whether the message still plays.
         (_, Some(moved_at)) => !slider.at_end && within(Some(moved_at), STILL_SOUNDING),
         (_, None) => within(last_heard, SLIDER_STILL),
+    }
+}
+
+/// Restores on this thread once the listen holds the guard alone: a session-created callback
+/// that upgraded its weak reference just before the watch went is given [`CALLBACK_WAIT`] to
+/// finish, so the restore (which waits for other volume work, maybe inside WASAPI) doesn't run
+/// on the callback's thread. Past that, the callback's drop restores.
+fn restore_when_alone<M: Mixer>(mut guard: Arc<TurnedDown<'_, M>>, clock: &impl Clock) {
+    let since = clock.now();
+    loop {
+        match Arc::try_unwrap(guard) {
+            Ok(alone) => return alone.restore(),
+            Err(shared) if clock.now().saturating_duration_since(since) < CALLBACK_WAIT => {
+                guard = shared;
+                clock.sleep(CALLBACK_POLL);
+            }
+            Err(_) => {
+                warn!("voice notes: listen: the volume comes back as a callback ends");
+                return;
+            }
+        }
     }
 }
 
@@ -456,11 +481,7 @@ where
     }
     // The watch first: unregistered here, outside the journal's lock, never from its callback.
     drop(watch);
-    match Arc::try_unwrap(guard) {
-        Ok(guard) => guard.restore(),
-        // A callback still running: its reference is the last, and its drop restores.
-        Err(_) => warn!("voice notes: listen: the volume comes back as a callback ends"),
-    }
+    restore_when_alone(guard, clock);
     let samples = recording.finish();
 
     match why {
@@ -1093,6 +1114,47 @@ mod tests {
         assert!(log.contains(&format!("set new {QUIET}")), "{log:?}");
         assert!(log.contains(&"set new 0.5".to_string()), "{log:?}");
         assert_eq!(w.mixer.volume(), ORIGINAL);
+    }
+
+    #[test]
+    fn the_restore_waits_for_a_callback_still_holding_the_guard() {
+        let w = world("callback-holds", session("callback-holds"));
+        let guard = Arc::new(
+            turn_down(
+                w.volume.mixer,
+                w.volume.journal,
+                &w.volume.path,
+                &w.plan.exe,
+                &w.mixer.sessions(),
+            )
+            .unwrap(),
+        );
+        assert_eq!(w.mixer.volume(), QUIET);
+        /// A session-created callback upgraded its weak reference; it lets go 30 ms later.
+        struct LetGo<'a> {
+            clock: &'a FakeClock,
+            held: RefCell<Option<Arc<TurnedDown<'static, FakeMixer>>>>,
+        }
+        impl Clock for LetGo<'_> {
+            fn now(&self) -> Instant {
+                self.clock.now()
+            }
+            fn sleep(&self, duration: Duration) {
+                self.clock.sleep(duration);
+                if self.clock.elapsed() >= Duration::from_millis(30) {
+                    self.held.borrow_mut().take();
+                }
+            }
+        }
+        let clock = LetGo {
+            clock: &w.clock,
+            held: RefCell::new(Some(Arc::clone(&guard))),
+        };
+        restore_when_alone(guard, &clock);
+        // Restored here, on the listen's thread, not by the callback's drop.
+        assert!(clock.held.borrow().is_none());
+        assert_eq!(w.mixer.volume(), ORIGINAL);
+        assert!(!w.volume.path.exists());
     }
 
     /// Loud until `t`, from the capture's start, then quiet.
