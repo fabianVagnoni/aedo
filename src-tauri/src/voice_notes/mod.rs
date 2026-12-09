@@ -25,8 +25,8 @@
 //!   sends [`Msg::OutsidePress`] for a press off it; the module closes the card as × does
 //!   once every item is finished.
 //! - `voice-notes-volume` puts back any browser volume a crash left turned down
-//!   ([`volume::restore_at_start`]), and watches, for the app's life, for the sessions of
-//!   journaled programs that aren't running yet.
+//!   ([`volume::restore_at_start`]), and watches, for the app's life, for the sessions it
+//!   couldn't put back yet (programs not running, devices with no session).
 //!
 //! Upstream's job events arrive through a listener that only forwards them into the module
 //! thread's channel: Tauri runs it on the emitting thread, sometimes a tokio worker inside an

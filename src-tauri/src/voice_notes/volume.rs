@@ -18,8 +18,10 @@
 //!   session-created notification.
 //! - **Always back.** [`TurnedDown::restore`] and its `Drop` re-enumerate and put back every
 //!   live session of the program (so one that appeared meanwhile comes back too), then drop
-//!   its entry. At start, [`restore_at_start`] restores whatever the journal holds and watches
-//!   for the sessions of programs that aren't running yet.
+//!   the originals of the devices they reached; the entry goes once none is left (a device
+//!   with no live session, say unplugged headphones, keeps its original). At start,
+//!   [`restore_at_start`] restores whatever the journal holds and watches for the sessions of
+//!   programs and devices it didn't reach.
 //! - **Nothing else.** Programs not in the journal are never touched. Mute, the system volume,
 //!   the default device and the registry are never changed.
 //!
@@ -252,9 +254,11 @@ pub(crate) fn plan_created(j: &Journal, exe: &str, device: &str, volume_now: f32
 }
 
 /// Putting journaled programs back (only `exe` when given): every live session of the
-/// program to its device's original, or by the left-over rule where pending. A program that
-/// had live sessions leaves the journal; one with none (not running) stays. Programs not in
-/// the journal are never touched.
+/// program to its device's original, or by the left-over rule where pending. The originals
+/// of devices that had live sessions are dropped; the others stay, since Windows may still
+/// remember the quiet volume there. A program leaves the journal once it had live sessions
+/// and no original remains; one with none (not running) stays whole. Programs not in the
+/// journal are never touched.
 pub(crate) fn plan_restore(
     j: &Journal,
     live: &[Session],
@@ -267,9 +271,9 @@ pub(crate) fn plan_restore(
             next.programs.push(program.clone());
             continue;
         }
-        let mut had_sessions = false;
+        let mut reached: HashSet<&str> = HashSet::new();
         for session in live.iter().filter(|s| same_exe(&s.exe, &program.exe)) {
-            had_sessions = true;
+            reached.insert(&session.device);
             let target = match program.original(&session.device) {
                 Some(original) => original,
                 None if is_leftover(session.volume) => 1.0,
@@ -279,8 +283,17 @@ pub(crate) fn plan_restore(
                 sets.push((session.device.clone(), session.id.clone(), target));
             }
         }
-        if !had_sessions {
-            next.programs.push(program.clone());
+        let remaining: Vec<Original> = program
+            .devices
+            .iter()
+            .filter(|o| !reached.contains(o.device.as_str()))
+            .cloned()
+            .collect();
+        if reached.is_empty() || !remaining.is_empty() {
+            next.programs.push(Program {
+                exe: program.exe.clone(),
+                devices: remaining,
+            });
         }
     }
     (next, sets)
@@ -293,7 +306,7 @@ fn apply<M: Mixer>(mixer: &M, sets: &[(String, String, f32)]) -> usize {
         .count()
 }
 
-/// Puts `exe`'s `live` sessions back. Its entry is dropped only when every set worked.
+/// Puts `exe`'s `live` sessions back. The journal changes only when every set worked.
 fn restore_program<M: Mixer>(mixer: &M, j: &Journal, live: &[Session], exe: &str) -> Journal {
     let (next, sets) = plan_restore(j, live, Some(exe));
     if apply(mixer, &sets) == 0 {
@@ -398,7 +411,7 @@ impl<M: Mixer> TurnedDown<'_, M> {
         }
     }
 
-    /// Puts every live session of the program back and drops its entry.
+    /// Puts every live session of the program back and drops the originals it reached.
     pub(crate) fn restore(mut self) {
         self.restore_once();
     }
@@ -458,8 +471,9 @@ pub(crate) fn journal_path(app: &tauri::AppHandle) -> Option<PathBuf> {
 
 /// Layer 4: on the `voice-notes-volume` thread, which starts COM multithreaded itself. Does
 /// nothing when there is no journal. Restores every live session the journal names; for the
-/// programs left (not running), watches for their sessions and restores each as it is
-/// created, for the app's life (this call then never returns).
+/// programs left (not running, or with a device no live session reached), watches for their
+/// sessions and restores each as it is created, for the app's life (this call then never
+/// returns).
 pub(crate) fn restore_at_start(app: &tauri::AppHandle) {
     #[cfg(windows)]
     wasapi::restore_at_start(app);
@@ -1212,6 +1226,48 @@ mod tests {
         assert_eq!(mixer.volume("s1"), 0.9);
         let expected = journal(vec![program(stopped, &[("d1", 0.5)])]);
         assert_eq!(left, expected);
+        assert_eq!(load(&path), expected);
+    }
+
+    #[test]
+    fn restore_keeps_the_originals_of_devices_it_didnt_reach() {
+        let j = journal(vec![program(CHROME, &[("d1", 0.7), ("d2", 0.5)])]);
+        // The headphones (d2) were unplugged mid-listen: only d1 has a live session.
+        let live = [session("d1", "s1", CHROME, QUIET)];
+        let (next, sets) = plan_restore(&j, &live, Some(CHROME));
+        assert_eq!(sets, vec![("d1".into(), "s1".into(), 0.7)]);
+        assert_eq!(next, journal(vec![program(CHROME, &[("d2", 0.5)])]));
+        // Plugged back in, Windows brings the remembered quiet volume back on d2.
+        let live = [
+            session("d1", "s1", CHROME, 0.7),
+            session("d2", "s2", CHROME, QUIET),
+        ];
+        let (last, sets) = plan_restore(&next, &live, None);
+        assert_eq!(sets, vec![("d2".into(), "s2".into(), 0.5)]);
+        assert_eq!(last, Journal::default());
+    }
+
+    #[test]
+    fn a_new_session_restored_alone_keeps_the_other_devices_original() {
+        // Image names of this test only: other tests' guards share the turned-down list.
+        let exe = r"C:
+ew-session-alonerowser.exe";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(JOURNAL_FILE);
+        save(
+            &path,
+            &journal(vec![program(exe, &[("d1", 0.7), ("d2", 0.5)])]),
+        )
+        .unwrap();
+        // The start-up watch restores the one session it was told about.
+        let new = session("d1", "s1", exe, QUIET);
+        let mixer = FakeMixer::new(&path, vec![new.clone()]);
+        let mut j = load(&path);
+        let next = restore_program(&mixer, &j, &[new], exe);
+        commit(&mut j, next, &path);
+        assert_eq!(mixer.volume("s1"), 0.7);
+        let expected = journal(vec![program(exe, &[("d2", 0.5)])]);
+        assert_eq!(j, expected);
         assert_eq!(load(&path), expected);
     }
 
