@@ -26,7 +26,8 @@
 //!   once every item is finished.
 //! - `voice-notes-volume` puts back any browser volume a crash left turned down
 //!   ([`volume::restore_at_start`]), and watches, for the app's life, for the sessions it
-//!   couldn't put back yet (programs not running, devices with no session).
+//!   couldn't put back yet (programs not running, devices with no session). At exit,
+//!   `voice-notes-exit` puts back every journaled volume ([`on_exit`]).
 //!
 //! Upstream's job events arrive through a listener that only forwards them into the module
 //! thread's channel: Tauri runs it on the emitting thread, sometimes a tokio worker inside an
@@ -55,7 +56,7 @@ mod pick;
 mod pick_uia;
 mod store;
 mod tidy;
-// Only the start-up restore runs now; the guardian (Task 8) and the listen (Task 12) use the
+// The start-up restore, the exit hook and the guardian run now; the listen (Task 12) uses the
 // rest.
 #[allow(dead_code)]
 pub(crate) mod volume;
@@ -63,6 +64,8 @@ mod watch;
 
 #[cfg(test)]
 mod bench;
+
+pub use volume::{is_guardian_invocation, run_guardian};
 
 use std::collections::{HashSet, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -533,6 +536,34 @@ pub(crate) fn start(app: &AppHandle) {
     TranscriptionJob::listen_any(app, move |event| {
         let _ = tx.send(Msg::Job(event.payload));
     });
+}
+
+/// How long `RunEvent::Exit` waits for the browser's volume to be put back; the guardian
+/// covers the rest.
+const EXIT_RESTORE_WAIT: Duration = Duration::from_secs(2);
+
+/// On `RunEvent::Exit`: puts back every journaled browser volume (spec §5.6 layer 2), on a
+/// fresh thread that starts COM multithreaded (tao's main thread is already STA), waited for
+/// at most [`EXIT_RESTORE_WAIT`]. The listen is cancelled first (Task 12).
+pub(crate) fn on_exit(app: &AppHandle) {
+    if !cfg!(windows) {
+        return;
+    }
+    let Some(path) = volume::journal_path(app).filter(|path| path.exists()) else {
+        return;
+    };
+    let (done_tx, done_rx) = mpsc::channel();
+    let spawned = thread::Builder::new()
+        .name("voice-notes-exit".into())
+        .spawn(move || {
+            volume::restore_all(&path);
+            let _ = done_tx.send(());
+        });
+    if spawned.is_err() {
+        warn!("voice notes: volume: the exit thread could not start");
+    } else if done_rx.recv_timeout(EXIT_RESTORE_WAIT).is_err() {
+        warn!("voice notes: volume: not put back in time at exit; left to the guardian");
+    }
 }
 
 /// The selected speech model is installed and not downloading.

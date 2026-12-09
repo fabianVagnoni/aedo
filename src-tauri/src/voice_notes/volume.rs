@@ -2,7 +2,7 @@
 //! always put back.
 //!
 //! Design: docs/superpowers/specs/2026-12-08-stickers-videos-design.md §5.5 steps 2–3 and §5.6
-//! (layers 1, 2 and 4; the guardian, layer 3, reads the same journal). The rules enforced here:
+//! (all four layers). The rules enforced here:
 //!
 //! - **Refusals.** A browser with a session that is active and has a peak above zero is
 //!   playing something: nothing is touched. One whose sessions are all muted would capture
@@ -21,7 +21,13 @@
 //!   the originals of the devices they reached; the entry goes once none is left (a device
 //!   with no live session, say unplugged headphones, keeps its original). At start,
 //!   [`restore_at_start`] restores whatever the journal holds and watches for the sessions of
-//!   programs and devices it didn't reach.
+//!   programs and devices it didn't reach. At exit, [`restore_all`] puts back every journaled
+//!   program, even one a guard still holds.
+//! - **A guardian outlives a crash.** [`ensure_guardian`] starts, once per app session, a
+//!   copy of the app as [`GUARDIAN_FLAG`] `<journal> <handle>` with an inherited SYNCHRONIZE
+//!   handle to the app's process, in no job of ours (`main.rs` runs it before Tauri). When
+//!   the app's process ends, however it ends, the guardian restores whatever the journal
+//!   still holds and exits; after a clean exit that is nothing.
 //! - **Nothing else.** Programs not in the journal are never touched. Mute, the system volume,
 //!   the default device and the registry are never changed.
 //!
@@ -300,14 +306,19 @@ pub(crate) fn plan_restore(
 }
 
 /// Sets each volume; the number that failed.
-fn apply<M: Mixer>(mixer: &M, sets: &[(String, String, f32)]) -> usize {
+fn apply<M: Mixer + ?Sized>(mixer: &M, sets: &[(String, String, f32)]) -> usize {
     sets.iter()
         .filter(|(device, id, volume)| !mixer.set_volume(device, id, *volume))
         .count()
 }
 
 /// Puts `exe`'s `live` sessions back. The journal changes only when every set worked.
-fn restore_program<M: Mixer>(mixer: &M, j: &Journal, live: &[Session], exe: &str) -> Journal {
+fn restore_program<M: Mixer + ?Sized>(
+    mixer: &M,
+    j: &Journal,
+    live: &[Session],
+    exe: &str,
+) -> Journal {
     let (next, sets) = plan_restore(j, live, Some(exe));
     if apply(mixer, &sets) == 0 {
         next
@@ -449,13 +460,19 @@ impl<M: Mixer> Drop for TurnedDown<'_, M> {
     }
 }
 
-/// Puts back the sessions of every journaled program no guard holds; the journal left.
-fn restore_idle<M: Mixer>(mixer: &M, journal: &Mutex<Journal>, path: &Path) -> Journal {
+/// Puts back the sessions of every journaled program, except those a guard holds unless
+/// `held_too`; the journal left.
+fn restore_journaled<M: Mixer + ?Sized>(
+    mixer: &M,
+    journal: &Mutex<Journal>,
+    path: &Path,
+    held_too: bool,
+) -> Journal {
     let mut j = lock(journal);
     let live = mixer.sessions();
     let mut next = j.clone();
     let exes: Vec<String> = j.programs.iter().map(|p| p.exe.clone()).collect();
-    for exe in exes.iter().filter(|exe| !is_turned_down(exe)) {
+    for exe in exes.iter().filter(|exe| held_too || !is_turned_down(exe)) {
         next = restore_program(mixer, &next, &live, exe);
     }
     commit(&mut j, next, path);
@@ -479,6 +496,92 @@ pub(crate) fn restore_at_start(app: &tauri::AppHandle) {
     wasapi::restore_at_start(app);
     #[cfg(not(windows))]
     let _ = app;
+}
+
+/// Layer 2 at exit: puts back every journaled program, those a guard still holds too. Starts
+/// COM multithreaded itself, so call it from a fresh thread of ours (tao's main thread is
+/// already STA).
+pub(crate) fn restore_all(path: &Path) {
+    #[cfg(windows)]
+    wasapi::restore_all(path);
+    #[cfg(not(windows))]
+    let _ = path;
+}
+
+/// The hidden first argument that turns the executable into the volume guardian (layer 3).
+pub(crate) const GUARDIAN_FLAG: &str = "--volume-guardian";
+
+/// The guardian's arguments: the flag, the journal's path, and the inherited handle to the
+/// app's process, in decimal.
+pub(crate) fn guardian_args(journal: &Path, handle: usize) -> Vec<String> {
+    vec![
+        GUARDIAN_FLAG.to_string(),
+        journal.to_string_lossy().into_owned(),
+        handle.to_string(),
+    ]
+}
+
+/// The journal's path and the app's process handle from the arguments after the program name;
+/// `None` unless they are exactly what [`guardian_args`] makes, with a path and a nonzero
+/// handle.
+fn parse_guardian_args(args: &[String]) -> Option<(PathBuf, usize)> {
+    let [flag, journal, handle] = args else {
+        return None;
+    };
+    if flag != GUARDIAN_FLAG || journal.is_empty() || !handle.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let handle: usize = handle.parse().ok()?;
+    (handle != 0).then(|| (PathBuf::from(journal), handle))
+}
+
+/// Whether this process was started as the volume guardian. Checked in `main` before the CLI,
+/// Tauri or single-instance handling, on every OS (always `false` off Windows).
+pub fn is_guardian_invocation() -> bool {
+    cfg!(windows)
+        && std::env::args_os()
+            .nth(1)
+            .is_some_and(|arg| arg == GUARDIAN_FLAG)
+}
+
+/// Runs the guardian: waits for the app's process to end, then puts back whatever the journal
+/// still holds. Returns the exit code: 0 when it ran, 1 when the wait failed (nothing is
+/// touched), 2 for bad arguments or COM not starting (and always 2 off Windows).
+pub fn run_guardian() -> i32 {
+    #[cfg(windows)]
+    return wasapi::run_guardian();
+    #[cfg(not(windows))]
+    2
+}
+
+/// What the guardian does once the app is gone: every program in the journal at `journal`
+/// back, as at start; an empty or missing journal touches nothing. Returns the exit code.
+fn guardian_restore(journal: &Path, mixer: &dyn Mixer) -> i32 {
+    let held = Mutex::new(load(journal));
+    if !lock(&held).programs.is_empty() {
+        restore_journaled(mixer, &held, journal, true);
+    }
+    0
+}
+
+/// Starts the volume guardian once per app session, before the first listen turns a browser
+/// down. If it can't start, a fixed reason is logged and listening goes on (layers 2 and 4
+/// remain).
+pub(crate) fn ensure_guardian(app: &tauri::AppHandle) {
+    static STARTED: OnceLock<()> = OnceLock::new();
+    STARTED.get_or_init(|| {
+        #[cfg(windows)]
+        if let Err(reason) = journal_path(app)
+            .ok_or("no journal path")
+            .and_then(|path| wasapi::start_guardian(&path))
+        {
+            warn!(
+                "voice notes: volume: the guardian could not start ({reason}); listening goes on"
+            );
+        }
+        #[cfg(not(windows))]
+        let _ = app;
+    });
 }
 
 /// The real mixer: WASAPI sessions of every active render endpoint. Call from a thread with
@@ -523,13 +626,18 @@ pub(crate) use wasapi::{process_pairs, SessionWatch};
 #[cfg(windows)]
 mod wasapi {
     use std::cell::RefCell;
+    use std::ffi::{c_void, OsString};
     use std::panic::{catch_unwind, AssertUnwindSafe};
+    use std::path::Path;
+    use std::process::{Command, Stdio};
     use std::sync::Arc;
     use std::thread;
 
     use log::{info, warn};
     use windows::core::{implement, Interface, Ref, Result, PCWSTR, PWSTR};
-    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::Foundation::{
+        CloseHandle, DuplicateHandle, DUPLICATE_HANDLE_OPTIONS, HANDLE, WAIT_FAILED,
+    };
     use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
     use windows::Win32::Media::Audio::{
         eRender, AudioSessionStateActive, IAudioSessionControl, IAudioSessionControl2,
@@ -546,13 +654,14 @@ mod wasapi {
         TH32CS_SNAPPROCESS,
     };
     use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-        PROCESS_QUERY_LIMITED_INFORMATION,
+        GetCurrentProcess, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, INFINITE,
+        PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
     };
 
     use super::{
-        commit, is_turned_down, journal_path, lock, restore_idle, restore_program, same_exe,
-        shared_journal, Mixer, Session, WasapiMixer,
+        commit, guardian_args, guardian_restore, is_turned_down, journal_path, lock,
+        parse_guardian_args, restore_journaled, restore_program, same_exe, shared_journal, Mixer,
+        Session, WasapiMixer,
     };
 
     impl Mixer for WasapiMixer {
@@ -862,7 +971,7 @@ mod wasapi {
         }
         let journal = shared_journal(&path);
         let held = lock(journal).programs.len();
-        let left = restore_idle(&WasapiMixer, journal, &path);
+        let left = restore_journaled(&WasapiMixer, journal, &path, false);
         info!(
             "voice notes: volume: restored {} of {held} journaled programs at start",
             held.saturating_sub(left.programs.len())
@@ -908,6 +1017,101 @@ mod wasapi {
         }
     }
 
+    /// Starts COM multithreaded on this thread; `false` when it can't.
+    pub(super) fn start_com() -> bool {
+        // SAFETY: called on threads of ours, balanced by `CoUninitialize` or left until the
+        // thread (or the guardian's process) ends.
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
+            .ok()
+            .is_ok()
+    }
+
+    pub(super) fn restore_all(path: &Path) {
+        if !start_com() {
+            warn!("voice notes: volume: COM could not start; journal not restored at exit");
+            return;
+        }
+        let journal = shared_journal(path);
+        let held = lock(journal).programs.len();
+        let left = restore_journaled(&WasapiMixer, journal, path, true);
+        info!(
+            "voice notes: volume: restored {} of {held} journaled programs at exit",
+            held.saturating_sub(left.programs.len())
+        );
+        // SAFETY: balances `start_com`; no COM object of ours is alive.
+        unsafe { CoUninitialize() };
+    }
+
+    pub(super) fn run_guardian() -> i32 {
+        let Ok(args) = std::env::args_os()
+            .skip(1)
+            .map(OsString::into_string)
+            .collect::<std::result::Result<Vec<String>, _>>()
+        else {
+            return 2;
+        };
+        let Some((journal, handle)) = parse_guardian_args(&args) else {
+            return 2;
+        };
+        if !start_com() {
+            return 2;
+        }
+        let app_process = HANDLE(handle as *mut c_void);
+        let code = guard(app_process, &journal, &WasapiMixer);
+        // SAFETY: the inherited handle is ours; nothing uses it after `guard`.
+        unsafe {
+            let _ = CloseHandle(app_process);
+        }
+        code
+    }
+
+    /// Waits for the app's process to end, then puts back whatever the journal still holds.
+    /// After a clean exit the app has emptied it, so nothing is touched. A failed wait (a bad
+    /// handle) returns 1 without touching anything: the app may still be listening.
+    pub(super) fn guard(app_process: HANDLE, journal: &Path, mixer: &dyn Mixer) -> i32 {
+        // SAFETY: a process handle with SYNCHRONIZE access, owned by the caller.
+        if unsafe { WaitForSingleObject(app_process, INFINITE) } == WAIT_FAILED {
+            return 1;
+        }
+        guardian_restore(journal, mixer)
+    }
+
+    /// Spawns this executable as the guardian with an inheritable SYNCHRONIZE handle to this
+    /// process (`std::process::Command` creates the child with handle inheritance on), with no
+    /// window and in no job of ours, then closes this process's copy of the handle.
+    pub(super) fn start_guardian(journal: &Path) -> std::result::Result<(), &'static str> {
+        let exe = std::env::current_exe().map_err(|_| "no executable path")?;
+        let mut handle = HANDLE::default();
+        // SAFETY: the pseudo-handles need no closing; `handle` is closed below.
+        unsafe {
+            let me = GetCurrentProcess();
+            DuplicateHandle(
+                me,
+                me,
+                me,
+                &mut handle,
+                PROCESS_SYNCHRONIZE.0,
+                true,
+                DUPLICATE_HANDLE_OPTIONS(0),
+            )
+        }
+        .map_err(|_| "no handle to the app")?;
+        let mut command = Command::new(exe);
+        command
+            .args(guardian_args(journal, handle.0 as usize))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        crate::helper_process::hide_window(&mut command);
+        let spawned = command.spawn();
+        // SAFETY: duplicated above; the guardian has its own inherited copy.
+        unsafe {
+            let _ = CloseHandle(handle);
+        }
+        // Dropping the `Child` leaves the guardian running.
+        spawned.map(drop).map_err(|_| "not spawned")
+    }
+
     #[cfg(test)]
     impl WasapiMixer {
         /// The ids of every active render endpoint.
@@ -916,14 +1120,6 @@ mod wasapi {
                 .map(|e| endpoints(&e).into_iter().map(|(id, _)| id).collect())
                 .unwrap_or_default()
         }
-    }
-
-    #[cfg(test)]
-    pub(super) fn com_mta() -> bool {
-        // SAFETY: test threads are ours; left initialized until the thread ends.
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
-            .ok()
-            .is_ok()
     }
 }
 
@@ -1222,7 +1418,7 @@ mod tests {
         save(&path, &before).unwrap();
         let mixer = FakeMixer::new(&path, vec![session("d1", "s1", running, QUIET)]);
         let shared = Mutex::new(load(&path));
-        let left = restore_idle(&mixer, &shared, &path);
+        let left = restore_journaled(&mixer, &shared, &path, false);
         assert_eq!(mixer.volume("s1"), 0.9);
         let expected = journal(vec![program(stopped, &[("d1", 0.5)])]);
         assert_eq!(left, expected);
@@ -1376,13 +1572,233 @@ ew-session-alonerowser.exe";
         assert_eq!(refusal(&sessions, &[0.0, 0.5]), None);
     }
 
+    #[test]
+    fn guardian_args_round_trip() {
+        let journal = Path::new(r"C:\Users\someone\AppData\Roaming\app\listen_volume.json");
+        let args = guardian_args(journal, 1234);
+        assert_eq!(
+            args,
+            vec![
+                GUARDIAN_FLAG.to_string(),
+                journal.display().to_string(),
+                "1234".to_string(),
+            ]
+        );
+        assert_eq!(
+            parse_guardian_args(&args),
+            Some((journal.to_path_buf(), 1234))
+        );
+    }
+
+    #[test]
+    fn guardian_rejects_bad_args() {
+        let args = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
+        for bad in [
+            args(&[]),
+            args(&[GUARDIAN_FLAG]),
+            args(&[GUARDIAN_FLAG, "journal.json"]),
+            args(&["--tts-worker", "journal.json", "12"]),
+            args(&[GUARDIAN_FLAG, "", "12"]),
+            args(&[GUARDIAN_FLAG, "journal.json", "0"]),
+            args(&[GUARDIAN_FLAG, "journal.json", "-12"]),
+            args(&[GUARDIAN_FLAG, "journal.json", "0x0c"]),
+            args(&[GUARDIAN_FLAG, "journal.json", "12", "extra"]),
+        ] {
+            assert_eq!(parse_guardian_args(&bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn guardian_after_a_clean_exit_does_nothing() {
+        // Image name of this test only: other tests' guards share the turned-down list.
+        let exe = r"C:\guardian-clean\browser.exe";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(JOURNAL_FILE);
+        let mixer = FakeMixer::new(&path, vec![session("d1", "s1", exe, 0.7)]);
+        let shared = Mutex::new(Journal::default());
+        let guard = turn_down(&mixer, &shared, &path, exe, &mixer.sessions()).unwrap();
+        // The app restored and emptied the journal before it exited.
+        guard.restore();
+        assert!(!path.exists());
+        mixer.sets.borrow_mut().clear();
+        // A session at the quiet volume the journal doesn't name is not the guardian's.
+        mixer
+            .sessions
+            .borrow_mut()
+            .push(session("d1", "o1", OTHER, QUIET));
+        assert_eq!(guardian_restore(&path, &mixer), 0);
+        assert!(mixer.sets.borrow().is_empty());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn guardian_after_a_kill_restores_a_session_created_mid_listen() {
+        // Image name of this test only: the forgotten guard stays on the turned-down list.
+        let exe = r"C:\guardian-kill\browser.exe";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(JOURNAL_FILE);
+        let mixer = FakeMixer::new(&path, vec![]);
+        let shared = Mutex::new(Journal::default());
+        // Turned down with no session (pending), then a session appeared on d2 at 0.7.
+        let guard = turn_down(&mixer, &shared, &path, exe, &[]).unwrap();
+        mixer
+            .sessions
+            .borrow_mut()
+            .push(session("d2", "s2", exe, 0.7));
+        guard.created("d2", "s2", 0.7);
+        // The app is killed: no restore runs.
+        std::mem::forget(guard);
+        assert_eq!(load(&path), journal(vec![program(exe, &[("d2", 0.7)])]));
+        // A session on d1 came up at the quiet volume Windows remembered.
+        mixer
+            .sessions
+            .borrow_mut()
+            .push(session("d1", "s1", exe, QUIET));
+        mixer.sets.borrow_mut().clear();
+        assert_eq!(guardian_restore(&path, &mixer), 0);
+        assert_eq!(mixer.volume("s2"), 0.7);
+        assert_eq!(mixer.volume("s1"), 1.0);
+        assert_eq!(mixer.sets.borrow().len(), 2);
+        assert!(!path.exists());
+    }
+
+    /// The guardian puts a turned-down program back when the "app" process dies. The program
+    /// is a tone this test plays itself (quiet, 10 s); the "app" is a `Start-Sleep` it starts
+    /// and kills. Run alone with `--exact --ignored`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "device: plays a quiet tone for ~10 s and turns it down"]
+    fn guardian_restores_when_the_app_dies() {
+        use std::process::{Child, Command};
+        use std::time::{Duration, Instant};
+        use windows::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE};
+
+        /// Kills the children and puts the tone's session back, also when the test fails.
+        struct Cleanup {
+            children: Vec<Child>,
+            tone: Option<(String, String, f32)>,
+        }
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                if let Some((device, id, volume)) = &self.tone {
+                    WasapiMixer.set_volume(device, id, *volume);
+                }
+                for child in &mut self.children {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+            }
+        }
+
+        assert!(wasapi::start_com());
+        let mut cleanup = Cleanup {
+            children: vec![play_tone_child(10)],
+            tone: None,
+        };
+        let tone_pid = cleanup.children[0].id();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        let tone = loop {
+            if let Some(s) = WasapiMixer
+                .sessions()
+                .into_iter()
+                .find(|s| s.pid == tone_pid)
+            {
+                break s;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the tone's session never appeared"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        assert!(!tone.exe.is_empty());
+        // Restoring puts back every session of the image: only the tone's may exist.
+        let same_image = WasapiMixer
+            .sessions()
+            .into_iter()
+            .filter(|s| same_exe(&s.exe, &tone.exe))
+            .count();
+        assert_eq!(
+            same_image, 1,
+            "another program of the tone's image has a session"
+        );
+        let original = original_of(tone.volume);
+        cleanup.tone = Some((tone.device.clone(), tone.id.clone(), original));
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(JOURNAL_FILE);
+        let shared = Mutex::new(Journal::default());
+        let guard = turn_down(
+            &WasapiMixer,
+            &shared,
+            &path,
+            &tone.exe,
+            std::slice::from_ref(&tone),
+        )
+        .unwrap();
+        let volume_of_tone = || {
+            WasapiMixer
+                .sessions()
+                .into_iter()
+                .find(|s| s.id == tone.id)
+                .map(|s| s.volume)
+        };
+        assert!(volume_of_tone().is_some_and(is_leftover));
+        // As a crash would: the guard never restores.
+        std::mem::forget(guard);
+
+        let stand_in = Command::new("powershell")
+            .args(["-NoProfile", "-Command", "Start-Sleep 30"])
+            .spawn()
+            .unwrap();
+        let stand_in_pid = stand_in.id();
+        cleanup.children.push(stand_in);
+        // SAFETY: closed below, after the guardian thread is done with it.
+        let app = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, stand_in_pid) }.unwrap();
+        let app_raw = app.0 as usize;
+        let guardian_path = path.clone();
+        let guardian = std::thread::spawn(move || {
+            assert!(wasapi::start_com());
+            wasapi::guard(HANDLE(app_raw as _), &guardian_path, &WasapiMixer)
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(
+            !guardian.is_finished(),
+            "the guardian didn't wait for the app"
+        );
+
+        cleanup.children[1].kill().unwrap();
+        let killed = Instant::now();
+        let back = loop {
+            let back = volume_of_tone().is_some_and(|v| (v - original).abs() < 1e-3);
+            if back || killed.elapsed() > Duration::from_secs(1) {
+                break back;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let restored_in = killed.elapsed();
+        assert_eq!(guardian.join().unwrap(), 0);
+        // SAFETY: opened above; the guardian thread has returned.
+        unsafe {
+            let _ = CloseHandle(app);
+        }
+        let end = volume_of_tone();
+        println!(
+            "restored: {back} in {} ms; tone session volume at the end: {end:?}",
+            restored_in.as_millis()
+        );
+        assert!(back, "the tone's volume was not put back within 1 s");
+        assert!(!path.exists());
+    }
+
     /// Lists the sessions of every active render endpoint and prints counts only; changes
     /// nothing. Run alone with `--exact --ignored`.
     #[cfg(windows)]
     #[test]
     #[ignore = "device: reads this machine's audio sessions"]
     fn wasapi_lists_sessions_on_every_active_endpoint() {
-        assert!(wasapi::com_mta());
+        assert!(wasapi::start_com());
         let endpoints = WasapiMixer::endpoint_ids();
         let sessions = WasapiMixer.sessions();
         let devices: HashSet<&str> = sessions.iter().map(|s| s.device.as_str()).collect();

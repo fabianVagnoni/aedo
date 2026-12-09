@@ -38,6 +38,10 @@ fn main() {
     if handy_app_lib::tts::is_worker_invocation() {
         std::process::exit(handy_app_lib::tts::run_worker());
     }
+    // Local Voice: the volume guardian (voice notes), likewise.
+    if handy_app_lib::is_guardian_invocation() {
+        std::process::exit(handy_app_lib::run_guardian());
+    }
 
     let cli_args = CliArgs::parse();
     handy_app_lib::run(cli_args)

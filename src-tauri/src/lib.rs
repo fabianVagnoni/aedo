@@ -54,6 +54,8 @@ pub use utils::apply_handy_gdk_backend;
 pub use utils::env_flag_enabled;
 #[cfg(target_os = "linux")]
 pub use utils::{disable_gamescope_wsi_layer, gamescope_wsi_disabled_by_handy};
+// Local Voice: the volume guardian, run from `main` before Tauri.
+pub use voice_notes::{is_guardian_invocation, run_guardian};
 
 use env_filter::Builder as EnvFilterBuilder;
 use managers::audio::AudioRecordingManager;
@@ -1281,10 +1283,12 @@ pub fn run(cli_args: CliArgs) {
             }
             show_main_window(app);
         }
-        // Local Voice: the cleanup llama-server and read-aloud worker are ours to stop.
+        // Local Voice: the cleanup llama-server and read-aloud worker are ours to stop,
+        // and a browser the voice notes turned down is put back.
         tauri::RunEvent::Exit => {
             cleanup::stop_on_exit(app);
             tts::stop_on_exit();
+            voice_notes::on_exit(app);
         }
         // No transcription teardown on exit: transcribe.cpp runs only in the
         // worker process, which exits by itself as soon as this process's end
