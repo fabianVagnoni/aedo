@@ -2,7 +2,7 @@
 //!
 //! Design: docs/superpowers/specs/2026-12-07-voice-notes-design.md.
 //!
-//! Two threads, both started by [`start`], and one per press of the shortcut:
+//! Three threads started by [`start`], and more per press of the shortcut:
 //!
 //! - `voice-notes` owns everything: the note list, the ids of our History entries
 //!   ([`store::IdStore`]), the Downloads [`watch::Watcher`] and the last job status of recent
@@ -24,6 +24,9 @@
 //! - `voice-notes-outside` runs a low-level mouse hook while the card shows ([`outside`]) and
 //!   sends [`Msg::OutsidePress`] for a press off it; the module closes the card as × does
 //!   once every item is finished.
+//! - `voice-notes-volume` puts back any browser volume a crash left turned down
+//!   ([`volume::restore_at_start`]), and watches, for the app's life, for the sessions of
+//!   journaled programs that aren't running yet.
 //!
 //! Upstream's job events arrive through a listener that only forwards them into the module
 //! thread's channel: Tauri runs it on the emitting thread, sometimes a tokio worker inside an
@@ -52,6 +55,10 @@ mod pick;
 mod pick_uia;
 mod store;
 mod tidy;
+// Only the start-up restore runs now; the guardian (Task 8) and the listen (Task 12) use the
+// rest.
+#[allow(dead_code)]
+pub(crate) mod volume;
 mod watch;
 
 #[cfg(test)]
@@ -472,7 +479,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Starts the module: the listener for job events and the two threads. Returns at once.
+/// Starts the module: the listener for job events and the three threads. Returns at once.
 /// Called once the managers exist and the event registry is mounted, never on the headless
 /// `--transcribe-file` path. Voice notes run on Windows only.
 pub(crate) fn start(app: &AppHandle) {
@@ -491,6 +498,15 @@ pub(crate) fn start(app: &AppHandle) {
     // The first press then doesn't spend its find budget starting UI Automation.
     #[cfg(windows)]
     pick_uia::warm();
+
+    let volume_app = app.clone();
+    if thread::Builder::new()
+        .name("voice-notes-volume".into())
+        .spawn(move || volume::restore_at_start(&volume_app))
+        .is_err()
+    {
+        warn!("voice notes: the volume thread could not start");
+    }
 
     let feed_app = app.clone();
     let feed_msgs = tx.clone();

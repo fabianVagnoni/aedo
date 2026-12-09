@@ -1,0 +1,1345 @@
+//! The browser's volume while the shortcut listens to it: turned down to near-silence, and
+//! always put back.
+//!
+//! Design: docs/superpowers/specs/2026-12-08-stickers-videos-design.md §5.5 steps 2–3 and §5.6
+//! (layers 1, 2 and 4; the guardian, layer 3, reads the same journal). The rules enforced here:
+//!
+//! - **Refusals.** A browser with a session that is active and has a peak above zero is
+//!   playing something: nothing is touched. One whose sessions are all muted would capture
+//!   silence. A browser with no session at all is the usual silent state, and is not refused.
+//! - **Journal first.** Before any volume changes, `listen_volume.json` in the app data folder
+//!   records, per program (image path) and output device, the original volume of its
+//!   sessions, written atomically. A program with no original for a device is *pending* there.
+//!   An original already journaled is kept, never re-read (re-reading would take [`QUIET`] as
+//!   the original). A session found at [`QUIET`] ± [`LEFTOVER`] with no original is a left-over
+//!   of ours and comes back to 1.0; any other low volume is the user's and is kept.
+//! - **Every session.** All the browser's sessions on every active render endpoint go to
+//!   [`QUIET`]; a session created while turned down is journaled, then turned down, from the
+//!   session-created notification.
+//! - **Always back.** [`TurnedDown::restore`] and its `Drop` re-enumerate and put back every
+//!   live session of the program (so one that appeared meanwhile comes back too), then drop
+//!   its entry. At start, [`restore_at_start`] restores whatever the journal holds and watches
+//!   for the sessions of programs that aren't running yet.
+//! - **Nothing else.** Programs not in the journal are never touched. Mute, the system volume,
+//!   the default device and the registry are never changed.
+//!
+//! All the browser's sessions share one in-memory journal ([`shared_journal`]) behind one
+//! `Mutex`: the guard, its session-created callback and the start-up watch save through it, so
+//! no save drops another's entry.
+//!
+//! WASAPI calls run on threads that started COM multithreaded themselves (session
+//! notifications only reach an MTA). Logs hold counts and fixed strings only, never an exe
+//! path, a session or device id, a pid or a volume.
+
+use std::collections::HashSet;
+use std::ffi::OsString;
+use std::fs;
+use std::io::{self, Write};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
+use log::warn;
+use serde::{Deserialize, Serialize};
+
+/// A turned-down session's volume.
+pub(crate) const QUIET: f32 = 1e-4;
+/// How far from [`QUIET`] a session may be and still count as left over by the app.
+const LEFTOVER: f32 = 1e-5;
+
+/// The journal's file name in the app data folder.
+const JOURNAL_FILE: &str = "listen_volume.json";
+
+/// One audio session on one render endpoint.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Session {
+    /// The endpoint's id.
+    pub device: String,
+    /// The session instance id, unique to this session.
+    pub id: String,
+    pub pid: u32,
+    /// The owning process's full image path; empty when it can't be read.
+    pub exe: String,
+    pub volume: f32,
+    pub muted: bool,
+    pub active: bool,
+    /// The meter's peak when the session was read.
+    pub peak: f32,
+}
+
+/// The sessions of every active render endpoint, and their volumes.
+pub(crate) trait Mixer {
+    fn sessions(&self) -> Vec<Session>;
+    /// Sets one session's volume; `false` when it is gone or the call failed.
+    fn set_volume(&self, device: &str, id: &str, volume: f32) -> bool;
+}
+
+/// What the app turned down and must put back: `listen_volume.json`.
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
+pub(crate) struct Journal {
+    pub programs: Vec<Program>,
+}
+
+/// A program (by image path) and the original volume of its sessions per device. A device
+/// with no [`Original`] is pending: its sessions come back by the left-over rule.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub(crate) struct Program {
+    pub exe: String,
+    pub devices: Vec<Original>,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub(crate) struct Original {
+    pub device: String,
+    pub volume: f32,
+}
+
+impl Journal {
+    /// The program's entry, added as pending when absent.
+    fn program_mut(&mut self, exe: &str) -> &mut Program {
+        let index = match self.programs.iter().position(|p| same_exe(&p.exe, exe)) {
+            Some(index) => index,
+            None => {
+                self.programs.push(Program {
+                    exe: exe.to_string(),
+                    devices: Vec::new(),
+                });
+                self.programs.len() - 1
+            }
+        };
+        &mut self.programs[index]
+    }
+}
+
+impl Program {
+    fn original(&self, device: &str) -> Option<f32> {
+        self.devices
+            .iter()
+            .find(|o| o.device == device)
+            .map(|o| o.volume)
+    }
+
+    /// Records `volume` as the device's original, unless one is already there.
+    fn keep_original(&mut self, device: &str, volume: f32) {
+        if self.original(device).is_none() {
+            self.devices.push(Original {
+                device: device.to_string(),
+                volume,
+            });
+        }
+    }
+}
+
+/// Image paths from the same API, compared as Windows compares paths (ASCII case-insensitive).
+fn same_exe(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b)
+}
+
+/// The journal at `path`; a missing or unreadable file is an empty journal. A `.tmp` left by
+/// a crash mid-save is ignored.
+pub(crate) fn load(path: &Path) -> Journal {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+/// Saves atomically: `<path>.tmp`, flushed to disk, then renamed over `path`. An empty journal
+/// deletes the file.
+pub(crate) fn save(path: &Path, j: &Journal) -> io::Result<()> {
+    let tmp = tmp_path(path);
+    if j.programs.is_empty() {
+        let _ = fs::remove_file(&tmp);
+        return match fs::remove_file(path) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+    }
+    let text = serde_json::to_string(j).map_err(io::Error::other)?;
+    {
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+    }
+    fs::rename(&tmp, path)
+}
+
+fn tmp_path(path: &Path) -> PathBuf {
+    let mut name = OsString::from(path.as_os_str());
+    name.push(".tmp");
+    PathBuf::from(name)
+}
+
+/// `root` and its direct children, from (pid, parent pid) pairs: a browser's main process and
+/// its audio service.
+pub(crate) fn tree_pids(root: u32, all: &[(u32, u32)]) -> HashSet<u32> {
+    let mut pids: HashSet<u32> = all
+        .iter()
+        .filter(|&&(pid, parent)| parent == root && pid != root)
+        .map(|&(pid, _)| pid)
+        .collect();
+    pids.insert(root);
+    pids
+}
+
+/// Why the shortcut won't listen to the browser.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Refusal {
+    /// A session is playing: turning it down would silence it for the user and capture it.
+    Playing,
+    /// Every session is muted: the capture would be silence.
+    Muted,
+}
+
+/// The refusal for these browser sessions, if any. `peaks_over_200ms[i]` is the highest peak
+/// `browser[i]`'s meter showed over the refusal window; a session without one uses its own
+/// `peak`. No session at all is a silent browser: not refused. Playing is checked first.
+pub(crate) fn refusal(browser: &[Session], peaks_over_200ms: &[f32]) -> Option<Refusal> {
+    let playing = browser.iter().enumerate().any(|(i, s)| {
+        let peak = peaks_over_200ms.get(i).copied().unwrap_or(0.0).max(s.peak);
+        s.active && peak > 0.0
+    });
+    if playing {
+        Some(Refusal::Playing)
+    } else if !browser.is_empty() && browser.iter().all(|s| s.muted) {
+        Some(Refusal::Muted)
+    } else {
+        None
+    }
+}
+
+/// The original to journal for a session found at `volume`: a left-over of ours comes back
+/// to full volume, anything else is the user's.
+fn original_of(volume: f32) -> f32 {
+    if is_leftover(volume) {
+        1.0
+    } else {
+        volume
+    }
+}
+
+fn is_leftover(volume: f32) -> bool {
+    (volume - QUIET).abs() <= LEFTOVER
+}
+
+/// Turning `exe`'s `browser` sessions down: the journal to save first, then the volumes to set
+/// (device, session id, volume). The program is added even with no session (pending), each
+/// device with a session and no original gets one, and an existing original is kept. A
+/// session of another image (not expected from a browser's tree) is left alone: it could not
+/// be put back by program.
+pub(crate) fn plan_turn_down(
+    j: &Journal,
+    exe: &str,
+    browser: &[Session],
+) -> (Journal, Vec<(String, String, f32)>) {
+    let mut next = j.clone();
+    let program = next.program_mut(exe);
+    let mut sets = Vec::new();
+    for session in browser.iter().filter(|s| same_exe(&s.exe, exe)) {
+        program.keep_original(&session.device, original_of(session.volume));
+        sets.push((session.device.clone(), session.id.clone(), QUIET));
+    }
+    (next, sets)
+}
+
+/// A session of `exe` appeared on `device` while turned down, at `volume_now` (Windows has
+/// already applied the program's remembered volume): the journal with its original.
+pub(crate) fn plan_created(j: &Journal, exe: &str, device: &str, volume_now: f32) -> Journal {
+    let mut next = j.clone();
+    next.program_mut(exe)
+        .keep_original(device, original_of(volume_now));
+    next
+}
+
+/// Putting journaled programs back (only `exe` when given): every live session of the
+/// program to its device's original, or by the left-over rule where pending. A program that
+/// had live sessions leaves the journal; one with none (not running) stays. Programs not in
+/// the journal are never touched.
+pub(crate) fn plan_restore(
+    j: &Journal,
+    live: &[Session],
+    exe: Option<&str>,
+) -> (Journal, Vec<(String, String, f32)>) {
+    let mut sets = Vec::new();
+    let mut next = Journal::default();
+    for program in &j.programs {
+        if exe.is_some_and(|exe| !same_exe(&program.exe, exe)) {
+            next.programs.push(program.clone());
+            continue;
+        }
+        let mut had_sessions = false;
+        for session in live.iter().filter(|s| same_exe(&s.exe, &program.exe)) {
+            had_sessions = true;
+            let target = match program.original(&session.device) {
+                Some(original) => original,
+                None if is_leftover(session.volume) => 1.0,
+                None => continue,
+            };
+            if session.volume != target {
+                sets.push((session.device.clone(), session.id.clone(), target));
+            }
+        }
+        if !had_sessions {
+            next.programs.push(program.clone());
+        }
+    }
+    (next, sets)
+}
+
+/// Sets each volume; the number that failed.
+fn apply<M: Mixer>(mixer: &M, sets: &[(String, String, f32)]) -> usize {
+    sets.iter()
+        .filter(|(device, id, volume)| !mixer.set_volume(device, id, *volume))
+        .count()
+}
+
+/// Puts `exe`'s `live` sessions back. Its entry is dropped only when every set worked.
+fn restore_program<M: Mixer>(mixer: &M, j: &Journal, live: &[Session], exe: &str) -> Journal {
+    let (next, sets) = plan_restore(j, live, Some(exe));
+    if apply(mixer, &sets) == 0 {
+        next
+    } else {
+        warn!("voice notes: volume: a session could not be put back; kept in the journal");
+        j.clone()
+    }
+}
+
+/// Saves `next` and makes it the journal; on failure the journal stays as it was.
+fn commit(journal: &mut Journal, next: Journal, path: &Path) {
+    if next == *journal {
+        return;
+    }
+    match save(path, &next) {
+        Ok(()) => *journal = next,
+        Err(_) => warn!("voice notes: volume: the journal could not be saved"),
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The app's one in-memory journal, read from `path` on first use (always the same
+/// [`journal_path`]).
+pub(crate) fn shared_journal(path: &Path) -> &'static Mutex<Journal> {
+    static JOURNAL: OnceLock<Mutex<Journal>> = OnceLock::new();
+    JOURNAL.get_or_init(|| Mutex::new(load(path)))
+}
+
+/// Programs a [`TurnedDown`] holds right now (one entry per guard), changed under the
+/// journal's lock. The start-up watch leaves them to their guard.
+static TURNED_DOWN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn is_turned_down(exe: &str) -> bool {
+    lock(&TURNED_DOWN).iter().any(|e| same_exe(e, exe))
+}
+
+/// A browser turned down. [`TurnedDown::restore`] or dropping it (also in a panic) puts every
+/// live session of the program back.
+pub(crate) struct TurnedDown<'a, M: Mixer> {
+    mixer: &'a M,
+    journal: &'a Mutex<Journal>,
+    journal_path: PathBuf,
+    exe: String,
+    restored: bool,
+}
+
+/// Turns `exe`'s `browser` sessions down to [`QUIET`]: saves the journal, and only then sets
+/// the volumes. `Err` when the journal can't be saved; then nothing changed.
+pub(crate) fn turn_down<'a, M: Mixer>(
+    mixer: &'a M,
+    journal: &'a Mutex<Journal>,
+    journal_path: &Path,
+    exe: &str,
+    browser: &[Session],
+) -> Result<TurnedDown<'a, M>, ()> {
+    let mut j = lock(journal);
+    let (next, sets) = plan_turn_down(&j, exe, browser);
+    if save(journal_path, &next).is_err() {
+        warn!("voice notes: volume: the journal could not be saved; nothing turned down");
+        return Err(());
+    }
+    *j = next;
+    lock(&TURNED_DOWN).push(exe.to_string());
+    let failed = apply(mixer, &sets);
+    if failed > 0 {
+        warn!(
+            "voice notes: volume: {failed} of {} sessions could not be turned down",
+            sets.len()
+        );
+    }
+    drop(j);
+    Ok(TurnedDown {
+        mixer,
+        journal,
+        journal_path: journal_path.to_path_buf(),
+        exe: exe.to_string(),
+        restored: false,
+    })
+}
+
+impl<M: Mixer> TurnedDown<'_, M> {
+    /// A session of the program appeared on `device` at `volume_now`: journaled first, then
+    /// turned down. If the journal can't be saved it is left as it is.
+    pub(crate) fn created(&self, device: &str, id: &str, volume_now: f32) {
+        let mut j = lock(self.journal);
+        let next = plan_created(&j, &self.exe, device, volume_now);
+        if next != *j {
+            if save(&self.journal_path, &next).is_err() {
+                warn!("voice notes: volume: the journal could not be saved; session left as is");
+                return;
+            }
+            *j = next;
+        }
+        if !self.mixer.set_volume(device, id, QUIET) {
+            warn!("voice notes: volume: a new session could not be turned down");
+        }
+    }
+
+    /// Puts every live session of the program back and drops its entry.
+    pub(crate) fn restore(mut self) {
+        self.restore_once();
+    }
+
+    /// Restores once, panics caught; the program is then no longer held either way.
+    fn restore_once(&mut self) {
+        if std::mem::replace(&mut self.restored, true) {
+            return;
+        }
+        let restored = catch_unwind(AssertUnwindSafe(|| {
+            let mut j = lock(self.journal);
+            let live = self.mixer.sessions();
+            let next = restore_program(self.mixer, &j, &live, &self.exe);
+            commit(&mut j, next, &self.journal_path);
+            release(&self.exe);
+        }));
+        if restored.is_err() {
+            warn!("voice notes: volume: restoring panicked");
+            release(&self.exe);
+        }
+    }
+}
+
+/// Drops one guard's hold on `exe`.
+fn release(exe: &str) {
+    let mut held = lock(&TURNED_DOWN);
+    if let Some(index) = held.iter().position(|e| same_exe(e, exe)) {
+        held.remove(index);
+    }
+}
+
+impl<M: Mixer> Drop for TurnedDown<'_, M> {
+    fn drop(&mut self) {
+        self.restore_once();
+    }
+}
+
+/// Puts back the sessions of every journaled program no guard holds; the journal left.
+fn restore_idle<M: Mixer>(mixer: &M, journal: &Mutex<Journal>, path: &Path) -> Journal {
+    let mut j = lock(journal);
+    let live = mixer.sessions();
+    let mut next = j.clone();
+    let exes: Vec<String> = j.programs.iter().map(|p| p.exe.clone()).collect();
+    for exe in exes.iter().filter(|exe| !is_turned_down(exe)) {
+        next = restore_program(mixer, &next, &live, exe);
+    }
+    commit(&mut j, next, path);
+    j.clone()
+}
+
+/// `<app data>/listen_volume.json`; `None` when the app data folder can't be resolved.
+pub(crate) fn journal_path(app: &tauri::AppHandle) -> Option<PathBuf> {
+    crate::portable::app_data_dir(app)
+        .ok()
+        .map(|dir| dir.join(JOURNAL_FILE))
+}
+
+/// Layer 4: on the `voice-notes-volume` thread, which starts COM multithreaded itself. Does
+/// nothing when there is no journal. Restores every live session the journal names; for the
+/// programs left (not running), watches for their sessions and restores each as it is
+/// created, for the app's life (this call then never returns).
+pub(crate) fn restore_at_start(app: &tauri::AppHandle) {
+    #[cfg(windows)]
+    wasapi::restore_at_start(app);
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
+/// The real mixer: WASAPI sessions of every active render endpoint. Call from a thread with
+/// COM started multithreaded.
+pub(crate) struct WasapiMixer;
+
+#[cfg(not(windows))]
+impl Mixer for WasapiMixer {
+    fn sessions(&self) -> Vec<Session> {
+        Vec::new()
+    }
+    fn set_volume(&self, _device: &str, _id: &str, _volume: f32) -> bool {
+        false
+    }
+}
+
+/// The session-created notification on every active render endpoint, for some programs.
+/// Created and dropped on the same MTA thread.
+#[cfg(not(windows))]
+pub(crate) struct SessionWatch;
+
+#[cfg(not(windows))]
+impl SessionWatch {
+    pub(crate) fn start(
+        _exes: Vec<String>,
+        _on_created: impl Fn(&str, &str, u32, f32) + Send + Sync + 'static,
+    ) -> Option<SessionWatch> {
+        None
+    }
+}
+
+/// (pid, parent pid) of every process, for [`tree_pids`].
+#[cfg(not(windows))]
+pub(crate) fn process_pairs() -> Vec<(u32, u32)> {
+    Vec::new()
+}
+
+#[cfg(windows)]
+#[allow(unused_imports)] // Used by the listen (Task 12).
+pub(crate) use wasapi::{process_pairs, SessionWatch};
+
+#[cfg(windows)]
+mod wasapi {
+    use std::cell::RefCell;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    use std::sync::Arc;
+    use std::thread;
+
+    use log::{info, warn};
+    use windows::core::{implement, Interface, Ref, Result, PCWSTR, PWSTR};
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
+    use windows::Win32::Media::Audio::{
+        eRender, AudioSessionStateActive, IAudioSessionControl, IAudioSessionControl2,
+        IAudioSessionManager2, IAudioSessionNotification, IAudioSessionNotification_Impl,
+        IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
+        DEVICE_STATE_ACTIVE,
+    };
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
+        COINIT_MULTITHREADED,
+    };
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    use super::{
+        commit, is_turned_down, journal_path, lock, restore_idle, restore_program, same_exe,
+        shared_journal, Mixer, Session, WasapiMixer,
+    };
+
+    impl Mixer for WasapiMixer {
+        fn sessions(&self) -> Vec<Session> {
+            let Some(enumerator) = enumerator() else {
+                return Vec::new();
+            };
+            let mut all = Vec::new();
+            for (device_id, device) in endpoints(&enumerator) {
+                for control in controls(&device) {
+                    if let Some(session) = read(&device_id, &control) {
+                        all.push(session);
+                    }
+                }
+            }
+            all
+        }
+
+        fn set_volume(&self, device: &str, id: &str, volume: f32) -> bool {
+            let volume = volume.clamp(0.0, 1.0);
+            // Inside a session-created callback, the new session is at hand: no enumeration
+            // on the session manager's thread, and no delay before its first sound.
+            let at_hand = CREATED.with(|slot| {
+                slot.borrow()
+                    .as_ref()
+                    .filter(|c| c.device == device && c.id == id)
+                    .map(|c| c.volume.clone())
+            });
+            if let Some(simple) = at_hand {
+                return set(&simple, volume);
+            }
+            let Some(enumerator) = enumerator() else {
+                return false;
+            };
+            let wide: Vec<u16> = device.encode_utf16().chain([0]).collect();
+            // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call.
+            let Ok(endpoint) = (unsafe { enumerator.GetDevice(PCWSTR(wide.as_ptr())) }) else {
+                return false;
+            };
+            controls(&endpoint)
+                .into_iter()
+                .find(|control| instance_id(control).as_deref() == Some(id))
+                .and_then(|control| control.cast::<ISimpleAudioVolume>().ok())
+                .is_some_and(|simple| set(&simple, volume))
+        }
+    }
+
+    /// The session a session-created callback is reporting, on that callback's thread.
+    struct Created {
+        device: String,
+        id: String,
+        volume: ISimpleAudioVolume,
+    }
+
+    thread_local! {
+        static CREATED: RefCell<Option<Created>> = const { RefCell::new(None) };
+    }
+
+    fn set(simple: &ISimpleAudioVolume, volume: f32) -> bool {
+        // SAFETY: a valid COM interface; a null event context is allowed.
+        unsafe { simple.SetMasterVolume(volume, std::ptr::null()) }.is_ok()
+    }
+
+    fn enumerator() -> Option<IMMDeviceEnumerator> {
+        // SAFETY: plain COM creation on a thread that started COM.
+        unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.ok()
+    }
+
+    /// Every active render endpoint, with its id.
+    pub(super) fn endpoints(enumerator: &IMMDeviceEnumerator) -> Vec<(String, IMMDevice)> {
+        // SAFETY: valid COM interfaces; indices stay below the collection's count.
+        unsafe {
+            let Ok(collection) = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) else {
+                return Vec::new();
+            };
+            let count = collection.GetCount().unwrap_or(0);
+            (0..count)
+                .filter_map(|i| collection.Item(i).ok())
+                .filter_map(|device| Some((take_string(device.GetId().ok()?), device)))
+                .collect()
+        }
+    }
+
+    /// Copies and frees a string COM allocated.
+    ///
+    /// # Safety
+    /// `text` must be a NUL-terminated string from `CoTaskMemAlloc`, freed here.
+    unsafe fn take_string(text: PWSTR) -> String {
+        let copy = text.to_string().unwrap_or_default();
+        CoTaskMemFree(Some(text.0 as _));
+        copy
+    }
+
+    fn manager(device: &IMMDevice) -> Option<IAudioSessionManager2> {
+        // SAFETY: a valid device; no activation parameters.
+        unsafe { device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) }.ok()
+    }
+
+    fn controls(device: &IMMDevice) -> Vec<IAudioSessionControl2> {
+        let Some(manager) = manager(device) else {
+            return Vec::new();
+        };
+        // SAFETY: valid COM interfaces; indices stay below the enumerator's count.
+        unsafe {
+            let Ok(sessions) = manager.GetSessionEnumerator() else {
+                return Vec::new();
+            };
+            let count = sessions.GetCount().unwrap_or(0);
+            (0..count)
+                .filter_map(|i| sessions.GetSession(i).ok())
+                .filter_map(|control| control.cast::<IAudioSessionControl2>().ok())
+                .collect()
+        }
+    }
+
+    fn instance_id(control: &IAudioSessionControl2) -> Option<String> {
+        // SAFETY: the returned string is COM-allocated and freed by `take_string`.
+        unsafe { Some(take_string(control.GetSessionInstanceIdentifier().ok()?)) }
+    }
+
+    fn read(device: &str, control: &IAudioSessionControl2) -> Option<Session> {
+        let id = instance_id(control)?;
+        let simple = control.cast::<ISimpleAudioVolume>().ok()?;
+        // SAFETY: valid COM interfaces.
+        unsafe {
+            let pid = control.GetProcessId().unwrap_or(0);
+            let peak = control
+                .cast::<IAudioMeterInformation>()
+                .ok()
+                .and_then(|meter| meter.GetPeakValue().ok())
+                .unwrap_or(0.0);
+            Some(Session {
+                device: device.to_string(),
+                id,
+                pid,
+                exe: image_path(pid).unwrap_or_default(),
+                volume: simple.GetMasterVolume().ok()?,
+                muted: simple.GetMute().ok()?.as_bool(),
+                active: control.GetState().ok() == Some(AudioSessionStateActive),
+                peak,
+            })
+        }
+    }
+
+    /// The process's full image path.
+    fn image_path(pid: u32) -> Option<String> {
+        if pid == 0 {
+            return None;
+        }
+        // SAFETY: the handle is closed below; the buffer outlives the call and its length is
+        // passed in.
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let mut buffer = [0u16; 1024];
+            let mut len = buffer.len() as u32;
+            let read = QueryFullProcessImageNameW(
+                process,
+                PROCESS_NAME_WIN32,
+                PWSTR(buffer.as_mut_ptr()),
+                &mut len,
+            );
+            let _ = CloseHandle(process);
+            read.ok()?;
+            Some(String::from_utf16_lossy(&buffer[..len as usize]))
+        }
+    }
+
+    /// (pid, parent pid) of every process.
+    pub(crate) fn process_pairs() -> Vec<(u32, u32)> {
+        let mut pairs = Vec::new();
+        // SAFETY: the snapshot handle is closed below; the entry's size is set as required.
+        unsafe {
+            let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+                return pairs;
+            };
+            let mut entry = PROCESSENTRY32W {
+                dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
+            let mut more = Process32FirstW(snapshot, &mut entry).is_ok();
+            while more {
+                pairs.push((entry.th32ProcessID, entry.th32ParentProcessID));
+                more = Process32NextW(snapshot, &mut entry).is_ok();
+            }
+            let _ = CloseHandle(snapshot);
+        }
+        pairs
+    }
+
+    type OnCreated = dyn Fn(&str, &str, u32, f32) + Send + Sync;
+
+    /// The session-created notification on every active render endpoint, for the sessions of
+    /// some programs. Created and dropped on the same MTA thread; dropping it unregisters.
+    pub(crate) struct SessionWatch {
+        registrations: Vec<(IAudioSessionManager2, IAudioSessionNotification)>,
+    }
+
+    impl SessionWatch {
+        /// Watches every active render endpoint. `on_created(device, id, pid, volume_now)`
+        /// runs inline on the notification's thread for each new session of one of `exes`,
+        /// panics caught. `None` when no endpoint could be watched.
+        pub(crate) fn start(
+            exes: Vec<String>,
+            on_created: impl Fn(&str, &str, u32, f32) + Send + Sync + 'static,
+        ) -> Option<SessionWatch> {
+            let enumerator = enumerator()?;
+            let exes = Arc::new(exes);
+            let on_created: Arc<OnCreated> = Arc::new(on_created);
+            let mut registrations = Vec::new();
+            for (device_id, device) in endpoints(&enumerator) {
+                let Some(manager) = manager(&device) else {
+                    continue;
+                };
+                // Windows sends no notification until the client has read the session list.
+                // SAFETY: valid COM interfaces.
+                let listed = unsafe {
+                    manager
+                        .GetSessionEnumerator()
+                        .and_then(|sessions| sessions.GetCount())
+                };
+                if listed.is_err() {
+                    continue;
+                }
+                let notifier: IAudioSessionNotification = Notifier {
+                    device: device_id,
+                    exes: Arc::clone(&exes),
+                    on_created: Arc::clone(&on_created),
+                }
+                .into();
+                // SAFETY: valid COM interfaces; unregistered in `Drop` on this thread.
+                if unsafe { manager.RegisterSessionNotification(&notifier) }.is_ok() {
+                    registrations.push((manager, notifier));
+                }
+            }
+            (!registrations.is_empty()).then_some(SessionWatch { registrations })
+        }
+    }
+
+    impl Drop for SessionWatch {
+        fn drop(&mut self) {
+            for (manager, notifier) in &self.registrations {
+                // SAFETY: registered on this thread by `start`.
+                let _ = unsafe { manager.UnregisterSessionNotification(notifier) };
+            }
+        }
+    }
+
+    #[implement(IAudioSessionNotification)]
+    struct Notifier {
+        device: String,
+        exes: Arc<Vec<String>>,
+        on_created: Arc<OnCreated>,
+    }
+
+    impl Notifier {
+        fn report(&self, control: &IAudioSessionControl) -> Option<()> {
+            let control = control.cast::<IAudioSessionControl2>().ok()?;
+            // SAFETY: a valid COM interface.
+            let pid = unsafe { control.GetProcessId() }.ok()?;
+            let exe = image_path(pid)?;
+            if !self.exes.iter().any(|e| same_exe(e, &exe)) {
+                return None;
+            }
+            let id = instance_id(&control)?;
+            let simple = control.cast::<ISimpleAudioVolume>().ok()?;
+            // SAFETY: a valid COM interface.
+            let volume_now = unsafe { simple.GetMasterVolume() }.ok()?;
+            CREATED.with(|slot| {
+                *slot.borrow_mut() = Some(Created {
+                    device: self.device.clone(),
+                    id: id.clone(),
+                    volume: simple,
+                })
+            });
+            (self.on_created)(&self.device, &id, pid, volume_now);
+            Some(())
+        }
+    }
+
+    impl IAudioSessionNotification_Impl for Notifier_Impl {
+        fn OnSessionCreated(&self, newsession: Ref<'_, IAudioSessionControl>) -> Result<()> {
+            if let Ok(control) = newsession.ok() {
+                if catch_unwind(AssertUnwindSafe(|| self.report(control))).is_err() {
+                    warn!("voice notes: volume: a session-created callback panicked");
+                }
+            }
+            CREATED.with(|slot| slot.borrow_mut().take());
+            Ok(())
+        }
+    }
+
+    pub(super) fn restore_at_start(app: &tauri::AppHandle) {
+        let Some(path) = journal_path(app) else {
+            return;
+        };
+        if !path.exists() {
+            return;
+        }
+        // SAFETY: this thread is ours. COM stays up for the watch's life, which is the
+        // app's; it is balanced below when there is nothing to watch.
+        if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
+            .ok()
+            .is_err()
+        {
+            warn!("voice notes: volume: COM could not start; journal not restored");
+            return;
+        }
+        let journal = shared_journal(&path);
+        let held = lock(journal).programs.len();
+        let left = restore_idle(&WasapiMixer, journal, &path);
+        info!(
+            "voice notes: volume: restored {} of {held} journaled programs at start",
+            held.saturating_sub(left.programs.len())
+        );
+        let watch = if left.programs.is_empty() {
+            None
+        } else {
+            let exes = left.programs.iter().map(|p| p.exe.clone()).collect();
+            let watch_path = path.clone();
+            let watch = SessionWatch::start(exes, move |device, id, pid, volume_now| {
+                let Some(exe) = image_path(pid) else {
+                    return;
+                };
+                let mut j = lock(journal);
+                if is_turned_down(&exe) {
+                    return;
+                }
+                let new = Session {
+                    device: device.to_string(),
+                    id: id.to_string(),
+                    pid,
+                    exe: exe.clone(),
+                    volume: volume_now,
+                    muted: false,
+                    active: false,
+                    peak: 0.0,
+                };
+                let next = restore_program(&WasapiMixer, &j, &[new], &exe);
+                commit(&mut j, next, &watch_path);
+            });
+            if watch.is_none() {
+                warn!("voice notes: volume: could not watch for new sessions");
+            }
+            watch
+        };
+        match watch {
+            // Owned by this thread for the app's life.
+            Some(_watch) => loop {
+                thread::park();
+            },
+            // SAFETY: balances CoInitializeEx above; no COM object of ours is alive.
+            None => unsafe { CoUninitialize() },
+        }
+    }
+
+    #[cfg(test)]
+    impl WasapiMixer {
+        /// The ids of every active render endpoint.
+        pub(super) fn endpoint_ids() -> Vec<String> {
+            enumerator()
+                .map(|e| endpoints(&e).into_iter().map(|(id, _)| id).collect())
+                .unwrap_or_default()
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn com_mta() -> bool {
+        // SAFETY: test threads are ours; left initialized until the thread ends.
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
+            .ok()
+            .is_ok()
+    }
+}
+
+/// Starts a program that plays a quiet 440 Hz tone (−40 dBFS) for `secs`: the only kind of
+/// program a test may turn down is one it started itself. For later tasks' device tests.
+#[cfg(all(test, windows))]
+pub(crate) fn play_tone_child(secs: u32) -> std::process::Child {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("lv-tone-{}-{nanos}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("tone.wav");
+    let rate = 44_100u32;
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: rate,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(&wav, spec).unwrap();
+    let amplitude = 0.01 * f32::from(i16::MAX); // −40 dBFS
+    for n in 0..rate * secs {
+        let t = n as f32 / rate as f32;
+        let sample = amplitude * (2.0 * std::f32::consts::PI * 440.0 * t).sin();
+        writer.write_sample(sample as i16).unwrap();
+    }
+    writer.finalize().unwrap();
+    std::process::Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-Command",
+            &format!(
+                "(New-Object Media.SoundPlayer '{}').PlaySync()",
+                wav.display()
+            ),
+        ])
+        .spawn()
+        .unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    const CHROME: &str = r"C:\Program Files\Google\Chrome\Application\chrome.exe";
+    const EDGE: &str = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
+    const OTHER: &str = r"C:\Apps\player.exe";
+
+    fn session(device: &str, id: &str, exe: &str, volume: f32) -> Session {
+        Session {
+            device: device.into(),
+            id: id.into(),
+            pid: 7,
+            exe: exe.into(),
+            volume,
+            muted: false,
+            active: false,
+            peak: 0.0,
+        }
+    }
+
+    /// Sessions in a `RefCell`, a log of sets, and the journal on disk at each set.
+    struct FakeMixer {
+        sessions: RefCell<Vec<Session>>,
+        sets: RefCell<Vec<(String, String, f32)>>,
+        journal_path: PathBuf,
+        journal_at_set: RefCell<Vec<Journal>>,
+    }
+
+    impl FakeMixer {
+        fn new(journal_path: &Path, sessions: Vec<Session>) -> Self {
+            FakeMixer {
+                sessions: RefCell::new(sessions),
+                sets: RefCell::default(),
+                journal_path: journal_path.to_path_buf(),
+                journal_at_set: RefCell::default(),
+            }
+        }
+
+        fn volume(&self, id: &str) -> f32 {
+            self.sessions
+                .borrow()
+                .iter()
+                .find(|s| s.id == id)
+                .unwrap()
+                .volume
+        }
+    }
+
+    impl Mixer for FakeMixer {
+        fn sessions(&self) -> Vec<Session> {
+            self.sessions.borrow().clone()
+        }
+
+        fn set_volume(&self, device: &str, id: &str, volume: f32) -> bool {
+            self.journal_at_set
+                .borrow_mut()
+                .push(load(&self.journal_path));
+            self.sets
+                .borrow_mut()
+                .push((device.into(), id.into(), volume));
+            let mut sessions = self.sessions.borrow_mut();
+            match sessions
+                .iter_mut()
+                .find(|s| s.device == device && s.id == id)
+            {
+                Some(s) => {
+                    s.volume = volume;
+                    true
+                }
+                None => false,
+            }
+        }
+    }
+
+    fn program(exe: &str, devices: &[(&str, f32)]) -> Program {
+        Program {
+            exe: exe.into(),
+            devices: devices
+                .iter()
+                .map(|&(device, volume)| Original {
+                    device: device.into(),
+                    volume,
+                })
+                .collect(),
+        }
+    }
+
+    fn journal(programs: Vec<Program>) -> Journal {
+        Journal { programs }
+    }
+
+    #[test]
+    fn first_turn_down_journals_the_original_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(JOURNAL_FILE);
+        let mixer = FakeMixer::new(&path, vec![session("d1", "s1", CHROME, 0.7)]);
+        let shared = Mutex::new(Journal::default());
+        let guard = turn_down(&mixer, &shared, &path, CHROME, &mixer.sessions()).unwrap();
+        let expected = journal(vec![program(CHROME, &[("d1", 0.7)])]);
+        assert_eq!(*mixer.journal_at_set.borrow(), vec![expected.clone()]);
+        assert_eq!(*lock(&shared), expected);
+        assert_eq!(mixer.volume("s1"), QUIET);
+        guard.restore();
+        assert_eq!(mixer.volume("s1"), 0.7);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn turn_down_with_no_sessions_journals_the_program_as_pending() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(JOURNAL_FILE);
+        let mixer = FakeMixer::new(&path, vec![]);
+        let shared = Mutex::new(Journal::default());
+        let guard = turn_down(&mixer, &shared, &path, CHROME, &[]).unwrap();
+        assert_eq!(load(&path), journal(vec![program(CHROME, &[])]));
+        assert!(mixer.sets.borrow().is_empty());
+        // No live session at the end: the pending entry stays for the guardian and the start.
+        guard.restore();
+        assert_eq!(load(&path), journal(vec![program(CHROME, &[])]));
+    }
+
+    #[test]
+    fn session_created_mid_listen_is_journaled_before_it_is_turned_down() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(JOURNAL_FILE);
+        let mixer = FakeMixer::new(&path, vec![]);
+        let shared = Mutex::new(Journal::default());
+        let guard = turn_down(&mixer, &shared, &path, CHROME, &[]).unwrap();
+        mixer
+            .sessions
+            .borrow_mut()
+            .push(session("d1", "s1", CHROME, 0.6));
+        guard.created("d1", "s1", 0.6);
+        assert_eq!(
+            mixer.journal_at_set.borrow().last().unwrap(),
+            &journal(vec![program(CHROME, &[("d1", 0.6)])])
+        );
+        assert_eq!(mixer.volume("s1"), QUIET);
+        guard.restore();
+        assert_eq!(mixer.volume("s1"), 0.6);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn pending_program_restores_a_quiet_session_to_full() {
+        let j = journal(vec![program(CHROME, &[])]);
+        let live = [session("d1", "s1", CHROME, QUIET)];
+        let (next, sets) = plan_restore(&j, &live, None);
+        assert_eq!(sets, vec![("d1".into(), "s1".into(), 1.0)]);
+        assert_eq!(next, Journal::default());
+    }
+
+    #[test]
+    fn existing_entry_keeps_its_original() {
+        let j = journal(vec![program(CHROME, &[("d1", 0.8)])]);
+        let live = [session("d1", "s1", CHROME, QUIET)];
+        let (next, sets) = plan_turn_down(&j, CHROME, &live);
+        assert_eq!(next, j);
+        assert_eq!(sets, vec![("d1".into(), "s1".into(), QUIET)]);
+        let next = plan_created(&next, CHROME, "d1", QUIET);
+        assert_eq!(next, j);
+        let (_, sets) = plan_restore(&next, &live, Some(CHROME));
+        assert_eq!(sets, vec![("d1".into(), "s1".into(), 0.8)]);
+    }
+
+    #[test]
+    fn quiet_session_without_entry_is_a_leftover() {
+        let live = [session("d1", "s1", CHROME, QUIET + 5e-6)];
+        let (next, _) = plan_turn_down(&Journal::default(), CHROME, &live);
+        assert_eq!(next, journal(vec![program(CHROME, &[("d1", 1.0)])]));
+        let next = plan_created(&Journal::default(), CHROME, "d2", QUIET - 5e-6);
+        assert_eq!(next, journal(vec![program(CHROME, &[("d2", 1.0)])]));
+    }
+
+    #[test]
+    fn user_low_volume_is_kept() {
+        let live = [session("d1", "s1", CHROME, 0.05)];
+        let (next, _) = plan_turn_down(&Journal::default(), CHROME, &live);
+        assert_eq!(next, journal(vec![program(CHROME, &[("d1", 0.05)])]));
+        let turned = [session("d1", "s1", CHROME, QUIET)];
+        let (_, sets) = plan_restore(&next, &turned, None);
+        assert_eq!(sets, vec![("d1".into(), "s1".into(), 0.05)]);
+        // Not journaled: never touched, whatever its volume.
+        let others = [
+            session("d1", "o1", OTHER, 0.05),
+            session("d1", "o2", OTHER, QUIET),
+        ];
+        let (after, sets) = plan_restore(&next, &others, None);
+        assert!(sets.is_empty());
+        assert_eq!(after, next);
+    }
+
+    #[test]
+    fn two_programs_keep_separate_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(JOURNAL_FILE);
+        let mixer = FakeMixer::new(
+            &path,
+            vec![
+                session("d1", "c1", CHROME, 0.7),
+                session("d1", "e1", EDGE, 0.4),
+            ],
+        );
+        let shared = Mutex::new(Journal::default());
+        let chrome = turn_down(&mixer, &shared, &path, CHROME, &mixer.sessions()[..1]).unwrap();
+        let edge = turn_down(&mixer, &shared, &path, EDGE, &mixer.sessions()[1..]).unwrap();
+        assert_eq!(
+            load(&path),
+            journal(vec![
+                program(CHROME, &[("d1", 0.7)]),
+                program(EDGE, &[("d1", 0.4)]),
+            ])
+        );
+        chrome.restore();
+        assert_eq!(mixer.volume("c1"), 0.7);
+        assert_eq!(mixer.volume("e1"), QUIET);
+        assert_eq!(load(&path), journal(vec![program(EDGE, &[("d1", 0.4)])]));
+        edge.restore();
+        assert_eq!(mixer.volume("e1"), 0.4);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn restore_reaches_a_session_that_appeared_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(JOURNAL_FILE);
+        let mixer = FakeMixer::new(&path, vec![session("d1", "s1", CHROME, 0.7)]);
+        let shared = Mutex::new(Journal::default());
+        let guard = turn_down(&mixer, &shared, &path, CHROME, &mixer.sessions()).unwrap();
+        // Appeared with Windows' remembered (quiet) volume, without a notification.
+        mixer
+            .sessions
+            .borrow_mut()
+            .push(session("d1", "s2", CHROME, QUIET));
+        guard.restore();
+        assert_eq!(mixer.volume("s1"), 0.7);
+        assert_eq!(mixer.volume("s2"), 0.7);
+    }
+
+    #[test]
+    fn restore_keeps_programs_not_running() {
+        // Image names of this test only: other tests' guards share the turned-down list.
+        let running = r"C:\restore-keeps\running.exe";
+        let stopped = r"C:\restore-keeps\stopped.exe";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(JOURNAL_FILE);
+        let before = journal(vec![
+            program(running, &[("d1", 0.9)]),
+            program(stopped, &[("d1", 0.5)]),
+        ]);
+        save(&path, &before).unwrap();
+        let mixer = FakeMixer::new(&path, vec![session("d1", "s1", running, QUIET)]);
+        let shared = Mutex::new(load(&path));
+        let left = restore_idle(&mixer, &shared, &path);
+        assert_eq!(mixer.volume("s1"), 0.9);
+        let expected = journal(vec![program(stopped, &[("d1", 0.5)])]);
+        assert_eq!(left, expected);
+        assert_eq!(load(&path), expected);
+    }
+
+    #[test]
+    fn mute_is_never_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(JOURNAL_FILE);
+        let mut muted = session("d1", "s1", CHROME, 0.7);
+        muted.muted = true;
+        let mixer = FakeMixer::new(&path, vec![muted, session("d1", "s2", CHROME, 0.7)]);
+        let shared = Mutex::new(Journal::default());
+        let guard = turn_down(&mixer, &shared, &path, CHROME, &mixer.sessions()).unwrap();
+        guard.restore();
+        let mutes: Vec<bool> = mixer.sessions().iter().map(|s| s.muted).collect();
+        assert_eq!(mutes, vec![true, false]);
+    }
+
+    #[test]
+    fn turn_down_guard_restores_on_drop() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(JOURNAL_FILE);
+        let mixer = FakeMixer::new(&path, vec![session("d1", "s1", CHROME, 0.7)]);
+        let shared = Mutex::new(Journal::default());
+        {
+            let _guard = turn_down(&mixer, &shared, &path, CHROME, &mixer.sessions()).unwrap();
+            assert_eq!(mixer.volume("s1"), QUIET);
+        }
+        assert_eq!(mixer.volume("s1"), 0.7);
+        assert!(!path.exists());
+
+        let panicked = catch_unwind(AssertUnwindSafe(|| {
+            let _guard = turn_down(&mixer, &shared, &path, CHROME, &mixer.sessions()).unwrap();
+            assert_eq!(mixer.volume("s1"), QUIET);
+            panic!("inside the guarded scope");
+        }));
+        assert!(panicked.is_err());
+        assert_eq!(mixer.volume("s1"), 0.7);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn save_is_atomic() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(JOURNAL_FILE);
+        // A crash mid-save left a partial `.tmp` and no journal.
+        fs::write(tmp_path(&path), "{\"programs\":[{\"exe\":").unwrap();
+        assert_eq!(load(&path), Journal::default());
+        let j = journal(vec![program(CHROME, &[("d1", 0.7)])]);
+        save(&path, &j).unwrap();
+        assert_eq!(load(&path), j);
+        assert!(!tmp_path(&path).exists());
+        // A partial `.tmp` beside a good journal doesn't break it either.
+        fs::write(tmp_path(&path), "garbage").unwrap();
+        assert_eq!(load(&path), j);
+        fs::write(&path, "not json").unwrap();
+        assert_eq!(load(&path), Journal::default());
+        save(&path, &j).unwrap();
+        save(&path, &Journal::default()).unwrap();
+        assert!(!path.exists());
+        save(&path, &Journal::default()).unwrap();
+    }
+
+    #[test]
+    fn tree_is_root_and_direct_children() {
+        let all = [(1, 0), (10, 1), (11, 1), (100, 10), (5, 0), (1, 1)];
+        assert_eq!(tree_pids(1, &all), HashSet::from([1, 10, 11]));
+        assert_eq!(tree_pids(42, &all), HashSet::from([42]));
+    }
+
+    fn browser(active: bool, peak: f32, muted: bool) -> Session {
+        let mut s = session("d1", "s1", CHROME, 1.0);
+        s.active = active;
+        s.peak = peak;
+        s.muted = muted;
+        s
+    }
+
+    #[test]
+    fn playing_browser_is_refused() {
+        let sessions = [browser(false, 0.0, false), browser(true, 0.0, false)];
+        assert_eq!(refusal(&sessions, &[0.0, 0.2]), Some(Refusal::Playing));
+        assert_eq!(
+            refusal(&[browser(true, 0.3, false)], &[]),
+            Some(Refusal::Playing)
+        );
+    }
+
+    #[test]
+    fn muted_browser_is_refused() {
+        let sessions = [browser(false, 0.0, true), browser(true, 0.0, true)];
+        assert_eq!(refusal(&sessions, &[0.0, 0.0]), Some(Refusal::Muted));
+        let partly = [browser(false, 0.0, true), browser(false, 0.0, false)];
+        assert_eq!(refusal(&partly, &[0.0, 0.0]), None);
+    }
+
+    #[test]
+    fn browser_without_sessions_is_not_refused() {
+        assert_eq!(refusal(&[], &[]), None);
+    }
+
+    #[test]
+    fn quiet_browser_is_not_refused() {
+        // Active but silent over the window, or with sound from an inactive session: not
+        // playing.
+        let sessions = [browser(true, 0.0, false), browser(false, 0.5, false)];
+        assert_eq!(refusal(&sessions, &[0.0, 0.5]), None);
+    }
+
+    /// Lists the sessions of every active render endpoint and prints counts only; changes
+    /// nothing. Run alone with `--exact --ignored`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "device: reads this machine's audio sessions"]
+    fn wasapi_lists_sessions_on_every_active_endpoint() {
+        assert!(wasapi::com_mta());
+        let endpoints = WasapiMixer::endpoint_ids();
+        let sessions = WasapiMixer.sessions();
+        let devices: HashSet<&str> = sessions.iter().map(|s| s.device.as_str()).collect();
+        assert!(devices.iter().all(|d| endpoints.iter().any(|e| e == d)));
+        let active = sessions.iter().filter(|s| s.active).count();
+        let with_image = sessions.iter().filter(|s| !s.exe.is_empty()).count();
+        println!(
+            "{} active endpoints, {} with sessions; {} sessions, {active} active, {with_image} \
+             with an image path",
+            endpoints.len(),
+            devices.len(),
+            sessions.len()
+        );
+        assert!(!endpoints.is_empty());
+    }
+}
