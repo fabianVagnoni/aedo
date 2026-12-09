@@ -1,0 +1,642 @@
+//! A video's length, whether it has a sound track, and three frames as PNG, for the description
+//! of a video (spec 2026-12-08-stickers-videos-design.md, section 5.4 "Frames", file part).
+//!
+//! Rules this file enforces:
+//!
+//! - Frames are taken at 5 %, 50 % and 95 % of the length ([`frame_times`]), each the first
+//!   sample the decoder gives after a seek there, as RGB32 through Media Foundation's source
+//!   reader with video processing on (so any codec the machine can decode, in any pixel format,
+//!   arrives as BGRA).
+//! - A frame is read with the stride the output type reports and cut to its display aperture
+//!   when it has one (a 1080p H.264 frame decodes as 1088 rows); a negative stride means the
+//!   rows are bottom-up ([`crop_to_bgra`]).
+//! - A frame is scaled down to at most 512 px on its long side, never up, alpha dropped, and
+//!   encoded as PNG ([`to_png`]).
+//! - Media Foundation runs on the calling thread, which this file starts it on and shuts it
+//!   down on, around each call (COM multithreaded): the caller is the feed thread, which owns
+//!   no COM object of its own while it waits.
+//! - Any failure gives `None` or fewer frames, logged as a fixed reason: never a path, a file
+//!   name or the text of an HRESULT (a file name can hold a contact's name).
+//!
+//! Off Windows, [`video_info`] gives `None` and [`video_frames`] none.
+
+use std::io::Cursor;
+use std::path::Path;
+use std::time::Duration;
+
+use image::imageops::FilterType;
+use image::{ImageFormat, RgbImage};
+
+/// One frame, encoded as PNG.
+pub(crate) type Png = Vec<u8>;
+
+/// The longest side of a frame handed on, in pixels.
+const FRAME_LONG_SIDE: u32 = 512;
+
+/// What a video file holds, as far as the description needs to know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct VideoInfo {
+    pub duration: Duration,
+    pub has_audio: bool,
+}
+
+/// Where the three frames are taken: 5 %, 50 % and 95 % of the length.
+pub(crate) fn frame_times(duration: Duration) -> [Duration; 3] {
+    [5, 50, 95].map(|percent| {
+        let nanos = duration.as_nanos() * percent / 100;
+        Duration::from_nanos(u64::try_from(nanos).unwrap_or(u64::MAX))
+    })
+}
+
+/// The size a frame of `width` x `height` is scaled to so its long side is at most `long_side`:
+/// the aspect is kept, nothing is enlarged, and each side is at least 1.
+pub(crate) fn fit(width: u32, height: u32, long_side: u32) -> (u32, u32) {
+    let longest = width.max(height);
+    if longest <= long_side {
+        return (width.max(1), height.max(1));
+    }
+    let scale = |side: u32| {
+        let scaled =
+            (u64::from(side) * u64::from(long_side) + u64::from(longest) / 2) / u64::from(longest);
+        u32::try_from(scaled).unwrap_or(u32::MAX).max(1)
+    };
+    (scale(width), scale(height))
+}
+
+/// A frame of `width` x `height` BGRA pixels (rows packed, top-down) as a PNG whose long side is
+/// at most 512 px. The alpha byte is dropped: RGB32 leaves it undefined.
+pub(crate) fn to_png(bgra: &[u8], width: u32, height: u32) -> Option<Png> {
+    let pixels = (width as usize).checked_mul(height as usize)?;
+    if pixels == 0 || bgra.len() < pixels.checked_mul(4)? {
+        return None;
+    }
+    let rgb: Vec<u8> = bgra[..pixels * 4]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|&[b, g, r, _]| [r, g, b])
+        .collect();
+    let mut image = RgbImage::from_raw(width, height, rgb)?;
+    let (out_width, out_height) = fit(width, height, FRAME_LONG_SIDE);
+    if (out_width, out_height) != (width, height) {
+        image = image::imageops::resize(&image, out_width, out_height, FilterType::Triangle);
+    }
+    let mut png = Vec::new();
+    image
+        .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+        .ok()?;
+    Some(png)
+}
+
+/// The part of a decoded frame that is the picture: Media Foundation's minimum display
+/// aperture, in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Aperture {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+/// Reads an `MFVideoArea` blob (two `MFOffset` of a fraction word and an integer word, then the
+/// area as two longs, little-endian) and keeps its whole pixels.
+fn aperture_from_blob(blob: &[u8; 16]) -> Option<Aperture> {
+    let int = |at: usize| i32::from(i16::from_le_bytes([blob[at], blob[at + 1]]));
+    let long = |at: usize| i32::from_le_bytes([blob[at], blob[at + 1], blob[at + 2], blob[at + 3]]);
+    Some(Aperture {
+        x: u32::try_from(int(2)).ok()?,
+        y: u32::try_from(int(6)).ok()?,
+        width: u32::try_from(long(8)).ok()?,
+        height: u32::try_from(long(12)).ok()?,
+    })
+}
+
+/// The picture of a decoded RGB32 buffer as packed top-down BGRA, with its size. `stride` is the
+/// output type's default stride in bytes: negative when the rows are stored bottom-up, and
+/// possibly wider than a row. `aperture` cuts away the padding rows and columns of a frame
+/// decoded in whole macroblocks; one that does not fit the frame is ignored.
+fn crop_to_bgra(
+    data: &[u8],
+    stride: i32,
+    width: u32,
+    height: u32,
+    aperture: Option<Aperture>,
+) -> Option<(Vec<u8>, u32, u32)> {
+    let row_bytes = (width as usize).checked_mul(4)?;
+    let step = stride.unsigned_abs() as usize;
+    if width == 0 || height == 0 || step < row_bytes {
+        return None;
+    }
+    let needed = step
+        .checked_mul(height as usize - 1)?
+        .checked_add(row_bytes)?;
+    if data.len() < needed {
+        return None;
+    }
+    let area = aperture
+        .filter(|a| {
+            a.width > 0
+                && a.height > 0
+                && a.x.checked_add(a.width).is_some_and(|end| end <= width)
+                && a.y.checked_add(a.height).is_some_and(|end| end <= height)
+        })
+        .unwrap_or(Aperture {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        });
+    let mut out = Vec::with_capacity(area.width as usize * area.height as usize * 4);
+    for row in area.y..area.y + area.height {
+        let stored = if stride < 0 { height - 1 - row } else { row };
+        let start = stored as usize * step + area.x as usize * 4;
+        out.extend_from_slice(&data[start..start + area.width as usize * 4]);
+    }
+    Some((out, area.width, area.height))
+}
+
+#[cfg(windows)]
+mod mf {
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+    use std::time::Duration;
+
+    use log::warn;
+    use windows::core::{Result, GUID, PCWSTR};
+    use windows::Win32::Media::MediaFoundation::{
+        IMFAttributes, IMFSourceReader, MFCreateAttributes, MFCreateMediaType,
+        MFCreateSourceReaderFromURL, MFMediaType_Video, MFShutdown, MFStartup, MFVideoFormat_RGB32,
+        MFSTARTUP_FULL, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
+        MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_SUBTYPE, MF_PD_DURATION,
+        MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READERF_ERROR, MF_SOURCE_READER_ALL_STREAMS,
+        MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_AUDIO_STREAM,
+        MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READER_MEDIASOURCE, MF_VERSION,
+    };
+    use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+    use windows::Win32::System::Variant::VT_UI8;
+
+    use super::{aperture_from_blob, crop_to_bgra, frame_times, to_png, Png, VideoInfo};
+
+    /// Reads that may give no sample (a stream tick, a format change) before a seek is given up.
+    const MAX_READS_PER_FRAME: u32 = 64;
+    /// 100 ns units in a second, Media Foundation's time base.
+    const TICKS_PER_SECOND: u128 = 10_000_000;
+
+    /// Logs a fixed reason when `result` failed, never the error: its text can name the file.
+    fn step<T>(result: Result<T>, reason: &str) -> Option<T> {
+        match result {
+            Ok(value) => Some(value),
+            Err(_) => {
+                warn!("voice notes: frames: {reason}");
+                None
+            }
+        }
+    }
+
+    /// Runs `work` with COM and Media Foundation started on this thread, and shuts both down
+    /// after it, so every COM object `work` made is gone by then.
+    fn with_media_foundation<T>(work: impl FnOnce() -> Option<T>) -> Option<T> {
+        // SAFETY: COM is initialized for this thread here and uninitialized below, after
+        // `work` has dropped every object it created.
+        if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
+            .ok()
+            .is_err()
+        {
+            warn!("voice notes: frames: COM could not start");
+            return None;
+        }
+        // SAFETY: balanced by MFShutdown below.
+        let started = step(
+            unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) },
+            "Media Foundation could not start",
+        );
+        let result = started.and_then(|()| work());
+        if result.is_some() || started.is_some() {
+            // SAFETY: MFStartup succeeded on this thread above.
+            let _ = unsafe { MFShutdown() };
+        }
+        // SAFETY: balances CoInitializeEx above.
+        unsafe { CoUninitialize() };
+        result
+    }
+
+    /// A source reader on `path` with video processing on, so its video comes out as RGB32.
+    fn open(path: &Path) -> Option<IMFSourceReader> {
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: Media Foundation is started on this thread; `wide` is a NUL-terminated
+        // string that outlives the call.
+        unsafe {
+            let mut attributes: Option<IMFAttributes> = None;
+            step(MFCreateAttributes(&mut attributes, 1), "no attributes")?;
+            let attributes = attributes?;
+            step(
+                attributes.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1),
+                "no video processing",
+            )?;
+            step(
+                MFCreateSourceReaderFromURL(PCWSTR(wide.as_ptr()), &attributes),
+                "could not open the video",
+            )
+        }
+    }
+
+    fn stream(index: windows::Win32::Media::MediaFoundation::MF_SOURCE_READER_CONSTANTS) -> u32 {
+        // The constants are negative stream indexes that the API takes as their u32 bits.
+        index.0 as u32
+    }
+
+    /// The length of the video in a `MF_PD_DURATION` value of 100 ns units.
+    fn duration_of(reader: &IMFSourceReader) -> Option<Duration> {
+        // SAFETY: the reader is alive; the variant is read as the type it declares.
+        let ticks = unsafe {
+            let value: PROPVARIANT = step(
+                reader.GetPresentationAttribute(
+                    stream(MF_SOURCE_READER_MEDIASOURCE),
+                    &MF_PD_DURATION,
+                ),
+                "no length",
+            )?;
+            if value.Anonymous.Anonymous.vt != VT_UI8 {
+                warn!("voice notes: frames: no length");
+                return None;
+            }
+            value.Anonymous.Anonymous.Anonymous.uhVal
+        };
+        let nanos = u128::from(ticks) * 100;
+        Some(Duration::new(
+            u64::try_from(nanos / 1_000_000_000).ok()?,
+            (nanos % 1_000_000_000) as u32,
+        ))
+    }
+
+    pub(super) fn video_info(path: &Path) -> Option<VideoInfo> {
+        with_media_foundation(|| {
+            let reader = open(path)?;
+            let duration = duration_of(&reader)?;
+            // SAFETY: the reader is alive. Selecting the first audio stream fails when the
+            // file has none.
+            let has_audio = unsafe {
+                reader
+                    .SetStreamSelection(stream(MF_SOURCE_READER_FIRST_AUDIO_STREAM), true)
+                    .is_ok()
+            };
+            Some(VideoInfo {
+                duration,
+                has_audio,
+            })
+        })
+    }
+
+    pub(super) fn video_frames(path: &Path, duration: Duration) -> Vec<Png> {
+        with_media_foundation(|| {
+            let reader = open(path)?;
+            Some(read_frames(&reader, duration))
+        })
+        .unwrap_or_default()
+    }
+
+    /// How the decoder lays out the RGB32 frames of `reader`.
+    struct Layout {
+        stride: i32,
+        width: u32,
+        height: u32,
+        aperture: Option<super::Aperture>,
+    }
+
+    /// Selects the video alone, asks for RGB32 and reads the layout the decoder settled on.
+    fn set_up_video(reader: &IMFSourceReader) -> Option<Layout> {
+        let video = stream(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
+        // SAFETY: the reader is alive and Media Foundation is started on this thread.
+        unsafe {
+            step(
+                reader.SetStreamSelection(stream(MF_SOURCE_READER_ALL_STREAMS), false),
+                "no stream selection",
+            )?;
+            step(reader.SetStreamSelection(video, true), "no video stream")?;
+            let wanted = step(MFCreateMediaType(), "no media type")?;
+            step(
+                wanted.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video),
+                "no media type",
+            )?;
+            step(
+                wanted.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32),
+                "no media type",
+            )?;
+            step(
+                reader.SetCurrentMediaType(video, None, &wanted),
+                "the video cannot be decoded to RGB",
+            )?;
+            let actual = step(reader.GetCurrentMediaType(video), "no output type")?;
+            let size = step(actual.GetUINT64(&MF_MT_FRAME_SIZE), "no frame size")?;
+            let width = (size >> 32) as u32;
+            let height = size as u32;
+            // A missing stride means a plain top-down row.
+            let stride = actual
+                .GetUINT32(&MF_MT_DEFAULT_STRIDE)
+                .map_or(i32::try_from(u64::from(width) * 4).ok()?, |bits| {
+                    bits as i32
+                });
+            let mut blob = [0u8; 16];
+            let aperture = actual
+                .GetBlob(&MF_MT_MINIMUM_DISPLAY_APERTURE, &mut blob, None)
+                .ok()
+                .and_then(|()| aperture_from_blob(&blob));
+            Some(Layout {
+                stride,
+                width,
+                height,
+                aperture,
+            })
+        }
+    }
+
+    fn read_frames(reader: &IMFSourceReader, duration: Duration) -> Vec<Png> {
+        let Some(layout) = set_up_video(reader) else {
+            return Vec::new();
+        };
+        let mut frames = Vec::with_capacity(3);
+        for at in frame_times(duration) {
+            match read_frame_at(reader, at, &layout) {
+                Some(png) => frames.push(png),
+                None => warn!("voice notes: frames: a frame could not be read"),
+            }
+        }
+        frames
+    }
+
+    /// The first sample at or after `at`, as a PNG.
+    fn read_frame_at(reader: &IMFSourceReader, at: Duration, layout: &Layout) -> Option<Png> {
+        let video = stream(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
+        let ticks = i64::try_from(at.as_nanos() * TICKS_PER_SECOND / 1_000_000_000).ok()?;
+        // SAFETY: the reader is alive. The buffer is locked only while its bytes are copied.
+        unsafe {
+            step(
+                reader.SetCurrentPosition(&GUID::zeroed(), &PROPVARIANT::from(ticks)),
+                "could not seek",
+            )?;
+            for _ in 0..MAX_READS_PER_FRAME {
+                let mut flags = 0u32;
+                let mut sample = None;
+                step(
+                    reader.ReadSample(video, 0, None, Some(&mut flags), None, Some(&mut sample)),
+                    "could not read",
+                )?;
+                if flags & (MF_SOURCE_READERF_ERROR.0 | MF_SOURCE_READERF_ENDOFSTREAM.0) as u32 != 0
+                {
+                    return None;
+                }
+                let Some(sample) = sample else { continue };
+                let buffer = step(sample.ConvertToContiguousBuffer(), "no buffer")?;
+                let mut data = std::ptr::null_mut();
+                let mut length = 0u32;
+                step(
+                    buffer.Lock(&mut data, None, Some(&mut length)),
+                    "could not lock the buffer",
+                )?;
+                let bytes = std::slice::from_raw_parts(data, length as usize);
+                let cropped = crop_to_bgra(
+                    bytes,
+                    layout.stride,
+                    layout.width,
+                    layout.height,
+                    layout.aperture,
+                );
+                let _ = buffer.Unlock();
+                let (bgra, width, height) = cropped?;
+                return to_png(&bgra, width, height);
+            }
+            None
+        }
+    }
+}
+
+/// The length and sound track of a video file; `None` when Media Foundation cannot open it.
+#[cfg(windows)]
+pub(crate) fn video_info(path: &Path) -> Option<VideoInfo> {
+    mf::video_info(path)
+}
+
+/// Up to three frames of a video file of the given length (see [`frame_times`]); fewer, down to
+/// none, when some cannot be read.
+#[cfg(windows)]
+pub(crate) fn video_frames(path: &Path, duration: Duration) -> Vec<Png> {
+    mf::video_frames(path, duration)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn video_info(_path: &Path) -> Option<VideoInfo> {
+    None
+}
+
+#[cfg(not(windows))]
+pub(crate) fn video_frames(_path: &Path, _duration: Duration) -> Vec<Png> {
+    Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frame_times_are_five_fifty_ninety_five_percent() {
+        assert_eq!(
+            frame_times(Duration::from_secs(10)),
+            [
+                Duration::from_millis(500),
+                Duration::from_secs(5),
+                Duration::from_millis(9500)
+            ]
+        );
+    }
+
+    #[test]
+    fn fit_never_upscales_and_keeps_aspect() {
+        assert_eq!(fit(1920, 1080, 512), (512, 288));
+        assert_eq!(fit(300, 200, 512), (300, 200));
+        assert_eq!(fit(10000, 1, 512), (512, 1));
+        assert_eq!(fit(1080, 1920, 512), (288, 512));
+    }
+
+    #[test]
+    fn png_round_trips() {
+        // 4x2 BGRA: the first row red, green, blue, white; the second black and three greys.
+        let colours: [[u8; 3]; 8] = [
+            [255, 0, 0],
+            [0, 255, 0],
+            [0, 0, 255],
+            [255, 255, 255],
+            [0, 0, 0],
+            [64, 64, 64],
+            [128, 128, 128],
+            [192, 192, 192],
+        ];
+        let bgra: Vec<u8> = colours
+            .iter()
+            .flat_map(|[r, g, b]| [*b, *g, *r, 0])
+            .collect();
+        let png = to_png(&bgra, 4, 2).expect("a PNG");
+        let decoded = image::load_from_memory(&png).expect("decodes").to_rgb8();
+        assert_eq!(decoded.dimensions(), (4, 2));
+        let expected: Vec<u8> = colours.iter().flatten().copied().collect();
+        assert_eq!(decoded.into_raw(), expected);
+    }
+
+    #[test]
+    fn png_scales_a_large_frame_down() {
+        let bgra = vec![200u8; 1024 * 512 * 4];
+        let png = to_png(&bgra, 1024, 512).expect("a PNG");
+        let decoded = image::load_from_memory(&png).expect("decodes");
+        assert_eq!((decoded.width(), decoded.height()), (512, 256));
+    }
+
+    #[test]
+    fn png_refuses_a_short_buffer() {
+        assert!(to_png(&[0; 15], 2, 2).is_none());
+        assert!(to_png(&[], 0, 0).is_none());
+    }
+
+    /// A 2x3 frame whose pixels are numbered 0..6 in the first byte, row by row.
+    fn numbered(rows: [u8; 3], pad: usize) -> Vec<u8> {
+        let mut data = Vec::new();
+        for first in rows {
+            for column in 0..2u8 {
+                data.extend_from_slice(&[first + column, 0, 0, 0]);
+            }
+            data.extend(std::iter::repeat(99).take(pad));
+        }
+        data
+    }
+
+    fn first_bytes(bgra: &[u8]) -> Vec<u8> {
+        bgra.chunks_exact(4).map(|px| px[0]).collect()
+    }
+
+    #[test]
+    fn crop_reads_a_top_down_frame_as_it_is() {
+        let data = numbered([0, 10, 20], 0);
+        let (bgra, w, h) = crop_to_bgra(&data, 8, 2, 3, None).expect("rows");
+        assert_eq!((w, h), (2, 3));
+        assert_eq!(first_bytes(&bgra), [0, 1, 10, 11, 20, 21]);
+    }
+
+    #[test]
+    fn crop_flips_a_bottom_up_frame_and_skips_row_padding() {
+        // Stored bottom row first, each row padded by 4 bytes.
+        let data = numbered([20, 10, 0], 4);
+        let (bgra, _, _) = crop_to_bgra(&data, -12, 2, 3, None).expect("rows");
+        assert_eq!(first_bytes(&bgra), [0, 1, 10, 11, 20, 21]);
+    }
+
+    #[test]
+    fn crop_cuts_to_the_aperture() {
+        let data = numbered([0, 10, 20], 0);
+        let aperture = Aperture {
+            x: 1,
+            y: 1,
+            width: 1,
+            height: 2,
+        };
+        let (bgra, w, h) = crop_to_bgra(&data, 8, 2, 3, Some(aperture)).expect("rows");
+        assert_eq!((w, h), (1, 2));
+        assert_eq!(first_bytes(&bgra), [11, 21]);
+        // The aperture counts from the top of the picture also when the rows are bottom-up.
+        let flipped = numbered([20, 10, 0], 0);
+        let (bgra, _, _) = crop_to_bgra(&flipped, -8, 2, 3, Some(aperture)).expect("rows");
+        assert_eq!(first_bytes(&bgra), [11, 21]);
+    }
+
+    #[test]
+    fn crop_ignores_an_aperture_outside_the_frame_and_refuses_short_data() {
+        let data = numbered([0, 10, 20], 0);
+        let outside = Aperture {
+            x: 1,
+            y: 0,
+            width: 2,
+            height: 3,
+        };
+        let (_, w, h) = crop_to_bgra(&data, 8, 2, 3, Some(outside)).expect("rows");
+        assert_eq!((w, h), (2, 3));
+        assert!(crop_to_bgra(&data[..20], 8, 2, 3, None).is_none());
+        assert!(crop_to_bgra(&data, 4, 2, 3, None).is_none());
+    }
+
+    #[test]
+    fn aperture_blob_is_read_little_endian() {
+        // 1080 of 1088 rows: offsets 0, area 1920 x 1080.
+        let mut blob = [0u8; 16];
+        blob[8..12].copy_from_slice(&1920i32.to_le_bytes());
+        blob[12..16].copy_from_slice(&1080i32.to_le_bytes());
+        assert_eq!(
+            aperture_from_blob(&blob),
+            Some(Aperture {
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080
+            })
+        );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn off_windows_there_is_nothing() {
+        assert!(video_info(Path::new("x.mp4")).is_none());
+        assert!(video_frames(Path::new("x.mp4"), Duration::from_secs(1)).is_empty());
+    }
+
+    #[cfg(windows)]
+    fn fixture(name: &str) -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("fixtures")
+            .join(name)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "device: Media Foundation decodes the fixtures"]
+    fn video_info_reads_the_fixtures() {
+        let with_sound = video_info(&fixture("video_3s_h264_aac.mp4")).expect("info");
+        assert!(
+            (with_sound.duration.as_secs_f64() - 3.0).abs() <= 0.1,
+            "{:?}",
+            with_sound.duration
+        );
+        assert!(with_sound.has_audio);
+        let silent = video_info(&fixture("video_2s_no_audio.mp4")).expect("info");
+        assert!(
+            (silent.duration.as_secs_f64() - 2.0).abs() <= 0.1,
+            "{:?}",
+            silent.duration
+        );
+        assert!(!silent.has_audio);
+        assert!(video_info(&fixture("missing.mp4")).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "device: Media Foundation decodes the fixtures"]
+    fn three_frames_from_the_fixture() {
+        let path = fixture("video_3s_h264_aac.mp4");
+        let info = video_info(&path).expect("info");
+        let frames = video_frames(&path, info.duration);
+        assert_eq!(frames.len(), 3);
+        for png in &frames {
+            let decoded = image::load_from_memory(png).expect("decodes").to_rgb8();
+            assert_eq!(decoded.dimensions(), (160, 120));
+            // smptebars: the sixth of seven bars is red in the top two thirds, and the strip
+            // at the bottom has no red under it. A frame upside down fails this.
+            let top = decoded.get_pixel(125, 10).0;
+            let bottom = decoded.get_pixel(125, 112).0;
+            assert!(
+                top[0] > 150 && top[1] < 90 && top[2] < 90,
+                "top is not red: {top:?}"
+            );
+            assert!(
+                !(bottom[0] > 150 && bottom[1] < 90 && bottom[2] < 90),
+                "bottom is red: {bottom:?}"
+            );
+        }
+    }
+}

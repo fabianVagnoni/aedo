@@ -105,6 +105,8 @@ hf-hub = { git = "https://github.com/cjpais/hf-hub", branch = "cancellable-downl
 ] }
 # Read aloud: Kokoro text-to-speech (vendored from Parrot, see THIRD_PARTY_NOTICES.md).
 tts-rs = { path = "crates/tts-rs", features = ["kokoro"] }
+# PNG frames of a video for the voice notes' description (already in the tree through Tauri).
+image = { version = "0.25.9", default-features = false, features = ["png"] }
 
 [target.'cfg(unix)'.dependencies]
 signal-hook = "0.3"
@@ -125,6 +127,7 @@ windows = { version = "0.61.3", features = [
   "Foundation_Collections",
   "System_UserProfile",
   "Win32_Media_Audio_Endpoints",
+  "Win32_Media_MediaFoundation",
   "Win32_Security",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",

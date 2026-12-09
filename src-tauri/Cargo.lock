@@ -2504,6 +2504,7 @@ dependencies = [
  "handy-recorder",
  "hf-hub",
  "hound",
+ "image",
  "isolang",
  "libc",
  "log",

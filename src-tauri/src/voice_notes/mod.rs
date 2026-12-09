@@ -39,6 +39,9 @@
 pub(crate) mod card;
 mod claim;
 mod files;
+// Nothing calls it until the feed reads videos (the next task).
+#[allow(dead_code)]
+mod frames;
 mod outside;
 mod pick;
 #[cfg(windows)]
