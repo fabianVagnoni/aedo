@@ -183,7 +183,7 @@ mod mf {
     use windows::Win32::Media::MediaFoundation::{
         IMFAttributes, IMFSample, IMFSourceReader, MFCreateAttributes, MFCreateMediaType,
         MFCreateSourceReaderFromURL, MFMediaType_Video, MFShutdown, MFStartup, MFVideoFormat_RGB32,
-        MFSTARTUP_FULL, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
+        MFSTARTUP_LITE, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
         MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_SUBTYPE, MF_PD_DURATION,
         MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM,
         MF_SOURCE_READERF_ERROR, MF_SOURCE_READER_ALL_STREAMS,
@@ -231,9 +231,9 @@ mod mf {
             warn!("voice notes: frames: COM could not start");
             return None;
         }
-        // SAFETY: balanced by MFShutdown below.
+        // SAFETY: balanced by MFShutdown below. Lite: local files only, no sockets.
         let started = step(
-            unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) },
+            unsafe { MFStartup(MF_VERSION, MFSTARTUP_LITE) },
             "Media Foundation could not start",
         );
         let result = started.and_then(|()| work());
@@ -468,16 +468,19 @@ mod mf {
                 buffer.Lock(&mut data, None, Some(&mut length)),
                 "could not lock the buffer",
             )?;
-            let bytes = std::slice::from_raw_parts(data, length as usize);
-            let cropped = crop_to_bgra(
-                bytes,
-                layout.stride,
-                layout.width,
-                layout.height,
-                layout.aperture,
-            );
+            // A buffer that locked without memory is a frame we can't read.
+            let cropped = (!data.is_null()).then(|| {
+                let bytes = std::slice::from_raw_parts(data, length as usize);
+                crop_to_bgra(
+                    bytes,
+                    layout.stride,
+                    layout.width,
+                    layout.height,
+                    layout.aperture,
+                )
+            });
             let _ = buffer.Unlock();
-            cropped
+            cropped.flatten()
         };
         let (bgra, width, height) = cropped?;
         to_png(&bgra, width, height)
@@ -563,8 +566,9 @@ mod screen {
 
     use super::{Look, Rect};
 
-    /// The largest side of an area to copy, far above any sticker.
-    const MAX_SIDE: i64 = 8192;
+    /// The largest side of an area to copy, far above any sticker: bounds the bitmap a bad
+    /// UI Automation rectangle could ask for (16 MB at most).
+    const MAX_SIDE: i64 = 2048;
 
     /// The GDI objects of one grab, each released when this is dropped, on every path.
     struct Gdi {

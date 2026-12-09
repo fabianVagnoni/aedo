@@ -30,8 +30,8 @@ pub(crate) const BUTTON: i32 = 50000;
 pub(crate) const IMAGE: i32 = 50006;
 pub(crate) const MENU_ITEM: i32 = 50011;
 pub(crate) const SLIDER: i32 = 50015;
-/// Used by the tests' fixtures until the pick walks groups itself.
-#[allow(dead_code)]
+/// Used by the tests' fixtures.
+#[cfg(test)]
 pub(crate) const GROUP: i32 = 50026;
 pub(crate) const DATA_ITEM: i32 = 50029;
 pub(crate) const DOCUMENT: i32 = 50030;
@@ -196,9 +196,6 @@ pub(crate) struct Sticker<E> {
 pub(crate) struct Player<E> {
     pub play: E,
     pub slider: E,
-    /// The slider's maximum, to be confirmed on the device.
-    #[allow(dead_code)]
-    pub length_secs: Option<f64>,
     pub bubble: Rect,
 }
 
@@ -495,10 +492,6 @@ fn instagram_player<T: Tree>(t: &T, x: i32, y: i32) -> Result<Player<T::El>, Mis
         .into_iter()
         .find(|b| named_in(t, b, &PLAY_LABELS))
         .ok_or(Miss::NotANote)?;
-    let length_secs = t
-        .range(&slider)
-        .map(|(_, max)| max)
-        .filter(|max| max.is_finite() && *max > 0.0);
     let bubble = t
         .rect(&player)
         .or_else(|| t.rect(&slider))
@@ -506,7 +499,6 @@ fn instagram_player<T: Tree>(t: &T, x: i32, y: i32) -> Result<Player<T::El>, Mis
     Ok(Player {
         play,
         slider,
-        length_secs,
         bubble,
     })
 }
@@ -1611,7 +1603,6 @@ mod tests {
         let player = player_of(&t);
         assert_eq!(player.play, chat.buttons[0]);
         assert_eq!(player.slider, chat.slider);
-        assert_eq!(player.length_secs, Some(28.5));
         assert_eq!(player.bubble, rect(300, 200, 600, 260));
         assert!(t.invoked().is_empty());
     }
@@ -1718,14 +1709,14 @@ mod tests {
     }
 
     #[test]
-    fn instagram_player_without_a_range_has_no_length() {
+    fn instagram_player_without_a_range_is_still_found() {
         let t = FakeTree::new();
         let chat = t.instagram_chat(&["Play"]);
         t.nodes.borrow_mut()[chat.slider].range = None;
         t.hit.set(Some(chat.slider));
-        assert_eq!(player_of(&t).length_secs, None);
+        assert_eq!(player_of(&t).slider, chat.slider);
         t.nodes.borrow_mut()[chat.slider].range = Some((0.0, 0.0));
-        assert_eq!(player_of(&t).length_secs, None);
+        assert_eq!(player_of(&t).slider, chat.slider);
     }
 
     #[test]

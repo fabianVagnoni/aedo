@@ -1152,8 +1152,7 @@
       "whatsapp": "WhatsApp",
       "telegram": "Telegram",
       "signal": "Signal",
-      "instagram": "Instagram",
-      "unknown": "Voice note"
+      "instagram": "Instagram"
     },
     "kind": {
       "voiceNote": "Voice note from {{app}}",
