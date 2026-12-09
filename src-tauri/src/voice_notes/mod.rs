@@ -248,7 +248,8 @@ fn ms_since(at: Instant) -> u128 {
 /// The overlay's hint for a pick that missed.
 fn hint_for(miss: Miss) -> &'static str {
     match miss {
-        Miss::NotANote => HINT_POINT,
+        // Albums and stickers in other browsers get their own hints with the claim's kinds.
+        Miss::NotANote | Miss::Album | Miss::NoListen => HINT_POINT,
         Miss::CouldNotSave => HINT_NOT_SAVED,
         Miss::Slow => HINT_SLOW,
     }
@@ -356,7 +357,7 @@ fn finish_pick(
         }
         Err(miss) => {
             match miss {
-                Miss::NotANote => info!(
+                Miss::NotANote | Miss::Album | Miss::NoListen => info!(
                     "voice notes: pick, not a voice note, {} ms",
                     ms_since(pressed)
                 ),

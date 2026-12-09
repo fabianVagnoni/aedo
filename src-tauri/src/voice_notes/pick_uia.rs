@@ -9,10 +9,11 @@
 //! pick itself reads and invokes nothing (see [`find_and_save`]).
 //!
 //! Elements come with their control type and rectangle cached. Only the button and menu item
-//! searches also fetch names, which the pick compares with known labels; the hit, the walks up
-//! to the row and the chat's document, and the row and slider searches use a cache request
-//! without the name, because a chat row's name is its message text. The only other thing read
-//! is a slider's value.
+//! searches, and the direct buttons of Instagram's player, also fetch names, which the pick
+//! compares with known labels; the hit, the walks up to the row, the chat's document and the
+//! player, the children walked on the way, and the row and slider searches use a cache request
+//! without the name, because a chat row's name is its message text and an Instagram bubble's
+//! is its message. The only other things read are a slider's value and range.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -27,17 +28,18 @@ use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITH
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationInvokePattern,
-    IUIAutomationTreeWalker, IUIAutomationValuePattern, TreeScope_Descendants,
-    UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_InvokePatternId,
-    UIA_NamePropertyId, UIA_ValuePatternId, UIA_PROPERTY_ID,
+    IUIAutomationRangeValuePattern, IUIAutomationTreeWalker, IUIAutomationValuePattern,
+    TreeScope_Children, TreeScope_Descendants, UIA_BoundingRectanglePropertyId,
+    UIA_ControlTypePropertyId, UIA_InvokePatternId, UIA_NamePropertyId, UIA_RangeValuePatternId,
+    UIA_ValuePatternId, UIA_PROPERTY_ID,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetAncestor, GetCursorPos, GetWindowRect, InternalGetWindowText, WindowFromPoint, GA_ROOT,
 };
 
 use super::pick::{
-    find_and_save, is_labelled, is_whatsapp, Miss, Picked, PressTimings, Saved, Stages, Tree,
-    ABANDON_AFTER,
+    find_and_save, is_labelled, site_of, Miss, Outcome, Picked, PressTimings, Saved, Site, Stages,
+    Tree, ABANDON_AFTER, BUTTON,
 };
 use crate::vocabulary::capture::Rect;
 
@@ -83,7 +85,7 @@ pub(crate) fn whatsapp_at_pointer() -> Option<Pointer> {
         let mut buffer = [0u16; MAX_TITLE];
         let len = InternalGetWindowText(root, &mut buffer).max(0) as usize;
         let title = String::from_utf16_lossy(&buffer[..len.min(MAX_TITLE)]);
-        if !is_whatsapp(&exe, &title) {
+        if site_of(&exe, &title) != Some(Site::WhatsApp) {
             return None;
         }
         let mut window = RECT::default();
@@ -284,16 +286,24 @@ fn run(generation: u64, inbox: Receiver<Job>) {
                     Ordering::SeqCst,
                 );
                 let (result, stages) = catch_unwind(AssertUnwindSafe(|| {
+                    // The pointer is over WhatsApp, and stickers are listened to from Task 12 on:
+                    // the real site and browser come with the claim's kinds.
                     let (result, stages) = find_and_save(
                         &tree,
                         job.x,
                         job.y,
+                        Site::WhatsApp,
+                        false,
                         job.pressed,
                         Instant::now,
                         thread::sleep,
                     );
                     // Stamped as soon as the Download invoke returned.
-                    (result.map(|saved| (saved, SystemTime::now())), stages)
+                    let result = result.and_then(|outcome| match outcome {
+                        Outcome::Saved { saved, .. } => Ok((saved, SystemTime::now())),
+                        Outcome::Listen(_) => Err(Miss::NotANote),
+                    });
+                    (result, stages)
                 }))
                 .unwrap_or_else(|_| {
                     warn!("voice notes: the pick panicked");
@@ -315,8 +325,8 @@ fn run(generation: u64, inbox: Receiver<Job>) {
 }
 
 /// The UI Automation tree as [`Tree`]. Elements carry their control type and rectangle in
-/// their cache, and buttons and menu items from [`Tree::find_all`] their name too. Lives on
-/// the worker thread that created it.
+/// their cache, and buttons and menu items from [`Tree::find_all`] and the buttons of
+/// [`Tree::child_buttons`] their name too. Lives on the worker thread that created it.
 struct UiaTree {
     automation: IUIAutomation,
     /// Control type and rectangle: the hit, the walk up, and every search but the labelled ones.
@@ -425,12 +435,56 @@ impl Tree for UiaTree {
         }
     }
 
+    fn children(&self, e: &IUIAutomationElement) -> Vec<IUIAutomationElement> {
+        unsafe {
+            let Ok(all) = self.automation.CreateTrueCondition() else {
+                return Vec::new();
+            };
+            // The plain request: a child's name, in Instagram, is its message.
+            let Ok(found) = e.FindAllBuildCache(TreeScope_Children, &all, &self.plain) else {
+                return Vec::new();
+            };
+            let count = found.Length().unwrap_or(0);
+            (0..count)
+                .filter_map(|i| found.GetElement(i).ok())
+                .collect()
+        }
+    }
+
+    fn child_buttons(&self, e: &IUIAutomationElement) -> Vec<IUIAutomationElement> {
+        unsafe {
+            let Ok(condition) = self
+                .automation
+                .CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(BUTTON))
+            else {
+                return Vec::new();
+            };
+            let Ok(found) = e.FindAllBuildCache(TreeScope_Children, &condition, &self.labelled)
+            else {
+                return Vec::new();
+            };
+            let count = found.Length().unwrap_or(0);
+            (0..count)
+                .filter_map(|i| found.GetElement(i).ok())
+                .collect()
+        }
+    }
+
     fn value(&self, e: &IUIAutomationElement) -> Option<String> {
         unsafe {
             let pattern = e
                 .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
                 .ok()?;
             pattern.CurrentValue().ok().map(|value| value.to_string())
+        }
+    }
+
+    fn range(&self, e: &IUIAutomationElement) -> Option<(f64, f64)> {
+        unsafe {
+            let pattern = e
+                .GetCurrentPatternAs::<IUIAutomationRangeValuePattern>(UIA_RangeValuePatternId)
+                .ok()?;
+            Some((pattern.CurrentValue().ok()?, pattern.CurrentMaximum().ok()?))
         }
     }
 
