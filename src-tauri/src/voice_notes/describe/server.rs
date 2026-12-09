@@ -24,7 +24,9 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 
+use super::request::{self, Lang};
 use crate::cleanup::server::{http_client, launch, Running, StartFailure};
+use crate::voice_notes::files::Kind;
 
 /// How long the model may take to load, the first Vulkan compile included.
 pub(crate) const HEALTH_TIMEOUT: Duration = Duration::from_secs(180);
@@ -36,8 +38,6 @@ pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// The server stops after this long without a request.
 pub(crate) const IDLE_STOP: Duration = Duration::from_secs(120);
 
-/// The warm-up's instruction. Task 14 may switch it to its English prompt.
-const WARM_UP_PROMPT: &str = "Describe this sticker in one short sentence.";
 /// The warm-up's answer only has to start.
 const WARM_UP_MAX_TOKENS: u32 = 8;
 /// The longest sound a description sends (spec §5.4: the first 30 s).
@@ -129,9 +129,13 @@ async fn warm_up(running: &Running) -> Result<(), &'static str> {
     for _ in 0..WARM_UP_FRAMES {
         content.push(serde_json::json!({ "type": "image_url", "image_url": { "url": url } }));
     }
-    content.push(serde_json::json!({ "type": "text", "text": WARM_UP_PROMPT }));
+    let text = request::instruction(Lang::En, Kind::Sticker, true);
+    content.push(serde_json::json!({ "type": "text", "text": text }));
     let body = serde_json::json!({
-        "messages": [{ "role": "user", "content": content }],
+        "messages": [
+            { "role": "system", "content": request::system_prompt(Lang::En, true) },
+            { "role": "user", "content": content }
+        ],
         "temperature": 0,
         "max_tokens": WARM_UP_MAX_TOKENS,
         "cache_prompt": false,

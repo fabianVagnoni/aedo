@@ -17,6 +17,9 @@
 //!   none is managed, does nothing.
 //! - Logs hold milliseconds and fixed reasons, never a path, a prompt, an answer or the key.
 
+// Used by Task 16's description; until then only the warm-up reaches the prompt.
+#[allow(dead_code)]
+mod request;
 mod server;
 
 use std::path::PathBuf;
