@@ -12,8 +12,10 @@
 //! - `voice-notes-feed` hands taken files to upstream's file jobs one at a time: a copy under
 //!   a neutral name (upstream logs and stores the name it is given), `transcribe_file`, then
 //!   the copy is deleted. A video is first looked at through Media Foundation on this thread
-//!   ([`frames::video_info`]): one with no sound track is never submitted. Videos, and what
-//!   the shortcut listens to, may finish with no words ([`empty_ok`]).
+//!   ([`frames::video_info`]): one with no sound track is never submitted. With descriptions
+//!   on, its three frames are read then too ([`frames::video_frames`]), while the copy exists,
+//!   and wait on its item. Videos, and what the shortcut listens to, may finish with no words
+//!   ([`empty_ok`]).
 //! - `voice-notes-pick` runs one press of Win+Alt+V ([`on_press`]): the pick on its UI
 //!   Automation worker (`pick_uia`), then the hint, or [`Msg::Picked`]. The module thread then
 //!   holds a [`claim::Claim`] that waits for the file WhatsApp saves: 10 s for a voice note,
@@ -21,6 +23,10 @@
 //!   worker instead ([`listen`]): [`Msg::Listening`] shows its item, [`Msg::Listened`] brings
 //!   the capture, written as a WAV under a neutral name in the copy folder and fed like a file.
 //!   Win+Alt+V during a listen stops it.
+//! - `voice-notes-describe` writes the descriptions of stickers and videos one at a time, after
+//!   their words ([`describe`]). The module sends an item there once its job is done (or, for a
+//!   video with no sound, once the feed found that out), and writes the answer into the item's
+//!   History entry: the description, a blank line, the words ([`history_text`]).
 //! - `voice-notes-tidy` moves that file to the Recycle Bin once its transcript is in History,
 //!   when every rule of [`tidy`] holds: one short-lived thread per file, so the module thread
 //!   never waits on COM.
@@ -48,13 +54,8 @@
 
 pub(crate) mod card;
 mod claim;
-// The description server: the setting (Task 15) and the description (Task 16) call it.
-#[allow(dead_code)]
 pub(crate) mod describe;
 mod files;
-// Only `video_info` is used (by the feed). Frames are read by the description (Task 16): every
-// other item in the file, down to its constants, waits for it, so the allow covers the module.
-#[allow(dead_code)]
 mod frames;
 mod listen;
 mod outside;
@@ -87,6 +88,7 @@ use tauri::async_runtime::block_on;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
+use crate::language_detection::LanguageDecision;
 use crate::managers::history::{HistoryEntry, HistoryManager};
 use crate::managers::model::ModelManager;
 use crate::managers::transcription_jobs::{
@@ -145,14 +147,12 @@ pub enum NoteState {
     CouldNotPlay,
 }
 
-/// Whether the description of an item is being written, or could not be (Task 16).
+/// Whether the description of an item is being written, or could not be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum DescribeState {
     None,
-    #[allow(dead_code)] // set by the description (Task 16)
     Describing,
-    #[allow(dead_code)] // set by the description (Task 16)
     Failed,
 }
 
@@ -168,7 +168,7 @@ pub struct VoiceNote {
     pub state: NoteState,
     /// The words. `Done` with empty text means no words.
     pub text: Option<String>,
-    /// What a sticker or a video looks and sounds like; never set before Task 16.
+    /// What a sticker or a video looks and sounds like, once described.
     pub description: Option<String>,
     pub describe: DescribeState,
     /// The one-time tip on turning off the browser's download popup shows under this note's
@@ -186,15 +186,21 @@ pub struct VoiceNotesChanged {
 pub(crate) enum Msg {
     /// An upstream job event, forwarded as is.
     Job(TranscriptionJob),
-    /// The feed handed a file to upstream: its History entry, or a failure.
+    /// The feed handed a file to upstream: its History entry, or a failure; a video's frames
+    /// when descriptions are on.
     Queued {
         card_id: u64,
         result: Result<i64, ()>,
+        frames: Vec<frames::Png>,
     },
     /// The feed reached a file too big to transcribe by itself.
     TooBig { card_id: u64, kind: Kind },
-    /// The feed found a video with no sound track: nothing was queued.
-    NoSound { card_id: u64 },
+    /// The feed found a video with no sound track: nothing was queued. Its frames when
+    /// descriptions are on.
+    NoSound {
+        card_id: u64,
+        frames: Vec<frames::Png>,
+    },
     /// The feed dropped a file whose item was cancelled before its turn.
     Skipped { card_id: u64 },
     /// Read the setting, onboarding and the model again now.
@@ -222,6 +228,11 @@ pub(crate) enum Msg {
     Listened { card_id: u64, end: ListenEnd },
     /// A mouse button went down off the card while it shows ([`outside`]).
     OutsidePress,
+    /// The describe thread's answer for the item `card_id`.
+    Described {
+        card_id: u64,
+        result: Result<String, describe::DescribeError>,
+    },
 }
 
 /// The shortcut's binding: Win+Alt+V on Windows.
@@ -242,7 +253,8 @@ pub(crate) fn unix_ms() -> u64 {
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
-/// Whether a listen takes frames of a sticker for its description.
+/// Whether stickers and videos are described: a listen takes a sticker's frames, the feed a
+/// video's, and a finished item goes to the describe thread.
 pub(crate) fn describe_on(app: &AppHandle) -> bool {
     crate::settings::get_settings(app).describe_enabled
 }
@@ -634,10 +646,11 @@ pub(crate) fn start(app: &AppHandle) {
         warn!("voice notes: the feed thread could not start");
         return;
     }
+    let describe_tx = describe::start_queue(app, tx.clone());
     let module_app = app.clone();
     if thread::Builder::new()
         .name("voice-notes".into())
-        .spawn(move || Module::new(module_app, feed_tx, skip).run(rx))
+        .spawn(move || Module::new(module_app, feed_tx, skip, describe_tx).run(rx))
         .is_err()
     {
         warn!("voice notes: the module thread could not start");
@@ -811,6 +824,104 @@ fn too_big_state(kind: Kind) -> NoteState {
     }
 }
 
+/// Whether an item of `kind` gets a description: stickers and videos, while the setting is on.
+/// Voice notes and Instagram voice messages never do.
+fn describes(kind: Kind, describe_on: bool) -> bool {
+    describe_on && matches!(kind, Kind::Video | Kind::Sticker)
+}
+
+/// What History holds for a described item (spec §5.4 "Where it goes"), and what Copy copies:
+/// the description, a blank line, then the words; the description alone without words.
+pub(crate) fn history_text(description: &str, words: &str) -> String {
+    let words = words.trim();
+    if words.is_empty() {
+        description.to_string()
+    } else {
+        format!("{description}\n\n{words}")
+    }
+}
+
+/// The description job of an item that just finished, if it gets one ([`describes`], and not
+/// described yet): a `Done` item from its History entry (`history`: its id and recording), its
+/// words and its frames; a video with no sound from its frames alone, written nowhere (there is
+/// no sound to keep). The item is then Describing, and its frames move into the job.
+fn describe_job(
+    item: &mut Item,
+    describe_on: bool,
+    history: Option<(i64, PathBuf)>,
+) -> Option<describe::Job> {
+    let note = &item.note;
+    if !describes(note.kind, describe_on)
+        || note.describe != DescribeState::None
+        || note.description.is_some()
+    {
+        return None;
+    }
+    let (entry_id, wav, words) = match note.state {
+        NoteState::Done => {
+            let (entry_id, wav) = history?;
+            (
+                Some(entry_id),
+                Some(wav),
+                note.text.clone().unwrap_or_default(),
+            )
+        }
+        NoteState::NoSound if !item.frames.is_empty() => (None, None, String::new()),
+        _ => return None,
+    };
+    let (card_id, kind) = (note.id, note.kind);
+    item.note.describe = DescribeState::Describing;
+    Some(describe::Job {
+        card_id,
+        entry_id,
+        kind,
+        wav,
+        words,
+        frames: std::mem::take(&mut item.frames),
+    })
+}
+
+/// What the describe thread's answer does to the card.
+#[derive(Debug, PartialEq, Eq)]
+enum Described {
+    /// Its item is gone (× or closed) or no longer waits for one: the answer is dropped.
+    Ignored,
+    /// Shown on the card only: it failed (no notice: the words are the result), or the item has
+    /// no History entry to hold it.
+    Shown,
+    /// Shown, and to be written into the History entry as `text` ([`history_text`]).
+    Write { entry_id: i64, text: String },
+}
+
+/// Applies the describe thread's answer for `card_id` to its item, if it still waits for one.
+/// Only a `Done` item writes into History: a video with no sound has nothing there to keep.
+fn on_described(
+    items: &mut [Item],
+    card_id: u64,
+    result: Result<String, describe::DescribeError>,
+) -> Described {
+    let Some(item) = items.iter_mut().find(|item| item.note.id == card_id) else {
+        return Described::Ignored;
+    };
+    if item.note.describe != DescribeState::Describing {
+        return Described::Ignored;
+    }
+    let Ok(description) = result else {
+        item.note.describe = DescribeState::Failed;
+        return Described::Shown;
+    };
+    item.note.describe = DescribeState::None;
+    let write = match (item.note.state == NoteState::Done, item.entry) {
+        (true, Some(entry_id)) => Described::Write {
+            entry_id,
+            text: history_text(&description, item.note.text.as_deref().unwrap_or_default()),
+        },
+        _ => Described::Shown,
+    };
+    item.note.description = Some(description);
+    write
+}
+
 /// Where the neutral copy of a file goes: `<base>/<millis>/Voice note from <App>.<ext>`
 /// (`Video from <App>` for a video).
 fn copy_path(base: &Path, millis: u128, app: App, kind: Kind, ext: &str) -> PathBuf {
@@ -950,6 +1061,13 @@ fn run_feed(app: AppHandle, rx: Receiver<Feed>, skip: &Mutex<HashSet<u64>>, tx: 
         skip,
         // Media Foundation starts COM on this thread, which no object of ours holds.
         frames::video_info,
+        |copy: &Path, duration: Duration| {
+            if describe_on(&app) {
+                frames::video_frames(copy, duration)
+            } else {
+                Vec::new()
+            }
+        },
         // The error can hold the path: it is never logged.
         |copy: &Path, kind: Kind| {
             let path = copy.to_path_buf();
@@ -975,26 +1093,29 @@ fn empty_folder(dir: &Path) {
     }
 }
 
-/// What the feed did with a file.
+/// What the feed did with a file, with a video's frames (none for anything else, or with
+/// descriptions off).
 #[derive(Debug, PartialEq, Eq)]
 enum Handed {
     /// Upstream has it: its History entry.
-    Queued(i64),
+    Queued(i64, Vec<frames::Png>),
     /// A video with no sound track: nothing was queued.
-    NoSound,
+    NoSound(Vec<frames::Png>),
 }
 
 /// Takes files in the order they were taken, one at a time: a file is handed over only
 /// after the one before it was decoded and queued (`submit` returns then). A file whose
 /// card id is in `skip` is dropped before anything is copied (a listened WAV, with its
 /// folder). `info` looks at a video's copy
-/// first (`None`: it can't be opened, and it is submitted anyway); `submit` gets the copy and
-/// its kind.
+/// first (`None`: it can't be opened, and it is submitted anyway), then `look` reads its frames
+/// from the copy and its length (none with descriptions off); `submit` gets the copy and its
+/// kind.
 fn feed_loop(
     rx: Receiver<Feed>,
     dir: Option<&Path>,
     skip: &Mutex<HashSet<u64>>,
     mut info: impl FnMut(&Path) -> Option<frames::VideoInfo>,
+    mut look: impl FnMut(&Path, Duration) -> Vec<frames::Png>,
     mut submit: impl FnMut(&Path, Kind) -> Result<i64, ()>,
     mut send: impl FnMut(Msg),
 ) {
@@ -1014,7 +1135,7 @@ fn feed_loop(
             continue;
         }
         let result = catch_unwind(AssertUnwindSafe(|| {
-            feed_one(dir, &taken, &mut info, &mut submit)
+            feed_one(dir, &taken, &mut info, &mut look, &mut submit)
         }))
         .unwrap_or_else(|_| {
             warn!("voice note: handing the file over panicked");
@@ -1025,14 +1146,16 @@ fn feed_loop(
             Err(())
         });
         send(match result {
-            Ok(Handed::NoSound) => Msg::NoSound { card_id },
-            Ok(Handed::Queued(entry_id)) => Msg::Queued {
+            Ok(Handed::NoSound(frames)) => Msg::NoSound { card_id, frames },
+            Ok(Handed::Queued(entry_id, frames)) => Msg::Queued {
                 card_id,
                 result: Ok(entry_id),
+                frames,
             },
             Err(()) => Msg::Queued {
                 card_id,
                 result: Err(()),
+                frames: Vec::new(),
             },
         });
     }
@@ -1045,6 +1168,7 @@ fn feed_one(
     dir: Option<&Path>,
     taken: &Taken,
     info: &mut impl FnMut(&Path) -> Option<frames::VideoInfo>,
+    look: &mut impl FnMut(&Path, Duration) -> Vec<frames::Png>,
     submit: &mut impl FnMut(&Path, Kind) -> Result<i64, ()>,
 ) -> Result<Handed, ()> {
     let started = Instant::now();
@@ -1052,11 +1176,13 @@ fn feed_one(
         return Err(());
     };
     if let Some(folder) = own_folder(dir, &taken.path) {
-        let result = submit(&taken.path, taken.kind).map(Handed::Queued);
+        // A sticker's frames came with its listen.
+        let result =
+            submit(&taken.path, taken.kind).map(|entry_id| Handed::Queued(entry_id, Vec::new()));
         if std::fs::remove_dir_all(folder).is_err() {
             warn!("voice note: the listened sound could not be deleted");
         }
-        if let Ok(Handed::Queued(entry_id)) = result {
+        if let Ok(Handed::Queued(entry_id, _)) = result {
             info!(
                 "voice note: entry {entry_id} queued from a listen, {} KB, {} ms",
                 taken.size / 1024,
@@ -1079,11 +1205,29 @@ fn feed_one(
     let folder = dir.join(millis.to_string());
     let copied = std::fs::create_dir_all(&folder).and_then(|()| std::fs::copy(&taken.path, &copy));
     let result = match copied {
-        Ok(_) if taken.kind == Kind::Video && info(&copy).is_some_and(|info| !info.has_audio) => {
-            info!("voice note: a video with no sound track");
-            Ok(Handed::NoSound)
+        Ok(_) if taken.kind == Kind::Video => {
+            let video = info(&copy);
+            // Read now, while the copy exists: it is deleted below.
+            let frames = video.map_or_else(Vec::new, |video| {
+                let looked = Instant::now();
+                let frames = look(&copy, video.duration);
+                if !frames.is_empty() {
+                    info!(
+                        "voice note: {} frames of a video, {} ms",
+                        frames.len(),
+                        looked.elapsed().as_millis()
+                    );
+                }
+                frames
+            });
+            if video.is_some_and(|video| !video.has_audio) {
+                info!("voice note: a video with no sound track");
+                Ok(Handed::NoSound(frames))
+            } else {
+                submit(&copy, taken.kind).map(|entry_id| Handed::Queued(entry_id, frames))
+            }
         }
-        Ok(_) => submit(&copy, taken.kind).map(Handed::Queued),
+        Ok(_) => submit(&copy, taken.kind).map(|entry_id| Handed::Queued(entry_id, Vec::new())),
         Err(_) => {
             warn!("voice note: the file could not be copied");
             Err(())
@@ -1093,7 +1237,7 @@ fn feed_one(
     if std::fs::remove_dir_all(&folder).is_err() {
         warn!("voice note: the copy could not be deleted");
     }
-    if let Ok(Handed::Queued(entry_id)) = result {
+    if let Ok(Handed::Queued(entry_id, _)) = result {
         info!(
             "voice note: entry {entry_id} queued, {} KB, {} ms",
             taken.size / 1024,
@@ -1112,8 +1256,8 @@ struct Item {
     saved: Option<tidy::Saved>,
     /// A press saved it: only such a note can carry the download popup tip.
     claimed: bool,
-    /// A sticker's frames from its listen, as PNG.
-    #[allow(dead_code)] // read by the description (Task 16)
+    /// A sticker's frames from its listen, or a video's from the feed, as PNG: they wait here
+    /// for its description, which takes them.
     frames: Vec<frames::Png>,
 }
 
@@ -1186,8 +1330,18 @@ fn hides_card(before: usize, after: usize) -> bool {
     before > 0 && after == 0
 }
 
-fn unfinished(state: &NoteState) -> bool {
-    matches!(state, NoteState::Waiting | NoteState::Transcribing { .. })
+/// Whether an item is still at work: its job waits or runs, or its description is being
+/// written. Cancel and × stop that work.
+fn unfinished(note: &VoiceNote) -> bool {
+    matches!(
+        note.state,
+        NoteState::Waiting | NoteState::Transcribing { .. }
+    ) || note.describe == DescribeState::Describing
+}
+
+/// Whether an item's file still waits for the feed: Cancel and × have the feed drop it.
+fn waits_for_feed(item: &Item) -> bool {
+    item.entry.is_none() && item.note.state == NoteState::Waiting
 }
 
 /// Whether the item is being listened to: × cancels the listen.
@@ -1210,11 +1364,6 @@ fn tip_showing(items: &[Item]) -> bool {
         .any(|item| item.note.tip && item.note.state == NoteState::Done)
 }
 
-/// The items' states, for [`outside::closes_on_outside_press`].
-fn note_states(items: &[Item]) -> Vec<NoteState> {
-    items.iter().map(|item| item.note.state.clone()).collect()
-}
-
 /// The `voice-notes` thread's state.
 struct Module {
     app: AppHandle,
@@ -1235,13 +1384,20 @@ struct Module {
     told_no_downloads: bool,
     /// The download popup tip was shown for good (`download_tip_shown`).
     tip_shown: bool,
-    /// When an item was last added or reached a finished state: an outside press within
-    /// [`outside::SETTLE`] of it is ignored.
+    /// When an item was last added, reached a finished state or got its description: an
+    /// outside press within [`outside::SETTLE`] of it is ignored.
     last_change: Instant,
+    /// The describe thread; `None` if it couldn't start (a description then fails at once).
+    describe: Option<Sender<describe::Job>>,
 }
 
 impl Module {
-    fn new(app: AppHandle, feed: Sender<Feed>, skip: Skip) -> Self {
+    fn new(
+        app: AppHandle,
+        feed: Sender<Feed>,
+        skip: Skip,
+        describe: Option<Sender<describe::Job>>,
+    ) -> Self {
         let store = IdStore::load(&app);
         let tip_shown = store::tip_shown(&app);
         Self {
@@ -1258,6 +1414,7 @@ impl Module {
             told_no_downloads: false,
             tip_shown,
             last_change: Instant::now(),
+            describe,
         }
     }
 
@@ -1504,7 +1661,7 @@ impl Module {
     fn handle(&mut self, msg: Msg) {
         if let Msg::Queued { card_id, .. }
         | Msg::TooBig { card_id, .. }
-        | Msg::NoSound { card_id } = msg
+        | Msg::NoSound { card_id, .. } = msg
         {
             // The feed is done with the card: a cancel that came too late is forgotten.
             lock(&self.skip).remove(&card_id);
@@ -1514,10 +1671,12 @@ impl Module {
             Msg::Queued {
                 card_id,
                 result: Ok(entry_id),
-            } => self.on_queued(card_id, entry_id),
+                frames,
+            } => self.on_queued(card_id, entry_id, frames),
             Msg::Queued {
                 card_id,
                 result: Err(()),
+                ..
             } => {
                 warn!("voice note: could not queue");
                 if self.set_state(card_id, NoteState::Failed) {
@@ -1531,9 +1690,7 @@ impl Module {
             Msg::TooBig { card_id, kind } => {
                 self.set_state(card_id, too_big_state(kind));
             }
-            Msg::NoSound { card_id } => {
-                self.set_state(card_id, NoteState::NoSound);
-            }
+            Msg::NoSound { card_id, frames } => self.on_no_sound(card_id, frames),
             Msg::Skipped { card_id } => {
                 if let Some(pos) = self.items.iter().position(|item| item.note.id == card_id) {
                     self.remove_item(pos);
@@ -1555,6 +1712,89 @@ impl Module {
             } => self.on_listening(card_id, kind, app, anchor, since_ms),
             Msg::Listened { card_id, end } => self.on_listened(card_id, end),
             Msg::OutsidePress => self.on_outside_press(),
+            Msg::Described { card_id, result } => self.on_described(card_id, result),
+        }
+    }
+
+    /// The feed found a video with no sound track: it says so, and with descriptions on it is
+    /// described from its frames.
+    fn on_no_sound(&mut self, card_id: u64, frames: Vec<frames::Png>) {
+        let Some(pos) = self.items.iter().position(|item| item.note.id == card_id) else {
+            return;
+        };
+        self.items[pos].frames = frames;
+        self.items[pos].note.state = NoteState::NoSound;
+        self.describe_finished(pos, None);
+        self.mark_changed();
+        self.publish();
+    }
+
+    /// Sends a finished item to the describe thread, when it gets a description
+    /// ([`describe_job`]). `wav` names its History recording.
+    fn describe_finished(&mut self, pos: usize, wav: Option<&str>) {
+        let item = &mut self.items[pos];
+        // Only a sticker or a video reads the setting.
+        if !describes(item.note.kind, true) {
+            return;
+        }
+        let history = item.entry.zip(wav).map(|(entry_id, wav)| {
+            let history = self.app.state::<Arc<HistoryManager>>();
+            (entry_id, history.get_audio_file_path(wav))
+        });
+        let Some(job) = describe_job(item, describe_on(&self.app), history) else {
+            return;
+        };
+        let sent = self
+            .describe
+            .as_ref()
+            .is_some_and(|describe| describe.send(job).is_ok());
+        if !sent {
+            warn!("voice notes: the describe thread is gone");
+            item.note.describe = DescribeState::Failed;
+        }
+    }
+
+    /// The describe thread answered: the card shows the description (or that there is none),
+    /// and History's entry gets it. An answer for an item no longer waiting is dropped.
+    fn on_described(&mut self, card_id: u64, result: Result<String, describe::DescribeError>) {
+        match on_described(&mut self.items, card_id, result) {
+            Described::Ignored => {
+                info!("voice notes: a description for an item no longer waiting, dropped");
+                return;
+            }
+            Described::Shown => {}
+            Described::Write { entry_id, text } => self.write_description(entry_id, text),
+        }
+        self.mark_changed();
+        self.publish();
+    }
+
+    /// Writes a described item's text into its History entry, keeping the entry's
+    /// post-processing and language as they are.
+    fn write_description(&mut self, entry_id: i64, text: String) {
+        let entry = match self.read_entry(entry_id) {
+            Ok(Some(entry)) => entry,
+            Ok(None) => {
+                info!("voice note: entry {entry_id} is gone; its description stays on the card");
+                return;
+            }
+            Err(()) => return,
+        };
+        let language = entry.language_source.map(|source| LanguageDecision {
+            language: entry.language,
+            source,
+        });
+        let history = Arc::clone(&self.app.state::<Arc<HistoryManager>>());
+        match history.update_transcription(
+            entry_id,
+            text,
+            entry.post_processed_text,
+            entry.post_process_prompt,
+            language,
+        ) {
+            Ok(_) => info!("voice note: entry {entry_id} has its description"),
+            // The error can hold the text: it is never logged.
+            Err(_) => warn!("voice notes: could not write the description of entry {entry_id}"),
         }
     }
 
@@ -1649,13 +1889,17 @@ impl Module {
         }
     }
 
-    fn on_queued(&mut self, card_id: u64, entry_id: i64) {
+    fn on_queued(&mut self, card_id: u64, entry_id: i64, frames: Vec<frames::Png>) {
         let Some(item) = self.items.iter_mut().find(|item| item.note.id == card_id) else {
             // Cancelled or closed while it was being decoded.
             self.delete(&[entry_id]);
             return;
         };
         item.entry = Some(entry_id);
+        // A video's; a sticker's came with its listen, and the feed sends none for it.
+        if !frames.is_empty() {
+            item.frames = frames;
+        }
         self.store.add(&self.app, entry_id);
         // Events that came before the id was known; later ones are applied as they come.
         match self.jobs.last(entry_id).cloned() {
@@ -1679,6 +1923,10 @@ impl Module {
                 self.read_entry(entry_id)
                     .map(|entry| entry.map(|e| (e.transcription_text, e.file_name)))
             });
+        let wav_name = match &read {
+            Some(Ok(Some((_, wav)))) => Some(wav.clone()),
+            _ => None,
+        };
         let (state, text) = match next_state(status) {
             Some(state) => (Some(state), None),
             None => match &read {
@@ -1716,6 +1964,8 @@ impl Module {
                 note.state = state;
                 if ended {
                     info!("voice note: entry {entry_id} ended");
+                    // Its words are known: the description, if it gets one, follows them.
+                    self.describe_finished(pos, wav_name.as_deref());
                     self.retain();
                 }
             }
@@ -1793,21 +2043,21 @@ impl Module {
         if is_listening(&item.note.state) {
             listen::cancel();
         }
-        if unfinished(&item.note.state) {
-            match item.entry {
-                Some(entry_id) => self.delete_unless_done(&[entry_id]),
-                // Still waiting for the feed: it drops the file.
-                None => {
-                    lock(&self.skip).insert(card_id);
-                }
+        // A description being written is dropped with the item: its answer finds no item.
+        if unfinished(&item.note) {
+            if let Some(entry_id) = item.entry {
+                self.delete_unless_done(&[entry_id]);
+            } else if waits_for_feed(&item) {
+                lock(&self.skip).insert(card_id);
             }
         }
         self.publish();
     }
 
-    /// Clears the card: unfinished notes are cancelled and their entries deleted; finished
-    /// ones stay in History, within retention. A tip showing on the card counts as seen (one
-    /// on a note a retry from History sent back to waiting is not showing).
+    /// Clears the card: unfinished notes are cancelled and their entries deleted unless they hold
+    /// words; finished ones stay in History, within retention. A description being written is
+    /// dropped (its answer finds no item), and its item's words stay. A tip showing on the card
+    /// counts as seen (one on a note a retry from History sent back to waiting is not showing).
     fn close(&mut self) {
         if tip_showing(&self.items) {
             self.tip_shown_for_good();
@@ -1818,14 +2068,14 @@ impl Module {
         let pending: Vec<&Item> = self
             .items
             .iter()
-            .filter(|item| unfinished(&item.note.state))
+            .filter(|item| unfinished(&item.note))
             .collect();
         let unfinished_entries: Vec<i64> = pending.iter().filter_map(|i| i.entry).collect();
         // Those still waiting for the feed: it drops their files.
         lock(&self.skip).extend(
             pending
                 .iter()
-                .filter(|item| item.entry.is_none())
+                .filter(|item| waits_for_feed(item))
                 .map(|item| item.note.id),
         );
         self.items.clear();
@@ -1835,11 +2085,11 @@ impl Module {
     }
 
     /// A press off the card: once every item is finished, it closes the card as × does (the
-    /// hide, then [`Self::close`]); while one is unfinished, or within [`outside::SETTLE`] of
-    /// the items' last change, it does nothing.
+    /// hide, then [`Self::close`]); while one is unfinished or being described, or within
+    /// [`outside::SETTLE`] of the items' last change, it does nothing.
     fn on_outside_press(&mut self) {
         if outside::outside_press_counts(self.last_change, Instant::now())
-            && outside::closes_on_outside_press(&note_states(&self.items))
+            && outside::closes_on_outside_press(self.items.iter().map(|item| &item.note))
         {
             info!("voice notes: closed by an outside click");
             card::hide(&self.app);
@@ -1847,7 +2097,7 @@ impl Module {
         }
     }
 
-    /// An item was added or reached a finished state.
+    /// An item was added, reached a finished state or got its description.
     fn mark_changed(&mut self) {
         self.last_change = Instant::now();
     }
@@ -2453,6 +2703,7 @@ mod tests {
             Some(&copies),
             &skip,
             |_| None,
+            |_, _| Vec::new(),
             |copy: &Path, _| {
                 let bytes = std::fs::read(copy).unwrap();
                 let card_id = u64::from_le_bytes(bytes.try_into().unwrap());
@@ -2487,6 +2738,7 @@ mod tests {
             Some(&copies),
             &skip,
             |_| None,
+            |_, _| Vec::new(),
             |copy: &Path, _| {
                 let bytes = std::fs::read(copy).unwrap();
                 let card_id = u64::from_le_bytes(bytes.try_into().unwrap());
@@ -2500,7 +2752,9 @@ mod tests {
         let results: Vec<(u64, Result<i64, ()>)> = out
             .iter()
             .map(|msg| match msg {
-                Msg::Queued { card_id, result } => (*card_id, *result),
+                Msg::Queued {
+                    card_id, result, ..
+                } => (*card_id, *result),
                 _ => panic!("unexpected message"),
             })
             .collect();
@@ -2547,6 +2801,7 @@ mod tests {
         let feed_rx = video_feed_of(&tmp.0.join("Downloads"), 4, &[3]);
         let skip = Mutex::new(HashSet::new());
         let mut looked_at = Vec::new();
+        let mut framed = Vec::new();
         let mut submitted = Vec::new();
         let mut out = Vec::new();
         feed_loop(
@@ -2567,6 +2822,12 @@ mod tests {
                     _ => None,
                 }
             },
+            |copy: &Path, duration| {
+                // Read from the copy, before it is submitted and deleted, at the video's length.
+                let card_id = u64::from_le_bytes(std::fs::read(copy).unwrap().try_into().unwrap());
+                framed.push((card_id, duration));
+                vec![vec![card_id as u8]]
+            },
             |copy: &Path, kind| {
                 let card_id = u64::from_le_bytes(std::fs::read(copy).unwrap().try_into().unwrap());
                 submitted.push((card_id, kind));
@@ -2575,22 +2836,31 @@ mod tests {
             |msg| out.push(msg),
         );
         assert_eq!(looked_at, vec![0, 1, 2]);
+        // A video that can't be opened has no length to take frames at.
+        let five = Duration::from_secs(5);
+        assert_eq!(framed, vec![(0, five), (1, five)]);
         assert_eq!(submitted, vec![(0, Kind::Video), (2, Kind::Video)]);
         assert_eq!(out.len(), 4);
+        // The frames ride with the item's message, for its description.
         assert!(matches!(
-            out[0],
+            &out[0],
             Msg::Queued {
                 card_id: 0,
-                result: Ok(0)
-            }
+                result: Ok(0),
+                frames,
+            } if frames == &vec![vec![0u8]]
         ));
-        assert!(matches!(out[1], Msg::NoSound { card_id: 1 }));
         assert!(matches!(
-            out[2],
+            &out[1],
+            Msg::NoSound { card_id: 1, frames } if frames == &vec![vec![1u8]]
+        ));
+        assert!(matches!(
+            &out[2],
             Msg::Queued {
                 card_id: 2,
-                result: Ok(2)
-            }
+                result: Ok(2),
+                frames,
+            } if frames.is_empty()
         ));
         assert!(matches!(
             out[3],
@@ -2658,6 +2928,7 @@ mod tests {
             Some(&dir),
             &skip,
             |_| panic!("a listened WAV is never looked at as a video"),
+            |_, _| panic!("a listened WAV has no frames to read"),
             |path: &Path, kind| {
                 // The WAV's own path, still there while upstream decodes it.
                 assert!(path.exists());
@@ -2671,7 +2942,8 @@ mod tests {
             out[0],
             Msg::Queued {
                 card_id: 1,
-                result: Ok(77)
+                result: Ok(77),
+                ..
             }
         ));
         assert!(matches!(out[1], Msg::Skipped { card_id: 2 }));
@@ -2691,6 +2963,7 @@ mod tests {
             Some(&copies),
             &skip,
             |_| panic!("only a video is looked at"),
+            |_, _| panic!("only a video has frames"),
             |_, kind| {
                 assert_eq!(kind, Kind::VoiceNote);
                 Ok(1)
@@ -2751,6 +3024,7 @@ mod tests {
             Some(&copies),
             &skip,
             |_| None,
+            |_, _| Vec::new(),
             |copy: &Path, _| {
                 assert!(!busy.swap(true, Ordering::SeqCst), "two files at once");
                 // The neutral copy exists while upstream decodes it, under a neutral name.
@@ -2777,7 +3051,9 @@ mod tests {
                 Msg::TooBig { card_id: c, kind } => {
                     assert_eq!((*c, card_id, *kind), (5, 5, Kind::VoiceNote))
                 }
-                Msg::Queued { card_id: c, result } => {
+                Msg::Queued {
+                    card_id: c, result, ..
+                } => {
                     assert_eq!(*c, card_id);
                     assert_eq!(*result, Ok(100 + card_id as i64));
                 }
@@ -2876,7 +3152,9 @@ mod tests {
         ];
         // Every item finished: the press closes the card through ×'s close, which counts
         // the tip showing on it as seen for good.
-        assert!(outside::closes_on_outside_press(&note_states(&items)));
+        assert!(outside::closes_on_outside_press(
+            items.iter().map(|item| &item.note)
+        ));
         assert!(tip_showing(&items));
         // No tip showing: nothing to persist.
         assert!(!tip_showing(&items[1..]));
@@ -2886,7 +3164,9 @@ mod tests {
         waiting.note.tip = true;
         let items = vec![waiting];
         assert!(!tip_showing(&items));
-        assert!(!outside::closes_on_outside_press(&note_states(&items)));
+        assert!(!outside::closes_on_outside_press(
+            items.iter().map(|item| &item.note)
+        ));
     }
 
     #[test]
@@ -2913,5 +3193,216 @@ mod tests {
         assert_eq!(saved.size, 41_000);
         assert_eq!(saved.created, created);
         assert_eq!(saved.slider_secs, Some(94));
+    }
+
+    #[test]
+    fn history_text_with_and_without_words() {
+        assert_eq!(
+            history_text("A dog barks twice.", "Hola, ¿qué tal?"),
+            "A dog barks twice.\n\nHola, ¿qué tal?"
+        );
+        assert_eq!(history_text("A dog barks twice.", ""), "A dog barks twice.");
+        assert_eq!(
+            history_text("A dog barks twice.", " \n"),
+            "A dog barks twice."
+        );
+    }
+
+    /// A finished item of `kind` in `state`, with History entry 40 and two frames.
+    fn finished_item(kind: Kind, state: NoteState, words: &str) -> Item {
+        let mut item = unclaimed_item(5, App::WhatsApp, kind, state);
+        item.entry = Some(40);
+        item.note.text = Some(words.to_string());
+        item.frames = vec![vec![1], vec![2]];
+        item
+    }
+
+    fn recording() -> Option<(i64, PathBuf)> {
+        Some((40, PathBuf::from("recordings").join("entry-40.wav")))
+    }
+
+    #[test]
+    fn voice_notes_and_instagram_messages_are_never_described() {
+        assert!(describes(Kind::Sticker, true));
+        assert!(describes(Kind::Video, true));
+        assert!(!describes(Kind::VoiceNote, true));
+        assert!(!describes(Kind::VoiceMessage, true));
+        for kind in [
+            Kind::Sticker,
+            Kind::Video,
+            Kind::VoiceNote,
+            Kind::VoiceMessage,
+        ] {
+            assert!(!describes(kind, false), "{kind:?} with the setting off");
+        }
+        for kind in [Kind::VoiceNote, Kind::VoiceMessage] {
+            let mut item = finished_item(kind, NoteState::Done, "hola");
+            assert!(describe_job(&mut item, true, recording()).is_none());
+            assert_eq!(item.note.describe, DescribeState::None);
+            assert_eq!(item.frames.len(), 2, "nothing taken");
+        }
+    }
+
+    #[test]
+    fn a_done_sticker_is_described_from_its_entry() {
+        let mut item = finished_item(Kind::Sticker, NoteState::Done, "feliz cumpleaños");
+        let job = describe_job(&mut item, true, recording()).expect("a job");
+        assert_eq!(job.card_id, 5);
+        assert_eq!(job.entry_id, Some(40));
+        assert_eq!(job.kind, Kind::Sticker);
+        assert_eq!(job.wav, recording().map(|(_, wav)| wav));
+        assert_eq!(job.words, "feliz cumpleaños");
+        assert_eq!(job.frames, vec![vec![1], vec![2]]);
+        assert_eq!(item.note.describe, DescribeState::Describing);
+        assert!(item.frames.is_empty(), "the frames moved into the job");
+        // Never twice: a retry from History that finishes again sends nothing.
+        assert!(describe_job(&mut item, true, recording()).is_none());
+
+        // With no words, still described: from its sound and frames.
+        let mut wordless = finished_item(Kind::Video, NoteState::Done, "");
+        let job = describe_job(&mut wordless, true, recording()).expect("a job");
+        assert_eq!(job.words, "");
+
+        // The setting off, a failed job, or an entry that couldn't be read: nothing.
+        let mut off = finished_item(Kind::Sticker, NoteState::Done, "hola");
+        assert!(describe_job(&mut off, false, recording()).is_none());
+        let mut failed = finished_item(Kind::Sticker, NoteState::Failed, "");
+        assert!(describe_job(&mut failed, true, recording()).is_none());
+        let mut unread = finished_item(Kind::Sticker, NoteState::Done, "hola");
+        assert!(describe_job(&mut unread, true, None).is_none());
+        assert_eq!(unread.note.describe, DescribeState::None);
+    }
+
+    #[test]
+    fn no_sound_video_is_described_without_history() {
+        // No sound track: the feed's NoSound, no History entry.
+        let mut item = unclaimed_item(6, App::Telegram, Kind::Video, NoteState::NoSound);
+        item.frames = vec![vec![7]];
+        let job = describe_job(&mut item, true, None).expect("a job");
+        assert_eq!((job.entry_id, job.wav.as_ref()), (None, None));
+        assert_eq!(job.words, "");
+        assert_eq!(job.frames, vec![vec![7]]);
+        assert_eq!(item.note.describe, DescribeState::Describing);
+        // Its answer is shown, and written nowhere.
+        let mut items = vec![item];
+        assert_eq!(
+            on_described(&mut items, 6, Ok("A beach at sunset.".into())),
+            Described::Shown
+        );
+        assert_eq!(
+            items[0].note.description.as_deref(),
+            Some("A beach at sunset.")
+        );
+        assert_eq!(items[0].note.describe, DescribeState::None);
+
+        // A silent sound track: its entry holds no sound worth keeping, so it isn't written
+        // either, and the frames alone are sent.
+        let mut silent = finished_item(Kind::Video, NoteState::NoSound, "");
+        let job = describe_job(&mut silent, true, recording()).expect("a job");
+        assert_eq!((job.entry_id, job.wav.as_ref()), (None, None));
+        let mut items = vec![silent];
+        assert_eq!(
+            on_described(&mut items, 5, Ok("A beach at sunset.".into())),
+            Described::Shown
+        );
+
+        // No frames either: nothing to describe it from.
+        let mut bare = unclaimed_item(8, App::Telegram, Kind::Video, NoteState::NoSound);
+        assert!(describe_job(&mut bare, true, None).is_none());
+    }
+
+    #[test]
+    fn a_description_is_written_before_the_words() {
+        let mut item = finished_item(Kind::Sticker, NoteState::Done, "feliz cumpleaños");
+        item.note.describe = DescribeState::Describing;
+        let mut items = vec![item];
+        assert_eq!(
+            on_described(&mut items, 5, Ok("Un gato canta.".into())),
+            Described::Write {
+                entry_id: 40,
+                text: "Un gato canta.\n\nfeliz cumpleaños".into()
+            }
+        );
+        assert_eq!(items[0].note.description.as_deref(), Some("Un gato canta."));
+        assert_eq!(items[0].note.describe, DescribeState::None);
+        // The words stay as they were on the card.
+        assert_eq!(items[0].note.text.as_deref(), Some("feliz cumpleaños"));
+
+        let mut wordless = finished_item(Kind::Sticker, NoteState::Done, "");
+        wordless.note.describe = DescribeState::Describing;
+        let mut items = vec![wordless];
+        assert_eq!(
+            on_described(&mut items, 5, Ok("Un gato canta.".into())),
+            Described::Write {
+                entry_id: 40,
+                text: "Un gato canta.".into()
+            }
+        );
+    }
+
+    #[test]
+    fn a_failed_description_keeps_the_words() {
+        for error in [
+            describe::DescribeError::NotDownloaded,
+            describe::DescribeError::StartFailed,
+            describe::DescribeError::Request,
+            describe::DescribeError::Timeout,
+        ] {
+            let mut item = finished_item(Kind::Video, NoteState::Done, "nos vemos el jueves");
+            item.note.describe = DescribeState::Describing;
+            let mut items = vec![item];
+            assert_eq!(on_described(&mut items, 5, Err(error)), Described::Shown);
+            assert_eq!(items[0].note.describe, DescribeState::Failed);
+            assert_eq!(items[0].note.description, None);
+            assert_eq!(items[0].note.text.as_deref(), Some("nos vemos el jueves"));
+        }
+    }
+
+    #[test]
+    fn closed_item_ignores_its_late_description() {
+        // × took every item off the card while the description was being written.
+        let mut items: Vec<Item> = Vec::new();
+        assert_eq!(
+            on_described(&mut items, 5, Ok("Un gato canta.".into())),
+            Described::Ignored
+        );
+        // Another item is on the card now: the answer isn't its.
+        let mut other = finished_item(Kind::Sticker, NoteState::Done, "hola");
+        other.note.id = 9;
+        other.note.describe = DescribeState::Describing;
+        let mut items = vec![other];
+        assert_eq!(
+            on_described(&mut items, 5, Ok("Un gato canta.".into())),
+            Described::Ignored
+        );
+        assert_eq!(items[0].note.description, None);
+        assert_eq!(items[0].note.describe, DescribeState::Describing);
+        // An item that isn't waiting for one (a retry made it wait again) ignores it too.
+        let mut waiting = finished_item(Kind::Sticker, NoteState::Waiting, "");
+        waiting.note.describe = DescribeState::None;
+        let mut items = vec![waiting];
+        assert_eq!(
+            on_described(&mut items, 5, Ok("Un gato canta.".into())),
+            Described::Ignored
+        );
+        assert_eq!(items[0].note.description, None);
+    }
+
+    #[test]
+    fn describing_counts_as_unfinished_but_its_file_is_not_waiting() {
+        let mut item = finished_item(Kind::Sticker, NoteState::Done, "hola");
+        assert!(!unfinished(&item.note));
+        item.note.describe = DescribeState::Describing;
+        assert!(unfinished(&item.note));
+        // × deletes its entry only without words (delete_on_cancel), and never asks the feed.
+        assert!(!waits_for_feed(&item));
+        let mut silent = unclaimed_item(6, App::Telegram, Kind::Video, NoteState::NoSound);
+        silent.note.describe = DescribeState::Describing;
+        assert!(unfinished(&silent.note));
+        assert!(!waits_for_feed(&silent));
+        // A file still waiting for the feed.
+        let waiting = unclaimed_item(7, App::WhatsApp, Kind::VoiceNote, NoteState::Waiting);
+        assert!(unfinished(&waiting.note));
+        assert!(waits_for_feed(&waiting));
     }
 }

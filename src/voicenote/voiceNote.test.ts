@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import type { Kind, NoteState } from "@/bindings";
 import en from "../i18n/locales/en/translation.json";
 import {
+  describeKey,
   formatElapsed,
   formatLength,
+  hasCopy,
   kindKey,
   noWordsKey,
+  showsNoWords,
   showsTip,
   stateKey,
 } from "./voiceNote";
@@ -94,5 +97,43 @@ assert.equal(typeof en.voiceNote.stop, "string");
 assert.equal(typeof en.voiceNote.stopAria, "string");
 assert.equal(typeof en.voiceNote.quietBrowser, "string");
 assert.equal(typeof en.voiceNote.gotIt, "string");
+
+// A description's line under the words: while it is written, or when it
+// failed; nothing once it is there (or never asked for).
+assert.equal(describeKey("describing"), "voiceNote.describing");
+assert.equal(describeKey("failed"), "voiceNote.couldNotDescribe");
+assert.equal(describeKey("none"), null);
+assert.equal(inEnglish("voiceNote.describing"), "Describing…");
+assert.equal(inEnglish("voiceNote.couldNotDescribe"), "Couldn't describe it");
+
+// Copy shows for words or a description: Rust copies the description, a blank
+// line, then the words.
+assert.equal(hasCopy({ text: "Happy birthday!", description: null }), true);
+assert.equal(hasCopy({ text: "", description: "A cat sings." }), true);
+assert.equal(hasCopy({ text: " ", description: null }), false);
+assert.equal(hasCopy({ text: null, description: "  " }), false);
+
+// "No words in this sticker" only when nothing else stands in their place.
+assert.equal(
+  showsNoWords({ text: "", description: null, describe: "none" }),
+  true,
+);
+assert.equal(
+  showsNoWords({ text: "", description: "A cat sings.", describe: "none" }),
+  false,
+);
+assert.equal(
+  showsNoWords({ text: "", description: null, describe: "describing" }),
+  false,
+);
+// A failed description leaves the item as it was: no words, and it says so.
+assert.equal(
+  showsNoWords({ text: "", description: null, describe: "failed" }),
+  true,
+);
+assert.equal(
+  showsNoWords({ text: "Hola", description: null, describe: "none" }),
+  false,
+);
 
 console.log("voiceNote: all tests passed");

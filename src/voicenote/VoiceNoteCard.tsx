@@ -10,10 +10,13 @@ import { X } from "lucide-react";
 import { commands, events, type VoiceNote } from "@/bindings";
 import { syncLanguageFromSettings } from "@/i18n";
 import {
+  describeKey,
   formatElapsed,
   formatLength,
+  hasCopy,
   kindKey,
   noWordsKey,
+  showsNoWords,
   showsTip,
   stateKey,
 } from "./voiceNote";
@@ -186,8 +189,9 @@ const VoiceNoteCard: React.FC = () => {
           </button>
         );
       case "done":
-        // Nothing to copy when there are no words.
-        if (!note.text?.trim()) return null;
+      case "no_sound":
+        // Nothing to copy without words or a description.
+        if (!hasCopy(note)) return null;
         return (
           <button
             type="button"
@@ -203,21 +207,41 @@ const VoiceNoteCard: React.FC = () => {
     }
   };
 
+  /** What a sticker or a video looks and sounds like, above its words. */
+  const description = (note: VoiceNote) =>
+    note.description?.trim() ? (
+      <p className="mt-1 cursor-text whitespace-pre-wrap break-words text-[14px] leading-5 italic text-text select-text">
+        {note.description}
+      </p>
+    ) : null;
+
+  /** "Describing…" or "Couldn't describe it", under the words. */
+  const describeLine = (note: VoiceNote) => {
+    const key = describeKey(note.describe);
+    return key ? (
+      <p className="mt-1 text-small leading-5 text-ink-2">{t(key)}</p>
+    ) : null;
+  };
+
   const body = (note: VoiceNote) => {
     const state = note.state;
     switch (state.state) {
       case "done":
         return (
           <>
+            {description(note)}
             {note.text?.trim() ? (
               <p className="mt-1 cursor-text whitespace-pre-wrap break-words text-[14px] leading-5 text-text select-text">
                 {note.text}
               </p>
             ) : (
-              <p className="mt-1 text-small leading-5 text-ink-2">
-                {t(noWordsKey(note.kind))}
-              </p>
+              showsNoWords(note) && (
+                <p className="mt-1 text-small leading-5 text-ink-2">
+                  {t(noWordsKey(note.kind))}
+                </p>
+              )
             )}
+            {describeLine(note)}
             {showsTip(note) && (
               <div className="mt-2">
                 <p className="text-small leading-5 text-ink-2">
@@ -268,6 +292,17 @@ const VoiceNoteCard: React.FC = () => {
               {t("voiceNote.quietBrowser")}
             </p>
           </div>
+        );
+      case "no_sound":
+        // Described from its frames, when descriptions are on.
+        return (
+          <>
+            {description(note)}
+            <p className="mt-1 text-small leading-5 text-text">
+              {t(stateKey(state.state))}
+            </p>
+            {describeLine(note)}
+          </>
         );
       case "saving":
       case "waiting":

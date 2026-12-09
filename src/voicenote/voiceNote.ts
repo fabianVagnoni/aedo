@@ -1,7 +1,7 @@
 /**
  * The card's small rules, kept out of the component so they can be tested with plain bun.
  */
-import type { Kind, NoteState, VoiceNote } from "@/bindings";
+import type { DescribeState, Kind, NoteState, VoiceNote } from "@/bindings";
 
 const twoDigits = (n: number) => String(n).padStart(2, "0");
 
@@ -58,6 +58,44 @@ const KIND_KEYS: Record<Kind, string> = {
  */
 export function kindKey(kind: Kind): string {
   return KIND_KEYS[kind];
+}
+
+/**
+ * The line under an item's words about its description: "Describing…" while
+ * it is being written, "Couldn't describe it" when it failed, else none.
+ */
+export function describeKey(describe: DescribeState): string | null {
+  switch (describe) {
+    case "describing":
+      return "voiceNote.describing";
+    case "failed":
+      return "voiceNote.couldNotDescribe";
+    default:
+      return null;
+  }
+}
+
+const hasWords = (text: string | null) => Boolean(text?.trim());
+
+/** Whether an item has something to copy: its words or its description. */
+export function hasCopy(
+  note: Pick<VoiceNote, "text" | "description">,
+): boolean {
+  return hasWords(note.text) || hasWords(note.description);
+}
+
+/**
+ * Whether a done item says it has no words: only when it has none and no
+ * description, shown or on its way (a description stands alone).
+ */
+export function showsNoWords(
+  note: Pick<VoiceNote, "text" | "description" | "describe">,
+): boolean {
+  return (
+    !hasWords(note.text) &&
+    !hasWords(note.description) &&
+    note.describe !== "describing"
+  );
 }
 
 /** What a done item with no words says: only a sticker is "no words". */

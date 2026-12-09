@@ -1485,7 +1485,7 @@ export type DescribeAssetsState =
  */
 "ready" | "failed"
 /**
- * Whether the description of an item is being written, or could not be (Task 16).
+ * Whether the description of an item is being written, or could not be.
  */
 export type DescribeState = "none" | "describing" | "failed"
 export type GpuDeviceOption = { id: string; name: string; total_vram_mb: number }
@@ -1919,7 +1919,7 @@ length_secs: number | null; state: NoteState;
  */
 text: string | null; 
 /**
- * What a sticker or a video looks and sounds like; never set before Task 16.
+ * What a sticker or a video looks and sounds like, once described.
  */
 description: string | null; describe: DescribeState; 
 /**

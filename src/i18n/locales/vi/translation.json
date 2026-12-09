@@ -1146,6 +1146,8 @@
     "downloadTip": "To hide the browser's download popup: in Chrome, Settings → Downloads → turn off \"Show downloads when they're done\"; in Edge, Settings → Downloads → turn off \"Show downloads menu when a download starts\".",
     "gotIt": "Got it",
     "quietBrowser": "Your browser is quiet while it listens",
+    "describing": "Describing…",
+    "couldNotDescribe": "Couldn't describe it",
     "app": {
       "whatsapp": "WhatsApp",
       "telegram": "Telegram",
