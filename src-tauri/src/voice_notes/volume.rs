@@ -14,8 +14,9 @@
 //!   the original). A session found at [`QUIET`] ± [`LEFTOVER`] with no original is a left-over
 //!   of ours and comes back to 1.0; any other low volume is the user's and is kept.
 //! - **Every session.** All the browser's sessions on every active render endpoint go to
-//!   [`QUIET`]; a session created while turned down is journaled, then turned down, from the
-//!   session-created notification.
+//!   [`QUIET`]; a session created while turned down is turned down at once from the
+//!   session-created notification, then its original journaled (the program is journaled
+//!   already, so a crash between the two is covered by the left-over rule).
 //! - **Always back.** [`TurnedDown::restore`] and its `Drop` re-enumerate and put back every
 //!   live session of the program (so one that appeared meanwhile comes back too), then drop
 //!   the originals of the devices they reached; the entry goes once none is left (a device
@@ -471,27 +472,19 @@ pub(crate) fn turn_down<'a, M: Mixer>(
 }
 
 impl<M: Mixer> TurnedDown<'_, M> {
-    /// A session of the program appeared on `device` at `volume_now`: journaled first, then
-    /// turned down. If the journal can't be saved it is left as it is. Runs on the
-    /// session-created callback's thread: it takes the journal's lock only, which no thread
-    /// holds across a WASAPI call, and sets the volume after letting go of it.
+    /// A session of the program appeared on `device` at `volume_now`: turned down first, so
+    /// no fsync delays its quiet, then its original journaled. The program is journaled
+    /// already (pending at least), so a crash between the two brings the session back by the
+    /// left-over rule; if the save fails, the restore does the same. Runs on the
+    /// session-created callback's thread: it takes the journal's lock only, after the set,
+    /// and no thread holds that lock across a WASAPI call.
     pub(crate) fn created(&self, device: &str, id: &str, volume_now: f32) {
-        {
-            let mut j = lock(self.journal);
-            let next = plan_created(&j, &self.exe, device, volume_now);
-            if next != *j {
-                if save(&self.journal_path, &next).is_err() {
-                    warn!(
-                        "voice notes: volume: the journal could not be saved; session left as is"
-                    );
-                    return;
-                }
-                *j = next;
-            }
-        }
         if !self.mixer.set_volume(device, id, QUIET) {
             warn!("voice notes: volume: a new session could not be turned down");
         }
+        let mut j = lock(self.journal);
+        let next = plan_created(&j, &self.exe, device, volume_now);
+        commit(&mut j, next, &self.journal_path);
     }
 
     /// Puts every live session of the program back and drops the originals it reached.
@@ -1390,7 +1383,7 @@ mod tests {
     }
 
     #[test]
-    fn session_created_mid_listen_is_journaled_before_it_is_turned_down() {
+    fn session_created_mid_listen_is_turned_down_before_it_is_journaled() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(JOURNAL_FILE);
         let mixer = FakeMixer::new(&path, vec![]);
@@ -1401,10 +1394,12 @@ mod tests {
             .borrow_mut()
             .push(session("d1", "s1", CHROME, 0.6));
         guard.created("d1", "s1", 0.6);
+        // At the set the program was journaled as pending only: no fsync delayed the quiet.
         assert_eq!(
             mixer.journal_at_set.borrow().last().unwrap(),
-            &journal(vec![program(CHROME, &[("d1", 0.6)])])
+            &journal(vec![program(CHROME, &[])])
         );
+        assert_eq!(load(&path), journal(vec![program(CHROME, &[("d1", 0.6)])]));
         assert_eq!(mixer.volume("s1"), QUIET);
         guard.restore();
         assert_eq!(mixer.volume("s1"), 0.6);
