@@ -33,7 +33,9 @@ type ReadAloudHint =
   | "empty"
   | "unsupported"
   | "downloading"
-  | "pointAtVoiceNote"
+  | "nothingToTranscribe"
+  | "openVideoFirst"
+  | "stickersInChrome"
   | "couldNotSaveVoiceNote"
   | "whatsappSlow"
   | "modelNotReady";

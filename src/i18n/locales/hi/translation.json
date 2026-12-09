@@ -1102,7 +1102,9 @@
       "empty": "पहले कुछ टेक्स्ट चुनें",
       "unsupported": "यहाँ चयन पढ़ा नहीं जा सका",
       "downloading": "आवाज़ अभी डाउनलोड हो रही है",
-      "pointAtVoiceNote": "Point at a voice note",
+      "nothingToTranscribe": "Nothing to transcribe here",
+      "openVideoFirst": "Open the video first",
+      "stickersInChrome": "Stickers work in Chrome or Edge",
       "couldNotSaveVoiceNote": "Couldn't save this note",
       "whatsappSlow": "WhatsApp was slow. Press again.",
       "modelNotReady": "Speech model isn't ready"

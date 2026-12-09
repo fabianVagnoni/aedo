@@ -665,19 +665,18 @@ pub(crate) struct Saved {
 
 /// What a pick that saved a file or found something to listen to hands back.
 pub(crate) enum Outcome<E> {
-    /// A voice note or a video, saved through WhatsApp's Download item. The kind goes to the
-    /// claim from Task 6 on.
-    #[allow(dead_code)]
+    /// A voice note or a video, saved through WhatsApp's Download item.
     Saved { saved: Saved, kind: Kind },
     /// A sticker or Instagram's player: nothing is saved or invoked, the target and its
     /// elements go to the worker that found them, which lives on the same thread.
     Listen(Target<E>),
 }
 
-/// What a pick hands the claim: the note's length, where its bubble and WhatsApp's window
-/// are (physical px), and when Download was invoked.
+/// What a pick hands the claim: whether it saved a voice note or a video, its length, where
+/// its bubble and WhatsApp's window are (physical px), and when Download was invoked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Picked {
+    pub kind: Kind,
     pub length_secs: Option<u32>,
     pub bubble: Rect,
     pub window: Rect,

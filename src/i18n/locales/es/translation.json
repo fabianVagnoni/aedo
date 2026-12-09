@@ -1102,7 +1102,9 @@
       "empty": "Selecciona un texto primero",
       "unsupported": "No se pudo leer la selección aquí",
       "downloading": "La voz aún se está descargando",
-      "pointAtVoiceNote": "Apunta a una nota de voz",
+      "nothingToTranscribe": "Aquí no hay nada que transcribir",
+      "openVideoFirst": "Abre el vídeo primero",
+      "stickersInChrome": "Stickers: solo en Chrome o Edge",
       "couldNotSaveVoiceNote": "No se pudo guardar esta nota",
       "whatsappSlow": "WhatsApp tardó. Vuelve a pulsar.",
       "modelNotReady": "El modelo de voz no está listo"

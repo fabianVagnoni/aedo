@@ -48,6 +48,9 @@ pub(crate) enum Wants {
 pub(crate) const MAX_AUTO_BYTES: u64 = 32 * 1024 * 1024;
 /// Larger videos are never picked up on their own.
 pub(crate) const MAX_VIDEO_BYTES: u64 = 128 * 1024 * 1024;
+/// How WhatsApp names the videos it saves (the claim of a pick looks for it too). To be
+/// confirmed on the device.
+pub(crate) const WHATSAPP_VIDEO: &str = "WhatsApp Video";
 /// The extensions of a video file.
 pub(crate) const VIDEO_EXTENSIONS: [&str; 4] = ["mp4", "mov", "m4v", "webm"];
 
@@ -92,7 +95,7 @@ pub(crate) fn wants(file_name: &str, in_telegram_folder: bool) -> Wants {
     let video = is_video_extension(ext);
     if video
         && (in_telegram_folder
-            || ["WhatsApp Video", "signal-"]
+            || [WHATSAPP_VIDEO, "signal-"]
                 .iter()
                 .any(|p| starts_with_ignore_case(file_name, p)))
     {

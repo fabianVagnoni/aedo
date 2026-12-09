@@ -1,5 +1,5 @@
-//! The pick on the real UI Automation tree: which window is under the pointer (plain Win32,
-//! no UI Automation), and a worker thread, `voice-notes-uia`, that runs [`find_and_save`].
+//! The pick on the real UI Automation tree: which site's window is under the pointer (plain
+//! Win32, no UI Automation), and a worker thread, `voice-notes-uia`, that runs [`find_and_save`].
 //!
 //! UI Automation calls cross into the browser's process and block until it answers, so they
 //! run on one worker with COM initialized multithreaded and its own `IUIAutomation`, as in
@@ -34,12 +34,14 @@ use windows::Win32::UI::Accessibility::{
     UIA_ValuePatternId, UIA_PROPERTY_ID,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetAncestor, GetCursorPos, GetWindowRect, InternalGetWindowText, WindowFromPoint, GA_ROOT,
+    GetAncestor, GetCursorPos, GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText,
+    WindowFromPoint, GA_ROOT,
 };
 
+use super::files::Kind;
 use super::pick::{
-    find_and_save, is_labelled, site_of, Miss, Outcome, Picked, PressTimings, Saved, Site, Stages,
-    Tree, ABANDON_AFTER, BUTTON,
+    find_and_save, is_labelled, listens_in, site_of, Miss, Outcome, Picked, PressTimings, Saved,
+    Site, Stages, Tree, ABANDON_AFTER, BUTTON,
 };
 use crate::vocabulary::capture::Rect;
 
@@ -49,11 +51,20 @@ const GRACE: Duration = Duration::from_millis(200);
 /// Longest window title read, in UTF-16 units.
 const MAX_TITLE: usize = 512;
 
-/// Where the pointer is and the WhatsApp window under it (physical px).
+/// Where the pointer is and the WhatsApp or Instagram window under it (physical px).
 pub(crate) struct Pointer {
     pub x: i32,
     pub y: i32,
     pub window: Rect,
+    pub site: Site,
+    /// Whether the app can listen to the window's browser ([`listens_in`]).
+    pub listens: bool,
+    /// The process that owns the root window: the sound to listen to is its sessions' (Task 12).
+    #[allow(dead_code)]
+    pub pid: u32,
+    /// The root window's handle (Task 12).
+    #[allow(dead_code)]
+    pub root: isize,
 }
 
 fn to_rect(r: RECT) -> Rect {
@@ -65,10 +76,11 @@ fn to_rect(r: RECT) -> Rect {
     }
 }
 
-/// The pointer, when it is over a WhatsApp window: WhatsApp's desktop app, or a browser whose
-/// title says WhatsApp. Plain Win32 queries; `InternalGetWindowText` sends no message, so a
-/// hung window can't block it. No UI Automation call.
-pub(crate) fn whatsapp_at_pointer() -> Option<Pointer> {
+/// The pointer, when it is over a window of one of our sites ([`site_of`]): WhatsApp's desktop
+/// app, a browser whose title says WhatsApp, or a Chromium browser whose title says Instagram.
+/// Plain Win32 queries; `InternalGetWindowText` sends no message, so a hung window can't block
+/// it. No UI Automation call.
+pub(crate) fn at_pointer() -> Option<Pointer> {
     // SAFETY: plain Win32 queries on handles they return; buffers outlive the calls.
     unsafe {
         let mut at = POINT::default();
@@ -85,15 +97,19 @@ pub(crate) fn whatsapp_at_pointer() -> Option<Pointer> {
         let mut buffer = [0u16; MAX_TITLE];
         let len = InternalGetWindowText(root, &mut buffer).max(0) as usize;
         let title = String::from_utf16_lossy(&buffer[..len.min(MAX_TITLE)]);
-        if site_of(&exe, &title) != Some(Site::WhatsApp) {
-            return None;
-        }
+        let site = site_of(&exe, &title)?;
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(root, Some(&mut pid));
         let mut window = RECT::default();
         GetWindowRect(root, &mut window).ok()?;
         Some(Pointer {
             x: at.x,
             y: at.y,
             window: to_rect(window),
+            site,
+            listens: listens_in(&exe),
+            pid,
+            root: root.0 as isize,
         })
     }
 }
@@ -101,6 +117,9 @@ pub(crate) fn whatsapp_at_pointer() -> Option<Pointer> {
 struct Job {
     x: i32,
     y: i32,
+    site: Site,
+    /// Whether the app can listen to the browser.
+    listens: bool,
     pressed: Instant,
     /// Ms from the press until the worker took this job, plus one; 0 while it is still queued.
     /// Shared with the caller so an abandoned pick still says whether the worker ever started.
@@ -108,9 +127,10 @@ struct Job {
     reply: SyncSender<Answer>,
 }
 
-/// What the worker answers: the note saved and when its Download was invoked, and the stages.
+/// What the worker answers: the note or video saved, its kind and when its Download was
+/// invoked, and the stages.
 struct Answer {
-    result: Result<(Saved, SystemTime), Miss>,
+    result: Result<(Saved, Kind, SystemTime), Miss>,
     stages: Stages,
 }
 
@@ -131,14 +151,16 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Finds the voice note at (x, y) and saves it through WhatsApp's menu, for the press at
-/// `pressed` over `window`. Blocks until the worker answers, at most [`ABANDON_AFTER`] from
+/// Finds the voice note or video at (x, y) on `site` and saves it through WhatsApp's menu, for
+/// the press at `pressed` over `window`. `listens` is whether the app can listen to the browser. Blocks until the worker answers, at most [`ABANDON_AFTER`] from
 /// the press (plus [`GRACE`]): call it off the shortcut's thread. The timings carry what the
 /// worker measured (`checks` and `window` are the caller's to fill in); on an abandon only the
 /// worker's start is known.
 pub(crate) fn run_pick(
     x: i32,
     y: i32,
+    site: Site,
+    listens: bool,
     pressed: Instant,
     window: Rect,
 ) -> (Result<Picked, Miss>, PressTimings) {
@@ -147,6 +169,8 @@ pub(crate) fn run_pick(
     let job = Job {
         x,
         y,
+        site,
+        listens,
         pressed,
         taken: Arc::clone(&taken),
         reply,
@@ -163,7 +187,8 @@ pub(crate) fn run_pick(
     let until = pressed + ABANDON_AFTER + GRACE;
     match answer.recv_timeout(until.saturating_duration_since(Instant::now())) {
         Ok(Answer { result, stages }) => (
-            result.map(|(saved, invoked)| Picked {
+            result.map(|(saved, kind, invoked)| Picked {
+                kind,
                 length_secs: saved.length_secs,
                 bubble: saved.bubble,
                 window,
@@ -286,21 +311,21 @@ fn run(generation: u64, inbox: Receiver<Job>) {
                     Ordering::SeqCst,
                 );
                 let (result, stages) = catch_unwind(AssertUnwindSafe(|| {
-                    // The pointer is over WhatsApp, and stickers are listened to from Task 12 on:
-                    // the real site and browser come with the claim's kinds.
                     let (result, stages) = find_and_save(
                         &tree,
                         job.x,
                         job.y,
-                        Site::WhatsApp,
-                        false,
+                        job.site,
+                        job.listens,
                         job.pressed,
                         Instant::now,
                         thread::sleep,
                     );
-                    // Stamped as soon as the Download invoke returned.
+                    // Stamped as soon as the Download invoke returned. A sticker or an
+                    // Instagram player is listened to from Task 12 on; until then the elements
+                    // are dropped here, on the worker that owns them, and the pick misses.
                     let result = result.and_then(|outcome| match outcome {
-                        Outcome::Saved { saved, .. } => Ok((saved, SystemTime::now())),
+                        Outcome::Saved { saved, kind } => Ok((saved, kind, SystemTime::now())),
                         Outcome::Listen(_) => Err(Miss::NotANote),
                     });
                     (result, stages)

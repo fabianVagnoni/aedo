@@ -16,7 +16,8 @@
 //!   the shortcut listens to, may finish with no words ([`empty_ok`]).
 //! - `voice-notes-pick` runs one press of Win+Alt+V ([`on_press`]): the pick on its UI
 //!   Automation worker (`pick_uia`), then the hint, or [`Msg::Picked`]. The module thread then
-//!   holds a [`claim::Claim`] that waits 10 s for the file WhatsApp saves.
+//!   holds a [`claim::Claim`] that waits for the file WhatsApp saves: 10 s for a voice note,
+//!   60 s for a video.
 //! - `voice-notes-tidy` moves that file to the Recycle Bin once its transcript is in History,
 //!   when every rule of [`tidy`] holds: one short-lived thread per file, so the module thread
 //!   never waits on COM.
@@ -184,7 +185,7 @@ pub(crate) enum Msg {
     TipSeen,
     /// Debug builds: one item per state ([`card::voice_notes_demo`]).
     Demo,
-    /// The shortcut saved a voice note: open its claim.
+    /// The shortcut saved a voice note or a video: open its claim.
     Picked(Picked),
     /// A mouse button went down off the card while it shows ([`outside`]).
     OutsidePress,
@@ -220,7 +221,9 @@ impl Drop for BusyGuard<'_> {
 static BUSY: Busy = Busy(AtomicBool::new(false));
 
 /// The overlay's hints (keys under `overlay.hint`).
-const HINT_POINT: &str = "pointAtVoiceNote";
+const HINT_POINT: &str = "nothingToTranscribe";
+const HINT_ALBUM: &str = "openVideoFirst";
+const HINT_NO_LISTEN: &str = "stickersInChrome";
 const HINT_NOT_SAVED: &str = "couldNotSaveVoiceNote";
 const HINT_SLOW: &str = "whatsappSlow";
 const HINT_MODEL: &str = "modelNotReady";
@@ -248,8 +251,9 @@ fn ms_since(at: Instant) -> u128 {
 /// The overlay's hint for a pick that missed.
 fn hint_for(miss: Miss) -> &'static str {
     match miss {
-        // Albums and stickers in other browsers get their own hints with the claim's kinds.
-        Miss::NotANote | Miss::Album | Miss::NoListen => HINT_POINT,
+        Miss::NotANote => HINT_POINT,
+        Miss::Album => HINT_ALBUM,
+        Miss::NoListen => HINT_NO_LISTEN,
         Miss::CouldNotSave => HINT_NOT_SAVED,
         Miss::Slow => HINT_SLOW,
     }
@@ -257,7 +261,7 @@ fn hint_for(miss: Miss) -> &'static str {
 
 /// A press of Win+Alt+V (spec §5.3). Ignored during a dictation, a read aloud, a pick or a
 /// claim; without a ready speech model it only says so. Otherwise, if the pointer is over
-/// WhatsApp (plain Win32, no UI Automation anywhere else), the pick runs on a thread of its
+/// WhatsApp or Instagram (plain Win32, no UI Automation anywhere else), the pick runs on a thread of its
 /// own and this returns at once. Logs ms from the press and fixed outcomes only, and one debug
 /// line of stage timings per press that got past the busy checks.
 pub(crate) fn on_press(app: &AppHandle) {
@@ -292,13 +296,16 @@ pub(crate) fn on_press(app: &AppHandle) {
 
 #[cfg(windows)]
 fn start_pick(app: &AppHandle, guard: BusyGuard<'static>, pressed: Instant, checked: PressTimings) {
-    let pointer = pick_uia::whatsapp_at_pointer();
+    let pointer = pick_uia::at_pointer();
     let checked = PressTimings {
         window: Some(ms_since(pressed)),
         ..checked
     };
     let Some(pointer) = pointer else {
-        info!("voice notes: pick, not WhatsApp, {} ms", ms_since(pressed));
+        info!(
+            "voice notes: pick, not a site of ours, {} ms",
+            ms_since(pressed)
+        );
         debug!("{}", checked.line());
         crate::overlay::show_overlay_hint(app, HINT_POINT);
         return;
@@ -310,7 +317,14 @@ fn start_pick(app: &AppHandle, guard: BusyGuard<'static>, pressed: Instant, chec
             // Held until the claim is marked open: no second pick slips in between.
             let _guard = guard;
             let (result, worked) = catch_unwind(AssertUnwindSafe(|| {
-                pick_uia::run_pick(pointer.x, pointer.y, pressed, pointer.window)
+                pick_uia::run_pick(
+                    pointer.x,
+                    pointer.y,
+                    pointer.site,
+                    pointer.listens,
+                    pressed,
+                    pointer.window,
+                )
             }))
             .unwrap_or((Err(Miss::CouldNotSave), PressTimings::default()));
             let timings = PressTimings {
@@ -357,8 +371,13 @@ fn finish_pick(
         }
         Err(miss) => {
             match miss {
-                Miss::NotANote | Miss::Album | Miss::NoListen => info!(
-                    "voice notes: pick, not a voice note, {} ms",
+                Miss::NotANote => info!(
+                    "voice notes: pick, nothing to transcribe, {} ms",
+                    ms_since(pressed)
+                ),
+                Miss::Album => info!("voice notes: pick, an album, {} ms", ms_since(pressed)),
+                Miss::NoListen => info!(
+                    "voice notes: pick, no listening in this browser, {} ms",
                     ms_since(pressed)
                 ),
                 Miss::CouldNotSave => {
@@ -1088,8 +1107,8 @@ impl Module {
         }
     }
 
-    /// The shortcut saved a voice note: a "Saving" item beside its bubble, and a claim that
-    /// waits for the file. Without a watcher, one runs for the claim; its baseline leaves out
+    /// The shortcut saved a voice note or a video: a "Saving" item beside its bubble, and a
+    /// claim that waits for the file. Without a watcher, one runs for the claim; its baseline leaves out
     /// files created since the invoke, so the claimed file can't hide in it.
     fn on_picked(&mut self, picked: Picked) {
         // The claim first: whatever fails below, the claim still ends (and with it
@@ -1102,6 +1121,7 @@ impl Module {
             window: picked.window,
         };
         self.claim = Some(Claim {
+            kind: picked.kind,
             invoked: picked.invoked,
             opened: Instant::now(),
             length_secs: picked.length_secs,
@@ -1124,7 +1144,7 @@ impl Module {
                 note: VoiceNote {
                     id: card_id,
                     app: App::WhatsApp,
-                    kind: Kind::VoiceNote,
+                    kind: picked.kind,
                     length_secs: picked.length_secs,
                     state: NoteState::Saving,
                     text: None,
@@ -1667,7 +1687,13 @@ mod tests {
     fn each_miss_has_its_own_hint() {
         assert_eq!(hint_for(Miss::Slow), "whatsappSlow");
         assert_eq!(hint_for(Miss::CouldNotSave), "couldNotSaveVoiceNote");
-        assert_eq!(hint_for(Miss::NotANote), "pointAtVoiceNote");
+        assert_eq!(hint_for(Miss::NotANote), "nothingToTranscribe");
+    }
+
+    #[test]
+    fn albums_and_stickers_in_other_browsers_have_their_hints() {
+        assert_eq!(hint_for(Miss::Album), "openVideoFirst");
+        assert_eq!(hint_for(Miss::NoListen), "stickersInChrome");
     }
 
     #[test]
@@ -1705,6 +1731,7 @@ mod tests {
         let opened = Instant::now();
         let invoked = SystemTime::now();
         let claim = Claim {
+            kind: Kind::VoiceNote,
             invoked,
             opened,
             length_secs: Some(94),

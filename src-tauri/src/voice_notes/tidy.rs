@@ -689,6 +689,39 @@ mod tests {
         assert_eq!(may_tidy(&t), Err(Keep::NoText));
     }
 
+    /// A claimed video: the button's length is the slider's, History's WAV is its sound track.
+    fn video() -> Tidy {
+        Tidy {
+            slider_secs: Some(27),
+            decoded_secs: Some(27.2),
+            now: Some((6_400_000, created())),
+            taken: (6_400_000, created()),
+            ..ok()
+        }
+    }
+
+    #[test]
+    fn claimed_video_with_text_is_tidied() {
+        assert_eq!(may_tidy(&video()), Ok(()));
+        // The same length rule: a sound track that is not the button's length stays.
+        let other = Tidy {
+            decoded_secs: Some(31.0),
+            ..video()
+        };
+        assert_eq!(may_tidy(&other), Err(Keep::LengthMismatch));
+    }
+
+    #[test]
+    fn claimed_video_without_words_is_kept() {
+        // An entry with no words is deleted at the next start with its WAV, so the video stays
+        // in Downloads; intended.
+        let t = Tidy {
+            has_text: false,
+            ..video()
+        };
+        assert_eq!(may_tidy(&t), Err(Keep::NoText));
+    }
+
     #[test]
     fn decoded_length_reads_from_the_wav_header() {
         let dir = std::env::temp_dir().join(format!("lv-tidy-wav-{}", std::process::id()));
