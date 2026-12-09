@@ -31,6 +31,8 @@
 //! - The answer goes back to the module as [`Msg::Described`]; there is no notice, the words are
 //!   the result.
 
+#[cfg(test)]
+mod bench;
 pub(crate) mod download;
 mod request;
 mod server;

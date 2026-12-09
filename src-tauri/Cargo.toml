@@ -238,6 +238,9 @@ tao-macros = { git = "https://github.com/cjpais/tao", rev = "c3bee28c1d446d95f08
 
 [dev-dependencies]
 tempfile = "3"
+# The description benchmark reads its frames from JPG files (the app itself only writes PNG).
+# Already in the tree through `image`'s TIFF decoder; `image`'s own jpeg feature would add zune-jpeg 0.5.
+zune-jpeg = "0.4"
 # Test-only tokio features for the local socket servers exercising the
 # resumable HTTP downloader; normal builds keep the leaner feature set.
 tokio = { version = "1.43.0", features = ["macros", "net", "io-util", "sync", "time", "rt-multi-thread"] }

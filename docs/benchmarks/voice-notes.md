@@ -215,3 +215,129 @@ What this does and does not show:
 2. `.bench\venv-audio\Scripts\python.exe -I scripts\make_voice_note_fixtures.py` (the Opus files and
    `long_2min.ogg`, `.bench/voicenotes/`; prints the average bit rate).
 3. The three `cargo test` commands above, with `LOCAL_VOICE_MODEL` set.
+
+## Descriptions
+
+What the description model gets right and how long it takes (spec section 7 gates). Two parts: the
+spike that chose the model (Task 0), and the gate run through the app's own request code and a real
+server (Task 18).
+
+### The spike (2026-12-08)
+
+Same `llama-server` as the app (b12927, Vulkan), `-ngl 99 -c 4096`, RTX 5070 Laptop with 8 GB, about
+4.4 GB of it already used by the running app. Eleven clips (voice, sounds, music, silence), each
+scored 0 to 2 by hand against what was in the clip (22 points), with Parakeet's words as a hint.
+
+| Model                       | Quantisation         | Added VRAM    | 5 s clip with 3 frames | Score, sound and 3 frames | Score, sound only | Notes                                                                                               |
+| --------------------------- | -------------------- | ------------- | ---------------------- | ------------------------- | ----------------- | --------------------------------------------------------------------------------------------------- |
+| **Gemma 4 E4B-it** (chosen) | Q4_0, projector Q8_0 | 3.1 to 3.3 GB | 0.8 to 1.0 s           | **20/22**                 | 16/22             | Quotes the hint, never invented speech with the final prompt, always answered in the asked language |
+| Gemma 4 E2B-it              | Q4_0, projector Q8_0 | 2.3 GB        | 0.45 to 0.6 s          | not scored                | 10/22             | Invents quoted speech                                                                               |
+| Qwen2.5-Omni-3B             |                      |               | about 9 s              | rejected                  |                   | Pads the sound to 30 s, breaks with any system prompt                                               |
+| Voxtral-Mini-3B             |                      |               |                        | rejected                  |                   | Speech only, refuses sounds                                                                         |
+
+Findings that became rules of the request: thinking off is required (otherwise the answer is empty);
+WAV in, Ogg/Opus refused; order sound, frames, text; the hint only when Parakeet produced words; the
+sound-only request needs its own system prompt (otherwise the picture is invented); silence is
+decided by the app (RMS below -50 dBFS), not by the model. With frames, "what is heard" leans on the
+picture (a laugh with door frames became a knock); a two-step description would be more faithful to
+the sound at about twice the time. The first use of the architecture compiles Vulkan pipelines for
+84 to 130 s once (hence the warm-up), and when about 0.7 GB spills into shared memory the image
+encode is 7 to 10 times slower (about 2.7 s instead of 0.8 to 1.0 s).
+
+### The gate (Task 18)
+
+`voice_notes::describe::bench::description_gate_on_device`, run once. Method: Parakeet
+(`parakeet-tdt-0.6b-v3-Q8_0`) transcribes each of the twelve clips (the eleven of the spike and the
+60 s limits clip), is dropped, then the real description server starts (`server::start`: health and
+warm-up) and each clip goes through `request::cut_words`, `request::body` and `request::parse` as the
+app does: its sound, its three JPG frames re-encoded as PNG (`frames::to_png`, 512 px), the words,
+`Lang::En` and then `Lang::Es`; then once more each way without frames. The answers are written to
+git-ignored files next to the clips (`.bench/describe/answers-<lang>[-noframes].txt`) for scoring.
+A request's time runs from the words being ready to the parsed answer: the body (WAV, base64), the
+request and the answer. Same machine and conditions as the spike (the owner's app and its cleanup
+server running, so the GPU was shared).
+
+Server start (health and warm-up): 7.9 s (Vulkan pipelines already cached by the driver).
+
+Cold, the first request after the start and its warm-up (the 4.5 s clip with 3 frames, English):
+**1,059 ms** (gate: 15 s).
+
+Warm, milliseconds per clip, sound and 3 frames (`c12` is the 60 s limits clip, not a sticker, and
+is left out of the maximum):
+
+| Clip                  |    en |    es | en, sound only | es, sound only |
+| --------------------- | ----: | ----: | -------------: | -------------: |
+| c01                   | 1,040 | 1,004 |            494 |            488 |
+| c02                   |   884 |   932 |            495 |            491 |
+| c03                   | 1,246 | 1,352 |            593 |            556 |
+| c04                   |   968 |   870 |            260 |            433 |
+| c05                   |   765 |   952 |            364 |            468 |
+| c06                   |   906 |   839 |            311 |            336 |
+| c07                   |   737 |   869 |            390 |            483 |
+| c08                   |   795 |   971 |            258 |            292 |
+| c09                   |   782 |   822 |            368 |            349 |
+| c10                   |   659 |   844 |            172 |            193 |
+| c11                   | 1,006 |   918 |            427 |            493 |
+| c12 (60 s)            | 1,102 | 1,118 |          2,163 |          2,226 |
+| **Median**            |   906 |   932 |            390 |            483 |
+| **Maximum, stickers** | 1,246 | 1,352 |            593 |            556 |
+
+Gate: 3 s warm, met: every sticker with frames took at most 1.4 s, the median is about 0.9 s, and
+about 0.4 s for the sound alone. The 60 s clip with frames is as fast as a short one because only its
+first 30 s are sent; its sound-only request takes over 2 s. An earlier run of the same test (before
+the frames were decoded with the decoder the test now uses) had one outlier, English `c02` at 4,279
+ms, with every other request under 1.4 s as here; the cause was not established (the GPU shared with
+the app spilling into shared memory, as in the spike, is the likely one but was not measured). It did
+not repeat. At temperature 0 the two runs gave the same answers except English `c08` (applause), so
+the answers are reproducible only up to the pixels of the frames.
+
+Parakeet's words (not part of the gate): 60 to 110 ms per clip of 4 to 7 s (one 870 ms); 11 s for the
+60 s clip (decoded whole here; the app's long-form path chunks it).
+
+Scores, 0 to 2 per clip as in the spike (11 clips, 22 points; gate at least 18 of 22 with frames,
+no invented quote, Spanish answers in Spanish), scored by the controller from the final run's answers:
+
+| Clip               | en, frames | es, frames | Remark                                                                                                     |
+| ------------------ | ---------: | ---------: | ---------------------------------------------------------------------------------------------------------- |
+| c01                |          2 |          2 |                                                                                                            |
+| c02                |          2 |          1 | es says "cantando"; it is spoken                                                                           |
+| c03                |          1 |          1 | en translates the Spanish quote without marking it as speech; both miss the dance beat                     |
+| c04                |          2 |          2 |                                                                                                            |
+| c05                |          1 |          0 | en describes only the picture, no laughter; es quotes Parakeet's hallucinated words as speech, no laughter |
+| c06                |          2 |          2 |                                                                                                            |
+| c07                |          2 |          2 |                                                                                                            |
+| c08                |          2 |          2 |                                                                                                            |
+| c09                |          2 |          2 |                                                                                                            |
+| c10                |          2 |          2 |                                                                                                            |
+| c11                |          2 |          2 |                                                                                                            |
+| **Total**          |  **20/22** |  **18/22** | spike (Spanish prompts): 20/22                                                                             |
+| c12 (60 s, limits) |          2 |          1 | en: speech and piano; es: piano only, the speech missed                                                    |
+
+Gates:
+
+- Accuracy at least 18/22 with frames: met in both languages (Spanish exactly at the line).
+- No invented quote: met. The model quotes only Parakeet's words. On the laugh clip (c05) Parakeet
+  produced words ("Who would like to come potentially?") and the hint line presents them as speech;
+  the Spanish answer quotes them. A known limit, not a model invention: Parakeet sometimes
+  transcribes laughter.
+- Spanish answers in Spanish: met.
+- Time after the words: at most 3 s warm, met (median about 0.9 s, maximum 1.35 s; the single 4.3 s
+  outlier of the first run did not repeat); at most 15 s cold, met (1.06 s, after a 7.9 s start with
+  warm-up).
+
+Answers vary slightly between runs even at temperature 0 (English c08 said "The audio is silent"
+in the first run and "Applause is heard" in the second), so scores are good to a point or two per
+language.
+
+Also found by this run: with long words the model quotes them and reaches `max_tokens` 120, so the
+sound-only answer for c12 ended mid-sentence (`...El tiempo hoy`). `request::parse` now cuts such
+an answer (`finish_reason` "length") back to its last whole sentence. The answers scored above
+predate that fix.
+
+### Reproducing
+
+`LOCAL_VOICE_DATA=<app data dir> LOCAL_VOICE_DESCRIBE_DIR=<folder with the two GGUFs, clips/ beside it>
+LOCAL_VOICE_MODEL=<Parakeet GGUF> cargo test --lib -j 6
+voice_notes::describe::bench::description_gate_on_device -- --ignored --exact --nocapture`. The
+frames are read from JPG files, decoded with `zune-jpeg` 0.4 (a dev-dependency only, already in the tree
+through `image`'s TIFF decoder; the app encodes PNG).
