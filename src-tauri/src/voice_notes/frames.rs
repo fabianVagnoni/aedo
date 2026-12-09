@@ -4,7 +4,8 @@
 //! Rules this file enforces:
 //!
 //! - Frames are taken at 5 %, 50 % and 95 % of the length ([`frame_times`]), each the first
-//!   sample the decoder gives after a seek there, as RGB32 through Media Foundation's source
+//!   sample at or after that time (a seek lands on the key frame before it, so the samples in
+//!   between are decoded and dropped), as RGB32 through Media Foundation's source
 //!   reader with video processing on (so any codec the machine can decode, in any pixel format,
 //!   arrives as BGRA).
 //! - A frame is read with the stride the output type reports and cut to its display aperture
@@ -159,16 +160,17 @@ fn crop_to_bgra(
 mod mf {
     use std::os::windows::ffi::OsStrExt;
     use std::path::Path;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use log::warn;
     use windows::core::{Result, GUID, PCWSTR};
     use windows::Win32::Media::MediaFoundation::{
-        IMFAttributes, IMFSourceReader, MFCreateAttributes, MFCreateMediaType,
+        IMFAttributes, IMFSample, IMFSourceReader, MFCreateAttributes, MFCreateMediaType,
         MFCreateSourceReaderFromURL, MFMediaType_Video, MFShutdown, MFStartup, MFVideoFormat_RGB32,
         MFSTARTUP_FULL, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
         MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_SUBTYPE, MF_PD_DURATION,
-        MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READERF_ERROR, MF_SOURCE_READER_ALL_STREAMS,
+        MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM,
+        MF_SOURCE_READERF_ERROR, MF_SOURCE_READER_ALL_STREAMS,
         MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_AUDIO_STREAM,
         MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READER_MEDIASOURCE, MF_VERSION,
     };
@@ -178,8 +180,15 @@ mod mf {
 
     use super::{aperture_from_blob, crop_to_bgra, frame_times, to_png, Png, VideoInfo};
 
-    /// Reads that may give no sample (a stream tick, a format change) before a seek is given up.
-    const MAX_READS_PER_FRAME: u32 = 64;
+    /// Reads (samples before the wanted time, ticks and format changes included) and time the
+    /// search for one frame may take. A key frame can be seconds before the wanted time: a
+    /// group of pictures of 250 frames at 30 fps is 8 s.
+    const MAX_READS_PER_FRAME: u32 = 1000;
+    const MAX_SEARCH_PER_FRAME: Duration = Duration::from_secs(10);
+    // `ReadSample`'s stream flags.
+    const READER_ERROR: u32 = MF_SOURCE_READERF_ERROR.0 as u32;
+    const READER_END_OF_STREAM: u32 = MF_SOURCE_READERF_ENDOFSTREAM.0 as u32;
+    const READER_TYPE_CHANGED: u32 = MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32;
     /// 100 ns units in a second, Media Foundation's time base.
     const TICKS_PER_SECOND: u128 = 10_000_000;
 
@@ -296,7 +305,10 @@ mod mf {
         .unwrap_or_default()
     }
 
-    /// How the decoder lays out the RGB32 frames of `reader`.
+    /// How the decoder lays out its RGB32 frames: the output type's size, stride and display
+    /// aperture. The decoder can announce a different one (the macroblock-padded size) with the
+    /// first sample, so it is read again whenever a read says the type changed.
+    #[derive(Clone, Copy)]
     struct Layout {
         stride: i32,
         width: u32,
@@ -304,8 +316,8 @@ mod mf {
         aperture: Option<super::Aperture>,
     }
 
-    /// Selects the video alone, asks for RGB32 and reads the layout the decoder settled on.
-    fn set_up_video(reader: &IMFSourceReader) -> Option<Layout> {
+    /// Selects the video alone and asks for RGB32.
+    fn select_rgb_video(reader: &IMFSourceReader) -> Option<()> {
         let video = stream(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
         // SAFETY: the reader is alive and Media Foundation is started on this thread.
         unsafe {
@@ -326,8 +338,18 @@ mod mf {
             step(
                 reader.SetCurrentMediaType(video, None, &wanted),
                 "the video cannot be decoded to RGB",
+            )
+        }
+    }
+
+    /// The layout of the video's current output type.
+    fn layout_of(reader: &IMFSourceReader) -> Option<Layout> {
+        // SAFETY: the reader is alive and Media Foundation is started on this thread.
+        unsafe {
+            let actual = step(
+                reader.GetCurrentMediaType(stream(MF_SOURCE_READER_FIRST_VIDEO_STREAM)),
+                "no output type",
             )?;
-            let actual = step(reader.GetCurrentMediaType(video), "no output type")?;
             let size = step(actual.GetUINT64(&MF_MT_FRAME_SIZE), "no frame size")?;
             let width = (size >> 32) as u32;
             let height = size as u32;
@@ -352,12 +374,12 @@ mod mf {
     }
 
     fn read_frames(reader: &IMFSourceReader, duration: Duration) -> Vec<Png> {
-        let Some(layout) = set_up_video(reader) else {
+        let Some(mut layout) = select_rgb_video(reader).and_then(|()| layout_of(reader)) else {
             return Vec::new();
         };
         let mut frames = Vec::with_capacity(3);
         for at in frame_times(duration) {
-            match read_frame_at(reader, at, &layout) {
+            match read_frame_at(reader, at, &mut layout) {
                 Some(png) => frames.push(png),
                 None => warn!("voice notes: frames: a frame could not be read"),
             }
@@ -365,49 +387,84 @@ mod mf {
         frames
     }
 
-    /// The first sample at or after `at`, as a PNG.
-    fn read_frame_at(reader: &IMFSourceReader, at: Duration, layout: &Layout) -> Option<Png> {
+    /// The frame at `at` as a PNG: the first sample whose time is not before it. A seek lands
+    /// on the key frame at or before the wanted time, so samples before it are decoded and
+    /// dropped. The latest of them is the answer when the video ends first, or the limits of
+    /// the search (reads and time) run out.
+    fn read_frame_at(reader: &IMFSourceReader, at: Duration, layout: &mut Layout) -> Option<Png> {
         let video = stream(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
-        let ticks = i64::try_from(at.as_nanos() * TICKS_PER_SECOND / 1_000_000_000).ok()?;
-        // SAFETY: the reader is alive. The buffer is locked only while its bytes are copied.
+        let wanted = i64::try_from(at.as_nanos() * TICKS_PER_SECOND / 1_000_000_000).ok()?;
+        let deadline = Instant::now() + MAX_SEARCH_PER_FRAME;
+        let mut latest: Option<(IMFSample, Layout)> = None;
+        // SAFETY: the reader is alive.
         unsafe {
             step(
-                reader.SetCurrentPosition(&GUID::zeroed(), &PROPVARIANT::from(ticks)),
+                reader.SetCurrentPosition(&GUID::zeroed(), &PROPVARIANT::from(wanted)),
                 "could not seek",
             )?;
             for _ in 0..MAX_READS_PER_FRAME {
+                if Instant::now() >= deadline {
+                    break;
+                }
                 let mut flags = 0u32;
+                let mut time = 0i64;
                 let mut sample = None;
                 step(
-                    reader.ReadSample(video, 0, None, Some(&mut flags), None, Some(&mut sample)),
+                    reader.ReadSample(
+                        video,
+                        0,
+                        None,
+                        Some(&mut flags),
+                        Some(&mut time),
+                        Some(&mut sample),
+                    ),
                     "could not read",
                 )?;
-                if flags & (MF_SOURCE_READERF_ERROR.0 | MF_SOURCE_READERF_ENDOFSTREAM.0) as u32 != 0
-                {
+                if flags & READER_ERROR != 0 {
                     return None;
                 }
-                let Some(sample) = sample else { continue };
-                let buffer = step(sample.ConvertToContiguousBuffer(), "no buffer")?;
-                let mut data = std::ptr::null_mut();
-                let mut length = 0u32;
-                step(
-                    buffer.Lock(&mut data, None, Some(&mut length)),
-                    "could not lock the buffer",
-                )?;
-                let bytes = std::slice::from_raw_parts(data, length as usize);
-                let cropped = crop_to_bgra(
-                    bytes,
-                    layout.stride,
-                    layout.width,
-                    layout.height,
-                    layout.aperture,
-                );
-                let _ = buffer.Unlock();
-                let (bgra, width, height) = cropped?;
-                return to_png(&bgra, width, height);
+                if flags & READER_TYPE_CHANGED != 0 {
+                    *layout = layout_of(reader)?;
+                }
+                if let Some(sample) = sample {
+                    if time >= wanted {
+                        return sample_to_png(&sample, layout);
+                    }
+                    latest = Some((sample, *layout));
+                }
+                if flags & READER_END_OF_STREAM != 0 {
+                    break;
+                }
             }
-            None
         }
+        let (sample, layout) = latest?;
+        sample_to_png(&sample, &layout)
+    }
+
+    /// The picture in a decoded sample, as a PNG.
+    fn sample_to_png(sample: &IMFSample, layout: &Layout) -> Option<Png> {
+        // SAFETY: the buffer is locked only while its bytes are copied out.
+        let cropped = unsafe {
+            let buffer = step(sample.ConvertToContiguousBuffer(), "no buffer")?;
+            let mut data = std::ptr::null_mut();
+            let mut length = 0u32;
+            step(
+                buffer.Lock(&mut data, None, Some(&mut length)),
+                "could not lock the buffer",
+            )?;
+            let bytes = std::slice::from_raw_parts(data, length as usize);
+            let cropped = crop_to_bgra(
+                bytes,
+                layout.stride,
+                layout.width,
+                layout.height,
+                layout.aperture,
+            );
+            let _ = buffer.Unlock();
+            cropped
+        };
+        let (bgra, width, height) = cropped?;
+        to_png(&bgra, width, height)
     }
 }
 
@@ -615,6 +672,16 @@ mod tests {
     }
 
     #[cfg(windows)]
+    fn is_red(pixel: [u8; 3]) -> bool {
+        pixel[0] > 150 && pixel[1] < 90 && pixel[2] < 90
+    }
+
+    #[cfg(windows)]
+    fn is_white(pixel: [u8; 3]) -> bool {
+        pixel.iter().all(|&channel| channel > 235)
+    }
+
+    #[cfg(windows)]
     #[test]
     #[ignore = "device: Media Foundation decodes the fixtures"]
     fn three_frames_from_the_fixture() {
@@ -622,21 +689,51 @@ mod tests {
         let info = video_info(&path).expect("info");
         let frames = video_frames(&path, info.duration);
         assert_eq!(frames.len(), 3);
-        for png in &frames {
+        // The fixture is one group of pictures with a white box moving right at 40 px per
+        // second, so each frame shows the box where it is at its own time (5 %, 50 %, 95 %).
+        let box_centres = [(0.15, 24), (1.5, 71), (2.85, 125)];
+        let mut decoded_frames = Vec::new();
+        for (png, (seconds, box_x)) in frames.iter().zip(box_centres) {
             let decoded = image::load_from_memory(png).expect("decodes").to_rgb8();
             assert_eq!(decoded.dimensions(), (160, 120));
             // smptebars: the sixth of seven bars is red in the top two thirds, and the strip
             // at the bottom has no red under it. A frame upside down fails this.
             let top = decoded.get_pixel(125, 10).0;
             let bottom = decoded.get_pixel(125, 112).0;
+            assert!(is_red(top), "top is not red: {top:?}");
+            assert!(!is_red(bottom), "bottom is red: {bottom:?}");
+            let in_box = decoded.get_pixel(box_x, 60).0;
             assert!(
-                top[0] > 150 && top[1] < 90 && top[2] < 90,
-                "top is not red: {top:?}"
+                is_white(in_box),
+                "no box at {box_x} for {seconds} s: {in_box:?}"
             );
-            assert!(
-                !(bottom[0] > 150 && bottom[1] < 90 && bottom[2] < 90),
-                "bottom is red: {bottom:?}"
-            );
+            decoded_frames.push(decoded.into_raw());
+        }
+        assert_ne!(decoded_frames[0], decoded_frames[1]);
+        assert_ne!(decoded_frames[1], decoded_frames[2]);
+        assert_ne!(decoded_frames[0], decoded_frames[2]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "device: Media Foundation decodes the fixtures"]
+    fn frames_follow_the_layout_of_a_width_that_is_not_a_multiple_of_16() {
+        let path = fixture("video_854x480_h264.mp4");
+        let info = video_info(&path).expect("info");
+        let frames = video_frames(&path, info.duration);
+        assert_eq!(frames.len(), 3);
+        for png in &frames {
+            let decoded = image::load_from_memory(png).expect("decodes").to_rgb8();
+            // 854x480 scaled to 512 on the long side.
+            assert_eq!(decoded.dimensions(), (512, 288));
+            // The red bar spans x 366..439 here. Inside both of its edges and at the top and
+            // lower down, so a sheared or shifted picture misses it; the bottom strip has none.
+            for (x, y) in [(403, 29), (372, 100), (433, 100), (372, 170), (433, 170)] {
+                let pixel = decoded.get_pixel(x, y).0;
+                assert!(is_red(pixel), "({x}, {y}) is not red: {pixel:?}");
+            }
+            let bottom = decoded.get_pixel(403, 282).0;
+            assert!(!is_red(bottom), "bottom is red: {bottom:?}");
         }
     }
 }
