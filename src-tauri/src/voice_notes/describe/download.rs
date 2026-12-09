@@ -139,7 +139,14 @@ fn download_states(app: &AppHandle) -> (Vec<(&'static Asset, AssetState)>, u64) 
 impl DescribeEngine {
     /// Downloads what is missing, single flight, reporting `describe-assets-progress`. Returns
     /// whether all of it is there; false also for a caller that found a download running.
+    ///
+    /// Stops with the switch: nothing starts while the setting is off, and the setting is read
+    /// again before each asset. An asset already being fetched finishes (its `.part` resumes
+    /// later); `assets` can't cancel one.
     async fn download(&self, app: &AppHandle) -> bool {
+        if !crate::voice_notes::describe_on(app) {
+            return false;
+        }
         let (states, total) = download_states(app);
         if total == 0
             && states
@@ -164,6 +171,12 @@ impl DescribeEngine {
         let mut fetched_before = 0;
         let mut failed = false;
         for (asset, was) in &states {
+            if !crate::voice_notes::describe_on(app) {
+                info!("voice notes: describe: turned off; the download stops");
+                self.shared.download.release();
+                send(DescribeAssetsState::Missing, 0);
+                return false;
+            }
             let on_progress = |done: u64, _: u64| {
                 let downloaded = (fetched_before + done).min(total);
                 self.shared.download.set(downloaded, total);
@@ -271,31 +284,49 @@ pub fn start_describe_download(app: AppHandle) -> DescribeAssetsProgress {
 }
 
 /// Deletes the two model files (not the server binary), after stopping the server that has
-/// them open. Refused while a download runs.
+/// them open. Refused while the setting is on (the files are in use or wanted) and while a
+/// download runs; the download's claim is held for the removal, so none starts meanwhile.
 #[tauri::command]
 #[specta::specta]
 pub async fn remove_describe_models(app: AppHandle) -> Result<(), String> {
-    let engine = app.try_state::<DescribeEngine>();
-    if engine
-        .as_ref()
-        .is_some_and(|engine| engine.shared.download.running().is_some())
-    {
-        return Err("downloading".into());
-    }
-    let engine = engine.map(|engine| engine.inner().clone());
+    let enabled = crate::voice_notes::describe_on(&app);
+    let engine = app.try_state::<DescribeEngine>().map(|e| e.inner().clone());
     let removed = tauri::async_runtime::spawn_blocking(move || {
-        if let Some(engine) = engine {
-            engine.stop_server();
-        }
-        let base =
-            crate::portable::app_data_dir(&app).map_err(|_| "no app data directory".to_string())?;
-        remove_models_in(&base)
+        // Where no engine is managed there is no download to hold off.
+        let none = Download::default();
+        let download = engine.as_ref().map_or(&none, |e| &e.shared.download);
+        remove_while_claimed(download, enabled, || {
+            if let Some(engine) = &engine {
+                engine.stop_server();
+            }
+            let base = crate::portable::app_data_dir(&app)
+                .map_err(|_| "no app data directory".to_string())?;
+            remove_models_in(&base)
+        })
     })
     .await
     .map_err(|_| "the removal stopped".to_string())?;
     if removed.is_err() {
         warn!("voice notes: describe: the model files could not be removed");
     }
+    removed
+}
+
+/// Runs `remove` holding the download's claim, unless the setting is on (`"enabled"`) or a
+/// download runs (`"downloading"`): `remove` is not called then.
+fn remove_while_claimed(
+    download: &Download,
+    enabled: bool,
+    remove: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    if enabled {
+        return Err("enabled".into());
+    }
+    if !download.claim(0) {
+        return Err("downloading".into());
+    }
+    let removed = remove();
+    download.release();
     removed
 }
 
@@ -401,6 +432,36 @@ mod tests {
         let (now, start) = progress_now(false, None, false, 100);
         assert_eq!(now, DescribeAssetsProgress::new(Missing, 0, 100));
         assert!(!start);
+    }
+
+    #[test]
+    fn removal_is_refused_while_downloading_or_while_on() {
+        let download = Download::default();
+        let mut called = 0;
+        let mut remove = || {
+            called += 1;
+            Ok(())
+        };
+        assert_eq!(
+            remove_while_claimed(&download, true, &mut remove),
+            Err("enabled".into())
+        );
+        assert!(download.claim(10), "a download is running");
+        assert_eq!(
+            remove_while_claimed(&download, false, &mut remove),
+            Err("downloading".into())
+        );
+        assert_eq!(download.running(), Some((0, 10)), "its claim is untouched");
+        download.release();
+        assert_eq!(remove_while_claimed(&download, false, &mut remove), Ok(()));
+        assert_eq!(called, 1, "only the allowed removal ran");
+        assert_eq!(download.running(), None, "the claim is given back");
+        // Held for the removal: a download starting meanwhile finds it taken.
+        let during = remove_while_claimed(&download, false, || {
+            assert!(!download.claim(5));
+            Ok(())
+        });
+        assert_eq!(during, Ok(()));
     }
 
     #[test]
