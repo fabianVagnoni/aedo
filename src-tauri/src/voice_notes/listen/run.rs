@@ -1,0 +1,1012 @@
+//! One listen, step by step (spec 2026-12-08-stickers-videos-design.md §5.5), generic over the
+//! mixer, the capture, the clock, the page and the app's hooks, so its order is tested with
+//! fakes on every OS. The Windows glue (`worker.rs`, and the page in `pick_uia.rs`) stays thin
+//! around [`listen`].
+//!
+//! Rules this file enforces, in order:
+//!
+//! - **Nothing touched before the checks pass.** The browser's sessions (its main process and
+//!   direct children, on every active output device) are read, and their meters every 20 ms
+//!   for [`REFUSAL_WINDOW`]: a playing or muted browser is [`ListenEnd::Refused`]. Then the
+//!   capture starts, activation included; [`CaptureError::Unsupported`] is
+//!   [`ListenEnd::Unsupported`] and any other failure [`ListenEnd::CouldNotPlay`].
+//! - **The pick hears back next** ([`Hooks::ready`]), before anything is turned down: nobody
+//!   waiting is a cancel, with nothing touched.
+//! - **Then the volume.** The guardian is ensured, the browser turned down (journal first), and
+//!   its new sessions watched; only then the card shows the item and the button is pressed.
+//! - **Both rule streams.** Every [`TICK`] the capture's windows feed [`Rules::window`] (a tick
+//!   with no window counts as one silent window), Instagram's slider is read every
+//!   [`SLIDER_EVERY`] into [`Rules::slider`], and with descriptions on a sticker's area is
+//!   looked at every [`FRAME_EVERY`], keeping at most [`MAX_FRAMES`] frames.
+//! - **Stops** on the rules, on Stop, ×, Win+Alt+V, a dictation, the default output device
+//!   changing, the browser exiting, or the capture ending.
+//! - **Put back.** Pressed again only when sound came within [`STILL_SOUNDING`] of a stop the
+//!   item didn't reach by itself ([`put_back`]); the volume comes back once the capture is
+//!   quiet ([`may_restore`]). The session watch is dropped first (never under the journal's
+//!   lock, never from its callback), then the guard restores; the watch's callback holds the
+//!   guard only weakly, so nothing it keeps can delay the restore.
+//! - **What comes out.** A cancel is discarded; nothing heard, or a press that failed, is
+//!   [`ListenEnd::CouldNotPlay`]; anything else is the capture and up to three frames as PNG.
+//!
+//! Logs: fixed reasons and durations in ms only.
+
+use std::collections::{HashSet, VecDeque};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use log::{info, warn};
+
+use super::capture::CaptureError;
+use super::stop::{
+    may_restore, put_back, PutBack, Rules, Stop, PUT_BACK_SILENCE, SILENCE_DBFS, WINDOW,
+};
+use super::ListenEnd;
+use crate::vocabulary::capture::Rect;
+use crate::voice_notes::files::Kind;
+use crate::voice_notes::frames::{pick_three, to_png};
+use crate::voice_notes::volume::{refusal, turn_down, Journal, Mixer, Session};
+
+/// How often the listen looks at the capture: one level window.
+pub(crate) const TICK: Duration = WINDOW;
+/// How long the browser's meters are watched before anything is touched.
+const REFUSAL_WINDOW: Duration = Duration::from_millis(200);
+/// How often Instagram's slider is read.
+const SLIDER_EVERY: Duration = Duration::from_millis(100);
+/// How often a sticker's area is looked at for a frame.
+const FRAME_EVERY: Duration = Duration::from_millis(250);
+/// The most frames kept: 30 s of a sticker (its cap) at one every 250 ms.
+const MAX_FRAMES: usize = 120;
+/// Sound within this of a stop means the browser is still playing it.
+const STILL_SOUNDING: Duration = Duration::from_secs(1);
+/// The level a tick with no window counts as.
+const NO_WINDOW_DBFS: f32 = -120.0;
+
+/// A screen frame: BGRA bytes, rows packed top-down, its width and height.
+pub(crate) type Frame = (Vec<u8>, u32, u32);
+
+/// Time, and waiting on it.
+pub(crate) trait Clock {
+    fn now(&self) -> Instant;
+    fn sleep(&self, duration: Duration);
+}
+
+/// The real clock.
+pub(crate) struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn sleep(&self, duration: Duration) {
+        std::thread::sleep(duration);
+    }
+}
+
+/// What the capture has next.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Level {
+    /// One 20 ms window's RMS level, in dBFS.
+    Window(f32),
+    /// Nothing yet.
+    Pending,
+    /// The stream ended (its device was removed, say): no more windows will come.
+    Ended,
+}
+
+/// A running capture of the browser's sound.
+pub(crate) trait Recording {
+    fn next(&mut self) -> Level;
+    /// Whether the default output device changed since the capture started.
+    fn device_changed(&self) -> bool;
+    /// Stops the capture: every sample, after the gain.
+    fn finish(self) -> Vec<f32>;
+}
+
+/// The browser page, on the UI Automation worker that found its elements.
+pub(crate) trait Page {
+    /// Presses the sticker's sound button, or Instagram's play button.
+    fn press(&self) -> bool;
+    /// Instagram's slider: its value and maximum. `None` for a sticker, or when unreadable.
+    fn slider(&self) -> Option<(f64, f64)>;
+    /// Where the sticker's picture is now, read afresh; `None` for a player or when gone.
+    fn area_now(&self) -> Option<Rect>;
+}
+
+/// A stop asked for from outside the rules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Interrupt {
+    /// Stop on the card, or Win+Alt+V: what was heard is kept.
+    Stop,
+    /// × on the card, or the app exiting: discarded.
+    Cancel,
+    /// A dictation started: it wins, and what was heard is kept.
+    Dictation,
+    /// The browser's process exited.
+    BrowserGone,
+}
+
+/// A new session of the browser: its device, id and volume right now.
+pub(crate) type OnCreated = Box<dyn Fn(&str, &str, f32) + Send + Sync>;
+
+/// What the listen asks of the app.
+pub(crate) trait Hooks {
+    /// Watches the browser's new sessions; dropping it unregisters.
+    type Watch;
+    /// The checks passed: the pick hears back now. `false` when nobody waits for it.
+    fn ready(&self) -> bool;
+    /// The volume guardian runs (layer 3), before anything is turned down.
+    fn ensure_guardian(&self);
+    /// Calls `on_created` for each new session of `exe` until dropped.
+    fn watch_sessions(&self, exe: &str, on_created: OnCreated) -> Option<Self::Watch>;
+    /// The card shows the item as Listening.
+    fn listening(&self);
+    /// A stop asked for since the last look, if any.
+    fn interrupt(&self) -> Option<Interrupt>;
+    /// A frame of `area_then` when the sticker is in plain view ([`crate::voice_notes::frames::keep`]).
+    fn frame(&self, area_then: Rect, area_now: Option<Rect>) -> Option<Frame>;
+}
+
+/// What to listen to.
+pub(crate) struct Plan {
+    /// [`Kind::Sticker`] or [`Kind::VoiceMessage`].
+    pub kind: Kind,
+    /// The browser's main process: the one captured.
+    pub pid: u32,
+    /// It and its direct children: whose sessions are the browser's.
+    pub tree: HashSet<u32>,
+    /// The browser's image path, as the journal names it.
+    pub exe: String,
+    /// The sticker's picture when the pick found it; `None` for Instagram.
+    pub area: Option<Rect>,
+    /// Whether frames are taken (descriptions on).
+    pub describe_on: bool,
+}
+
+/// The mixer and journal the browser is turned down through. `'static`, so the session
+/// watch's callback can hold the guard.
+pub(crate) struct Volume<M: 'static> {
+    pub mixer: &'static M,
+    pub journal: &'static Mutex<Journal>,
+    pub path: PathBuf,
+}
+
+/// Why the playing stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Why {
+    Rule(Stop),
+    Interrupt(Interrupt),
+    DeviceChanged,
+    /// The capture's stream ended.
+    StreamEnded,
+    /// The button could not be pressed.
+    NotPressed,
+}
+
+impl Why {
+    /// A fixed reason for the log.
+    fn reason(self) -> &'static str {
+        match self {
+            Why::Rule(Stop::Ended) => "it ended",
+            Why::Rule(Stop::NothingHeard) => "nothing heard",
+            Why::Rule(Stop::Cap) => "the cap",
+            Why::Rule(Stop::Paused) => "paused",
+            Why::Interrupt(Interrupt::Stop) => "stop",
+            Why::Interrupt(Interrupt::Cancel) => "cancel",
+            Why::Interrupt(Interrupt::Dictation) => "a dictation",
+            Why::Interrupt(Interrupt::BrowserGone) => "the browser exited",
+            Why::DeviceChanged => "the output device changed",
+            Why::StreamEnded => "the capture ended",
+            Why::NotPressed => "not pressed",
+        }
+    }
+
+    /// Whether the item came to a stop by itself (or never played): nothing to press again.
+    fn by_itself(self) -> bool {
+        matches!(self, Why::Rule(_) | Why::StreamEnded | Why::NotPressed)
+    }
+}
+
+/// The browser's sessions among `mixer`'s.
+fn browser_sessions<M: Mixer>(mixer: &M, tree: &HashSet<u32>) -> Vec<Session> {
+    mixer
+        .sessions()
+        .into_iter()
+        .filter(|s| tree.contains(&s.pid))
+        .collect()
+}
+
+/// The highest peak each of `browser`'s sessions showed, read every [`TICK`] for
+/// [`REFUSAL_WINDOW`].
+fn peaks_over_refusal_window<M: Mixer>(
+    mixer: &M,
+    browser: &[Session],
+    clock: &impl Clock,
+) -> Vec<f32> {
+    let mut peaks: Vec<f32> = browser.iter().map(|s| s.peak).collect();
+    let reads = (REFUSAL_WINDOW.as_millis() / TICK.as_millis()) as usize;
+    for _ in 0..reads {
+        clock.sleep(TICK);
+        let now = mixer.sessions();
+        for (session, peak) in browser.iter().zip(peaks.iter_mut()) {
+            if let Some(read) = now.iter().find(|s| s.id == session.id) {
+                *peak = peak.max(read.peak);
+            }
+        }
+    }
+    peaks
+}
+
+/// Every window waiting, in order; marks when sound was last heard and whether the stream
+/// ended.
+fn drain(
+    recording: &mut impl Recording,
+    now: Instant,
+    last_heard: &mut Option<Instant>,
+    ended: &mut bool,
+) -> Vec<f32> {
+    let mut levels = Vec::new();
+    loop {
+        match recording.next() {
+            Level::Window(level) => {
+                if level > SILENCE_DBFS {
+                    *last_heard = Some(now);
+                }
+                levels.push(level);
+            }
+            Level::Pending => break,
+            Level::Ended => {
+                *ended = true;
+                break;
+            }
+        }
+    }
+    levels
+}
+
+/// Listens to the browser as `plan` says (see the module docs for the order). Returns once the
+/// volume is back.
+pub(crate) fn listen<M, R, K, P, H>(
+    plan: &Plan,
+    volume: &Volume<M>,
+    clock: &K,
+    page: &P,
+    hooks: &H,
+    start_capture: impl FnOnce(u32) -> Result<R, CaptureError>,
+) -> ListenEnd
+where
+    M: Mixer + Sync + 'static,
+    R: Recording,
+    K: Clock,
+    P: Page,
+    H: Hooks,
+{
+    let browser = browser_sessions(volume.mixer, &plan.tree);
+    let peaks = peaks_over_refusal_window(volume.mixer, &browser, clock);
+    if let Some(refused) = refusal(&browser, &peaks) {
+        return ListenEnd::Refused(refused);
+    }
+    let mut recording = match start_capture(plan.pid) {
+        Ok(recording) => recording,
+        Err(CaptureError::Unsupported) => return ListenEnd::Unsupported,
+        Err(_) => return ListenEnd::CouldNotPlay,
+    };
+    if !hooks.ready() {
+        return ListenEnd::Cancelled;
+    }
+    hooks.ensure_guardian();
+    let browser = browser_sessions(volume.mixer, &plan.tree);
+    let Ok(guard) = turn_down(
+        volume.mixer,
+        volume.journal,
+        &volume.path,
+        &plan.exe,
+        &browser,
+    ) else {
+        return ListenEnd::CouldNotPlay;
+    };
+    // The callback holds the guard weakly: once the watch is dropped, the listen's own
+    // reference is the only one, whenever the system lets go of the callback.
+    let guard = Arc::new(guard);
+    let watched = Arc::downgrade(&guard);
+    let watch = hooks.watch_sessions(
+        &plan.exe,
+        Box::new(move |device, id, volume_now| {
+            if let Some(guard) = watched.upgrade() {
+                guard.created(device, id, volume_now);
+            }
+        }),
+    );
+    if watch.is_none() {
+        warn!("voice notes: listen: new sessions can't be watched; listening goes on");
+    }
+    hooks.listening();
+
+    let pressed = clock.now();
+    let mut rules = Rules::new(plan.kind);
+    let mut last_heard = None;
+    let mut ended = false;
+    let mut frames: VecDeque<Frame> = VecDeque::new();
+    let (mut next_slider, mut next_frame) = (pressed, pressed);
+    let why = if !page.press() {
+        Why::NotPressed
+    } else {
+        loop {
+            clock.sleep(TICK);
+            let now = clock.now();
+            let at = now.saturating_duration_since(pressed);
+            let mut levels = drain(&mut recording, now, &mut last_heard, &mut ended);
+            if ended {
+                break Why::StreamEnded;
+            }
+            if levels.is_empty() {
+                levels.push(NO_WINDOW_DBFS);
+            }
+            if let Some(stop) = levels.into_iter().find_map(|level| rules.window(at, level)) {
+                break Why::Rule(stop);
+            }
+            if plan.kind != Kind::Sticker && now >= next_slider {
+                next_slider = now + SLIDER_EVERY;
+                if let Some((value, max)) = page.slider() {
+                    let max = Some(max).filter(|max| max.is_finite() && *max > 0.0);
+                    if let Some(stop) = rules.slider(at, value, max) {
+                        break Why::Rule(stop);
+                    }
+                }
+            }
+            if let (Some(area), true) = (plan.area, plan.describe_on) {
+                if now >= next_frame {
+                    next_frame = now + FRAME_EVERY;
+                    if let Some(frame) = hooks.frame(area, page.area_now()) {
+                        if frames.len() == MAX_FRAMES {
+                            frames.pop_front();
+                        }
+                        frames.push_back(frame);
+                    }
+                }
+            }
+            if recording.device_changed() {
+                break Why::DeviceChanged;
+            }
+            if let Some(interrupt) = hooks.interrupt() {
+                break Why::Interrupt(interrupt);
+            }
+        }
+    };
+
+    let stopped = clock.now();
+    info!(
+        "voice notes: listen stopped ({}), {} ms",
+        why.reason(),
+        stopped.saturating_duration_since(pressed).as_millis()
+    );
+    let sounding = !why.by_itself()
+        && last_heard.is_some_and(|at| stopped.saturating_duration_since(at) < STILL_SOUNDING);
+    if put_back(sounding) == PutBack::PressAgainThenWait && !page.press() {
+        warn!("voice notes: listen: the button could not be pressed again");
+    }
+    let mut told = false;
+    loop {
+        let now = clock.now();
+        drain(&mut recording, now, &mut last_heard, &mut ended);
+        let since_stop = now.saturating_duration_since(stopped);
+        let silent_for = last_heard.map_or(Duration::MAX, |at| now.saturating_duration_since(at));
+        if may_restore(since_stop, silent_for) {
+            break;
+        }
+        if !told && since_stop >= PUT_BACK_SILENCE {
+            told = true;
+            info!("voice notes: listen: still sounding after the stop; the volume stays down");
+        }
+        clock.sleep(TICK);
+    }
+    // The watch first: unregistered here, outside the journal's lock, never from its callback.
+    drop(watch);
+    match Arc::try_unwrap(guard) {
+        Ok(guard) => guard.restore(),
+        // A callback still running: its reference is the last, and its drop restores.
+        Err(_) => warn!("voice notes: listen: the volume comes back as a callback ends"),
+    }
+    let samples = recording.finish();
+
+    match why {
+        Why::Interrupt(Interrupt::Cancel) => ListenEnd::Cancelled,
+        Why::NotPressed => ListenEnd::CouldNotPlay,
+        _ if !rules.heard() => ListenEnd::CouldNotPlay,
+        _ => {
+            let kept: Vec<Frame> = frames.into_iter().collect();
+            let frames = pick_three(&kept)
+                .into_iter()
+                .filter_map(|(bgra, width, height)| to_png(&bgra, width, height))
+                .collect();
+            ListenEnd::Captured { samples, frames }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::voice_notes::volume::{Refusal, QUIET};
+    use std::cell::{Cell, RefCell};
+
+    const DEVICE: &str = "speakers";
+    const ID: &str = "browser-session";
+    const PID: u32 = 10;
+    const ORIGINAL: f32 = 0.8;
+    const LOUD: f32 = -20.0;
+    const QUIET_DBFS: f32 = -90.0;
+
+    type Log = Arc<Mutex<Vec<String>>>;
+
+    fn push(log: &Log, line: impl Into<String>) {
+        log.lock().unwrap().push(line.into());
+    }
+
+    fn lines(log: &Log) -> Vec<String> {
+        log.lock().unwrap().clone()
+    }
+
+    /// The index of the first line equal to `line`; panics when absent.
+    fn first(log: &[String], line: &str) -> usize {
+        log.iter()
+            .position(|l| l == line)
+            .unwrap_or_else(|| panic!("no {line:?} in {log:?}"))
+    }
+
+    fn last(log: &[String], line: &str) -> usize {
+        log.iter()
+            .rposition(|l| l == line)
+            .unwrap_or_else(|| panic!("no {line:?} in {log:?}"))
+    }
+
+    fn sets(log: &[String]) -> Vec<&String> {
+        log.iter().filter(|l| l.starts_with("set ")).collect()
+    }
+
+    struct FakeClock {
+        start: Instant,
+        now: Cell<Instant>,
+    }
+
+    impl FakeClock {
+        fn new() -> Self {
+            let start = Instant::now();
+            FakeClock {
+                start,
+                now: Cell::new(start),
+            }
+        }
+
+        fn elapsed(&self) -> Duration {
+            self.now.get() - self.start
+        }
+    }
+
+    impl Clock for FakeClock {
+        fn now(&self) -> Instant {
+            self.now.get()
+        }
+
+        fn sleep(&self, duration: Duration) {
+            self.now.set(self.now.get() + duration);
+        }
+    }
+
+    /// Sessions behind a mutex, and every set logged.
+    struct FakeMixer {
+        sessions: Mutex<Vec<Session>>,
+        log: Log,
+    }
+
+    impl FakeMixer {
+        fn volume(&self) -> f32 {
+            self.sessions.lock().unwrap()[0].volume
+        }
+    }
+
+    impl Mixer for FakeMixer {
+        fn sessions(&self) -> Vec<Session> {
+            self.sessions.lock().unwrap().clone()
+        }
+
+        fn set_volume(&self, device: &str, id: &str, volume: f32) -> bool {
+            push(&self.log, format!("set {id} {volume}"));
+            let mut sessions = self.sessions.lock().unwrap();
+            match sessions
+                .iter_mut()
+                .find(|s| s.device == device && s.id == id)
+            {
+                Some(s) => {
+                    s.volume = volume;
+                    true
+                }
+                None => false,
+            }
+        }
+    }
+
+    /// Windows paced by the fake clock from the capture's start; `level(t)` is the level of the
+    /// window ending `t` after the start.
+    struct FakeRecording<'c> {
+        clock: &'c FakeClock,
+        started: Instant,
+        emitted: u32,
+        level: fn(Duration) -> f32,
+        device_change_at: Option<Duration>,
+        log: Log,
+    }
+
+    impl Recording for FakeRecording<'_> {
+        fn next(&mut self) -> Level {
+            let end = TICK * (self.emitted + 1);
+            if self.clock.now() - self.started < end {
+                return Level::Pending;
+            }
+            self.emitted += 1;
+            Level::Window((self.level)(end))
+        }
+
+        fn device_changed(&self) -> bool {
+            self.device_change_at
+                .is_some_and(|at| self.clock.now() - self.started >= at)
+        }
+
+        fn finish(self) -> Vec<f32> {
+            push(&self.log, "capture stopped");
+            vec![0.25; self.emitted as usize * 320]
+        }
+    }
+
+    struct FakePage {
+        log: Log,
+    }
+
+    impl Page for FakePage {
+        fn press(&self) -> bool {
+            push(&self.log, "pressed");
+            true
+        }
+
+        fn slider(&self) -> Option<(f64, f64)> {
+            None
+        }
+
+        fn area_now(&self) -> Option<Rect> {
+            None
+        }
+    }
+
+    struct FakeWatch {
+        log: Log,
+    }
+
+    impl Drop for FakeWatch {
+        fn drop(&mut self) {
+            push(&self.log, "watch dropped");
+        }
+    }
+
+    struct FakeHooks<'c> {
+        log: Log,
+        clock: &'c FakeClock,
+        /// Whether the pick still waits for its answer.
+        waited_for: bool,
+        /// An interrupt once the clock reaches this, from its start.
+        interrupt_at: Option<(Duration, Interrupt)>,
+        /// The callback the watch got, to play a new session.
+        on_created: RefCell<Option<OnCreated>>,
+    }
+
+    impl Hooks for FakeHooks<'_> {
+        type Watch = FakeWatch;
+
+        fn ready(&self) -> bool {
+            push(&self.log, "ready");
+            self.waited_for
+        }
+
+        fn ensure_guardian(&self) {
+            push(&self.log, "guardian");
+        }
+
+        fn watch_sessions(&self, _exe: &str, on_created: OnCreated) -> Option<FakeWatch> {
+            push(&self.log, "watching");
+            *self.on_created.borrow_mut() = Some(on_created);
+            Some(FakeWatch {
+                log: Arc::clone(&self.log),
+            })
+        }
+
+        fn listening(&self) {
+            push(&self.log, "listening");
+        }
+
+        fn interrupt(&self) -> Option<Interrupt> {
+            let (at, interrupt) = self.interrupt_at?;
+            (self.clock.elapsed() >= at).then_some(interrupt)
+        }
+
+        fn frame(&self, _area_then: Rect, _area_now: Option<Rect>) -> Option<Frame> {
+            None
+        }
+    }
+
+    /// One test's world: a browser with one session, its journal in a temp folder.
+    struct World {
+        log: Log,
+        clock: FakeClock,
+        mixer: &'static FakeMixer,
+        volume: Volume<FakeMixer>,
+        plan: Plan,
+        _dir: tempfile::TempDir,
+    }
+
+    fn world(name: &str, session: Session) -> World {
+        let log: Log = Arc::default();
+        let dir = tempfile::tempdir().unwrap();
+        let mixer: &'static FakeMixer = Box::leak(Box::new(FakeMixer {
+            sessions: Mutex::new(vec![session]),
+            log: Arc::clone(&log),
+        }));
+        let volume = Volume {
+            mixer,
+            journal: Box::leak(Box::new(Mutex::new(Journal::default()))),
+            path: dir.path().join("listen_volume.json"),
+        };
+        let plan = Plan {
+            kind: Kind::Sticker,
+            pid: PID,
+            tree: HashSet::from([PID]),
+            exe: exe(name),
+            area: None,
+            describe_on: false,
+        };
+        World {
+            log,
+            clock: FakeClock::new(),
+            mixer,
+            volume,
+            plan,
+            _dir: dir,
+        }
+    }
+
+    /// A browser image path of its own per test: the held programs are shared by the process.
+    fn exe(name: &str) -> String {
+        format!(r"C:\Browsers\{name}\chrome.exe")
+    }
+
+    fn session(name: &str) -> Session {
+        Session {
+            device: DEVICE.into(),
+            id: ID.into(),
+            pid: PID,
+            exe: exe(name),
+            volume: ORIGINAL,
+            muted: false,
+            active: false,
+            peak: 0.0,
+        }
+    }
+
+    impl World {
+        fn hooks(&self, interrupt_at: Option<(Duration, Interrupt)>) -> FakeHooks<'_> {
+            FakeHooks {
+                log: Arc::clone(&self.log),
+                clock: &self.clock,
+                waited_for: true,
+                interrupt_at,
+                on_created: RefCell::default(),
+            }
+        }
+
+        fn recording(
+            &self,
+            level: fn(Duration) -> f32,
+            device_change_at: Option<Duration>,
+        ) -> FakeRecording<'_> {
+            push(&self.log, "capture started");
+            FakeRecording {
+                clock: &self.clock,
+                started: self.clock.now(),
+                emitted: 0,
+                level,
+                device_change_at,
+                log: Arc::clone(&self.log),
+            }
+        }
+
+        fn page(&self) -> FakePage {
+            FakePage {
+                log: Arc::clone(&self.log),
+            }
+        }
+
+        fn run(
+            &self,
+            hooks: &FakeHooks<'_>,
+            level: fn(Duration) -> f32,
+            device_change_at: Option<Duration>,
+        ) -> ListenEnd {
+            listen(
+                &self.plan,
+                &self.volume,
+                &self.clock,
+                &self.page(),
+                hooks,
+                |pid| {
+                    assert_eq!(pid, PID);
+                    Ok(self.recording(level, device_change_at))
+                },
+            )
+        }
+    }
+
+    fn quiet_down() -> String {
+        format!("set {ID} {QUIET}")
+    }
+
+    fn back_up() -> String {
+        format!("set {ID} {ORIGINAL}")
+    }
+
+    #[test]
+    fn refusal_touches_no_volume() {
+        let mut playing = session("refusal-playing");
+        playing.active = true;
+        playing.peak = 0.3;
+        let w = world("refusal-playing", playing);
+        let end = w.run(&w.hooks(None), |_| LOUD, None);
+        assert!(
+            matches!(end, ListenEnd::Refused(Refusal::Playing)),
+            "{end:?}"
+        );
+        let log = lines(&w.log);
+        assert!(sets(&log).is_empty(), "{log:?}");
+        assert!(!log.contains(&"capture started".to_string()), "{log:?}");
+        assert!(!log.contains(&"ready".to_string()), "{log:?}");
+        // Its meters were watched for 200 ms first.
+        assert_eq!(w.clock.elapsed(), REFUSAL_WINDOW);
+
+        let mut muted = session("refusal-muted");
+        muted.muted = true;
+        let w = world("refusal-muted", muted);
+        let end = w.run(&w.hooks(None), |_| LOUD, None);
+        assert!(matches!(end, ListenEnd::Refused(Refusal::Muted)), "{end:?}");
+        assert!(sets(&lines(&w.log)).is_empty());
+        assert_eq!(w.mixer.volume(), ORIGINAL);
+    }
+
+    #[test]
+    fn a_peak_during_the_refusal_window_refuses_too() {
+        let mut active = session("refusal-late-peak");
+        active.active = true;
+        let w = world("refusal-late-peak", active);
+        // The session starts sounding 60 ms into the window.
+        struct Peaking<'a>(&'a World);
+        impl Mixer for Peaking<'_> {
+            fn sessions(&self) -> Vec<Session> {
+                let mut all = self.0.mixer.sessions();
+                if self.0.clock.elapsed() >= Duration::from_millis(60) {
+                    all[0].peak = 0.1;
+                }
+                all
+            }
+            fn set_volume(&self, d: &str, i: &str, v: f32) -> bool {
+                self.0.mixer.set_volume(d, i, v)
+            }
+        }
+        let browser = browser_sessions(w.mixer, &w.plan.tree);
+        let peaks = peaks_over_refusal_window(&Peaking(&w), &browser, &w.clock);
+        assert_eq!(refusal(&browser, &peaks), Some(Refusal::Playing));
+    }
+
+    #[test]
+    fn capture_failure_turns_nothing_down() {
+        for (error, unsupported) in [
+            (CaptureError::Unsupported, true),
+            (CaptureError::Activation, false),
+            (CaptureError::Initialize, false),
+        ] {
+            let w = world("capture-failure", session("capture-failure"));
+            let hooks = w.hooks(None);
+            let end = listen(&w.plan, &w.volume, &w.clock, &w.page(), &hooks, |_| {
+                Err::<FakeRecording<'_>, _>(error)
+            });
+            if unsupported {
+                assert!(matches!(end, ListenEnd::Unsupported), "{end:?}");
+            } else {
+                assert!(matches!(end, ListenEnd::CouldNotPlay), "{end:?}");
+            }
+            let log = lines(&w.log);
+            assert!(sets(&log).is_empty(), "{log:?}");
+            for step in ["ready", "guardian", "watching", "listening", "pressed"] {
+                assert!(!log.contains(&step.to_string()), "{step} in {log:?}");
+            }
+            assert!(!w.volume.path.exists(), "a journal was written");
+        }
+    }
+
+    #[test]
+    fn nobody_waiting_for_the_pick_touches_nothing() {
+        let w = world("nobody-waiting", session("nobody-waiting"));
+        let mut hooks = w.hooks(None);
+        hooks.waited_for = false;
+        let end = w.run(&hooks, |_| LOUD, None);
+        assert!(matches!(end, ListenEnd::Cancelled), "{end:?}");
+        let log = lines(&w.log);
+        assert!(sets(&log).is_empty(), "{log:?}");
+        assert_eq!(log, vec!["capture started", "ready"]);
+        assert!(!w.volume.path.exists(), "a journal was written");
+    }
+
+    #[test]
+    fn device_change_stops_and_restores() {
+        let w = world("device-change", session("device-change"));
+        // Sound from the press until 1.2 s; the default device changes at 1 s.
+        let end = w.run(
+            &w.hooks(None),
+            |t| {
+                if t <= Duration::from_millis(1200) {
+                    LOUD
+                } else {
+                    QUIET_DBFS
+                }
+            },
+            Some(Duration::from_secs(1)),
+        );
+        let ListenEnd::Captured { samples, frames } = end else {
+            panic!("not captured: {end:?}");
+        };
+        assert!(!samples.is_empty());
+        assert!(frames.is_empty());
+        let log = lines(&w.log);
+        // The order of §5.5: checks, the pick's answer, the guardian, the volume, the watch,
+        // the card, then the press.
+        let order = [
+            "capture started",
+            "ready",
+            "guardian",
+            &quiet_down(),
+            "watching",
+            "listening",
+            "pressed",
+        ];
+        for pair in order.windows(2) {
+            assert!(
+                first(&log, pair[0]) < first(&log, pair[1]),
+                "{} before {} in {log:?}",
+                pair[0],
+                pair[1]
+            );
+        }
+        // Still sounding at the stop: pressed again, and the volume came back after the
+        // watch went and once the capture was quiet, then the capture stopped.
+        assert_eq!(log.iter().filter(|l| *l == "pressed").count(), 2, "{log:?}");
+        assert!(
+            first(&log, "watch dropped") < last(&log, &back_up()),
+            "{log:?}"
+        );
+        assert!(
+            last(&log, &back_up()) < first(&log, "capture stopped"),
+            "{log:?}"
+        );
+        assert_eq!(w.mixer.volume(), ORIGINAL);
+        assert!(
+            w.clock.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            w.clock.elapsed()
+        );
+        // The journal is empty again.
+        assert!(!w.volume.path.exists());
+    }
+
+    #[test]
+    fn cancel_restores_and_discards() {
+        let w = world("cancel", session("cancel"));
+        let hooks = w.hooks(Some((Duration::from_millis(700), Interrupt::Cancel)));
+        let end = w.run(&hooks, |_| LOUD, None);
+        assert!(matches!(end, ListenEnd::Cancelled), "{end:?}");
+        let log = lines(&w.log);
+        assert!(first(&log, &quiet_down()) < first(&log, "pressed"));
+        assert!(
+            first(&log, "watch dropped") < last(&log, &back_up()),
+            "{log:?}"
+        );
+        assert_eq!(w.mixer.volume(), ORIGINAL);
+        assert!(!w.volume.path.exists());
+    }
+
+    #[test]
+    fn a_sticker_that_ends_by_itself_is_not_pressed_again() {
+        let w = world("ends", session("ends"));
+        // Silence, sound from 0.3 s to 0.9 s, then silence: over 1 s after the sound.
+        let end = w.run(
+            &w.hooks(None),
+            |t| {
+                if (Duration::from_millis(300)..=Duration::from_millis(900)).contains(&t) {
+                    LOUD
+                } else {
+                    QUIET_DBFS
+                }
+            },
+            None,
+        );
+        assert!(matches!(end, ListenEnd::Captured { .. }), "{end:?}");
+        let log = lines(&w.log);
+        assert_eq!(log.iter().filter(|l| *l == "pressed").count(), 1, "{log:?}");
+        assert_eq!(w.mixer.volume(), ORIGINAL);
+        let took = w.clock.elapsed() - REFUSAL_WINDOW;
+        assert!(
+            took >= Duration::from_millis(1900) && took <= Duration::from_millis(2000),
+            "{took:?}"
+        );
+    }
+
+    #[test]
+    fn nothing_heard_could_not_play_and_restores() {
+        let w = world("nothing-heard", session("nothing-heard"));
+        let end = w.run(&w.hooks(None), |_| QUIET_DBFS, None);
+        assert!(matches!(end, ListenEnd::CouldNotPlay), "{end:?}");
+        assert_eq!(w.mixer.volume(), ORIGINAL);
+        let log = lines(&w.log);
+        assert_eq!(log.iter().filter(|l| *l == "pressed").count(), 1, "{log:?}");
+    }
+
+    #[test]
+    fn a_session_created_while_listening_is_turned_down_and_back() {
+        let w = world("created", session("created"));
+        let hooks = w.hooks(Some((Duration::from_millis(700), Interrupt::Stop)));
+        // A second session appears on another device; the watch's callback journals its
+        // original and turns it down, and the restore puts it back.
+        struct Creating<'a> {
+            world: &'a World,
+            hooks: &'a FakeHooks<'a>,
+            created: bool,
+            /// One loud window per look.
+            waiting: bool,
+        }
+        impl Recording for Creating<'_> {
+            fn next(&mut self) -> Level {
+                if !self.created {
+                    self.created = true;
+                    self.world.mixer.sessions.lock().unwrap().push(Session {
+                        device: "headphones".into(),
+                        id: "new".into(),
+                        volume: 0.5,
+                        ..session("created")
+                    });
+                    let callback = self.hooks.on_created.borrow();
+                    (callback.as_ref().unwrap())("headphones", "new", 0.5);
+                }
+                self.waiting = !self.waiting;
+                if self.waiting {
+                    Level::Window(LOUD)
+                } else {
+                    Level::Pending
+                }
+            }
+            fn device_changed(&self) -> bool {
+                false
+            }
+            fn finish(self) -> Vec<f32> {
+                Vec::new()
+            }
+        }
+        let end = listen(&w.plan, &w.volume, &w.clock, &w.page(), &hooks, |_| {
+            Ok(Creating {
+                world: &w,
+                hooks: &hooks,
+                created: false,
+                waiting: false,
+            })
+        });
+        assert!(matches!(end, ListenEnd::Captured { .. }), "{end:?}");
+        let log = lines(&w.log);
+        assert!(log.contains(&format!("set new {QUIET}")), "{log:?}");
+        assert!(log.contains(&"set new 0.5".to_string()), "{log:?}");
+        assert_eq!(w.mixer.volume(), ORIGINAL);
+    }
+}

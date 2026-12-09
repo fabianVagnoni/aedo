@@ -10,6 +10,7 @@ import { X } from "lucide-react";
 import { commands, events, type VoiceNote } from "@/bindings";
 import { syncLanguageFromSettings } from "@/i18n";
 import {
+  formatElapsed,
   formatLength,
   kindKey,
   noWordsKey,
@@ -22,6 +23,9 @@ const COPY_FEEDBACK_MS = 1500;
 
 /** The card's 1px border, top and bottom: not part of the measured content. */
 const BORDERS = 2;
+
+/** How often a listening item's elapsed time is redrawn. */
+const ELAPSED_TICK_MS = 500;
 
 const quietButton =
   "shrink-0 cursor-pointer rounded-chip border border-line px-2 py-px text-label text-ink-2 transition-colors hover:bg-wash hover:text-text";
@@ -38,6 +42,7 @@ const VoiceNoteCard: React.FC = () => {
   const { t, i18n } = useTranslation();
   const [notes, setNotes] = useState<VoiceNote[]>([]);
   const [copied, setCopied] = useState<CopyResult | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const headerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const countRef = useRef(0);
@@ -72,6 +77,15 @@ const VoiceNoteCard: React.FC = () => {
       window.clearTimeout(copyTimerRef.current);
     };
   }, []);
+
+  // A listening item counts its time: the clock ticks only while one shows.
+  const listening = notes.some((note) => note.state.state === "listening");
+  useEffect(() => {
+    if (!listening) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), ELAPSED_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, [listening]);
 
   const measure = useCallback(() => {
     const header = headerRef.current;
@@ -148,6 +162,17 @@ const VoiceNoteCard: React.FC = () => {
 
   const action = (note: VoiceNote) => {
     switch (note.state.state) {
+      case "listening":
+        return (
+          <button
+            type="button"
+            className={quietButton}
+            aria-label={t("voiceNote.stopAria", { note: describe(note) })}
+            onClick={() => commands.voiceNoteStop(note.id)}
+          >
+            {t("voiceNote.stop")}
+          </button>
+        );
       case "waiting":
       case "transcribing":
         return (
@@ -228,6 +253,20 @@ const VoiceNoteCard: React.FC = () => {
                 style={{ width: `${state.percent}%` }}
               />
             </div>
+          </div>
+        );
+      case "listening":
+        return (
+          <div className="mt-1">
+            <p className="flex items-center gap-1.5 text-small leading-5 text-ink-2">
+              <span>{t(stateKey(state.state))}</span>
+              <span className="tabular-nums">
+                {formatElapsed(state.since_ms, now)}
+              </span>
+            </p>
+            <p className="text-small leading-5 text-ink-2">
+              {t("voiceNote.quietBrowser")}
+            </p>
           </div>
         );
       case "saving":

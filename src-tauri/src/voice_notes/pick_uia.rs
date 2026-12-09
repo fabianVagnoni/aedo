@@ -8,6 +8,12 @@
 //! exits when its call returns, which UIA's own timeouts bound. Past [`ABANDON_AFTER`] the
 //! pick itself reads and invokes nothing (see [`find_and_save`]).
 //!
+//! A sticker or Instagram's player found by the pick is listened to on this same worker
+//! (`listen::worker`), with the elements the pick cached: they never leave this thread. The
+//! worker answers the pick once the listen's checks passed, before anything is turned down,
+//! and is then marked listening, not busy: the abandon never fires during a listen, and no
+//! pick is queued behind it.
+//!
 //! Elements come with their control type and rectangle cached. Only the button and menu item
 //! searches, and the direct buttons of Instagram's player, also fetch names, which the pick
 //! compares with known labels; the hit, the walks up to the row, the chat's document and the
@@ -20,9 +26,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use log::{info, warn};
+use tauri::AppHandle;
 use windows::Win32::Foundation::{POINT, RECT};
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 use windows::Win32::System::Variant::VARIANT;
@@ -38,10 +45,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WindowFromPoint, GA_ROOT,
 };
 
-use super::files::Kind;
+use super::card::Anchor;
+use super::files::{App, Kind};
+use super::listen::{self, ListenJob, Page};
 use super::pick::{
-    find_and_save, is_labelled, listens_in, site_of, Miss, Outcome, Picked, PressTimings, Saved,
-    Site, Stages, Tree, ABANDON_AFTER, BUTTON,
+    find_and_save, is_labelled, listens_in, site_of, Found, Miss, Outcome, PressTimings, Site,
+    Stages, Target, Tree, ABANDON_AFTER, BUTTON,
 };
 use crate::vocabulary::capture::Rect;
 
@@ -52,6 +61,7 @@ const GRACE: Duration = Duration::from_millis(200);
 const MAX_TITLE: usize = 512;
 
 /// Where the pointer is and the WhatsApp or Instagram window under it (physical px).
+#[derive(Clone, Copy)]
 pub(crate) struct Pointer {
     pub x: i32,
     pub y: i32,
@@ -59,11 +69,9 @@ pub(crate) struct Pointer {
     pub site: Site,
     /// Whether the app can listen to the window's browser ([`listens_in`]).
     pub listens: bool,
-    /// The process that owns the root window: the sound to listen to is its sessions' (Task 12).
-    #[allow(dead_code)]
+    /// The process that owns the root window: the sound to listen to is its sessions'.
     pub pid: u32,
-    /// The root window's handle (Task 12).
-    #[allow(dead_code)]
+    /// The root window's handle.
     pub root: isize,
 }
 
@@ -115,22 +123,19 @@ pub(crate) fn at_pointer() -> Option<Pointer> {
 }
 
 struct Job {
-    x: i32,
-    y: i32,
-    site: Site,
-    /// Whether the app can listen to the browser.
-    listens: bool,
+    pointer: Pointer,
     pressed: Instant,
+    /// For a listen: the app, to reach the module, the card and the settings.
+    app: AppHandle,
     /// Ms from the press until the worker took this job, plus one; 0 while it is still queued.
     /// Shared with the caller so an abandoned pick still says whether the worker ever started.
     taken: Arc<AtomicU64>,
     reply: SyncSender<Answer>,
 }
 
-/// What the worker answers: the note or video saved, its kind and when its Download was
-/// invoked, and the stages.
+/// What the worker answers: the note or video saved, or the listen it runs, and the stages.
 struct Answer {
-    result: Result<(Saved, Kind, SystemTime), Miss>,
+    result: Result<Found, Miss>,
     stages: Stages,
 }
 
@@ -151,27 +156,22 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Finds the voice note or video at (x, y) on `site` and saves it through WhatsApp's menu, for
-/// the press at `pressed` over `window`. `listens` is whether the app can listen to the browser. Blocks until the worker answers, at most [`ABANDON_AFTER`] from
-/// the press (plus [`GRACE`]): call it off the shortcut's thread. The timings carry what the
-/// worker measured (`checks` and `window` are the caller's to fill in); on an abandon only the
-/// worker's start is known.
+/// Finds what is under `pointer` and saves it through WhatsApp's menu, or starts listening to
+/// it, for the press at `pressed`. Blocks until the worker answers, at most [`ABANDON_AFTER`]
+/// from the press (plus [`GRACE`]): call it off the shortcut's thread. A listen answers once its
+/// checks passed and goes on after. The timings carry what the worker measured (`checks` and
+/// `window` are the caller's to fill in); on an abandon only the worker's start is known.
 pub(crate) fn run_pick(
-    x: i32,
-    y: i32,
-    site: Site,
-    listens: bool,
+    app: &AppHandle,
+    pointer: Pointer,
     pressed: Instant,
-    window: Rect,
-) -> (Result<Picked, Miss>, PressTimings) {
+) -> (Result<Found, Miss>, PressTimings) {
     let (reply, answer) = mpsc::sync_channel(1);
     let taken = Arc::new(AtomicU64::new(0));
     let job = Job {
-        x,
-        y,
-        site,
-        listens,
+        pointer,
         pressed,
+        app: app.clone(),
         taken: Arc::clone(&taken),
         reply,
     };
@@ -186,16 +186,7 @@ pub(crate) fn run_pick(
     };
     let until = pressed + ABANDON_AFTER + GRACE;
     match answer.recv_timeout(until.saturating_duration_since(Instant::now())) {
-        Ok(Answer { result, stages }) => (
-            result.map(|(saved, kind, invoked)| Picked {
-                kind,
-                length_secs: saved.length_secs,
-                bubble: saved.bubble,
-                window,
-                invoked,
-            }),
-            timings(stages),
-        ),
+        Ok(Answer { result, stages }) => (result, timings(stages)),
         Err(RecvTimeoutError::Timeout) => {
             warn!("voice notes: the pick's worker is stuck; abandoned");
             forget(generation);
@@ -218,8 +209,13 @@ pub(crate) fn warm() {
 }
 
 /// Queues `job` on an idle worker, starting one if needed: the worker's generation, or `None`
-/// when it can't run.
+/// when it can't run. A worker that is listening is neither busy nor abandoned: the pick is
+/// skipped.
 fn submit(job: Job, now: Instant) -> Option<u64> {
+    if listen::listening() {
+        info!("voice notes: pick skipped, a listen is running");
+        return None;
+    }
     let mut slot = lock(&WORKER);
     if let Some(since) = slot.as_ref().and_then(|worker| worker.busy_since) {
         if now.saturating_duration_since(since) < ABANDON_AFTER {
@@ -310,33 +306,40 @@ fn run(generation: u64, inbox: Receiver<Job>) {
                     u64::try_from(taken).map_or(u64::MAX, |ms| ms.saturating_add(1)),
                     Ordering::SeqCst,
                 );
-                let (result, stages) = catch_unwind(AssertUnwindSafe(|| {
+                let (reached, stages) = catch_unwind(AssertUnwindSafe(|| {
                     let (result, stages) = find_and_save(
                         &tree,
-                        job.x,
-                        job.y,
-                        job.site,
-                        job.listens,
+                        job.pointer.x,
+                        job.pointer.y,
+                        job.pointer.site,
+                        job.pointer.listens,
                         job.pressed,
                         Instant::now,
                         thread::sleep,
                     );
-                    // Stamped as soon as the Download invoke returned. A sticker or an
-                    // Instagram player is listened to from Task 12 on; until then the elements
-                    // are dropped here, on the worker that owns them, and the pick misses.
-                    let result = result.and_then(|outcome| match outcome {
-                        Outcome::Saved { saved, kind } => Ok((saved, kind, SystemTime::now())),
-                        Outcome::Listen(_) => Err(Miss::NotANote),
-                    });
-                    (result, stages)
+                    // Stamped as soon as the Download invoke returned.
+                    let reached = match result {
+                        Ok(Outcome::Saved { saved, kind }) => {
+                            Reached::Answer(Ok(Found::Saved(saved, kind, SystemTime::now())))
+                        }
+                        Ok(Outcome::Listen(target)) => Reached::Listen(target),
+                        Err(miss) => Reached::Answer(Err(miss)),
+                    };
+                    (reached, stages)
                 }))
                 .unwrap_or_else(|_| {
                     warn!("voice notes: the pick panicked");
-                    (Err(Miss::CouldNotSave), Stages::default())
+                    (Reached::Answer(Err(Miss::CouldNotSave)), Stages::default())
                 });
-                // Idle before the caller hears back, so its next pick finds the worker free.
-                finish(generation);
-                let _ = job.reply.send(Answer { result, stages });
+                match reached {
+                    Reached::Answer(result) => {
+                        // Idle before the caller hears back, so its next pick finds the worker
+                        // free.
+                        finish(generation);
+                        let _ = job.reply.send(Answer { result, stages });
+                    }
+                    Reached::Listen(target) => listen_here(&tree, generation, job, target, stages),
+                }
             }
             drop(tree);
         }
@@ -347,6 +350,116 @@ fn run(generation: u64, inbox: Receiver<Job>) {
     }
     // SAFETY: balances CoInitializeEx above; nothing COM is alive here.
     unsafe { CoUninitialize() };
+}
+
+/// What a pick reached on the worker: an answer for the caller, or something to listen to.
+enum Reached {
+    Answer(Result<Found, Miss>),
+    Listen(Target<IUIAutomationElement>),
+}
+
+/// Listens to the sticker or Instagram player the pick found, here on the worker that holds its
+/// elements. The pick hears back once the listen's checks passed (or at the end when they
+/// didn't), with the worker already idle and marked listening.
+fn listen_here(
+    tree: &UiaTree,
+    generation: u64,
+    job: Job,
+    target: Target<IUIAutomationElement>,
+    stages: Stages,
+) {
+    let (kind, app, bubble, area, page) = match target {
+        Target::Sticker(sticker) => (
+            Kind::Sticker,
+            App::WhatsApp,
+            sticker.bubble,
+            Some(sticker.area),
+            UiaPage {
+                tree,
+                button: sticker.sound,
+                slider: None,
+                picture: Some(sticker.picture),
+            },
+        ),
+        Target::Player(player) => (
+            Kind::VoiceMessage,
+            App::Instagram,
+            player.bubble,
+            None,
+            UiaPage {
+                tree,
+                button: player.play,
+                slider: Some(player.slider),
+                picture: None,
+            },
+        ),
+        // Never offered to listen: saved notes come back as `Outcome::Saved`.
+        Target::VoiceNote(_) | Target::Video(_) => {
+            finish(generation);
+            let _ = job.reply.send(Answer {
+                result: Err(Miss::NotANote),
+                stages,
+            });
+            return;
+        }
+    };
+    let card_id = super::next_card_id();
+    let pressed_at = SystemTime::now()
+        .checked_sub(job.pressed.elapsed())
+        .unwrap_or_else(SystemTime::now);
+    let listen_job = ListenJob {
+        kind,
+        app,
+        pid: job.pointer.pid,
+        root: job.pointer.root,
+        point: (job.pointer.x, job.pointer.y),
+        card_id,
+        anchor: Anchor::Bubble {
+            bubble,
+            window: job.pointer.window,
+        },
+        area,
+        since_ms: pressed_at
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX)),
+        describe_on: super::describe_on(&job.app),
+    };
+    let reply = job.reply;
+    listen::worker::run(&job.app, listen_job, &page, move || {
+        finish(generation);
+        reply
+            .send(Answer {
+                result: Ok(Found::Listening { card_id }),
+                stages,
+            })
+            .is_ok()
+    });
+}
+
+/// The listen's view of the page: the button it presses, Instagram's slider, and the sticker's
+/// picture, read afresh (not from the cache) to see whether it moved.
+struct UiaPage<'a> {
+    tree: &'a UiaTree,
+    button: IUIAutomationElement,
+    slider: Option<IUIAutomationElement>,
+    picture: Option<IUIAutomationElement>,
+}
+
+impl Page for UiaPage<'_> {
+    fn press(&self) -> bool {
+        self.tree.invoke(&self.button)
+    }
+
+    fn slider(&self) -> Option<(f64, f64)> {
+        self.tree.range(self.slider.as_ref()?)
+    }
+
+    fn area_now(&self) -> Option<Rect> {
+        // SAFETY: an element of this worker's tree, on its thread.
+        unsafe { self.picture.as_ref()?.CurrentBoundingRectangle() }
+            .ok()
+            .map(to_rect)
+    }
 }
 
 /// The UI Automation tree as [`Tree`]. Elements carry their control type and rectangle in

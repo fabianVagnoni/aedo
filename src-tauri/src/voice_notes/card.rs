@@ -471,10 +471,24 @@ pub(super) fn hide(app: &AppHandle) {
     });
 }
 
-fn send(app: &AppHandle, msg: Msg) {
+/// Tells the module thread `msg`.
+pub(crate) fn send(app: &AppHandle, msg: Msg) {
     if let Some(state) = app.try_state::<VoiceNotes>() {
         let _ = lock(&state.tx).send(msg);
     }
+}
+
+/// The card's window rectangle while it shows (physical px), for the frames of a sticker
+/// being listened to: a frame the card covers is not kept.
+pub(crate) fn card_rect(app: &AppHandle) -> Option<Rect> {
+    let card = app.try_state::<Card>()?;
+    let (left, top, right, bottom) = (*lock(&card.rect))?;
+    Some(Rect {
+        left,
+        top,
+        right,
+        bottom,
+    })
 }
 
 /// The page's content height in CSS px (logical px before the text scale).
@@ -530,7 +544,22 @@ pub fn voice_note_cancel(app: AppHandle, id: u64) {
     send(&app, Msg::Cancel(id));
 }
 
-/// The card's ×: hides it, cancels its unfinished notes; finished ones stay in History.
+/// The card's Stop on a listening item: the listen stops, and what it heard is transcribed.
+#[tauri::command]
+#[specta::specta]
+pub fn voice_note_stop(app: AppHandle, id: u64) {
+    let listening = app.try_state::<VoiceNotes>().is_some_and(|state| {
+        lock(&state.notes)
+            .iter()
+            .any(|note| note.id == id && matches!(note.state, NoteState::Listening { .. }))
+    });
+    if listening {
+        super::listen::stop();
+    }
+}
+
+/// The card's ×: hides it, cancels its unfinished notes (a listen too); finished ones stay in
+/// History.
 #[tauri::command]
 #[specta::specta]
 pub fn voice_notes_close(app: AppHandle) {
@@ -606,6 +635,15 @@ pub(super) fn demo_notes() -> Vec<VoiceNote> {
         note(App::WhatsApp, video, Some(9), NoteState::NoSound, None),
         note(App::Telegram, video, None, NoteState::TooBig, None),
         note(App::Unknown, video, None, NoteState::Failed, None),
+        note(
+            App::WhatsApp,
+            Kind::Sticker,
+            None,
+            NoteState::Listening {
+                since_ms: super::unix_ms().saturating_sub(4_000),
+            },
+            None,
+        ),
         note(
             App::WhatsApp,
             Kind::Sticker,

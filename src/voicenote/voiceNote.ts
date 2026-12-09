@@ -16,7 +16,16 @@ export function formatLength(secs: number): string {
     : `${minutes}:${twoDigits(seconds)}`;
 }
 
+/**
+ * How long an item has been listened to, from `sinceMs` (Unix ms at the press)
+ * to `nowMs`, as `m:ss`. A clock that went back shows 0:00.
+ */
+export function formatElapsed(sinceMs: number, nowMs: number): string {
+  return formatLength((nowMs - sinceMs) / 1000);
+}
+
 const STATE_KEYS: Record<NoteState["state"], string> = {
+  listening: "voiceNote.state.listening",
   saving: "voiceNote.state.saving",
   not_saved: "voiceNote.state.notSaved",
   waiting: "voiceNote.state.waiting",

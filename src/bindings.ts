@@ -515,7 +515,14 @@ async voiceNoteCancel(id: number) : Promise<void> {
     await TAURI_INVOKE("voice_note_cancel", { id });
 },
 /**
- * The card's ×: hides it, cancels its unfinished notes; finished ones stay in History.
+ * The card's Stop on a listening item: the listen stops, and what it heard is transcribed.
+ */
+async voiceNoteStop(id: number) : Promise<void> {
+    await TAURI_INVOKE("voice_note_stop", { id });
+},
+/**
+ * The card's ×: hides it, cancels its unfinished notes (a listen too); finished ones stay in
+ * History.
  */
 async voiceNotesClose() : Promise<void> {
     await TAURI_INVOKE("voice_notes_close");
@@ -1545,6 +1552,11 @@ export type ModelUnloadTimeout = "never" | "immediately" | "min_2" | "min_5" | "
  */
 export type NoteState = 
 /**
+ * The shortcut listens to a sticker or an Instagram voice message; the card counts from
+ * `since_ms`, Unix ms at the press.
+ */
+{ state: "listening"; since_ms: number } | 
+/**
  * A pick by the shortcut, before its file lands.
  */
 { state: "saving" } | 
@@ -1577,7 +1589,7 @@ export type NoteState =
  */
 { state: "no_sound" } | 
 /**
- * Listening to a sticker or an Instagram message did not play it (Task 12).
+ * Listening to a sticker or an Instagram message did not play it.
  */
 { state: "could_not_play" }
 export type Notice = { code: NoticeCode; level: NoticeLevel; source: NoticeSource; 

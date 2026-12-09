@@ -35,16 +35,19 @@ pub(crate) fn is_outside(rect: (i32, i32, i32, i32), x: i32, y: i32) -> bool {
 /// can close it.
 pub(crate) const SETTLE: Duration = Duration::from_millis(250);
 
-/// Whether a note in `state` is finished: not Saving, Waiting or Transcribing.
+/// Whether a note in `state` is finished: not Listening, Saving, Waiting or Transcribing.
 pub(crate) fn is_finished(state: &NoteState) -> bool {
     !matches!(
         state,
-        NoteState::Saving | NoteState::Waiting | NoteState::Transcribing { .. }
+        NoteState::Listening { .. }
+            | NoteState::Saving
+            | NoteState::Waiting
+            | NoteState::Transcribing { .. }
     )
 }
 
 /// Whether an outside press closes the card holding items in `items`: only when it has
-/// items and none is unfinished (Saving, Waiting or Transcribing). A click back into the chat
+/// items and none is unfinished (Listening, Saving, Waiting or Transcribing). A click back into the chat
 /// right after Win+Alt+V must not cancel the note being transcribed.
 pub(crate) fn closes_on_outside_press(items: &[NoteState]) -> bool {
     !items.is_empty() && items.iter().all(is_finished)
@@ -377,6 +380,16 @@ mod tests {
             changed + Duration::from_millis(10),
             changed
         ));
+    }
+
+    #[test]
+    fn listening_items_ignore_outside_clicks() {
+        let listening = NoteState::Listening {
+            since_ms: 1_765_000_000_000,
+        };
+        assert!(!is_finished(&listening));
+        assert!(!closes_on_outside_press(std::slice::from_ref(&listening)));
+        assert!(!closes_on_outside_press(&[NoteState::Done, listening]));
     }
 
     #[test]

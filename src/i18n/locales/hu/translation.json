@@ -1107,7 +1107,10 @@
       "stickersInChrome": "Stickers work in Chrome or Edge",
       "couldNotSaveVoiceNote": "Couldn't save this note",
       "whatsappSlow": "WhatsApp was slow. Press again.",
-      "modelNotReady": "Speech model isn't ready"
+      "modelNotReady": "Speech model isn't ready",
+      "browserPlaying": "Your browser is playing sound",
+      "browserMuted": "Your browser is muted",
+      "couldNotPlay": "Couldn't play it"
     }
   },
   "secureInput": {
@@ -1130,9 +1133,12 @@
     "copyFailed": "Couldn't copy",
     "copyAria": "Copy text: {{note}}",
     "cancelAria": "Cancel: {{note}}",
+    "stop": "Stop",
+    "stopAria": "Stop: {{note}}",
     "noteWithLength": "{{app}}, {{length}}",
     "downloadTip": "To hide the browser's download popup: in Chrome, Settings → Downloads → turn off \"Show downloads when they're done\"; in Edge, Settings → Downloads → turn off \"Show downloads menu when a download starts\".",
     "gotIt": "Got it",
+    "quietBrowser": "Your browser is quiet while it listens",
     "app": {
       "whatsapp": "WhatsApp",
       "telegram": "Telegram",
@@ -1151,6 +1157,7 @@
       "voiceMessage_unknown": "Voice message"
     },
     "state": {
+      "listening": "Listening…",
       "saving": "Saving…",
       "notSaved": "WhatsApp didn't save it to Downloads",
       "waiting": "Waiting…",

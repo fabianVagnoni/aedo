@@ -769,6 +769,7 @@ pub fn run(cli_args: CliArgs) {
             voice_notes::card::voice_notes_card_height,
             voice_notes::card::voice_note_copy,
             voice_notes::card::voice_note_cancel,
+            voice_notes::card::voice_note_stop,
             voice_notes::card::voice_notes_close,
             voice_notes::card::voice_notes_tip_seen,
             voice_notes::card::voice_notes_demo,

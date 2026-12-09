@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { Kind, NoteState } from "@/bindings";
 import en from "../i18n/locales/en/translation.json";
 import {
+  formatElapsed,
   formatLength,
   kindKey,
   noWordsKey,
@@ -17,8 +18,19 @@ assert.equal(formatLength(0), "0:00");
 assert.equal(formatLength(600), "10:00");
 assert.equal(formatLength(3600), "1:00:00");
 
+// A listen's elapsed time, from the press: whole seconds as m:ss, never
+// negative when the clock went back.
+const pressed = 1_765_000_000_000;
+assert.equal(formatElapsed(pressed, pressed), "0:00");
+assert.equal(formatElapsed(pressed, pressed + 999), "0:00");
+assert.equal(formatElapsed(pressed, pressed + 4_000), "0:04");
+assert.equal(formatElapsed(pressed, pressed + 65_400), "1:05");
+assert.equal(formatElapsed(pressed, pressed + 600_000), "10:00");
+assert.equal(formatElapsed(pressed, pressed - 3_000), "0:00");
+
 // Every state has its own key, and each one is in the English locale.
 const states: Record<NoteState["state"], string> = {
+  listening: "voiceNote.state.listening",
   saving: "voiceNote.state.saving",
   not_saved: "voiceNote.state.notSaved",
   waiting: "voiceNote.state.waiting",
@@ -77,6 +89,10 @@ assert.equal(showsTip({ tip: true, state: done }), true);
 assert.equal(showsTip({ tip: false, state: done }), false);
 assert.equal(showsTip({ tip: true, state: { state: "waiting" } }), false);
 assert.equal(typeof en.voiceNote.downloadTip, "string");
+// A listening item's Stop and its line about the browser.
+assert.equal(typeof en.voiceNote.stop, "string");
+assert.equal(typeof en.voiceNote.stopAria, "string");
+assert.equal(typeof en.voiceNote.quietBrowser, "string");
 assert.equal(typeof en.voiceNote.gotIt, "string");
 
 console.log("voiceNote: all tests passed");

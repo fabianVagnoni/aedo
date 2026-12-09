@@ -17,7 +17,10 @@
 //! - `voice-notes-pick` runs one press of Win+Alt+V ([`on_press`]): the pick on its UI
 //!   Automation worker (`pick_uia`), then the hint, or [`Msg::Picked`]. The module thread then
 //!   holds a [`claim::Claim`] that waits for the file WhatsApp saves: 10 s for a voice note,
-//!   60 s for a video.
+//!   60 s for a video. A sound sticker or an Instagram voice message is listened to on that
+//!   worker instead ([`listen`]): [`Msg::Listening`] shows its item, [`Msg::Listened`] brings
+//!   the capture, written as a WAV under a neutral name in the copy folder and fed like a file.
+//!   Win+Alt+V during a listen stops it.
 //! - `voice-notes-tidy` moves that file to the Recycle Bin once its transcript is in History,
 //!   when every rule of [`tidy`] holds: one short-lived thread per file, so the module thread
 //!   never waits on COM.
@@ -50,8 +53,6 @@ mod files;
 // other item in the file, down to its constants, waits for it, so the allow covers the module.
 #[allow(dead_code)]
 mod frames;
-// The listen (Task 12) is the first caller of the capture.
-#[allow(dead_code)]
 mod listen;
 mod outside;
 mod pick;
@@ -59,9 +60,6 @@ mod pick;
 mod pick_uia;
 mod store;
 mod tidy;
-// The start-up restore, the exit hook and the guardian run now; the listen (Task 12) uses the
-// rest.
-#[allow(dead_code)]
 pub(crate) mod volume;
 mod watch;
 
@@ -73,7 +71,7 @@ pub use volume::{is_guardian_invocation, run_guardian};
 use std::collections::{HashSet, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
@@ -92,11 +90,14 @@ use crate::managers::transcription_jobs::{
     TranscriptionJob, TranscriptionJobManager, TranscriptionJobStatus,
 };
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
+use crate::vocabulary::capture::Rect;
 
 use claim::{belongs, earliest_created, expired, Claim};
 use files::{neutral_name, App, Kind};
-use pick::{Miss, Picked, PressTimings};
+use listen::ListenEnd;
+use pick::{Found, Miss, Picked, PressTimings};
 use store::{to_delete, to_delete_at_start, Entry, IdStore, KEEP};
+use volume::Refusal;
 use watch::{DiskFolder, Taken, Watcher, WindowFront};
 
 /// How often the watcher looks at Downloads.
@@ -112,6 +113,11 @@ const COPY_FOLDER: &str = "voice_notes";
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum NoteState {
+    /// The shortcut listens to a sticker or an Instagram voice message; the card counts from
+    /// `since_ms`, Unix ms at the press.
+    Listening {
+        since_ms: u64,
+    },
     /// A pick by the shortcut, before its file lands.
     Saving,
     /// A pick by the shortcut whose file never landed in Downloads.
@@ -132,7 +138,7 @@ pub enum NoteState {
     TooBig,
     /// A video with no sound track, or only silence.
     NoSound,
-    /// Listening to a sticker or an Instagram message did not play it (Task 12).
+    /// Listening to a sticker or an Instagram message did not play it.
     CouldNotPlay,
 }
 
@@ -200,12 +206,43 @@ pub(crate) enum Msg {
     Demo,
     /// The shortcut saved a voice note or a video: open its claim.
     Picked(Picked),
+    /// The shortcut is listening to a sticker or an Instagram voice message: its item shows.
+    Listening {
+        card_id: u64,
+        kind: Kind,
+        app: App,
+        anchor: card::Anchor,
+        /// Unix ms at the press.
+        since_ms: u64,
+    },
+    /// A listen ended; its item, if it showed, is `card_id`.
+    Listened { card_id: u64, end: ListenEnd },
     /// A mouse button went down off the card while it shows ([`outside`]).
     OutsidePress,
 }
 
 /// The shortcut's binding: Win+Alt+V on Windows.
 pub(crate) const BINDING: &str = "transcribe_voice_note";
+
+static NEXT_CARD: AtomicU64 = AtomicU64::new(0);
+
+/// A new card item's id: one counter for the module's items and the listen's, which the pick's
+/// worker names before the module hears of it.
+pub(crate) fn next_card_id() -> u64 {
+    NEXT_CARD.fetch_add(1, Ordering::SeqCst)
+}
+
+/// Now, in Unix ms.
+pub(crate) fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+/// Whether a listen takes frames of a sticker for its description.
+pub(crate) fn describe_on(_app: &AppHandle) -> bool {
+    false // Task 15: the "Describe stickers and videos" setting.
+}
 
 /// A pick in flight: a second press meanwhile is ignored.
 #[derive(Default)]
@@ -240,6 +277,43 @@ const HINT_NO_LISTEN: &str = "stickersInChrome";
 const HINT_NOT_SAVED: &str = "couldNotSaveVoiceNote";
 const HINT_SLOW: &str = "whatsappSlow";
 const HINT_MODEL: &str = "modelNotReady";
+const HINT_BROWSER_PLAYING: &str = "browserPlaying";
+const HINT_BROWSER_MUTED: &str = "browserMuted";
+const HINT_COULD_NOT_PLAY: &str = "couldNotPlay";
+
+/// The overlay's hint for a listen that ended with no item to show it on: the browser playing
+/// or muted, no process loopback, or a failure before the item showed. `None` for an end the
+/// card shows (or a cancel).
+fn listen_hint(end: &ListenEnd) -> Option<&'static str> {
+    match end {
+        ListenEnd::Refused(Refusal::Playing) => Some(HINT_BROWSER_PLAYING),
+        ListenEnd::Refused(Refusal::Muted) => Some(HINT_BROWSER_MUTED),
+        ListenEnd::Unsupported | ListenEnd::CouldNotPlay => Some(HINT_COULD_NOT_PLAY),
+        ListenEnd::Captured { .. } | ListenEnd::Cancelled => None,
+    }
+}
+
+/// What a press of Win+Alt+V does.
+#[derive(Debug, PartialEq, Eq)]
+enum PressRoute {
+    /// A listen runs: the press stops it, and nothing else happens.
+    StopListen,
+    /// A dictation, a read aloud or a claim: ignored.
+    Busy,
+    /// Look under the pointer.
+    Pick,
+}
+
+/// The route of a press, from whether a listen runs and whether the app is busy otherwise.
+fn press_route(listening: bool, busy: bool) -> PressRoute {
+    if listening {
+        PressRoute::StopListen
+    } else if busy {
+        PressRoute::Busy
+    } else {
+        PressRoute::Pick
+    }
+}
 
 /// The shortcut went down: `spoil_read_aloud_tap`, then `pick`. Win+Alt+V holds read aloud's
 /// Alt+Win, so its tap must be spoiled before anything else, even when the key watcher that
@@ -272,8 +346,9 @@ fn hint_for(miss: Miss) -> &'static str {
     }
 }
 
-/// A press of Win+Alt+V (spec §5.3). Ignored during a dictation, a read aloud, a pick or a
-/// claim; without a ready speech model it only says so. Otherwise, if the pointer is over
+/// A press of Win+Alt+V (spec §5.3). During a listen it stops the listen and does nothing
+/// else. Ignored during a dictation, a read aloud, a pick or a claim; without a ready speech
+/// model it only says so. Otherwise, if the pointer is over
 /// WhatsApp or Instagram (plain Win32, no UI Automation anywhere else), the pick runs on a thread of its
 /// own and this returns at once. Logs ms from the press and fixed outcomes only, and one debug
 /// line of stage timings per press that got past the busy checks.
@@ -282,12 +357,20 @@ pub(crate) fn on_press(app: &AppHandle) {
     let Some(state) = app.try_state::<VoiceNotes>() else {
         return;
     };
-    if crate::tray::dictation_in_progress(app)
+    let busy = crate::tray::dictation_in_progress(app)
         || crate::tts::read_aloud::is_reading(app)
-        || state.claim_open.load(Ordering::SeqCst)
-    {
-        info!("voice notes: shortcut ignored, busy");
-        return;
+        || state.claim_open.load(Ordering::SeqCst);
+    match press_route(listen::listening(), busy) {
+        PressRoute::StopListen => {
+            info!("voice notes: shortcut stops the listen");
+            listen::stop();
+            return;
+        }
+        PressRoute::Busy => {
+            info!("voice notes: shortcut ignored, busy");
+            return;
+        }
+        PressRoute::Pick => {}
     }
     let Some(guard) = BUSY.try_begin() else {
         info!("voice notes: shortcut ignored, a pick is running");
@@ -330,14 +413,7 @@ fn start_pick(app: &AppHandle, guard: BusyGuard<'static>, pressed: Instant, chec
             // Held until the claim is marked open: no second pick slips in between.
             let _guard = guard;
             let (result, worked) = catch_unwind(AssertUnwindSafe(|| {
-                pick_uia::run_pick(
-                    pointer.x,
-                    pointer.y,
-                    pointer.site,
-                    pointer.listens,
-                    pressed,
-                    pointer.window,
-                )
+                pick_uia::run_pick(&app, pointer, pressed)
             }))
             .unwrap_or((Err(Miss::CouldNotSave), PressTimings::default()));
             let timings = PressTimings {
@@ -345,7 +421,7 @@ fn start_pick(app: &AppHandle, guard: BusyGuard<'static>, pressed: Instant, chec
                 window: checked.window,
                 ..worked
             };
-            finish_pick(&app, result, pressed, &timings);
+            finish_pick(&app, result, pointer.window, pressed, &timings);
         });
     if spawned.is_err() {
         warn!("voice notes: the pick thread could not start");
@@ -361,16 +437,45 @@ fn start_pick(
 ) {
 }
 
+/// What follows a pick's answer.
+#[derive(Debug, PartialEq, Eq)]
+enum PickEnd {
+    /// A voice note or a video was saved: a claim waits for its file.
+    Claim(Picked),
+    /// A listen runs on the pick's worker; it opens no claim (it has no file to wait for), and
+    /// its item comes with [`Msg::Listening`].
+    Listening,
+    /// Nothing to act on, or the save failed: a hint.
+    Hint(Miss),
+}
+
+/// The pick's answer for a press over `window`, as what follows it.
+fn after_pick(result: Result<Found, Miss>, window: Rect) -> PickEnd {
+    match result {
+        Ok(Found::Saved(saved, kind, invoked)) => PickEnd::Claim(Picked {
+            kind,
+            length_secs: saved.length_secs,
+            bubble: saved.bubble,
+            window,
+            invoked,
+        }),
+        Ok(Found::Listening { .. }) => PickEnd::Listening,
+        Err(miss) => PickEnd::Hint(miss),
+    }
+}
+
 fn finish_pick(
     app: &AppHandle,
-    result: Result<Picked, Miss>,
+    result: Result<Found, Miss>,
+    window: Rect,
     pressed: Instant,
     timings: &PressTimings,
 ) {
     // One line per press, for every outcome, so a stall shows where it happened.
     debug!("{}", timings.line());
-    match result {
-        Ok(picked) => {
+    match after_pick(result, window) {
+        PickEnd::Listening => info!("voice notes: pick, listening, {} ms", ms_since(pressed)),
+        PickEnd::Claim(picked) => {
             let Some(state) = app.try_state::<VoiceNotes>() else {
                 return;
             };
@@ -382,7 +487,7 @@ fn finish_pick(
             }
             info!("voice notes: pick saved, {} ms", ms_since(pressed));
         }
-        Err(miss) => {
+        PickEnd::Hint(miss) => {
             match miss {
                 Miss::NotANote => info!(
                     "voice notes: pick, nothing to transcribe, {} ms",
@@ -544,13 +649,24 @@ pub(crate) fn start(app: &AppHandle) {
 /// How long `RunEvent::Exit` waits for the browser's volume to be put back; the guardian
 /// covers the rest.
 const EXIT_RESTORE_WAIT: Duration = Duration::from_secs(2);
+/// How long `RunEvent::Exit` waits for a cancelled listen to press its button again and put
+/// the volume back itself.
+const EXIT_LISTEN_WAIT: Duration = Duration::from_secs(1);
 
-/// On `RunEvent::Exit`: puts back every journaled browser volume (spec §5.6 layer 2), on a
-/// fresh thread that starts COM multithreaded (tao's main thread is already STA), waited for
-/// at most [`EXIT_RESTORE_WAIT`]. The listen is cancelled first (Task 12).
+/// On `RunEvent::Exit`: cancels the listen, if any, and gives it [`EXIT_LISTEN_WAIT`] to stop
+/// the browser's sound and put its volume back; then puts back every journaled browser volume
+/// (spec §5.6 layer 2), on a fresh thread that starts COM multithreaded (tao's main thread is
+/// already STA), waited for at most [`EXIT_RESTORE_WAIT`].
 pub(crate) fn on_exit(app: &AppHandle) {
     if !cfg!(windows) {
         return;
+    }
+    if listen::listening() {
+        listen::cancel();
+        let until = Instant::now() + EXIT_LISTEN_WAIT;
+        while listen::listening() && Instant::now() < until {
+            thread::sleep(Duration::from_millis(20));
+        }
     }
     let Some(path) = volume::journal_path(app).filter(|path| path.exists()) else {
         return;
@@ -777,11 +893,46 @@ type Feed = (u64, Taken);
 /// Card ids whose items were cancelled while their files waited for the feed.
 type Skip = Arc<Mutex<HashSet<u64>>>;
 
+/// `<app data>/voice_notes`, where neutral copies and listened WAVs wait for the feed.
+fn copy_folder(app: &AppHandle) -> Option<PathBuf> {
+    crate::portable::app_data_dir(app)
+        .ok()
+        .map(|dir| dir.join(COPY_FOLDER))
+}
+
+/// The folder of its own a file of ours has in the copy folder `dir` (`<dir>/<millis>/`), or
+/// `None` for a file anywhere else.
+fn own_folder<'a>(dir: &Path, path: &'a Path) -> Option<&'a Path> {
+    path.parent().filter(|folder| folder.parent() == Some(dir))
+}
+
+/// Writes a listen's capture as `<dir>/<millis>/Sticker from WhatsApp.wav` (or
+/// `Voice message from Instagram.wav`), already neutral: the feed submits it as it is. The
+/// file as the feed takes it; `None` when it can't be written (its folder is removed then).
+fn listened_file(dir: &Path, millis: u128, app: App, kind: Kind, samples: &[f32]) -> Option<Taken> {
+    let path = copy_path(dir, millis, app, kind, "wav");
+    let folder = own_folder(dir, &path)?;
+    // The error can hold the path: it is never logged.
+    let written = std::fs::create_dir_all(folder)
+        .is_ok_and(|()| crate::audio_toolkit::save_wav_file(&path, samples).is_ok());
+    if !written {
+        let _ = std::fs::remove_dir_all(folder);
+        return None;
+    }
+    let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+    Some(Taken {
+        path,
+        size,
+        app,
+        kind,
+        created: SystemTime::now(),
+        too_big: false,
+    })
+}
+
 /// The feed thread: copies the neutral copy, then hands it to upstream.
 fn run_feed(app: AppHandle, rx: Receiver<Feed>, skip: &Mutex<HashSet<u64>>, tx: Sender<Msg>) {
-    let dir = crate::portable::app_data_dir(&app)
-        .ok()
-        .map(|dir| dir.join(COPY_FOLDER));
+    let dir = copy_folder(&app);
     match &dir {
         // A crash can leave a copy behind; nothing else is ever in there.
         Some(dir) => empty_folder(dir),
@@ -830,7 +981,8 @@ enum Handed {
 
 /// Takes files in the order they were taken, one at a time: a file is handed over only
 /// after the one before it was decoded and queued (`submit` returns then). A file whose
-/// card id is in `skip` is dropped before anything is copied. `info` looks at a video's copy
+/// card id is in `skip` is dropped before anything is copied (a listened WAV, with its
+/// folder). `info` looks at a video's copy
 /// first (`None`: it can't be opened, and it is submitted anyway); `submit` gets the copy and
 /// its kind.
 fn feed_loop(
@@ -843,6 +995,9 @@ fn feed_loop(
 ) {
     for (card_id, taken) in rx {
         if lock(skip).remove(&card_id) {
+            if let Some(folder) = dir.and_then(|dir| own_folder(dir, &taken.path)) {
+                let _ = std::fs::remove_dir_all(folder);
+            }
             send(Msg::Skipped { card_id });
             continue;
         }
@@ -878,6 +1033,9 @@ fn feed_loop(
     }
 }
 
+/// Hands one file over: a neutral copy in its own folder, submitted, then the folder goes. A
+/// listened WAV already sits in a folder of its own under its neutral name: it is submitted as
+/// it is, and its folder goes the same way.
 fn feed_one(
     dir: Option<&Path>,
     taken: &Taken,
@@ -888,6 +1046,20 @@ fn feed_one(
     let Some(dir) = dir else {
         return Err(());
     };
+    if let Some(folder) = own_folder(dir, &taken.path) {
+        let result = submit(&taken.path, taken.kind).map(Handed::Queued);
+        if std::fs::remove_dir_all(folder).is_err() {
+            warn!("voice note: the listened sound could not be deleted");
+        }
+        if let Ok(Handed::Queued(entry_id)) = result {
+            info!(
+                "voice note: entry {entry_id} queued from a listen, {} KB, {} ms",
+                taken.size / 1024,
+                started.elapsed().as_millis()
+            );
+        }
+        return result;
+    }
     let ext = taken
         .path
         .extension()
@@ -935,6 +1107,9 @@ struct Item {
     saved: Option<tidy::Saved>,
     /// A press saved it: only such a note can carry the download popup tip.
     claimed: bool,
+    /// A sticker's frames from its listen, as PNG.
+    #[allow(dead_code)] // read by the description (Task 16)
+    frames: Vec<frames::Png>,
 }
 
 /// The claimed file as the watcher took it, with the slider's length: what [`tidy`] checks
@@ -965,6 +1140,7 @@ fn unclaimed_item(card_id: u64, app: App, kind: Kind, state: NoteState) -> Item 
         entry: None,
         saved: None,
         claimed: false,
+        frames: Vec::new(),
     }
 }
 
@@ -1009,6 +1185,11 @@ fn unfinished(state: &NoteState) -> bool {
     matches!(state, NoteState::Waiting | NoteState::Transcribing { .. })
 }
 
+/// Whether the item is being listened to: × cancels the listen.
+fn is_listening(state: &NoteState) -> bool {
+    matches!(state, NoteState::Listening { .. })
+}
+
 /// Whether the download popup tip goes on a note whose job just ended in `state`: one a press
 /// saved (the browser showed its popup for it), done with text, while the tip was never shown
 /// for good and no item on the card carries it.
@@ -1038,7 +1219,6 @@ struct Module {
     store: IdStore,
     /// Newest first.
     items: Vec<Item>,
-    next_card: u64,
     jobs: Tracker,
     watcher: Option<Watcher>,
     /// The watcher runs only for the open claim (the setting is off): it takes only the
@@ -1065,7 +1245,6 @@ impl Module {
             skip,
             store,
             items: Vec::new(),
-            next_card: 0,
             jobs: Tracker::default(),
             watcher: None,
             claim_only_watcher: false,
@@ -1164,8 +1343,7 @@ impl Module {
         // The claim first: whatever fails below, the claim still ends (and with it
         // `claim_open`, which the pick set) when it expires.
         let old = self.claim.take();
-        let card_id = self.next_card;
-        self.next_card += 1;
+        let card_id = next_card_id();
         let anchor = card::Anchor::Bubble {
             bubble: picked.bubble,
             window: picked.window,
@@ -1205,6 +1383,7 @@ impl Module {
                 entry: None,
                 saved: None,
                 claimed: true,
+                frames: Vec::new(),
             },
         );
         self.mark_changed();
@@ -1306,8 +1485,7 @@ impl Module {
     }
 
     fn on_unclaimed(&mut self, taken: Taken) {
-        let card_id = self.next_card;
-        self.next_card += 1;
+        let card_id = next_card_id();
         let (app, kind) = (taken.app, taken.kind);
         let state = self.queue(card_id, taken);
         self.items
@@ -1363,8 +1541,97 @@ impl Module {
             Msg::TipSeen => self.tip_seen(),
             Msg::Demo => self.demo(),
             Msg::Picked(picked) => self.on_picked(picked),
+            Msg::Listening {
+                card_id,
+                kind,
+                app,
+                anchor,
+                since_ms,
+            } => self.on_listening(card_id, kind, app, anchor, since_ms),
+            Msg::Listened { card_id, end } => self.on_listened(card_id, end),
             Msg::OutsidePress => self.on_outside_press(),
         }
+    }
+
+    /// A listen turned the browser down and presses its button: its item shows, beside the
+    /// sticker or the player.
+    fn on_listening(
+        &mut self,
+        card_id: u64,
+        kind: Kind,
+        app: App,
+        anchor: card::Anchor,
+        since_ms: u64,
+    ) {
+        let item = unclaimed_item(card_id, app, kind, NoteState::Listening { since_ms });
+        self.items.insert(0, item);
+        self.mark_changed();
+        card::show(&self.app, anchor);
+        self.publish();
+        info!("voice notes: listening");
+    }
+
+    /// A listen ended. Its capture is written and fed like a file; an end with no item to show
+    /// it on is a hint; a cancel takes its item off the card.
+    fn on_listened(&mut self, card_id: u64, end: ListenEnd) {
+        let pos = self.items.iter().position(|item| item.note.id == card_id);
+        match (end, pos) {
+            (ListenEnd::Captured { samples, frames }, Some(_)) => {
+                self.on_captured(card_id, &samples, frames)
+            }
+            (ListenEnd::Captured { .. }, None) => {
+                info!("voice notes: the listened item was closed; its sound is discarded")
+            }
+            (ListenEnd::Cancelled, Some(pos)) => {
+                self.remove_item(pos);
+                self.publish();
+            }
+            (ListenEnd::CouldNotPlay, Some(_)) => {
+                self.set_state(card_id, NoteState::CouldNotPlay);
+            }
+            (end, pos) => {
+                if let Some(pos) = pos {
+                    self.remove_item(pos);
+                    self.publish();
+                }
+                if let Some(hint) = listen_hint(&end) {
+                    crate::overlay::show_overlay_hint(&self.app, hint);
+                }
+            }
+        }
+    }
+
+    /// The listen's capture becomes a WAV in the copy folder, fed as a file of the item's
+    /// kind; the frames wait on the item.
+    fn on_captured(&mut self, card_id: u64, samples: &[f32], frames: Vec<frames::Png>) {
+        let Some(item) = self.items.iter().find(|item| item.note.id == card_id) else {
+            return;
+        };
+        let (app, kind) = (item.note.app, item.note.kind);
+        let millis = u128::from(unix_ms());
+        let taken =
+            copy_folder(&self.app).and_then(|dir| listened_file(&dir, millis, app, kind, samples));
+        let state = match taken {
+            Some(taken) => {
+                let path = taken.path.clone();
+                let state = self.queue(card_id, taken);
+                if state != NoteState::Waiting {
+                    // Never fed: nothing else would delete it.
+                    if let Some(folder) = path.parent() {
+                        let _ = std::fs::remove_dir_all(folder);
+                    }
+                }
+                state
+            }
+            None => {
+                warn!("voice notes: the listened sound could not be written");
+                NoteState::Failed
+            }
+        };
+        if let Some(item) = self.items.iter_mut().find(|item| item.note.id == card_id) {
+            item.frames = frames;
+        }
+        self.set_state(card_id, state);
     }
 
     fn on_job(&mut self, job: TranscriptionJob) {
@@ -1518,6 +1785,9 @@ impl Module {
             return;
         };
         let item = self.remove_item(pos);
+        if is_listening(&item.note.state) {
+            listen::cancel();
+        }
         if unfinished(&item.note.state) {
             match item.entry {
                 Some(entry_id) => self.delete_unless_done(&[entry_id]),
@@ -1536,6 +1806,9 @@ impl Module {
     fn close(&mut self) {
         if tip_showing(&self.items) {
             self.tip_shown_for_good();
+        }
+        if self.items.iter().any(|item| is_listening(&item.note.state)) {
+            listen::cancel();
         }
         let pending: Vec<&Item> = self
             .items
@@ -1594,8 +1867,7 @@ impl Module {
     /// Debug builds: one item per state, with no file or History entry behind them.
     fn demo(&mut self) {
         for mut note in card::demo_notes().into_iter().rev() {
-            note.id = self.next_card;
-            self.next_card += 1;
+            note.id = next_card_id();
             self.items.insert(
                 0,
                 Item {
@@ -1603,6 +1875,7 @@ impl Module {
                     entry: None,
                     saved: None,
                     claimed: false,
+                    frames: Vec::new(),
                 },
             );
         }
@@ -1744,6 +2017,80 @@ mod tests {
     fn albums_and_stickers_in_other_browsers_have_their_hints() {
         assert_eq!(hint_for(Miss::Album), "openVideoFirst");
         assert_eq!(hint_for(Miss::NoListen), "stickersInChrome");
+    }
+
+    #[test]
+    fn each_listen_end_without_an_item_has_its_hint() {
+        assert_eq!(
+            listen_hint(&ListenEnd::Refused(Refusal::Playing)),
+            Some("browserPlaying")
+        );
+        assert_eq!(
+            listen_hint(&ListenEnd::Refused(Refusal::Muted)),
+            Some("browserMuted")
+        );
+        assert_eq!(listen_hint(&ListenEnd::Unsupported), Some("couldNotPlay"));
+        assert_eq!(listen_hint(&ListenEnd::CouldNotPlay), Some("couldNotPlay"));
+        assert_eq!(listen_hint(&ListenEnd::Cancelled), None);
+        let captured = ListenEnd::Captured {
+            samples: Vec::new(),
+            frames: Vec::new(),
+        };
+        assert_eq!(listen_hint(&captured), None);
+    }
+
+    #[test]
+    fn press_during_listen_stops_it() {
+        // A listen runs: the press stops it, whatever else is going on, and picks nothing.
+        assert_eq!(press_route(true, false), PressRoute::StopListen);
+        assert_eq!(press_route(true, true), PressRoute::StopListen);
+        assert_eq!(press_route(false, true), PressRoute::Busy);
+        assert_eq!(press_route(false, false), PressRoute::Pick);
+    }
+
+    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> Rect {
+        Rect {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    #[test]
+    fn pick_reply_for_a_listen_opens_no_claim() {
+        let window = rect(0, 0, 1600, 1000);
+        assert_eq!(
+            after_pick(Ok(Found::Listening { card_id: 4 }), window),
+            PickEnd::Listening
+        );
+        // A saved note still opens its claim, with the window the press was over.
+        let saved = pick::Saved {
+            length_secs: Some(12),
+            bubble: rect(100, 200, 400, 260),
+        };
+        let invoked = SystemTime::now();
+        assert_eq!(
+            after_pick(Ok(Found::Saved(saved, Kind::Video, invoked)), window),
+            PickEnd::Claim(Picked {
+                kind: Kind::Video,
+                length_secs: Some(12),
+                bubble: saved.bubble,
+                window,
+                invoked,
+            })
+        );
+        assert_eq!(
+            after_pick(Err(Miss::NoListen), window),
+            PickEnd::Hint(Miss::NoListen)
+        );
+    }
+
+    #[test]
+    fn card_ids_are_never_reused() {
+        let a = next_card_id();
+        let b = next_card_id();
+        assert!(b > a);
     }
 
     #[test]
@@ -2248,6 +2595,83 @@ mod tests {
             }
         ));
         assert_eq!(copies_left(&copies), 0);
+    }
+
+    #[test]
+    fn listened_capture_is_fed_as_empty_ok() {
+        let tmp = TempDir::new();
+        let dir = tmp.0.join("voice_notes");
+        let samples = vec![0.25f32; 16_000];
+        let taken = listened_file(
+            &dir,
+            1_765_000_000_123,
+            App::WhatsApp,
+            Kind::Sticker,
+            &samples,
+        )
+        .expect("written");
+        // The feed, faked: what the module sends it.
+        let (feed, fed) = mpsc::channel::<Feed>();
+        feed.send((9, taken)).unwrap();
+        drop(feed);
+        let (card_id, taken) = fed.recv().unwrap();
+        assert_eq!(card_id, 9);
+        assert_eq!(taken.kind, Kind::Sticker);
+        assert_eq!(taken.app, App::WhatsApp);
+        assert!(empty_ok(taken.kind));
+        assert!(!taken.too_big);
+        assert_eq!(
+            taken.path,
+            dir.join("1765000000123").join("Sticker from WhatsApp.wav")
+        );
+        // A 16 kHz WAV of the capture, as upstream reads it back.
+        let read = crate::audio_toolkit::read_wav_samples(&taken.path).unwrap();
+        assert_eq!(read.len(), samples.len());
+        assert!(taken.size > 32_000);
+
+        let taken = listened_file(&dir, 5, App::Instagram, Kind::VoiceMessage, &samples).unwrap();
+        assert_eq!(file_name(&taken.path), "Voice message from Instagram.wav");
+    }
+
+    #[test]
+    fn listened_wav_is_not_copied_again() {
+        let tmp = TempDir::new();
+        let dir = tmp.0.join("voice_notes");
+        let (feed_tx, feed_rx) = mpsc::channel();
+        let samples = vec![0.1f32; 3200];
+        let first = listened_file(&dir, 1, App::WhatsApp, Kind::Sticker, &samples).unwrap();
+        let skipped = listened_file(&dir, 2, App::WhatsApp, Kind::Sticker, &samples).unwrap();
+        let first_path = first.path.clone();
+        feed_tx.send((1, first)).unwrap();
+        feed_tx.send((2, skipped)).unwrap();
+        drop(feed_tx);
+        let skip = Mutex::new(HashSet::from([2]));
+        let mut submitted = Vec::new();
+        let mut out = Vec::new();
+        feed_loop(
+            feed_rx,
+            Some(&dir),
+            &skip,
+            |_| panic!("a listened WAV is never looked at as a video"),
+            |path: &Path, kind| {
+                // The WAV's own path, still there while upstream decodes it.
+                assert!(path.exists());
+                submitted.push((path.to_path_buf(), kind, empty_ok(kind)));
+                Ok(77)
+            },
+            |msg| out.push(msg),
+        );
+        assert_eq!(submitted, vec![(first_path, Kind::Sticker, true)]);
+        assert!(matches!(
+            out[0],
+            Msg::Queued {
+                card_id: 1,
+                result: Ok(77)
+            }
+        ));
+        assert!(matches!(out[1], Msg::Skipped { card_id: 2 }));
+        // Both folders are gone: the one fed, and the one skipped.
+        assert_eq!(copies_left(&dir), 0);
     }
 
     #[test]

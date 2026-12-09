@@ -176,7 +176,6 @@ impl DeviceWatch {
 }
 
 #[cfg(windows)]
-#[allow(unused_imports)] // Used by the listen (Task 12).
 pub(crate) use wasapi::DeviceWatch;
 
 #[cfg(windows)]
@@ -711,5 +710,104 @@ mod tests {
         let peak = levels.iter().copied().fold(-120.0f32, f32::max);
         let all_zero = samples.iter().all(|s| *s == 0.0);
         println!("peak window RMS {peak:.1} dBFS; all samples zero: {all_zero}");
+    }
+
+    /// Task 12's device check, run by hand with the owner during a listen: captures the
+    /// default output device's own loopback (everything it plays, not one program's process
+    /// loopback) for `LV_LOOPBACK_SECS` seconds, with no gain, and prints only the peak 20 ms
+    /// RMS level in dBFS. Changes nothing. Run alone with `--exact --ignored`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "device: captures the default output device, with the owner"]
+    fn default_endpoint_loopback_peak() {
+        use std::time::{Duration, Instant};
+        use windows::Win32::Media::Audio::{
+            eConsole, eRender, IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator,
+            MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED,
+            AUDCLNT_STREAMFLAGS_LOOPBACK,
+        };
+        use windows::Win32::System::Com::{
+            CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED,
+        };
+
+        let Some(secs) = std::env::var("LV_LOOPBACK_SECS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+        else {
+            println!("LV_LOOPBACK_SECS is not set: skipped");
+            return;
+        };
+        // SAFETY: COM started on this test's thread; every buffer is read between `GetBuffer`
+        // and `ReleaseBuffer` as the 32-bit float mix format checked below; the format is
+        // freed with `CoTaskMemFree`.
+        let peak = unsafe {
+            assert!(CoInitializeEx(None, COINIT_MULTITHREADED).ok().is_ok());
+            let enumerator: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).expect("enumerator");
+            let device = enumerator
+                .GetDefaultAudioEndpoint(eRender, eConsole)
+                .expect("default output device");
+            let client: IAudioClient = device.Activate(CLSCTX_ALL, None).expect("audio client");
+            let format = client.GetMixFormat().expect("mix format");
+            let (bits, channels, rate) = (
+                (*format).wBitsPerSample,
+                usize::from((*format).nChannels),
+                (*format).nSamplesPerSec,
+            );
+            if bits != 32 {
+                CoTaskMemFree(Some(format.cast_const().cast()));
+                println!("the mix format is not 32-bit float: skipped");
+                return;
+            }
+            client
+                .Initialize(
+                    AUDCLNT_SHAREMODE_SHARED,
+                    AUDCLNT_STREAMFLAGS_LOOPBACK,
+                    2_000_000,
+                    0,
+                    format,
+                    None,
+                )
+                .expect("initialize");
+            CoTaskMemFree(Some(format.cast_const().cast()));
+            let capture: IAudioCaptureClient = client.GetService().expect("capture client");
+            client.Start().expect("start");
+            let window = rate as usize / 50 * channels;
+            let mut pending: Vec<f32> = Vec::with_capacity(window);
+            let mut peak = -120.0f32;
+            let until = Instant::now() + Duration::from_secs(secs);
+            while Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+                while capture.GetNextPacketSize().unwrap_or(0) > 0 {
+                    let mut data = std::ptr::null_mut();
+                    let mut frames = 0u32;
+                    let mut flags = 0u32;
+                    if capture
+                        .GetBuffer(&mut data, &mut frames, &mut flags, None, None)
+                        .is_err()
+                    {
+                        break;
+                    }
+                    let count = frames as usize * channels;
+                    let silent = flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0;
+                    let packet: Vec<f32> = if silent || data.is_null() {
+                        vec![0.0; count]
+                    } else {
+                        std::slice::from_raw_parts(data.cast::<f32>().cast_const(), count).to_vec()
+                    };
+                    let _ = capture.ReleaseBuffer(frames);
+                    for sample in packet {
+                        pending.push(sample);
+                        if pending.len() == window {
+                            peak = peak.max(rms_dbfs(&pending));
+                            pending.clear();
+                        }
+                    }
+                }
+            }
+            let _ = client.Stop();
+            peak
+        };
+        println!("default output device: peak 20 ms RMS {peak:.1} dBFS over {secs} s");
     }
 }

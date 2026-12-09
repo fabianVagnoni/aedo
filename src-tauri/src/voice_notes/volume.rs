@@ -619,8 +619,19 @@ pub(crate) fn process_pairs() -> Vec<(u32, u32)> {
     Vec::new()
 }
 
+/// The full image path of process `pid`, as the journal names programs; `None` when it can't
+/// be read (and always off Windows).
+pub(crate) fn image_path(pid: u32) -> Option<String> {
+    #[cfg(windows)]
+    return wasapi::image_path(pid);
+    #[cfg(not(windows))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
 #[cfg(windows)]
-#[allow(unused_imports)] // Used by the listen (Task 12).
 pub(crate) use wasapi::{process_pairs, SessionWatch};
 
 #[cfg(windows)]
@@ -807,7 +818,7 @@ mod wasapi {
     }
 
     /// The process's full image path.
-    fn image_path(pid: u32) -> Option<String> {
+    pub(super) fn image_path(pid: u32) -> Option<String> {
         if pid == 0 {
             return None;
         }

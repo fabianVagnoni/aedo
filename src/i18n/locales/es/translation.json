@@ -1107,7 +1107,10 @@
       "stickersInChrome": "Stickers: solo en Chrome o Edge",
       "couldNotSaveVoiceNote": "No se pudo guardar esta nota",
       "whatsappSlow": "WhatsApp tardó. Vuelve a pulsar.",
-      "modelNotReady": "El modelo de voz no está listo"
+      "modelNotReady": "El modelo de voz no está listo",
+      "browserPlaying": "El navegador está sonando",
+      "browserMuted": "El navegador está silenciado",
+      "couldNotPlay": "No se pudo reproducir"
     }
   },
   "secureInput": {
@@ -1130,9 +1133,12 @@
     "copyFailed": "No se pudo copiar",
     "copyAria": "Copiar texto: {{note}}",
     "cancelAria": "Cancelar: {{note}}",
+    "stop": "Detener",
+    "stopAria": "Detener: {{note}}",
     "noteWithLength": "{{app}}, {{length}}",
     "downloadTip": "Para ocultar la ventana de descargas del navegador: en Chrome, Configuración → Descargas → desactiva \"Mostrar descargas cuando se completen\"; en Edge, Configuración → Descargas → desactiva \"Mostrar el menú de descargas cuando se inicie una descarga\".",
     "gotIt": "Entendido",
+    "quietBrowser": "Tu navegador está en silencio mientras escucha",
     "app": {
       "whatsapp": "WhatsApp",
       "telegram": "Telegram",
@@ -1151,6 +1157,7 @@
       "voiceMessage_unknown": "Mensaje de voz"
     },
     "state": {
+      "listening": "Escuchando…",
       "saving": "Guardando…",
       "notSaved": "WhatsApp no la guardó en Descargas",
       "waiting": "En espera…",

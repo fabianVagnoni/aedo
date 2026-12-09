@@ -179,23 +179,25 @@ pub(crate) struct Note<E> {
     pub bubble: Rect,
 }
 
-/// A sound sticker found under the pointer. Read by the listen worker (Task 12).
-#[allow(dead_code)]
+/// A sound sticker found under the pointer, for the listen on the worker that found it.
 pub(crate) struct Sticker<E> {
     /// The sticker's sound button.
     pub sound: E,
+    /// The row's button that shows the sticker's picture: its rectangle is re-read while
+    /// listening, to keep only frames where the sticker hasn't moved.
+    pub picture: E,
     /// The sticker's picture, where frames are taken from.
     pub area: Rect,
     pub bubble: Rect,
 }
 
-/// Instagram's voice message player found under the pointer. Read by the listen worker
-/// (Task 12).
-#[allow(dead_code)]
+/// Instagram's voice message player found under the pointer, for the listen on the worker
+/// that found it.
 pub(crate) struct Player<E> {
     pub play: E,
     pub slider: E,
     /// The slider's maximum, to be confirmed on the device.
+    #[allow(dead_code)]
     pub length_secs: Option<f64>,
     pub bubble: Rect,
 }
@@ -427,6 +429,7 @@ fn media_row<T: Tree>(
         let bubble = bubble_of(t, picture, row).ok_or(Miss::NotANote)?;
         return Ok(Target::Sticker(Sticker {
             sound: buttons[sound].0.clone(),
+            picture: picture.clone(),
             area,
             bubble,
         }));
@@ -670,6 +673,15 @@ pub(crate) enum Outcome<E> {
     /// A sticker or Instagram's player: nothing is saved or invoked, the target and its
     /// elements go to the worker that found them, which lives on the same thread.
     Listen(Target<E>),
+}
+
+/// What the pick's worker answers: a voice note or a video saved (its kind, and when its
+/// Download was invoked), or a sticker or Instagram's player it now listens to as card item
+/// `card_id`. A listen opens no claim: it has no file to wait for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Found {
+    Saved(Saved, Kind, SystemTime),
+    Listening { card_id: u64 },
 }
 
 /// What a pick hands the claim: whether it saved a voice note or a video, its length, where
@@ -1454,6 +1466,7 @@ mod tests {
                 panic!("not a sticker");
             };
             assert_eq!(sticker.sound, buttons[0]);
+            assert_eq!(sticker.picture, buttons[1]);
             assert_eq!(sticker.area, rect(50, 110, 200, 260));
             assert_eq!(sticker.bubble, t.rect(&bubble).unwrap());
             assert!(t.invoked().is_empty());

@@ -7,6 +7,181 @@
 //!   (§5.5 step 4).
 //! - [`stop`]: the pure rules for when a listen is over and when the volume may go back up
 //!   (§5.5 steps 6 and 7).
+//! - [`run`]: one listen in the order of §5.5, generic over the mixer, the capture, the clock
+//!   and the app, so its order is tested with fakes.
+//! - `worker`: the Windows glue the pick's UI Automation worker calls, right after the pick
+//!   found a sticker or a player, with the elements it found (they never leave that thread).
+//!
+//! One listen at a time: [`listening`] is true from just before the pick hears back until the
+//! volume is back. [`stop`] and [`cancel`] only set flags the listen reads every 20 ms.
 
 mod capture;
+mod run;
 mod stop;
+#[cfg(windows)]
+pub(crate) mod worker;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::TryRecvError;
+
+#[cfg(windows)]
+pub(crate) use run::Page;
+
+use self::capture::{Capture, CaptureError, DeviceWatch};
+use self::run::{Interrupt, Level, Recording};
+use super::card::Anchor;
+use super::files::{App, Kind};
+use super::frames::Png;
+use super::volume::Refusal;
+use crate::vocabulary::capture::Rect;
+
+static LISTENING: AtomicBool = AtomicBool::new(false);
+static STOP: AtomicBool = AtomicBool::new(false);
+static CANCEL: AtomicBool = AtomicBool::new(false);
+
+/// Whether a listen runs (from just before the pick hears back until the volume is back).
+pub(crate) fn listening() -> bool {
+    LISTENING.load(Ordering::SeqCst)
+}
+
+/// Stops the listen: what it heard is kept (Stop on the card, Win+Alt+V).
+pub(crate) fn stop() {
+    STOP.store(true, Ordering::SeqCst);
+}
+
+/// Cancels the listen: what it heard is discarded (× on the card, the app exiting).
+pub(crate) fn cancel() {
+    CANCEL.store(true, Ordering::SeqCst);
+}
+
+/// A listen begins: earlier requests are forgotten.
+fn begin() {
+    STOP.store(false, Ordering::SeqCst);
+    CANCEL.store(false, Ordering::SeqCst);
+    LISTENING.store(true, Ordering::SeqCst);
+}
+
+/// The listen is over, its volume back.
+fn end() {
+    LISTENING.store(false, Ordering::SeqCst);
+}
+
+/// A stop or a cancel asked for since [`begin`]; a cancel wins.
+fn requested() -> Option<Interrupt> {
+    if CANCEL.load(Ordering::SeqCst) {
+        Some(Interrupt::Cancel)
+    } else if STOP.load(Ordering::SeqCst) {
+        Some(Interrupt::Stop)
+    } else {
+        None
+    }
+}
+
+/// How a listen ended, for the module.
+#[derive(Debug)]
+pub(crate) enum ListenEnd {
+    /// The sound, after the gain, and up to three frames of a sticker.
+    Captured { samples: Vec<f32>, frames: Vec<Png> },
+    /// Nothing was heard, or it couldn't be started.
+    CouldNotPlay,
+    /// The browser was playing or muted: nothing was touched.
+    Refused(Refusal),
+    /// No process loopback on this Windows: nothing was touched.
+    Unsupported,
+    /// × on the card (or nobody waited for the pick): discarded.
+    Cancelled,
+}
+
+impl ListenEnd {
+    /// A fixed reason for the log.
+    pub(crate) fn reason(&self) -> &'static str {
+        match self {
+            ListenEnd::Captured { .. } => "captured",
+            ListenEnd::CouldNotPlay => "could not play",
+            ListenEnd::Refused(Refusal::Playing) => "the browser is playing",
+            ListenEnd::Refused(Refusal::Muted) => "the browser is muted",
+            ListenEnd::Unsupported => "no process loopback",
+            ListenEnd::Cancelled => "cancelled",
+        }
+    }
+}
+
+/// A listen the pick's worker runs, with the elements it found (they stay on that worker).
+pub(crate) struct ListenJob {
+    /// [`Kind::Sticker`] or [`Kind::VoiceMessage`].
+    pub kind: Kind,
+    pub app: App,
+    /// The browser's main process, which owns the window under the pointer.
+    pub pid: u32,
+    /// That window.
+    pub root: isize,
+    /// The pointer at the press (physical px).
+    pub point: (i32, i32),
+    /// The card item it shows as.
+    pub card_id: u64,
+    /// Where the card goes.
+    pub anchor: Anchor,
+    /// The sticker's picture; `None` for Instagram.
+    pub area: Option<Rect>,
+    /// Unix ms at the press: the card counts from it.
+    pub since_ms: u64,
+    /// Whether frames are taken (descriptions on).
+    pub describe_on: bool,
+}
+
+/// The real capture, and the default output device watched beside it. Both created and
+/// dropped on the listen's thread.
+struct Live {
+    capture: Capture,
+    devices: Option<DeviceWatch>,
+}
+
+impl Live {
+    fn start(pid: u32) -> Result<Live, CaptureError> {
+        let capture = Capture::start(pid)?;
+        Ok(Live {
+            capture,
+            devices: DeviceWatch::start(),
+        })
+    }
+}
+
+impl Recording for Live {
+    fn next(&mut self) -> Level {
+        match self.capture.levels().try_recv() {
+            Ok(level) => Level::Window(level),
+            Err(TryRecvError::Empty) => Level::Pending,
+            Err(TryRecvError::Disconnected) => Level::Ended,
+        }
+    }
+
+    fn device_changed(&self) -> bool {
+        self.devices.as_ref().is_some_and(DeviceWatch::changed)
+    }
+
+    fn finish(self) -> Vec<f32> {
+        self.capture.stop()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cancel_wins_over_a_stop_and_a_new_listen_forgets_both() {
+        // The one test that touches the flags, so no other test races it.
+        begin();
+        assert!(listening());
+        assert_eq!(requested(), None);
+        stop();
+        assert_eq!(requested(), Some(Interrupt::Stop));
+        cancel();
+        assert_eq!(requested(), Some(Interrupt::Cancel));
+        end();
+        assert!(!listening());
+        begin();
+        assert_eq!(requested(), None);
+        end();
+    }
+}
