@@ -38,7 +38,9 @@ const DOWNLOAD_ASSETS: [&Asset; 3] = [&DESCRIBE_PROJECTOR, &DESCRIBE_MODEL, &LLA
 const MODEL_ASSETS: [&Asset; 2] = [&DESCRIBE_MODEL, &DESCRIBE_PROJECTOR];
 
 /// Where the download stands. Sent as the `describe-assets-progress` event while it runs and
-/// when it ends, and returned by [`start_describe_download`]. Sizes are in bytes.
+/// when it ends, and returned by [`start_describe_download`]. Sizes are in bytes. While
+/// `Missing`, `downloaded` is what of the model is on disk already (whole or partial files, a
+/// download turned off midway), which "Remove the model" deletes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type, tauri_specta::Event)]
 pub struct DescribeAssetsProgress {
     pub state: DescribeAssetsState,
@@ -108,12 +110,14 @@ impl Download {
 
 /// The progress to report now, and whether a download starts for it: ready; the running one's
 /// `(done, total)`; or, when `wanted` (the setting is on), one that starts now with `missing`
-/// bytes to fetch. With the setting off and nothing running, what is missing.
+/// bytes to fetch. With the setting off and nothing running, what is missing, and the model's
+/// bytes `on_disk` already.
 fn progress_now(
     ready: bool,
     running: Option<(u64, u64)>,
     wanted: bool,
     missing: u64,
+    on_disk: u64,
 ) -> (DescribeAssetsProgress, bool) {
     use DescribeAssetsState::{Downloading, Missing, Ready};
     match (ready, running, wanted) {
@@ -122,8 +126,24 @@ fn progress_now(
             (DescribeAssetsProgress::new(Downloading, done, total), false)
         }
         (false, None, true) => (DescribeAssetsProgress::new(Downloading, 0, missing), true),
-        (false, None, false) => (DescribeAssetsProgress::new(Missing, 0, missing), false),
+        (false, None, false) => (
+            DescribeAssetsProgress::new(Missing, on_disk, missing),
+            false,
+        ),
     }
+}
+
+/// Bytes of the model files on disk under `base`, whole or partial: what "Remove the model"
+/// deletes (never the server binary).
+fn model_bytes_on_disk_in(base: &std::path::Path) -> u64 {
+    MODEL_ASSETS
+        .iter()
+        .map(|asset| assets::bytes_on_disk_in(base, asset))
+        .sum()
+}
+
+fn model_bytes_on_disk(app: &AppHandle) -> u64 {
+    crate::portable::app_data_dir(app).map_or(0, |base| model_bytes_on_disk_in(&base))
 }
 
 /// The three assets' states, and the bytes still missing.
@@ -174,7 +194,7 @@ impl DescribeEngine {
             if !crate::voice_notes::describe_on(app) {
                 info!("voice notes: describe: turned off; the download stops");
                 self.shared.download.release();
-                send(DescribeAssetsState::Missing, 0);
+                send(DescribeAssetsState::Missing, model_bytes_on_disk(app));
                 return false;
             }
             let on_progress = |done: u64, _: u64| {
@@ -276,7 +296,12 @@ pub fn start_describe_download(app: AppHandle) -> DescribeAssetsProgress {
         .as_ref()
         .and_then(|engine| engine.shared.download.running());
     let wanted = engine.is_some() && crate::settings::get_settings(&app).describe_enabled;
-    let (now, start) = progress_now(ready, running, wanted, missing);
+    let on_disk = if ready || running.is_some() || wanted {
+        0
+    } else {
+        model_bytes_on_disk(&app)
+    };
+    let (now, start) = progress_now(ready, running, wanted, missing, on_disk);
     if let (true, Some(engine)) = (start, engine) {
         engine.on_in_background(&app);
     }
@@ -385,7 +410,7 @@ mod tests {
         let missing = assets::missing_bytes(&states);
         assert_eq!(missing, 4_590_807_392 + 559_874_848);
 
-        let (now, start) = progress_now(false, None, true, missing);
+        let (now, start) = progress_now(false, None, true, missing, 0);
         assert!(start);
         assert_eq!(
             now,
@@ -418,20 +443,42 @@ mod tests {
         use DescribeAssetsState::{Downloading, Missing, Ready};
         // Ready wins, whatever the setting.
         for wanted in [true, false] {
-            let (now, start) = progress_now(true, None, wanted, 0);
+            let (now, start) = progress_now(true, None, wanted, 0, 0);
             assert_eq!(now, DescribeAssetsProgress::new(Ready, 0, 0));
             assert!(!start);
         }
         // A download running is joined, never restarted.
         for wanted in [true, false] {
-            let (now, start) = progress_now(false, Some((10, 100)), wanted, 100);
+            let (now, start) = progress_now(false, Some((10, 100)), wanted, 100, 0);
             assert_eq!(now, DescribeAssetsProgress::new(Downloading, 10, 100));
             assert!(!start);
         }
         // Off, nothing downloads: it only says what is missing.
-        let (now, start) = progress_now(false, None, false, 100);
+        let (now, start) = progress_now(false, None, false, 100, 0);
         assert_eq!(now, DescribeAssetsProgress::new(Missing, 0, 100));
         assert!(!start);
+        // Turned off midway: what is on disk already, so it can be removed.
+        let (now, _) = progress_now(false, None, false, 100, 40);
+        assert_eq!(now, DescribeAssetsProgress::new(Missing, 40, 100));
+    }
+
+    #[test]
+    fn partial_model_files_count_as_on_disk_and_the_server_never() {
+        // A temp data directory: the owner's own files are never touched.
+        let base = TempDir::new().unwrap();
+        assert_eq!(model_bytes_on_disk_in(base.path()), 0);
+        let mut part = base.path().join(DESCRIBE_MODEL.dest).into_os_string();
+        part.push(".part");
+        std::fs::create_dir_all(base.path().join(DESCRIBE_MODEL.dest).parent().unwrap()).unwrap();
+        std::fs::write(&part, b"half").unwrap();
+        put(base.path(), &DESCRIBE_PROJECTOR);
+        let projector = std::fs::metadata(base.path().join(DESCRIBE_PROJECTOR.dest))
+            .unwrap()
+            .len();
+        let server = base.path().join(LLAMA_SERVER.dest);
+        std::fs::create_dir_all(server.parent().unwrap()).unwrap();
+        std::fs::write(&server, b"not counted").unwrap();
+        assert_eq!(model_bytes_on_disk_in(base.path()), 4 + projector);
     }
 
     #[test]

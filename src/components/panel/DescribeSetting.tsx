@@ -32,7 +32,8 @@ const percentOf = ({ downloaded, total }: DescribeAssetsProgress): number =>
 /**
  * "Describe stickers and videos", under the voice-notes switch in General
  * (Windows with a usable GPU only): its 5.2 GB download with progress, Try
- * again when it fails, and a way to remove the model once it is off. See
+ * again when it fails, and a way to remove the model (or what of it is on
+ * disk) once it is off. See
  * `src-tauri/src/voice_notes/describe`.
  */
 export const DescribeSetting: React.FC = () => {
@@ -52,6 +53,9 @@ export const DescribeSetting: React.FC = () => {
     progress?.state === "downloading" ||
     (enabled && progress?.state === "missing");
   const failed = progress?.state === "failed" && enabled;
+  // Whole or partial model files: a download turned off midway leaves up to 5 GB.
+  const onDisk =
+    ready || (progress?.state === "missing" && progress.downloaded > 0);
   const percent = progress ? percentOf(progress) : 0;
   const description = t("settings.panel.describeDescription");
   // "…One download of 5.2 GB." becomes "…One download of 5.2 GB and 38 MB for its server."
@@ -98,7 +102,7 @@ export const DescribeSetting: React.FC = () => {
           </TextLink>
         </div>
       )}
-      {ready && !enabled && (
+      {onDisk && !enabled && (
         <div className="px-4 pb-3">
           <TextLink onClick={remove}>
             {t("settings.panel.describeRemove")}

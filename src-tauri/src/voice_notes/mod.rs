@@ -823,6 +823,13 @@ fn no_words_state(kind: Kind, samples: impl FnOnce() -> Option<Vec<f32>>) -> Not
     }
 }
 
+/// Whether an item that ended in `state` keeps its History entry. A video whose sound track is
+/// silent keeps none (spec §5.2): there is no sound worth keeping and no words, so the entry
+/// goes at once rather than at the next start's sweep.
+fn keeps_entry(state: &NoteState) -> bool {
+    *state != NoteState::NoSound
+}
+
 /// The card's state for a file too big to transcribe by itself.
 fn too_big_state(kind: Kind) -> NoteState {
     match kind {
@@ -1971,6 +1978,10 @@ impl Module {
                 note.state = state;
                 if ended {
                     info!("voice note: entry {entry_id} ended");
+                    if !keeps_entry(&self.items[pos].note.state) {
+                        self.items[pos].entry = None;
+                        self.delete(&[entry_id]);
+                    }
                     // Its words are known: the description, if it gets one, follows them.
                     self.describe_finished(pos, wav_name.as_deref());
                     self.retain();
@@ -2548,6 +2559,14 @@ mod tests {
         assert!(is_silent(&noise(0.003)));
         assert!(!is_silent(&noise(0.0035)));
         assert!(!is_silent(&noise(0.1)));
+    }
+
+    #[test]
+    fn a_silent_video_keeps_no_history_entry() {
+        let silent = no_words_state(Kind::Video, || Some(vec![0.0; 16_000]));
+        assert!(!keeps_entry(&silent));
+        assert!(keeps_entry(&NoteState::Done));
+        assert!(keeps_entry(&NoteState::Failed));
     }
 
     #[test]

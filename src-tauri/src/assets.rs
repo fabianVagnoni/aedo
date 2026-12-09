@@ -90,6 +90,18 @@ pub(crate) fn invalidate_in(base: &Path, asset: &Asset) -> Result<(), String> {
     remove_path(&marker).map_err(|e| format!("remove {}: {e}", marker.display()))
 }
 
+/// Bytes of the asset's file on disk, whole or partly downloaded (the file and any `.part`),
+/// verified or not: what [`remove_in`] deletes of a file asset.
+pub(crate) fn bytes_on_disk_in(base: &Path, asset: &Asset) -> u64 {
+    let dest = base.join(asset.dest);
+    [sibling(&dest, "part"), dest]
+        .iter()
+        .filter_map(|path| fs::metadata(path).ok())
+        .filter(|meta| meta.is_file())
+        .map(|meta| meta.len())
+        .sum()
+}
+
 /// Deletes the asset: its file (or directory), its marker and any partial download. Already
 /// gone is fine. For an owner's "Remove", never a recovery: the next [`ensure`] fetches it all.
 pub(crate) fn remove_in(base: &Path, asset: &Asset) -> Result<(), String> {
