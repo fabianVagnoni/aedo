@@ -33,9 +33,10 @@
 //! - `voice-notes-outside` runs a low-level mouse hook while the card shows ([`outside`]) and
 //!   sends [`Msg::OutsidePress`] for a press off it; the module closes the card as × does
 //!   once every item is finished.
-//! - `voice-notes-volume` puts back any browser volume a crash left turned down
-//!   ([`volume::restore_at_start`]), and watches, for the app's life, for the sessions it
-//!   couldn't put back yet (programs not running, devices with no session). At exit,
+//! - `voice-notes-volume` keeps the volume journal ([`volume::keep`]): it puts back any
+//!   browser volume a crash left turned down, and for the app's life watches for the sessions
+//!   no restore could reach yet (a browser closed mid-listen, a program not running, a device
+//!   unplugged or not yet active), a listen's leftovers included. At exit,
 //!   `voice-notes-exit` puts back every journaled volume ([`on_exit`]).
 //!
 //! Upstream's job events arrive through a listener that only forwards them into the module
@@ -629,7 +630,7 @@ pub(crate) fn start(app: &AppHandle) {
     let volume_app = app.clone();
     if thread::Builder::new()
         .name("voice-notes-volume".into())
-        .spawn(move || volume::restore_at_start(&volume_app))
+        .spawn(move || volume::keep(&volume_app))
         .is_err()
     {
         warn!("voice notes: the volume thread could not start");

@@ -109,7 +109,7 @@ impl<F: FnOnce() -> bool> Hooks for WorkerHooks<'_, F> {
     fn watch_sessions(&self, exe: &str, on_created: OnCreated) -> Option<SessionWatch> {
         SessionWatch::start(
             vec![exe.to_string()],
-            move |device, id, _pid, volume_now| on_created(device, id, volume_now),
+            move |device, id, _exe, volume_now| on_created(device, id, volume_now),
         )
     }
 

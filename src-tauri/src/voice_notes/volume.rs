@@ -20,10 +20,12 @@
 //! - **Always back.** [`TurnedDown::restore`] and its `Drop` re-enumerate and put back every
 //!   live session of the program (so one that appeared meanwhile comes back too), then drop
 //!   the originals of the devices they reached; the entry goes once none is left (a device
-//!   with no live session, say unplugged headphones, keeps its original). At start,
-//!   [`restore_at_start`] restores whatever the journal holds and watches for the sessions of
-//!   programs and devices it didn't reach. At exit, [`restore_all`] puts back every journaled
-//!   program, even one a guard still holds.
+//!   with no live session, say unplugged headphones, keeps its original). Whatever a restore
+//!   leaves goes to the [`Keeper`] on `voice-notes-volume` ([`keep`]), which at start restores
+//!   whatever the journal holds, and for the app's life watches for the sessions of the
+//!   programs and devices no restore reached (a browser reopened, headphones plugged back in,
+//!   an endpoint that becomes active later). At exit, [`restore_all`] puts back every
+//!   journaled program, even one a guard still holds.
 //! - **A guardian outlives a crash.** [`ensure_guardian`] starts, once per app session, a
 //!   copy of the app as [`GUARDIAN_FLAG`] `<journal> <handle>` with an inherited SYNCHRONIZE
 //!   handle to the app's process, in no job of ours (`main.rs` runs it before Tauri). When
@@ -50,6 +52,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::Sender;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use log::warn;
@@ -500,14 +503,22 @@ impl<M: Mixer> TurnedDown<'_, M> {
         let restored = catch_unwind(AssertUnwindSafe(|| {
             let _work = lock(&WORK);
             let live = self.mixer.sessions();
-            restore_with_work(self.mixer, self.journal, &self.journal_path, &live, |exe| {
-                same_exe(exe, &self.exe)
-            });
+            let left =
+                restore_with_work(self.mixer, self.journal, &self.journal_path, &live, |exe| {
+                    same_exe(exe, &self.exe)
+                });
             release(&self.exe);
+            left
         }));
-        if restored.is_err() {
-            warn!("voice notes: volume: restoring panicked");
-            release(&self.exe);
+        match restored {
+            // The browser closed or a device went away: the keeper puts them back later.
+            Ok(left) if !left.programs.is_empty() => keep_watching(),
+            Ok(_) => {}
+            Err(_) => {
+                warn!("voice notes: volume: restoring panicked");
+                release(&self.exe);
+                keep_watching();
+            }
         }
     }
 }
@@ -563,14 +574,147 @@ pub(crate) fn journal_path(app: &tauri::AppHandle) -> Option<PathBuf> {
         .map(|dir| dir.join(JOURNAL_FILE))
 }
 
-/// Layer 4: on the `voice-notes-volume` thread, which starts COM multithreaded itself. Does
-/// nothing when there is no journal. Restores every live session the journal names; for the
-/// programs left (not running, or with a device no live session reached), watches for their
-/// sessions and restores each as it is created, for the app's life (this call then never
-/// returns).
-pub(crate) fn restore_at_start(app: &tauri::AppHandle) {
+/// What reaches the journal's keeper, `voice-notes-volume`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Keep {
+    /// A restore left programs in the journal: put back what can be, watch for the rest.
+    Recheck,
+    /// A render endpoint was added or became active: watch it too.
+    DeviceArrived,
+    /// A session of a watched program was created on `device`, at `volume_now`.
+    Created {
+        device: String,
+        id: String,
+        exe: String,
+        volume_now: f32,
+    },
+}
+
+/// Starts what the keeper watches. Dropping the watch unregisters it.
+pub(crate) trait Watches {
+    type Watch;
+    /// New sessions of `exes` on every active render endpoint, and endpoints turning active,
+    /// each reported to the keeper as a [`Keep`].
+    fn watch(&self, exes: Vec<String>) -> Self::Watch;
+}
+
+/// The journal's keeper (spec §5.6 layer 4, and after any restore that couldn't reach a
+/// program or a device): puts back what it can and watches for the rest, for the app's life.
+/// Runs on the one thread that owns its watch and handles every [`Keep`] in turn, so a watch
+/// is registered and unregistered only there, never inside a callback; the callbacks only
+/// send. The watch covers every program in the journal and is dropped once the journal is
+/// empty. It is armed again when a program joins the journal or an endpoint arrives, and
+/// every time it is armed the journal is restored once more, since a session created before
+/// the watch sends no notification. A program a guard holds is left to its guard.
+pub(crate) struct Keeper<'a, M: Mixer + ?Sized, W: Watches> {
+    mixer: &'a M,
+    journal: &'a Mutex<Journal>,
+    path: PathBuf,
+    watches: W,
+    watch: Option<W::Watch>,
+    watched: Vec<String>,
+}
+
+impl<'a, M: Mixer + ?Sized, W: Watches> Keeper<'a, M, W> {
+    pub(crate) fn new(
+        mixer: &'a M,
+        journal: &'a Mutex<Journal>,
+        path: PathBuf,
+        watches: W,
+    ) -> Self {
+        Keeper {
+            mixer,
+            journal,
+            path,
+            watches,
+            watch: None,
+            watched: Vec::new(),
+        }
+    }
+
+    pub(crate) fn handle(&mut self, msg: Keep) {
+        match msg {
+            Keep::Recheck => {
+                restore_journaled(self.mixer, self.journal, &self.path, false);
+                self.settle(false);
+            }
+            Keep::DeviceArrived => self.settle(true),
+            Keep::Created {
+                device,
+                id,
+                exe,
+                volume_now,
+            } => {
+                let new = Session {
+                    device,
+                    id,
+                    pid: 0,
+                    exe,
+                    volume: volume_now,
+                    muted: false,
+                    active: false,
+                    peak: 0.0,
+                };
+                restore_created(self.mixer, self.journal, &self.path, &new);
+                self.settle(false);
+            }
+        }
+    }
+
+    /// Watches every program the journal holds: drops the watch once it holds none, arms it
+    /// again (unregistered first) when `rearm` or a program joined, then restores once more.
+    fn settle(&mut self, rearm: bool) {
+        let exes = self.journaled();
+        if exes.is_empty() {
+            self.unwatch();
+            return;
+        }
+        let joined = exes
+            .iter()
+            .any(|exe| !self.watched.iter().any(|w| same_exe(w, exe)));
+        if !(rearm || joined || self.watch.is_none()) {
+            return;
+        }
+        self.unwatch();
+        self.watch = Some(self.watches.watch(exes.clone()));
+        self.watched = exes;
+        restore_journaled(self.mixer, self.journal, &self.path, false);
+        if self.journaled().is_empty() {
+            self.unwatch();
+        }
+    }
+
+    fn journaled(&self) -> Vec<String> {
+        lock(self.journal)
+            .programs
+            .iter()
+            .map(|p| p.exe.clone())
+            .collect()
+    }
+
+    fn unwatch(&mut self) {
+        self.watch = None;
+        self.watched.clear();
+    }
+}
+
+/// The keeper's inbox, once `voice-notes-volume` runs.
+static KEEPER: OnceLock<Sender<Keep>> = OnceLock::new();
+
+/// Tells the keeper the journal still holds programs. Never blocks: callable from any thread,
+/// a COM callback's included.
+fn keep_watching() {
+    if let Some(keeper) = KEEPER.get() {
+        let _ = keeper.send(Keep::Recheck);
+    }
+}
+
+/// Layer 4, and the keeper of whatever a restore couldn't reach: runs the [`Keeper`] on the
+/// `voice-notes-volume` thread, which starts COM multithreaded itself, for the app's life (this
+/// call never returns). It first restores every live session the journal names.
+pub(crate) fn keep(app: &tauri::AppHandle) {
     #[cfg(windows)]
-    wasapi::restore_at_start(app);
+    wasapi::keep(app);
     #[cfg(not(windows))]
     let _ = app;
 }
@@ -684,7 +828,7 @@ pub(crate) struct SessionWatch;
 impl SessionWatch {
     pub(crate) fn start(
         _exes: Vec<String>,
-        _on_created: impl Fn(&str, &str, u32, f32) + Send + Sync + 'static,
+        _on_created: impl Fn(&str, &str, &str, f32) + Send + Sync + 'static,
     ) -> Option<SessionWatch> {
         None
     }
@@ -718,19 +862,20 @@ mod wasapi {
     use std::panic::{catch_unwind, AssertUnwindSafe};
     use std::path::Path;
     use std::process::{Command, Stdio};
+    use std::sync::mpsc::{self, Sender};
     use std::sync::Arc;
-    use std::thread;
 
     use log::{info, warn};
     use windows::core::{implement, Interface, Ref, Result, PCWSTR, PWSTR};
     use windows::Win32::Foundation::{
-        CloseHandle, DuplicateHandle, DUPLICATE_HANDLE_OPTIONS, HANDLE, WAIT_FAILED,
+        CloseHandle, DuplicateHandle, DUPLICATE_HANDLE_OPTIONS, HANDLE, PROPERTYKEY, WAIT_FAILED,
     };
     use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
     use windows::Win32::Media::Audio::{
-        eRender, AudioSessionStateActive, IAudioSessionControl, IAudioSessionControl2,
-        IAudioSessionManager2, IAudioSessionNotification, IAudioSessionNotification_Impl,
-        IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
+        eRender, AudioSessionStateActive, EDataFlow, ERole, IAudioSessionControl,
+        IAudioSessionControl2, IAudioSessionManager2, IAudioSessionNotification,
+        IAudioSessionNotification_Impl, IMMDevice, IMMDeviceEnumerator, IMMNotificationClient,
+        IMMNotificationClient_Impl, ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE,
         DEVICE_STATE_ACTIVE,
     };
     use windows::Win32::System::Com::{
@@ -747,8 +892,9 @@ mod wasapi {
     };
 
     use super::{
-        guardian_args, guardian_restore, journal_path, lock, parse_guardian_args, restore_created,
-        restore_journaled, same_exe, shared_journal, Mixer, Session, WasapiMixer,
+        guardian_args, guardian_restore, journal_path, lock, parse_guardian_args,
+        restore_journaled, same_exe, shared_journal, Keep, Keeper, Mixer, Session, WasapiMixer,
+        Watches, KEEPER,
     };
 
     impl Mixer for WasapiMixer {
@@ -938,7 +1084,7 @@ mod wasapi {
         pairs
     }
 
-    type OnCreated = dyn Fn(&str, &str, u32, f32) + Send + Sync;
+    type OnCreated = dyn Fn(&str, &str, &str, f32) + Send + Sync;
 
     /// The session-created notification on every active render endpoint, for the sessions of
     /// some programs. Created and dropped on the same MTA thread; dropping it unregisters.
@@ -947,12 +1093,12 @@ mod wasapi {
     }
 
     impl SessionWatch {
-        /// Watches every active render endpoint. `on_created(device, id, pid, volume_now)`
+        /// Watches every active render endpoint. `on_created(device, id, exe, volume_now)`
         /// runs inline on the notification's thread for each new session of one of `exes`,
         /// panics caught. `None` when no endpoint could be watched.
         pub(crate) fn start(
             exes: Vec<String>,
-            on_created: impl Fn(&str, &str, u32, f32) + Send + Sync + 'static,
+            on_created: impl Fn(&str, &str, &str, f32) + Send + Sync + 'static,
         ) -> Option<SessionWatch> {
             let enumerator = enumerator()?;
             let exes = Arc::new(exes);
@@ -1023,7 +1169,7 @@ mod wasapi {
                     volume: simple,
                 })
             });
-            (self.on_created)(&self.device, &id, pid, volume_now);
+            (self.on_created)(&self.device, &id, &exe, volume_now);
             Some(())
         }
     }
@@ -1040,76 +1186,138 @@ mod wasapi {
         }
     }
 
-    pub(super) fn restore_at_start(app: &tauri::AppHandle) {
+    pub(super) fn keep(app: &tauri::AppHandle) {
         let Some(path) = journal_path(app) else {
             return;
         };
-        if !path.exists() {
+        // COM stays up for the keeper's life, which is the app's.
+        if !start_com() {
+            warn!("voice notes: volume: COM could not start; journal not kept");
             return;
         }
-        // SAFETY: this thread is ours. COM stays up for the watch's life, which is the
-        // app's; it is balanced below when there is nothing to watch.
-        if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
-            .ok()
-            .is_err()
-        {
-            warn!("voice notes: volume: COM could not start; journal not restored");
+        let (tx, inbox) = mpsc::channel();
+        if KEEPER.set(tx.clone()).is_err() {
             return;
         }
         let journal = shared_journal(&path);
         let held = lock(journal).programs.len();
-        let left = restore_journaled(&WasapiMixer, journal, &path, false);
-        info!(
-            "voice notes: volume: restored {} of {held} journaled programs at start",
-            held.saturating_sub(left.programs.len())
-        );
-        let watch = if left.programs.is_empty() {
-            None
-        } else {
-            let exes = left.programs.iter().map(|p| p.exe.clone()).collect();
-            let watch_path = path.clone();
-            let watch = SessionWatch::start(exes, move |device, id, pid, volume_now| {
-                let Some(exe) = image_path(pid) else {
-                    return;
-                };
-                let new = Session {
+        let mut keeper = Keeper::new(&WasapiMixer, journal, path, LiveWatches { keeper: tx });
+        keeper.handle(Keep::Recheck);
+        if held > 0 {
+            let left = lock(journal).programs.len();
+            info!(
+                "voice notes: volume: restored {} of {held} journaled programs at start",
+                held.saturating_sub(left)
+            );
+        }
+        // Never ends: `KEEPER` keeps a sender for the app's life.
+        for msg in inbox {
+            if catch_unwind(AssertUnwindSafe(|| keeper.handle(msg))).is_err() {
+                warn!("voice notes: volume: keeping the journal panicked");
+            }
+        }
+    }
+
+    /// The keeper's watches: new sessions and arriving endpoints, each sent to the keeper.
+    struct LiveWatches {
+        keeper: Sender<Keep>,
+    }
+
+    /// What the keeper holds; dropping it unregisters both, on the keeper's thread.
+    pub(super) struct KeeperWatch {
+        _sessions: Option<SessionWatch>,
+        _endpoints: Option<EndpointWatch>,
+    }
+
+    impl Watches for LiveWatches {
+        type Watch = KeeperWatch;
+
+        fn watch(&self, exes: Vec<String>) -> KeeperWatch {
+            let keeper = self.keeper.clone();
+            let sessions = SessionWatch::start(exes, move |device, id, exe, volume_now| {
+                let _ = keeper.send(Keep::Created {
                     device: device.to_string(),
                     id: id.to_string(),
-                    pid,
-                    exe,
-                    volume: volume_now,
-                    muted: false,
-                    active: false,
-                    peak: 0.0,
-                };
-                let path = watch_path.clone();
-                // Off the callback's thread: the restore waits for other volume work, which
-                // may be inside WASAPI.
-                let spawned = thread::Builder::new()
-                    .name("voice-notes-volume-new".into())
-                    .spawn(move || {
-                        if start_com() {
-                            restore_created(&WasapiMixer, journal, &path, &new);
-                            // SAFETY: balances `start_com`; no COM object of ours is alive.
-                            unsafe { CoUninitialize() };
-                        }
-                    });
-                if spawned.is_err() {
-                    warn!("voice notes: volume: a new session could not be put back");
-                }
+                    exe: exe.to_string(),
+                    volume_now,
+                });
             });
-            if watch.is_none() {
+            if sessions.is_none() {
                 warn!("voice notes: volume: could not watch for new sessions");
             }
-            watch
-        };
-        match watch {
-            // Owned by this thread for the app's life.
-            Some(_watch) => loop {
-                thread::park();
-            },
-            // SAFETY: balances CoInitializeEx above; no COM object of ours is alive.
-            None => unsafe { CoUninitialize() },
+            let endpoints = EndpointWatch::start(self.keeper.clone());
+            if endpoints.is_none() {
+                warn!("voice notes: volume: could not watch for output devices");
+            }
+            KeeperWatch {
+                _sessions: sessions,
+                _endpoints: endpoints,
+            }
+        }
+    }
+
+    /// Endpoints added or turning active, sent to the keeper as [`Keep::DeviceArrived`].
+    /// Created and dropped on the keeper's thread; dropping it unregisters.
+    struct EndpointWatch {
+        enumerator: IMMDeviceEnumerator,
+        client: IMMNotificationClient,
+    }
+
+    impl EndpointWatch {
+        fn start(keeper: Sender<Keep>) -> Option<EndpointWatch> {
+            let enumerator = enumerator()?;
+            let client: IMMNotificationClient = Arrivals { keeper }.into();
+            // SAFETY: valid COM interfaces on a thread that started COM; unregistered in
+            // `Drop` on this thread.
+            unsafe { enumerator.RegisterEndpointNotificationCallback(&client) }.ok()?;
+            Some(EndpointWatch { enumerator, client })
+        }
+    }
+
+    impl Drop for EndpointWatch {
+        fn drop(&mut self) {
+            // SAFETY: registered by `start` on this thread.
+            let _ = unsafe {
+                self.enumerator
+                    .UnregisterEndpointNotificationCallback(&self.client)
+            };
+        }
+    }
+
+    /// Only sends: the keeper arms its watch again on its own thread.
+    #[implement(IMMNotificationClient)]
+    struct Arrivals {
+        keeper: Sender<Keep>,
+    }
+
+    impl IMMNotificationClient_Impl for Arrivals_Impl {
+        fn OnDeviceStateChanged(&self, _device: &PCWSTR, state: DEVICE_STATE) -> Result<()> {
+            if state == DEVICE_STATE_ACTIVE {
+                let _ = self.keeper.send(Keep::DeviceArrived);
+            }
+            Ok(())
+        }
+
+        fn OnDeviceAdded(&self, _device: &PCWSTR) -> Result<()> {
+            let _ = self.keeper.send(Keep::DeviceArrived);
+            Ok(())
+        }
+
+        fn OnDeviceRemoved(&self, _device: &PCWSTR) -> Result<()> {
+            Ok(())
+        }
+
+        fn OnDefaultDeviceChanged(
+            &self,
+            _flow: EDataFlow,
+            _role: ERole,
+            _device: &PCWSTR,
+        ) -> Result<()> {
+            Ok(())
+        }
+
+        fn OnPropertyValueChanged(&self, _device: &PCWSTR, _key: &PROPERTYKEY) -> Result<()> {
+            Ok(())
         }
     }
 
@@ -1561,6 +1769,158 @@ mod tests {
         let expected = journal(vec![program(exe, &[("d2", 0.5)])]);
         assert_eq!(left, expected);
         assert_eq!(load(&path), expected);
+    }
+
+    type Lines = std::rc::Rc<RefCell<Vec<String>>>;
+
+    /// Watches that log when they are armed (with how many sets the mixer had seen) and
+    /// dropped.
+    struct FakeWatches<'a> {
+        mixer: &'a FakeMixer,
+        log: Lines,
+    }
+
+    struct FakeWatch {
+        log: Lines,
+    }
+
+    impl Drop for FakeWatch {
+        fn drop(&mut self) {
+            self.log.borrow_mut().push("dropped".into());
+        }
+    }
+
+    impl Watches for FakeWatches<'_> {
+        type Watch = FakeWatch;
+
+        fn watch(&self, exes: Vec<String>) -> FakeWatch {
+            let sets = self.mixer.sets.borrow().len();
+            self.log
+                .borrow_mut()
+                .push(format!("watch {} after {sets} sets", exes.len()));
+            FakeWatch {
+                log: Lines::clone(&self.log),
+            }
+        }
+    }
+
+    fn keeper<'a>(
+        mixer: &'a FakeMixer,
+        shared: &'a Mutex<Journal>,
+        path: &Path,
+    ) -> (Keeper<'a, FakeMixer, FakeWatches<'a>>, Lines) {
+        let log = Lines::default();
+        let watches = FakeWatches {
+            mixer,
+            log: Lines::clone(&log),
+        };
+        (Keeper::new(mixer, shared, path.to_path_buf(), watches), log)
+    }
+
+    fn created(device: &str, id: &str, exe: &str, volume_now: f32) -> Keep {
+        Keep::Created {
+            device: device.into(),
+            id: id.into(),
+            exe: exe.into(),
+            volume_now,
+        }
+    }
+
+    #[test]
+    fn a_restore_with_the_browser_gone_is_watched_until_it_returns() {
+        // Image name of this test only: the turned-down list is shared.
+        let exe = r"C:\keeper-closed\browser.exe";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(JOURNAL_FILE);
+        let mixer = FakeMixer::new(&path, vec![session("d1", "s1", exe, 0.7)]);
+        let shared = Mutex::new(Journal::default());
+        let guard = turn_down(&mixer, &shared, &path, exe, &mixer.sessions()).unwrap();
+        // The browser closed mid-listen: the restore reaches no session and keeps the entry.
+        mixer.sessions.borrow_mut().clear();
+        guard.restore();
+        let kept = journal(vec![program(exe, &[("d1", 0.7)])]);
+        assert_eq!(load(&path), kept);
+        let (mut keeper, log) = keeper(&mixer, &shared, &path);
+        keeper.handle(Keep::Recheck);
+        assert_eq!(*log.borrow(), vec!["watch 1 after 1 sets"]);
+        assert_eq!(load(&path), kept);
+        // Reopened: Windows gives the new session the quiet volume it remembers there.
+        mixer
+            .sessions
+            .borrow_mut()
+            .push(session("d1", "s2", exe, QUIET));
+        keeper.handle(created("d1", "s2", exe, QUIET));
+        assert_eq!(mixer.volume("s2"), 0.7);
+        assert!(!path.exists());
+        // The journal is empty: nothing left to watch.
+        assert_eq!(*log.borrow(), vec!["watch 1 after 1 sets", "dropped"]);
+    }
+
+    #[test]
+    fn an_endpoint_that_arrives_later_is_watched() {
+        let exe = r"C:\keeper-endpoint\browser.exe";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(JOURNAL_FILE);
+        // The headphones (d2) went away mid-listen and kept their original.
+        let kept = journal(vec![program(exe, &[("d2", 0.5)])]);
+        save(&path, &kept).unwrap();
+        let mixer = FakeMixer::new(&path, vec![]);
+        let shared = Mutex::new(load(&path));
+        let (mut keeper, log) = keeper(&mixer, &shared, &path);
+        keeper.handle(Keep::Recheck);
+        assert_eq!(*log.borrow(), vec!["watch 1 after 0 sets"]);
+        // Plugged back in: the endpoint's session came up before any watch covered it, so no
+        // session-created notification will come for it.
+        mixer
+            .sessions
+            .borrow_mut()
+            .push(session("d2", "s2", exe, QUIET));
+        keeper.handle(Keep::DeviceArrived);
+        // Armed again (covering the new endpoint) before the restore that reached it.
+        assert_eq!(
+            *log.borrow(),
+            vec![
+                "watch 1 after 0 sets",
+                "dropped",
+                "watch 1 after 0 sets",
+                "dropped"
+            ]
+        );
+        assert_eq!(mixer.volume("s2"), 0.5);
+        assert!(!path.exists());
+        // With nothing journaled, an arrival arms nothing.
+        keeper.handle(Keep::DeviceArrived);
+        assert_eq!(log.borrow().len(), 4);
+    }
+
+    #[test]
+    fn a_session_of_a_held_program_is_left_to_its_guard() {
+        let exe = r"C:\keeper-held\browser.exe";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(JOURNAL_FILE);
+        let mixer = FakeMixer::new(&path, vec![session("d1", "s1", exe, 0.7)]);
+        let shared = Mutex::new(Journal::default());
+        let guard = turn_down(&mixer, &shared, &path, exe, &mixer.sessions()).unwrap();
+        let (mut keeper, log) = keeper(&mixer, &shared, &path);
+        keeper.handle(Keep::Recheck);
+        let sets = mixer.sets.borrow().len();
+        // A listen holds the program: the keeper's watch reports its new session, which the
+        // guard's own callback turns down.
+        mixer
+            .sessions
+            .borrow_mut()
+            .push(session("d2", "s2", exe, QUIET));
+        keeper.handle(created("d2", "s2", exe, 0.6));
+        keeper.handle(Keep::Recheck);
+        assert_eq!(mixer.sets.borrow().len(), sets);
+        assert_eq!(mixer.volume("s1"), QUIET);
+        assert_eq!(load(&path), journal(vec![program(exe, &[("d1", 0.7)])]));
+        // Once the guard lets go, every session is back and the watch goes.
+        guard.restore();
+        keeper.handle(Keep::Recheck);
+        assert_eq!(mixer.volume("s1"), 0.7);
+        assert!(!path.exists());
+        assert_eq!(log.borrow().last().unwrap(), "dropped");
     }
 
     #[test]
