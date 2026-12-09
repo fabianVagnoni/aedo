@@ -13,9 +13,14 @@
 //!   sound neither counts: the slider may still show the maximum of a message played earlier.
 //! - **Nothing heard** within [`NOTHING_HEARD`] of the press ends either kind, as does the cap
 //!   ([`STICKER_CAP`], [`INSTAGRAM_CAP`]).
-//! - **Putting things back**: a sticker still sounding at the stop is pressed again
-//!   ([`put_back`]); the volume is restored once the capture has been silent for 100 ms, or
-//!   [`QUIET_CAP`] after the stop ([`may_restore`]).
+//! - **Putting things back** ([`PutBack`]): an item still playing at the stop is pressed
+//!   again. A stop before the first sound, after a press that worked, keeps the volume down
+//!   until [`NOTHING_HEARD`] from the press, since the player may still be loading; sound in
+//!   that grace is pressed again. Sound later than [`PRESS_TAIL`] after a press of ours means
+//!   the press started the item rather than stopped it (an owner's pause just before Stop):
+//!   pressed once more, at most [`MAX_PUT_BACK_PRESSES`] presses in all. The volume is
+//!   restored once the capture has been silent for 100 ms, the grace is over and
+//!   [`PRESS_SETTLE`] has passed since our last press, or [`QUIET_CAP`] after the stop.
 //!
 //! Times are measured from the press and given at the end of the window or reading they
 //! describe.
@@ -46,8 +51,16 @@ pub(crate) const SLIDER_STILL: Duration = Duration::from_secs(2);
 pub(crate) const PUT_BACK_SILENCE: Duration = Duration::from_secs(2);
 /// The longest the volume stays down after the stop.
 pub(crate) const QUIET_CAP: Duration = Duration::from_secs(10);
-/// Silence long enough for [`may_restore`] to let the volume back up.
+/// Silence long enough for the volume to go back up.
 const RESTORE_SILENCE: Duration = Duration::from_millis(100);
+/// How long after a press of ours sound may still be the item's own tail (the capture's and
+/// the browser's buffers); sound after that means the item plays.
+pub(crate) const PRESS_TAIL: Duration = Duration::from_millis(500);
+/// How long the volume stays down after a press of ours at the least, to hear whether the
+/// press started the item.
+pub(crate) const PRESS_SETTLE: Duration = Duration::from_secs(1);
+/// The most presses after the stop: one to stop the item, one more if that press started it.
+pub(crate) const MAX_PUT_BACK_PRESSES: u8 = 2;
 /// Slack for comparing slider values that are sums of floats (0.3 is not exact).
 const SLIDER_EPSILON: f64 = 1e-9;
 
@@ -141,29 +154,98 @@ impl Rules {
     }
 }
 
-/// What to do about the browser's sound at the stop.
+/// What putting things back does next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PutBack {
-    /// Nothing is sounding: restore the volume.
-    RestoreNow,
-    /// Still sounding (a sticker that didn't stop by itself): press its button once more,
-    /// then wait for silence.
-    PressAgainThenWait,
+pub(crate) enum Step {
+    /// Keep the volume down and look again.
+    Wait,
+    /// Press the item's button once more, then look again.
+    Press,
+    /// Put the volume back.
+    Restore,
 }
 
-/// What to do at the stop, given whether sound was still arriving.
-pub(crate) fn put_back(still_sounding: bool) -> PutBack {
-    if still_sounding {
-        PutBack::PressAgainThenWait
-    } else {
-        PutBack::RestoreNow
+/// Putting things back after the stop (spec §5.5 step 7). Feed it every window above silence
+/// with [`PutBack::heard`], and ask [`PutBack::next`] every tick. Times are since the press.
+#[derive(Debug)]
+pub(crate) struct PutBack {
+    stopped: Duration,
+    /// The volume stays down at least until this: the grace for a player still loading.
+    hold_until: Duration,
+    /// Nothing had been heard at the stop: sound now means the item started late.
+    late_start: bool,
+    last_heard: Option<Duration>,
+    press_now: bool,
+    last_press: Option<Duration>,
+    presses: u8,
+}
+
+impl PutBack {
+    /// At the stop. `pressed`: the press at the start worked. `last_heard`: the last window
+    /// above silence before the stop. `playing`: the item still plays, so it is pressed at
+    /// once.
+    pub(crate) fn new(
+        stopped: Duration,
+        pressed: bool,
+        last_heard: Option<Duration>,
+        playing: bool,
+    ) -> Self {
+        let late_start = pressed && last_heard.is_none();
+        PutBack {
+            stopped,
+            hold_until: if late_start {
+                NOTHING_HEARD.max(stopped)
+            } else {
+                stopped
+            },
+            late_start,
+            last_heard,
+            press_now: pressed && playing,
+            last_press: None,
+            presses: 0,
+        }
     }
-}
 
-/// Whether the volume may go back up: the capture has been silent for 100 ms, or
-/// [`QUIET_CAP`] has passed since the stop.
-pub(crate) fn may_restore(since_stop: Duration, silent_for: Duration) -> bool {
-    silent_for >= RESTORE_SILENCE || since_stop >= QUIET_CAP
+    /// A window above silence ended `at`. An item that ended by itself is never pressed for
+    /// its tail; sound after a stop before the first sound, or later than [`PRESS_TAIL`]
+    /// after a press of ours, means it plays.
+    pub(crate) fn heard(&mut self, at: Duration) {
+        self.last_heard = Some(at);
+        let plays = match self.last_press {
+            Some(press) => at.saturating_sub(press) > PRESS_TAIL,
+            None => self.late_start && at > self.stopped,
+        };
+        if plays {
+            // It started: no grace left to wait out once it is stopped again.
+            self.hold_until = self.stopped;
+            if self.presses < MAX_PUT_BACK_PRESSES {
+                self.press_now = true;
+            }
+        }
+    }
+
+    /// What to do `now`.
+    pub(crate) fn next(&mut self, now: Duration) -> Step {
+        if now.saturating_sub(self.stopped) >= QUIET_CAP {
+            return Step::Restore;
+        }
+        if std::mem::take(&mut self.press_now) {
+            self.presses += 1;
+            self.last_press = Some(now);
+            return Step::Press;
+        }
+        let settled = self
+            .last_press
+            .is_none_or(|press| now.saturating_sub(press) >= PRESS_SETTLE);
+        let silent = self
+            .last_heard
+            .is_none_or(|heard| now.saturating_sub(heard) >= RESTORE_SILENCE);
+        if now >= self.hold_until && settled && silent {
+            Step::Restore
+        } else {
+            Step::Wait
+        }
+    }
 }
 
 #[cfg(test)]
@@ -369,23 +451,94 @@ mod tests {
         assert_eq!(rules.window(secs(600), LOUD), Some(Stop::Cap));
     }
 
-    #[test]
-    fn put_back_presses_again_only_while_sounding() {
-        assert_eq!(put_back(true), PutBack::PressAgainThenWait);
-        assert_eq!(put_back(false), PutBack::RestoreNow);
+    /// Runs `back` from `from` to `to` in windows, with sound where `loud(t)`; the presses
+    /// and the time of the restore, if any.
+    fn put_back_run(
+        back: &mut PutBack,
+        from: Duration,
+        to: Duration,
+        loud: impl Fn(Duration) -> bool,
+    ) -> (Vec<Duration>, Option<Duration>) {
+        let mut presses = Vec::new();
+        let mut now = from;
+        while now <= to {
+            if now > from && loud(now) {
+                back.heard(now);
+            }
+            match back.next(now) {
+                Step::Restore => return (presses, Some(now)),
+                Step::Press => presses.push(now),
+                Step::Wait => {}
+            }
+            now += WINDOW;
+        }
+        (presses, None)
     }
 
     #[test]
-    fn restore_waits_for_silence_up_to_ten_seconds() {
-        // Sound still arriving: not yet.
-        assert!(!may_restore(ms(500), Duration::ZERO));
-        assert!(!may_restore(ms(500), ms(99)));
-        assert!(!may_restore(ms(9_999), ms(99)));
-        // Silent for 100 ms: now.
-        assert!(may_restore(ms(500), ms(100)));
-        assert!(may_restore(secs(2), secs(2)));
-        // Still sounding at the cap: the cap wins.
-        assert!(may_restore(secs(10), Duration::ZERO));
-        assert!(may_restore(secs(11), ms(20)));
+    fn an_item_still_playing_is_pressed_then_restored_once_quiet() {
+        // A sticker sounding at the cap; the press silences it 300 ms later.
+        let mut back = PutBack::new(secs(30), true, Some(secs(30)), true);
+        let (presses, restored) = put_back_run(&mut back, secs(30), secs(45), |t| t <= ms(30_300));
+        assert_eq!(presses, vec![secs(30)]);
+        // Quiet for 100 ms, and a second after the press.
+        assert_eq!(restored, Some(secs(31)));
+    }
+
+    #[test]
+    fn an_item_that_ended_by_itself_is_never_pressed_for_its_tail() {
+        // An Instagram message ended on its slider with 0.3 s of sound still to come.
+        let mut back = PutBack::new(ms(9_700), true, Some(ms(9_700)), false);
+        let (presses, restored) = put_back_run(&mut back, ms(9_700), secs(20), |t| t <= secs(10));
+        assert!(presses.is_empty());
+        assert_eq!(restored, Some(ms(10_100)));
+    }
+
+    #[test]
+    fn a_stop_before_the_first_sound_waits_out_the_grace() {
+        // Stop 300 ms after the press, nothing heard: the player may still be loading.
+        let mut back = PutBack::new(ms(300), true, None, false);
+        let (presses, restored) = put_back_run(&mut back, ms(300), secs(20), |_| false);
+        assert!(presses.is_empty());
+        assert_eq!(restored, Some(NOTHING_HEARD));
+        // A press that failed has nothing to wait for.
+        let mut back = PutBack::new(ms(300), false, None, false);
+        assert_eq!(back.next(ms(300)), Step::Restore);
+        // Nothing heard at 5 s: the grace is over already.
+        let mut back = PutBack::new(NOTHING_HEARD, true, None, false);
+        assert_eq!(back.next(NOTHING_HEARD), Step::Restore);
+    }
+
+    #[test]
+    fn sound_in_the_grace_is_pressed_again_before_the_volume_comes_back() {
+        // Stop at 300 ms; the sticker starts at 1.5 s and the press stops it 200 ms later.
+        let mut back = PutBack::new(ms(300), true, None, false);
+        let (presses, restored) = put_back_run(&mut back, ms(300), secs(20), |t| {
+            (ms(1_500)..=ms(1_700)).contains(&t)
+        });
+        assert_eq!(presses, vec![ms(1_500)]);
+        // Settled a second after the press, well before the 5 s grace would have ended.
+        assert_eq!(restored, Some(ms(2_500)));
+    }
+
+    #[test]
+    fn a_press_that_starts_the_item_is_pressed_once_more() {
+        // Paused by the owner just before Stop at 2.2 s: the press resumes it, sound from
+        // 2.4 s; the second press stops it, with a 100 ms tail.
+        let mut back = PutBack::new(ms(2_200), true, Some(ms(1_300)), true);
+        let (presses, restored) = put_back_run(&mut back, ms(2_200), secs(20), |t| {
+            (ms(2_400)..=ms(2_820)).contains(&t)
+        });
+        // Sound up to 0.5 s after the first press is still its tail; past it, the item plays.
+        assert_eq!(presses, vec![ms(2_200), ms(2_720)]);
+        assert_eq!(restored, Some(ms(3_720)));
+    }
+
+    #[test]
+    fn no_more_than_two_presses_and_the_cap_wins() {
+        let mut back = PutBack::new(secs(1), true, Some(secs(1)), true);
+        let (presses, restored) = put_back_run(&mut back, secs(1), secs(20), |_| true);
+        assert_eq!(presses.len(), MAX_PUT_BACK_PRESSES as usize);
+        assert_eq!(restored, Some(secs(1) + QUIET_CAP));
     }
 }
