@@ -478,6 +478,52 @@ async changeVoiceNotesEnabledSetting(enabled: boolean) : Promise<Result<null, st
 }
 },
 /**
+ * The "Describe stickers and videos" switch. On: saves, downloads what is missing and warms
+ * the server in the background. Off: saves and stops the server; the files stay.
+ */
+async changeDescribeEnabledSetting(enabled: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_describe_enabled_setting", { enabled }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * General's ask for the download: where it stands, and, with the setting on and something
+ * missing, starts it (or joins the one running). `describe-assets-progress` follows from there.
+ * With the setting off it only reports.
+ */
+async startDescribeDownload() : Promise<DescribeAssetsProgress> {
+    return await TAURI_INVOKE("start_describe_download");
+},
+/**
+ * Deletes the two model files (not the server binary), after stopping the server that has
+ * them open. Refused while a download runs.
+ */
+async removeDescribeModels() : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("remove_describe_models") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Whether descriptions can run on this machine, so General shows the switch. The GPU test may
+ * run transcription's first device probe: off the command thread.
+ */
+async describeAvailable() : Promise<boolean> {
+    return await TAURI_INVOKE("describe_available");
+},
+/**
+ * Whether the 38 MB server binary is still to download (cleanup hasn't fetched it), so the
+ * setting's description names it.
+ */
+async describeServerMissing() : Promise<boolean> {
+    return await TAURI_INVOKE("describe_server_missing");
+},
+/**
  * The card's items, newest first.
  */
 async voiceNotesList() : Promise<VoiceNote[]> {
@@ -1241,6 +1287,7 @@ async openLicenseNotices() : Promise<Result<null, string>> {
 
 
 export const events = __makeEvents__<{
+describeAssetsProgress: DescribeAssetsProgress,
 historyUpdatePayload: HistoryUpdatePayload,
 noticesChanged: NoticesChanged,
 readAloudStarted: ReadAloudStarted,
@@ -1252,6 +1299,7 @@ transcriptionJob: TranscriptionJob,
 voiceAssetsProgress: VoiceAssetsProgress,
 voiceNotesChanged: VoiceNotesChanged
 }>({
+describeAssetsProgress: "describe-assets-progress",
 historyUpdatePayload: "history-update-payload",
 noticesChanged: "notices-changed",
 readAloudStarted: "read-aloud-started",
@@ -1327,7 +1375,12 @@ screen_words_enabled?: boolean;
 /**
  * Local Voice: transcribe voice notes saved into Downloads (voice_notes). On by default.
  */
-voice_notes_enabled?: boolean; model_unload_timeout?: ModelUnloadTimeout; word_correction_threshold?: number; history_limit?: number; recording_retention_period?: RecordingRetentionPeriod; paste_method?: PasteMethod; clipboard_handling?: ClipboardHandling; auto_submit?: boolean; auto_submit_key?: AutoSubmitKey; post_process_enabled?: boolean; post_process_provider_id?: string; post_process_providers?: PostProcessProvider[]; post_process_api_keys?: SecretMap; post_process_models?: Partial<{ [key in string]: string }>; post_process_prompts?: LLMPrompt[]; post_process_selected_prompt_id?: string | null; mute_while_recording?: boolean; append_trailing_space?: boolean; app_language?: string; theme?: Theme; experimental_enabled?: boolean; lazy_stream_close?: boolean; 
+voice_notes_enabled?: boolean; 
+/**
+ * Local Voice: a local model describes stickers and videos (voice_notes::describe). Off by
+ * default: it is a 5.2 GB download.
+ */
+describe_enabled?: boolean; model_unload_timeout?: ModelUnloadTimeout; word_correction_threshold?: number; history_limit?: number; recording_retention_period?: RecordingRetentionPeriod; paste_method?: PasteMethod; clipboard_handling?: ClipboardHandling; auto_submit?: boolean; auto_submit_key?: AutoSubmitKey; post_process_enabled?: boolean; post_process_provider_id?: string; post_process_providers?: PostProcessProvider[]; post_process_api_keys?: SecretMap; post_process_models?: Partial<{ [key in string]: string }>; post_process_prompts?: LLMPrompt[]; post_process_selected_prompt_id?: string | null; mute_while_recording?: boolean; append_trailing_space?: boolean; app_language?: string; theme?: Theme; experimental_enabled?: boolean; lazy_stream_close?: boolean; 
 /**
  * Experimental, macOS only: move a Bluetooth headset (AirPods) to this
  * Mac while recording, so its microphone does not return silence while
@@ -1417,6 +1470,20 @@ export type ChineseScript =
 "traditional_hk"
 export type ClipboardHandling = "dont_modify" | "copy_to_clipboard"
 export type CustomSounds = { start: boolean; stop: boolean }
+/**
+ * Where the download stands. Sent as the `describe-assets-progress` event while it runs and
+ * when it ends, and returned by [`start_describe_download`]. Sizes are in bytes.
+ */
+export type DescribeAssetsProgress = { state: DescribeAssetsState; downloaded: number; total: number }
+export type DescribeAssetsState = 
+/**
+ * Something isn't downloaded and nothing is fetching it (the setting is off).
+ */
+"missing" | "downloading" | 
+/**
+ * All three assets are downloaded and verified.
+ */
+"ready" | "failed"
 /**
  * Whether the description of an item is being written, or could not be (Task 16).
  */

@@ -473,6 +473,10 @@ pub struct AppSettings {
     /// Local Voice: transcribe voice notes saved into Downloads (voice_notes). On by default.
     #[serde(default = "default_voice_notes_enabled")]
     pub voice_notes_enabled: bool,
+    /// Local Voice: a local model describes stickers and videos (voice_notes::describe). Off by
+    /// default: it is a 5.2 GB download.
+    #[serde(default)]
+    pub describe_enabled: bool,
     #[serde(default)]
     pub model_unload_timeout: ModelUnloadTimeout,
     #[serde(default = "default_word_correction_threshold")]
@@ -1115,6 +1119,7 @@ pub fn get_default_settings() -> AppSettings {
         custom_words: Vec::new(),
         screen_words_enabled: false,
         voice_notes_enabled: default_voice_notes_enabled(),
+        describe_enabled: false,
         model_unload_timeout: ModelUnloadTimeout::default(),
         word_correction_threshold: default_word_correction_threshold(),
         history_limit: default_history_limit(),
@@ -2315,6 +2320,25 @@ mod tests {
         }))
         .unwrap();
         assert!(old.voice_notes_enabled);
+    }
+
+    #[test]
+    fn descriptions_are_off_by_default() {
+        assert!(!get_default_settings().describe_enabled);
+    }
+
+    #[test]
+    fn descriptions_are_off_in_an_old_store() {
+        let old: AppSettings = serde_json::from_value(serde_json::json!({
+            "custom_words": ["Handy"]
+        }))
+        .unwrap();
+        assert!(!old.describe_enabled);
+        let on: AppSettings = serde_json::from_value(serde_json::json!({
+            "describe_enabled": true
+        }))
+        .unwrap();
+        assert!(on.describe_enabled);
     }
 
     #[test]

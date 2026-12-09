@@ -764,6 +764,11 @@ pub fn run(cli_args: CliArgs) {
             vocabulary::list_learned_words,
             vocabulary::remove_learned_word,
             voice_notes::change_voice_notes_enabled_setting,
+            voice_notes::describe::download::change_describe_enabled_setting,
+            voice_notes::describe::download::start_describe_download,
+            voice_notes::describe::download::remove_describe_models,
+            voice_notes::describe::download::describe_available,
+            voice_notes::describe::download::describe_server_missing,
             voice_notes::voice_notes_list,
             voice_notes::voice_notes_downloads_found,
             voice_notes::card::voice_notes_card_height,
@@ -874,6 +879,7 @@ pub fn run(cli_args: CliArgs) {
             tts::read_aloud::VoiceAssetsProgress,
             tts::read_aloud::ReadAloudStarted,
             voice_notes::VoiceNotesChanged,
+            voice_notes::describe::download::DescribeAssetsProgress,
         ]);
 
     #[cfg(debug_assertions)] // <- Only export on non-release builds

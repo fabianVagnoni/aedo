@@ -50,7 +50,7 @@ pub(crate) mod card;
 mod claim;
 // The description server: the setting (Task 15) and the description (Task 16) call it.
 #[allow(dead_code)]
-mod describe;
+pub(crate) mod describe;
 mod files;
 // Only `video_info` is used (by the feed). Frames are read by the description (Task 16): every
 // other item in the file, down to its constants, waits for it, so the allow covers the module.
@@ -243,8 +243,8 @@ pub(crate) fn unix_ms() -> u64 {
 }
 
 /// Whether a listen takes frames of a sticker for its description.
-pub(crate) fn describe_on(_app: &AppHandle) -> bool {
-    false // Task 15: the "Describe stickers and videos" setting.
+pub(crate) fn describe_on(app: &AppHandle) -> bool {
+    crate::settings::get_settings(app).describe_enabled
 }
 
 /// A pick in flight: a second press meanwhile is ignored.

@@ -328,7 +328,7 @@ fn onboarding_download(
 }
 
 /// Whole percent done; progress is sent when it changes.
-fn percent(done: u64, total: u64) -> u64 {
+pub(crate) fn percent(done: u64, total: u64) -> u64 {
     (done.min(total) * 100).checked_div(total).unwrap_or(0)
 }
 

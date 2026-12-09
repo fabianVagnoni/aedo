@@ -1,11 +1,11 @@
 //! Descriptions of stickers and videos (spec §5.4): the description server's assets and
-//! lifecycle. Task 14 adds the request, Task 15 the setting and its downloads, Task 16 the
-//! description itself.
+//! lifecycle. Task 14 adds the request, Task 15 the setting and its downloads ([`download`]),
+//! Task 16 the description itself.
 //!
 //! Rules enforced here:
 //! - Two assets, fixed URL and SHA-256 ([`DESCRIBE_MODEL`], [`DESCRIBE_PROJECTOR`]), next to
-//!   the server binary cleanup downloads ([`LLAMA_SERVER`]). Nothing here downloads: a missing
-//!   asset is [`DescribeError::NotDownloaded`].
+//!   the server binary cleanup downloads ([`LLAMA_SERVER`]). Only [`download`] downloads, when the
+//!   owner turns the setting on: a missing asset is [`DescribeError::NotDownloaded`].
 //! - The server starts on demand, one start at a time, on cleanup's device choice (its cached
 //!   `--list-devices` output and `choose_vulkan_device`), and never without a device. A failed
 //!   start is not tried again for [`START_RETRY_AFTER`]; one that blames a file drops that
@@ -17,6 +17,7 @@
 //!   none is managed, does nothing.
 //! - Logs hold milliseconds and fixed reasons, never a path, a prompt, an answer or the key.
 
+pub(crate) mod download;
 // Used by Task 16's description; until then only the warm-up reaches the prompt.
 #[allow(dead_code)]
 mod request;
@@ -97,6 +98,8 @@ struct Shared {
     watcher: AtomicBool,
     /// Set on the app's exit: no server is kept from then on.
     exiting: AtomicBool,
+    /// The model's download, if one runs.
+    download: download::Download,
 }
 
 /// Whether a start may be tried, `since_failure` after the last failed one (`None`: none since
