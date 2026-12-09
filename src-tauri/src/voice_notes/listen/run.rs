@@ -20,9 +20,13 @@
 //!   looked at every [`FRAME_EVERY`], keeping at most [`MAX_FRAMES`] frames.
 //! - **Stops** on the rules, on Stop, ×, Win+Alt+V, a dictation, the default output device
 //!   changing, the browser exiting, or the capture ending.
-//! - **Put back.** Pressed again only when sound came within [`STILL_SOUNDING`] of a stop the
-//!   item didn't reach by itself ([`put_back`]); the volume comes back once the capture is
-//!   quiet ([`may_restore`]). The session watch is dropped first (never under the journal's
+//! - **Put back.** Pressed again when the item is still playing at a stop it didn't reach by
+//!   itself ([`put_back`]): the cap, Stop, ×, Win+Alt+V, a dictation, a device change or the
+//!   capture ending all leave it playing. A sticker is playing when sound came within
+//!   [`STILL_SOUNDING`]; an Instagram message, whose speech has gaps, when its slider moved
+//!   within [`STILL_SOUNDING`] short of its end (or, if the slider was never seen moving, when
+//!   sound came within [`SLIDER_STILL`]). The volume comes back once the capture is quiet
+//!   ([`may_restore`]). The session watch is dropped first (never under the journal's
 //!   lock, never from its callback), then the guard restores; the watch's callback holds the
 //!   guard only weakly, so nothing it keeps can delay the restore.
 //! - **What comes out.** A cancel is discarded; nothing heard, or a press that failed, is
@@ -39,7 +43,8 @@ use log::{info, warn};
 
 use super::capture::CaptureError;
 use super::stop::{
-    may_restore, put_back, PutBack, Rules, Stop, PUT_BACK_SILENCE, SILENCE_DBFS, WINDOW,
+    may_restore, put_back, PutBack, Rules, Stop, PUT_BACK_SILENCE, SILENCE_DBFS, SLIDER_END_SLACK,
+    SLIDER_STILL, WINDOW,
 };
 use super::ListenEnd;
 use crate::vocabulary::capture::Rect;
@@ -57,7 +62,8 @@ const SLIDER_EVERY: Duration = Duration::from_millis(100);
 const FRAME_EVERY: Duration = Duration::from_millis(250);
 /// The most frames kept: 30 s of a sticker (its cap) at one every 250 ms.
 const MAX_FRAMES: usize = 120;
-/// Sound within this of a stop means the browser is still playing it.
+/// Sound (a sticker) or the slider moving (Instagram) within this of a stop means the browser
+/// is still playing it.
 const STILL_SOUNDING: Duration = Duration::from_secs(1);
 /// The level a tick with no window counts as.
 const NO_WINDOW_DBFS: f32 = -120.0;
@@ -203,8 +209,54 @@ impl Why {
     }
 
     /// Whether the item came to a stop by itself (or never played): nothing to press again.
+    /// The cap is not one: sound is still arriving there by definition.
     fn by_itself(self) -> bool {
-        matches!(self, Why::Rule(_) | Why::StreamEnded | Why::NotPressed)
+        matches!(
+            self,
+            Why::Rule(Stop::Ended | Stop::NothingHeard | Stop::Paused) | Why::NotPressed
+        )
+    }
+}
+
+/// Instagram's slider as the listen last read it: when its value last changed, and whether it
+/// stood at its end.
+#[derive(Debug, Default)]
+struct Slider {
+    value: Option<f64>,
+    moved_at: Option<Instant>,
+    at_end: bool,
+}
+
+impl Slider {
+    fn read(&mut self, now: Instant, value: f64, max: Option<f64>) {
+        if self.value.is_some_and(|last| last != value) {
+            self.moved_at = Some(now);
+        }
+        self.value = Some(value);
+        self.at_end = max.is_some_and(|max| max - value <= SLIDER_END_SLACK);
+    }
+}
+
+/// Whether the item is still playing at `stopped`, so the button must be pressed again before
+/// the volume comes back.
+fn still_playing(
+    kind: Kind,
+    why: Why,
+    stopped: Instant,
+    last_heard: Option<Instant>,
+    slider: &Slider,
+) -> bool {
+    let within = |at: Option<Instant>, span| {
+        at.is_some_and(|at| stopped.saturating_duration_since(at) < span)
+    };
+    if why.by_itself() {
+        return false;
+    }
+    match (kind, slider.moved_at) {
+        (Kind::Sticker, _) => within(last_heard, STILL_SOUNDING),
+        // Speech has gaps: the slider says whether the message still plays.
+        (_, Some(moved_at)) => !slider.at_end && within(Some(moved_at), STILL_SOUNDING),
+        (_, None) => within(last_heard, SLIDER_STILL),
     }
 }
 
@@ -328,6 +380,7 @@ where
     let mut last_heard = None;
     let mut ended = false;
     let mut frames: VecDeque<Frame> = VecDeque::new();
+    let mut slider = Slider::default();
     let (mut next_slider, mut next_frame) = (pressed, pressed);
     let why = if !page.press() {
         Why::NotPressed
@@ -350,6 +403,7 @@ where
                 next_slider = now + SLIDER_EVERY;
                 if let Some((value, max)) = page.slider() {
                     let max = Some(max).filter(|max| max.is_finite() && *max > 0.0);
+                    slider.read(now, value, max);
                     if let Some(stop) = rules.slider(at, value, max) {
                         break Why::Rule(stop);
                     }
@@ -381,9 +435,8 @@ where
         why.reason(),
         stopped.saturating_duration_since(pressed).as_millis()
     );
-    let sounding = !why.by_itself()
-        && last_heard.is_some_and(|at| stopped.saturating_duration_since(at) < STILL_SOUNDING);
-    if put_back(sounding) == PutBack::PressAgainThenWait && !page.press() {
+    let playing = still_playing(plan.kind, why, stopped, last_heard, &slider);
+    if put_back(playing) == PutBack::PressAgainThenWait && !page.press() {
         warn!("voice notes: listen: the button could not be pressed again");
     }
     let mut told = false;
@@ -535,11 +588,19 @@ mod tests {
         emitted: u32,
         level: fn(Duration) -> f32,
         device_change_at: Option<Duration>,
+        /// The stream ends once the clock reaches this, from the capture's start.
+        ends_at: Option<Duration>,
         log: Log,
     }
 
     impl Recording for FakeRecording<'_> {
         fn next(&mut self) -> Level {
+            if self
+                .ends_at
+                .is_some_and(|at| self.clock.now() - self.started >= at)
+            {
+                return Level::Ended;
+            }
             let end = TICK * (self.emitted + 1);
             if self.clock.now() - self.started < end {
                 return Level::Pending;
@@ -559,18 +620,21 @@ mod tests {
         }
     }
 
-    struct FakePage {
+    struct FakePage<'c> {
         log: Log,
+        clock: &'c FakeClock,
+        /// Instagram's slider, value and maximum, by the clock's time from its start.
+        slider: Option<fn(Duration) -> (f64, f64)>,
     }
 
-    impl Page for FakePage {
+    impl Page for FakePage<'_> {
         fn press(&self) -> bool {
             push(&self.log, "pressed");
             true
         }
 
         fn slider(&self) -> Option<(f64, f64)> {
-            None
+            self.slider.map(|slider| slider(self.clock.elapsed()))
         }
 
         fn area_now(&self) -> Option<Rect> {
@@ -640,6 +704,10 @@ mod tests {
         mixer: &'static FakeMixer,
         volume: Volume<FakeMixer>,
         plan: Plan,
+        /// Instagram's slider; `None` for a sticker.
+        slider: Option<fn(Duration) -> (f64, f64)>,
+        /// When the capture's stream ends, from its start.
+        stream_ends_at: Option<Duration>,
         _dir: tempfile::TempDir,
     }
 
@@ -669,6 +737,8 @@ mod tests {
             mixer,
             volume,
             plan,
+            slider: None,
+            stream_ends_at: None,
             _dir: dir,
         }
     }
@@ -714,14 +784,29 @@ mod tests {
                 emitted: 0,
                 level,
                 device_change_at,
+                ends_at: self.stream_ends_at,
                 log: Arc::clone(&self.log),
             }
         }
 
-        fn page(&self) -> FakePage {
+        fn page(&self) -> FakePage<'_> {
             FakePage {
                 log: Arc::clone(&self.log),
+                clock: &self.clock,
+                slider: self.slider,
             }
+        }
+
+        /// A world for an Instagram voice message with `slider`.
+        fn instagram(name: &str, slider: fn(Duration) -> (f64, f64)) -> World {
+            let mut w = world(name, session(name));
+            w.plan.kind = Kind::VoiceMessage;
+            w.slider = Some(slider);
+            w
+        }
+
+        fn presses(&self) -> usize {
+            lines(&self.log).iter().filter(|l| *l == "pressed").count()
         }
 
         fn run(
@@ -1007,6 +1092,98 @@ mod tests {
         let log = lines(&w.log);
         assert!(log.contains(&format!("set new {QUIET}")), "{log:?}");
         assert!(log.contains(&"set new 0.5".to_string()), "{log:?}");
+        assert_eq!(w.mixer.volume(), ORIGINAL);
+    }
+
+    /// Loud until `t`, from the capture's start, then quiet.
+    fn loud_until(t: Duration, until: Duration) -> f32 {
+        if t <= until {
+            LOUD
+        } else {
+            QUIET_DBFS
+        }
+    }
+
+    #[test]
+    fn a_sticker_stopped_at_the_cap_is_pressed_again() {
+        let w = world("cap", session("cap"));
+        // Still sounding at the 30 s cap; the press again silences it half a second later.
+        let end = w.run(
+            &w.hooks(None),
+            |t| loud_until(t, Duration::from_millis(30_500)),
+            None,
+        );
+        assert!(matches!(end, ListenEnd::Captured { .. }), "{end:?}");
+        assert_eq!(w.presses(), 2, "{:?}", lines(&w.log));
+        let log = lines(&w.log);
+        assert!(last(&log, "pressed") < last(&log, &back_up()), "{log:?}");
+        assert_eq!(w.mixer.volume(), ORIGINAL);
+    }
+
+    #[test]
+    fn a_capture_that_ends_mid_sound_presses_again() {
+        let mut w = world("stream-ends", session("stream-ends"));
+        w.stream_ends_at = Some(Duration::from_secs(1));
+        let end = w.run(&w.hooks(None), |_| LOUD, None);
+        assert!(matches!(end, ListenEnd::Captured { .. }), "{end:?}");
+        assert_eq!(w.presses(), 2, "{:?}", lines(&w.log));
+        assert_eq!(w.mixer.volume(), ORIGINAL);
+    }
+
+    #[test]
+    fn an_instagram_message_that_ends_on_its_slider_is_not_pressed_again() {
+        // 10 s long, playing from the press; speech with a gap from 2 s to 4 s.
+        let w = World::instagram("ig-ends", |t| (t.as_secs_f64().min(10.0), 10.0));
+        let end = w.run(
+            &w.hooks(None),
+            |t| {
+                let gap = Duration::from_secs(2)..Duration::from_secs(4);
+                if gap.contains(&t) || t > Duration::from_secs(10) {
+                    QUIET_DBFS
+                } else {
+                    LOUD
+                }
+            },
+            None,
+        );
+        assert!(matches!(end, ListenEnd::Captured { .. }), "{end:?}");
+        assert_eq!(w.presses(), 1, "{:?}", lines(&w.log));
+        assert_eq!(w.mixer.volume(), ORIGINAL);
+        // It ended on the slider, near 9.7 s, not at a gap or the cap.
+        let took = w.clock.elapsed();
+        assert!(
+            took >= Duration::from_millis(9_700) && took <= Duration::from_millis(10_500),
+            "{took:?}"
+        );
+    }
+
+    #[test]
+    fn an_instagram_message_stopped_in_a_speech_gap_is_paused() {
+        // A minute long, playing; speech until 2 s, then a gap; Stop at 3.5 s, 1.5 s into the
+        // gap, while the slider still moves.
+        let w = World::instagram("ig-gap", |t| (t.as_secs_f64(), 60.0));
+        let hooks = w.hooks(Some((Duration::from_millis(3_500), Interrupt::Stop)));
+        let end = w.run(&hooks, |t| loud_until(t, Duration::from_secs(2)), None);
+        assert!(matches!(end, ListenEnd::Captured { .. }), "{end:?}");
+        let log = lines(&w.log);
+        assert_eq!(w.presses(), 2, "{log:?}");
+        assert!(last(&log, "pressed") < last(&log, &back_up()), "{log:?}");
+        assert_eq!(w.mixer.volume(), ORIGINAL);
+    }
+
+    #[test]
+    fn an_instagram_message_already_paused_is_not_pressed_again() {
+        // Paused by the owner at 1.5 s (the slider stands still), Stop at 2.8 s, before the
+        // pause rule: pressing again would start it.
+        let w = World::instagram("ig-paused", |t| (t.as_secs_f64().min(1.5), 60.0));
+        let hooks = w.hooks(Some((Duration::from_millis(2_800), Interrupt::Stop)));
+        let end = w.run(
+            &hooks,
+            |t| loud_until(t, Duration::from_millis(1_300)),
+            None,
+        );
+        assert!(matches!(end, ListenEnd::Captured { .. }), "{end:?}");
+        assert_eq!(w.presses(), 1, "{:?}", lines(&w.log));
         assert_eq!(w.mixer.volume(), ORIGINAL);
     }
 }
