@@ -1472,7 +1472,9 @@ export type ClipboardHandling = "dont_modify" | "copy_to_clipboard"
 export type CustomSounds = { start: boolean; stop: boolean }
 /**
  * Where the download stands. Sent as the `describe-assets-progress` event while it runs and
- * when it ends, and returned by [`start_describe_download`]. Sizes are in bytes.
+ * when it ends, and returned by [`start_describe_download`]. Sizes are in bytes. While
+ * `Missing`, `downloaded` is what of the model is on disk already (whole or partial files, a
+ * download turned off midway), which "Remove the model" deletes.
  */
 export type DescribeAssetsProgress = { state: DescribeAssetsState; downloaded: number; total: number }
 export type DescribeAssetsState = 
