@@ -11,6 +11,8 @@
 //!   at most [`MAX_WORDS_CHARS`] characters.
 //! - The fields are pinned: `temperature 0`, `max_tokens 120`, `cache_prompt false`,
 //!   `chat_template_kwargs.enable_thinking false`.
+//! - An answer that hit `max_tokens` ends at its last whole sentence (`…` when it has none),
+//!   never mid-sentence: long quoted words make it happen.
 
 use std::io::Cursor;
 
@@ -200,13 +202,51 @@ pub(crate) fn body(input: &DescribeInput, lang: Lang) -> Value {
     })
 }
 
-/// The answer's text: the first choice's content, trimmed; `None` when there is none.
+/// The answer's text: the first choice's content, trimmed; `None` when there is none. An answer
+/// that stopped at the token limit (`finish_reason` "length", as one that quotes long words
+/// does) is cut back to its last whole sentence by [`whole_sentences`].
 pub(crate) fn parse(response: &Value) -> Option<String> {
-    let text = response
-        .pointer("/choices/0/message/content")?
-        .as_str()?
-        .trim();
-    (!text.is_empty()).then(|| text.to_string())
+    let choice = response.pointer("/choices/0")?;
+    let text = choice.pointer("/message/content")?.as_str()?.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let cut_off = choice.get("finish_reason").and_then(Value::as_str) == Some("length");
+    Some(if cut_off {
+        whole_sentences(text)
+    } else {
+        text.to_string()
+    })
+}
+
+/// `text` up to its last sentence end: a `.`, `!`, `?` or `…` (with the closing quotes after it)
+/// followed by a space or the end, so a number's point is not one. Without a sentence end the
+/// text is kept and gets `…`. A quotation the cut leaves open is closed.
+fn whole_sentences(text: &str) -> String {
+    const ENDS: [char; 4] = ['.', '!', '?', '…'];
+    const CLOSING_QUOTES: [char; 4] = ['"', '”', '»', '’'];
+    let chars: Vec<char> = text.chars().collect();
+    let mut kept = None;
+    for (at, c) in chars.iter().enumerate() {
+        if !ENDS.contains(c) {
+            continue;
+        }
+        let mut end = at + 1;
+        while chars.get(end).is_some_and(|q| CLOSING_QUOTES.contains(q)) {
+            end += 1;
+        }
+        if chars.get(end).is_none_or(|next| next.is_whitespace()) {
+            kept = Some(end);
+        }
+    }
+    let mut out: String = match kept {
+        Some(end) => chars[..end].iter().collect(),
+        None => format!("{}…", text.trim_end()),
+    };
+    if out.matches('"').count() % 2 == 1 {
+        out.push('"');
+    }
+    out
 }
 
 #[cfg(test)]
@@ -448,5 +488,64 @@ mod tests {
         assert_eq!(parse(&answer(Value::Null)), None);
         assert_eq!(parse(&json!({ "choices": [] })), None);
         assert_eq!(parse(&json!({})), None);
+    }
+
+    fn finished(content: &str, reason: &str) -> Value {
+        json!({ "choices": [{ "message": { "content": content }, "finish_reason": reason }] })
+    }
+
+    #[test]
+    fn a_cut_off_answer_ends_at_its_last_sentence() {
+        let cut = |content: &str| parse(&finished(content, "length")).unwrap();
+        assert_eq!(
+            cut("Se oye una voz. Se ve un gato. El tiempo hoy"),
+            "Se oye una voz. Se ve un gato."
+        );
+        assert_eq!(cut("Is it? Yes! And then the"), "Is it? Yes!");
+        assert_eq!(cut("Hay música… y luego"), "Hay música…");
+        // A closing quote after the period stays with the sentence.
+        assert_eq!(
+            cut("Se oye \"Hola, qué tal.\" Se ve un gato que"),
+            "Se oye \"Hola, qué tal.\""
+        );
+        assert_eq!(cut("He says “Hi.” and then"), "He says “Hi.”");
+        assert_eq!(cut("Dice «Hola.» y luego"), "Dice «Hola.»");
+        // A full stop inside a number or a word is not a sentence end.
+        assert_eq!(
+            cut("Suena a 3.5 veces. Luego 2.5 más"),
+            "Suena a 3.5 veces."
+        );
+        // The cut falls inside a quotation: its quote is closed.
+        assert_eq!(
+            cut("Se oye \"Hola. Vamos a hablar. El tiempo hoy"),
+            "Se oye \"Hola. Vamos a hablar.\""
+        );
+        // Already whole: unchanged.
+        assert_eq!(cut("A dog barks."), "A dog barks.");
+    }
+
+    #[test]
+    fn a_cut_off_answer_without_a_sentence_end_gets_an_ellipsis() {
+        let cut = |content: &str| parse(&finished(content, "length")).unwrap();
+        assert_eq!(cut("A dog barks and the"), "A dog barks and the…");
+        assert_eq!(
+            cut("  Se oye una voz diciendo, "),
+            "Se oye una voz diciendo,…"
+        );
+    }
+
+    #[test]
+    fn a_finished_answer_is_unchanged() {
+        for reason in ["stop", ""] {
+            assert_eq!(
+                parse(&finished("A dog barks. Then the", reason)),
+                Some("A dog barks. Then the".into())
+            );
+        }
+        // No finish reason at all.
+        assert_eq!(
+            parse(&json!({ "choices": [{ "message": { "content": "One. Two" } }] })),
+            Some("One. Two".into())
+        );
     }
 }
