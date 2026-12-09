@@ -168,7 +168,11 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Puts a server that just started into `slot`, unless the app is exiting:
 /// then it is handed back, to be dropped (killed).
-fn keep_unless_exiting<T>(slot: &mut Option<T>, exiting: &AtomicBool, started: T) -> Result<(), T> {
+pub(crate) fn keep_unless_exiting<T>(
+    slot: &mut Option<T>,
+    exiting: &AtomicBool,
+    started: T,
+) -> Result<(), T> {
     if exiting.load(Ordering::SeqCst) {
         return Err(started);
     }
@@ -222,11 +226,13 @@ impl CleanupEngine {
             Err(None) => Err(CleanupError::NoGpu),
             Err(Some(failure)) => {
                 log::error!("{}", failure.message);
-                if let Some(bad) = failure.bad_asset {
-                    let asset = match bad {
-                        BadAsset::Server => &LLAMA_SERVER,
-                        BadAsset::Model => &CLEANUP_MODEL,
-                    };
+                let asset = failure.bad_asset.and_then(|bad| match bad {
+                    BadAsset::Server => Some(&LLAMA_SERVER),
+                    BadAsset::Model => Some(&CLEANUP_MODEL),
+                    // Cleanup's server has no projector.
+                    BadAsset::Projector => None,
+                });
+                if let Some(asset) = asset {
                     log::warn!(
                         "dropping the verified marker of {} to fetch it again",
                         asset.id
@@ -287,7 +293,7 @@ impl CleanupEngine {
 
     /// The device listing, run once per app session (it is the slow part of
     /// a first start). An empty listing (it failed or timed out) is not kept.
-    async fn device_listing(&self, server_dir: &Path) -> String {
+    pub(crate) async fn device_listing(&self, server_dir: &Path) -> String {
         if let Some(listed) = lock(&self.shared.devices).clone() {
             return listed;
         }
@@ -301,7 +307,7 @@ impl CleanupEngine {
     /// Whether the server would get a GPU: the transcription GPU (`gpu`) or
     /// an NVIDIA one, once the device listing has run; before that, judged
     /// from transcription's `devices` ([`discrete_gpu_for_cleanup`]).
-    fn would_use_gpu(&self, gpu: Option<&str>, devices: &[DeviceInfo]) -> bool {
+    pub(crate) fn would_use_gpu(&self, gpu: Option<&str>, devices: &[DeviceInfo]) -> bool {
         match lock(&self.shared.devices).as_deref() {
             Some(listed) => server::choose_vulkan_device(listed, gpu).is_some(),
             None => discrete_gpu_for_cleanup(devices, gpu),
@@ -490,7 +496,7 @@ fn raise(app: &AppHandle, code: NoticeCode, detail: &str) {
 }
 
 /// The name of the GPU transcription loads on, so cleanup uses the same one.
-async fn transcription_gpu_name(app: &AppHandle) -> Option<String> {
+pub(crate) async fn transcription_gpu_name(app: &AppHandle) -> Option<String> {
     use crate::managers::transcription::TranscriptionManager;
     let app = app.clone();
     tokio::task::spawn_blocking(move || {

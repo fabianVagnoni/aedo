@@ -48,6 +48,9 @@
 
 pub(crate) mod card;
 mod claim;
+// The description server: the setting (Task 15) and the description (Task 16) call it.
+#[allow(dead_code)]
+mod describe;
 mod files;
 // Only `video_info` is used (by the feed). Frames are read by the description (Task 16): every
 // other item in the file, down to its constants, waits for it, so the allow covers the module.
@@ -605,6 +608,7 @@ pub(crate) fn start(app: &AppHandle) {
         notes: Mutex::new(Vec::new()),
         claim_open: AtomicBool::new(false),
     });
+    app.manage(describe::DescribeEngine::default());
     card::create(app);
     // The first press then doesn't spend its find budget starting UI Automation.
     #[cfg(windows)]
@@ -653,11 +657,12 @@ const EXIT_RESTORE_WAIT: Duration = Duration::from_secs(2);
 /// the volume back itself.
 const EXIT_LISTEN_WAIT: Duration = Duration::from_secs(1);
 
-/// On `RunEvent::Exit`: cancels the listen, if any, and gives it [`EXIT_LISTEN_WAIT`] to stop
-/// the browser's sound and put its volume back; then puts back every journaled browser volume
-/// (spec §5.6 layer 2), on a fresh thread that starts COM multithreaded (tao's main thread is
-/// already STA), waited for at most [`EXIT_RESTORE_WAIT`].
+/// On `RunEvent::Exit`: stops the description server; cancels the listen, if any, and gives it
+/// [`EXIT_LISTEN_WAIT`] to stop the browser's sound and put its volume back; then puts back every
+/// journaled browser volume (spec §5.6 layer 2), on a fresh thread that starts COM multithreaded
+/// (tao's main thread is already STA), waited for at most [`EXIT_RESTORE_WAIT`].
 pub(crate) fn on_exit(app: &AppHandle) {
+    describe::stop_on_exit(app);
     if !cfg!(windows) {
         return;
     }

@@ -147,6 +147,9 @@ pub fn choose_vulkan_device(list_devices_output: &str, gpu_name: Option<&str>) -
 pub enum BadAsset {
     Server,
     Model,
+    /// The `--mmproj` file of the description server
+    /// (`voice_notes::describe`); cleanup passes none.
+    Projector,
 }
 
 /// Why a start failed, and which asset (if any) is to blame.
@@ -157,7 +160,7 @@ pub struct StartFailure {
 }
 
 impl StartFailure {
-    fn new(message: impl Into<String>, bad_asset: Option<BadAsset>) -> Self {
+    pub(crate) fn new(message: impl Into<String>, bad_asset: Option<BadAsset>) -> Self {
         Self {
             message: message.into(),
             bad_asset,
@@ -172,13 +175,15 @@ const BROKEN_BINARY_EXIT_CODES: [u32; 2] = [0xC000_0135, 0xC000_007B];
 /// Blames the asset behind a server that exited before it was healthy.
 /// llama.cpp logs "error loading model" both for a bad GGUF and for a GPU out
 /// of memory; only the first is the file's fault, and re-downloading 2.5 GB
-/// would not fix the second.
+/// would not fix the second. A projector that won't load gets "failed to
+/// load multimodal model", with the same out-of-memory caveat.
 pub fn blame(exit_code: Option<i32>, log: &str) -> Option<BadAsset> {
     if exit_code.is_some_and(|code| BROKEN_BINARY_EXIT_CODES.contains(&(code as u32))) {
         return Some(BadAsset::Server);
     }
     let log = log.to_ascii_lowercase();
-    let load_failed = log.contains("error loading model") || log.contains("failed to load model");
+    let model_failed = log.contains("error loading model") || log.contains("failed to load model");
+    let projector_failed = log.contains("failed to load multimodal model");
     let out_of_memory = [
         "failed to allocate",
         "allocation of size",
@@ -188,7 +193,15 @@ pub fn blame(exit_code: Option<i32>, log: &str) -> Option<BadAsset> {
     ]
     .iter()
     .any(|m| log.contains(m));
-    (load_failed && !out_of_memory).then_some(BadAsset::Model)
+    if out_of_memory {
+        None
+    } else if model_failed {
+        Some(BadAsset::Model)
+    } else if projector_failed {
+        Some(BadAsset::Projector)
+    } else {
+        None
+    }
 }
 
 /// A running, healthy `llama-server`. Dropping it kills the process.
@@ -254,6 +267,28 @@ pub async fn start(
     device: u32,
     log_path: &Path,
 ) -> Result<Running, StartFailure> {
+    let args = |port| {
+        let args = server_args(model, port, Some(device));
+        log::info!("llama-server arguments: {}", args.join(" "));
+        args
+    };
+    let running = launch(server_dir, args, HEALTH_TIMEOUT, log_path).await?;
+    warm_up(&running).await;
+    Ok(running)
+}
+
+/// Starts `llama-server.exe` from `server_dir` with `args(port)` on a free
+/// loopback port and a fresh API key, and waits up to `health_timeout` for
+/// `/health`. `log_path` receives the server's output (overwritten on each
+/// start). Shared by cleanup and the description server
+/// (`voice_notes::describe`); logs no path or argument, so the caller
+/// decides what of its own may be logged.
+pub(crate) async fn launch(
+    server_dir: &Path,
+    args: impl FnOnce(u16) -> Vec<String>,
+    health_timeout: Duration,
+    log_path: &Path,
+) -> Result<Running, StartFailure> {
     let exe = exe_path(server_dir);
     if !exe.is_file() {
         return Err(StartFailure::new(
@@ -264,18 +299,16 @@ pub async fn start(
 
     let port = free_port().map_err(|e| StartFailure::new(format!("no free port: {e}"), None))?;
     let api_key = new_api_key().map_err(|e| StartFailure::new(e, None))?;
-    let args = server_args(model, port, Some(device));
+    let args = args(port);
     let mut running = spawn(&exe, &args, port, api_key, log_path)?;
     log::info!(
-        "started llama-server (pid {}) on port {port}: {}",
-        running.pid(),
-        args.join(" ")
+        "started llama-server (pid {}) on port {port}",
+        running.pid()
     );
 
     let client = http_client(HEALTH_POLL * 5)
         .map_err(|e| StartFailure::new(format!("http client: {e}"), None))?;
-    wait_healthy(&mut running, &client, log_path).await?;
-    warm_up(&running).await;
+    wait_healthy(&mut running, &client, health_timeout, log_path).await?;
     Ok(running)
 }
 
@@ -295,7 +328,7 @@ fn free_port() -> std::io::Result<u16> {
 }
 
 /// Local traffic only: never through a system proxy.
-fn http_client(timeout: Duration) -> reqwest::Result<reqwest::Client> {
+pub(crate) fn http_client(timeout: Duration) -> reqwest::Result<reqwest::Client> {
     reqwest::Client::builder()
         .no_proxy()
         .timeout(timeout)
@@ -397,6 +430,7 @@ fn spawn(
 async fn wait_healthy(
     running: &mut Running,
     client: &reqwest::Client,
+    health_timeout: Duration,
     log_path: &Path,
 ) -> Result<(), StartFailure> {
     let url = format!("http://127.0.0.1:{}/health", running.port);
@@ -421,12 +455,12 @@ async fn wait_healthy(
                 return Ok(());
             }
         }
-        if started.elapsed() >= HEALTH_TIMEOUT {
+        if started.elapsed() >= health_timeout {
             let log = std::fs::read_to_string(log_path).unwrap_or_default();
             return Err(StartFailure::new(
                 format!(
                     "llama-server was not ready after {} s: {}",
-                    HEALTH_TIMEOUT.as_secs(),
+                    health_timeout.as_secs(),
                     tail(&log, 6)
                 ),
                 None,
@@ -648,6 +682,19 @@ mod tests {
             None
         );
         assert_eq!(blame(None, ""), None);
+    }
+
+    #[test]
+    fn a_bad_projector_blames_the_projector_but_out_of_memory_does_not() {
+        // b12927's server logs this when `--mmproj` won't load (`SRV_ERR` in its
+        // load_model); a truncated copy of the description projector gets this blame in
+        // `describe_server_on_device`.
+        let bad = "E srv    load_model: failed to load multimodal model, 'trunc.gguf'\n\
+                   E srv  server_run_i: exiting due to model loading error";
+        assert_eq!(blame(Some(1), bad), Some(BadAsset::Projector));
+        let oom = "ggml_vulkan: Device memory allocation of size 600000000 failed.\n\
+                   E srv    load_model: failed to load multimodal model, 'p.gguf'";
+        assert_eq!(blame(Some(1), oom), None);
     }
 
     /// On-device: start the real server from verified assets in the app data

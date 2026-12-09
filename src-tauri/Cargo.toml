@@ -107,6 +107,9 @@ hf-hub = { git = "https://github.com/cjpais/hf-hub", branch = "cancellable-downl
 tts-rs = { path = "crates/tts-rs", features = ["kokoro"] }
 # PNG frames of a video for the voice notes' description (already in the tree through Tauri).
 image = { version = "0.25.9", default-features = false, features = ["png"] }
+# The description's sound and frames, sent to the local description server (already in the
+# tree through Tauri).
+base64 = "0.22"
 
 [target.'cfg(unix)'.dependencies]
 signal-hook = "0.3"
