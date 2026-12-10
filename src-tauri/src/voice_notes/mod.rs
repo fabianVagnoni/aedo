@@ -1335,14 +1335,18 @@ struct Item {
 
 /// Holds a finished item's description while its frames are still being read, keeping the
 /// name of its History recording (`wav`) for when they come. True when held. An item that will
-/// get a description already shows "Describing…" meanwhile, so a click outside the card doesn't
-/// close it and drop the description on its way ([`outside::closes_on_outside_press`]).
+/// get a description (one with words: [`describe_job`] makes no job for a failed one) already
+/// shows "Describing…" meanwhile, so a click outside the card doesn't close it and drop the
+/// description on its way ([`outside::closes_on_outside_press`]).
 fn held_for_frames(item: &mut Item, wav: Option<&str>, describe_on: bool) -> bool {
     if item.due == Due::Nothing {
         return false;
     }
     item.due = Due::Held(wav.map(str::to_owned));
-    if describes(item.note.kind, describe_on) && item.note.describe == DescribeState::None {
+    if describes(item.note.kind, describe_on)
+        && item.note.state == NoteState::Done
+        && item.note.describe == DescribeState::None
+    {
         item.note.describe = DescribeState::Describing;
     }
     true
@@ -3439,6 +3443,12 @@ mod tests {
         item.due = Due::Frames;
         assert!(held_for_frames(&mut item, Some("e.wav"), false));
         assert_eq!(item.note.describe, DescribeState::None);
+        // Nor for a failed job, which gets no description.
+        let mut item = finished_item(Kind::Video, NoteState::Failed, "");
+        item.due = Due::Frames;
+        assert!(held_for_frames(&mut item, None, true));
+        assert_eq!(item.note.describe, DescribeState::None);
+        assert!(outside::closes_on_outside_press([&item.note]));
     }
 
     fn recording() -> Option<(i64, PathBuf)> {
