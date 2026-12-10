@@ -187,6 +187,26 @@ gates (Task 10): press to Download invoked at most 500 ms; file landing to text 
   `voice_notes::watch::tests::watcher_idle_cost_with_5000_files` holds the gate, but no result of it is
   recorded.
 
+- **Videos from Downloads** (2026-12-10, release build, test videos made with ffmpeg from the gate's clips
+  and frames, copied into Downloads as `WhatsApp Video … .mp4`; landing to words timed on the card over
+  the webview's debugging port):
+
+  | video                                  | result                                                                            |
+  | -------------------------------------- | --------------------------------------------------------------------------------- |
+  | 4.5 s, speech                          | words 0.54 s after landing, description 1.8 s                                     |
+  | 60 s, speech, a key frame every 10 s   | words 1.08 and 1.26 s, description about 4 s; frames 1.37 s, read after queueing  |
+  | 60 s, speech, a key frame every second | words 1.21 s; frames 0.33 s                                                       |
+  | no sound track                         | "This video has no sound", described from its frames, no History entry            |
+  | silent sound track                     | the same; its entry is deleted                                                    |
+  | 20 min, 12 MB                          | queued in 0.46 s, words 14 s later, frames 2.0 s meanwhile, described             |
+  | 147 MB                                 | the too-big card, nothing decoded                                                 |
+  | ten 5 s videos at once                 | all ten queued, transcribed and described within 15 s; 9 of 10 descriptions right |
+
+  Before the frames were read after queueing, they held a 60 s video's words back by 1.2 to 2.5 s in a
+  debug build, most of it Media Foundation decoding from the key frame before each wanted time, which a
+  release build doesn't speed up. The wrong description of the ten called the siren clip's siren also
+  a fire alarm, as the tagger does (Fire alarm 0.45, Siren 0.31).
+
 ## Gate
 
 **Fails, for Spanish: Opus WER 13.06% against WAV 11.91%, +1.15 points, gate +1.0.** English passes. The
