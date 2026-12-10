@@ -412,15 +412,18 @@ fn media_row<T: Tree>(
         if !exe_listens {
             return Err(Miss::NoListen);
         }
-        if !any_big_image() {
-            return Err(Miss::NotANote);
-        }
-        let (picture, _) = buttons
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| *i != sound)
-            .map(|(_, b)| b)
-            .find(|(b, _)| holds_big_image(t, b))
+        // The picture: the other button holding a big image, else (an animated sticker, drawn
+        // with no Image element) the other button that is itself big.
+        let others = || {
+            buttons
+                .iter()
+                .enumerate()
+                .filter(move |(i, _)| *i != sound)
+                .map(|(_, (b, _))| b)
+        };
+        let picture = others()
+            .find(|b| holds_big_image(t, b))
+            .or_else(|| others().find(|b| t.rect(b).is_some_and(is_big)))
             .ok_or(Miss::NotANote)?;
         let area = t.rect(picture).ok_or(Miss::NotANote)?;
         let bubble = bubble_of(t, picture, row).ok_or(Miss::NotANote)?;
@@ -1463,6 +1466,22 @@ mod tests {
             assert_eq!(sticker.bubble, t.rect(&bubble).unwrap());
             assert!(t.invoked().is_empty());
         }
+    }
+
+    #[test]
+    fn an_animated_sticker_without_an_image_is_a_sticker() {
+        // Seen on the device: an animated sticker's picture is a 286 px button with no Image.
+        let t = FakeTree::new();
+        let (_, row, bubble, buttons) = t.media_chat(&[("Sonido del sticker", None)]);
+        let picture = t.add(BUTTON, "Sticker sin etiquetas", Some(bubble));
+        t.with_rect(picture, rect(50, 110, 336, 396));
+        t.hit.set(Some(row));
+        let Ok(Target::Sticker(sticker)) = target(&t, Site::WhatsApp, true) else {
+            panic!("not a sticker");
+        };
+        assert_eq!(sticker.sound, buttons[0]);
+        assert_eq!(sticker.picture, picture);
+        assert_eq!(sticker.area, rect(50, 110, 336, 396));
     }
 
     #[test]
