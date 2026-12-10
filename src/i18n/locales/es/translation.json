@@ -457,7 +457,7 @@
       "voiceNotesNoDownloads": "Local Voice no encuentra tu carpeta Descargas.",
       "describeLabel": "Describir stickers y vídeos",
       "describeDescription": "Un modelo local describe lo que se oye y se ve. Una descarga de 5,2 GB.",
-      "describeServerToo": "y 38 MB para su servidor",
+      "describeServerToo": "y hasta 65 MB para lo que lo hace funcionar",
       "describeDownloading": "Descargando el modelo, {{percent}} %",
       "describeFailed": "No se pudo descargar el modelo.",
       "describeRetry": "Reintentar",

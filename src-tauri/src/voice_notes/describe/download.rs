@@ -395,12 +395,14 @@ pub async fn describe_available(app: AppHandle) -> bool {
         .unwrap_or(false)
 }
 
-/// Whether the 38 MB server binary is still to download (cleanup hasn't fetched it), so the
-/// setting's description names it.
+/// Whether the 38 MB server binary (cleanup's) or the 27 MB ONNX Runtime (read aloud's) is still
+/// to download, so the setting's description says up to 65 MB more.
 #[tauri::command]
 #[specta::specta]
 pub fn describe_server_missing(app: AppHandle) -> bool {
-    !matches!(assets::state(&app, &LLAMA_SERVER), AssetState::Ready(_))
+    [&LLAMA_SERVER, &ONNX_RUNTIME]
+        .iter()
+        .any(|asset| !matches!(assets::state(&app, asset), AssetState::Ready(_)))
 }
 
 #[cfg(test)]

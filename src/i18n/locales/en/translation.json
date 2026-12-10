@@ -457,7 +457,7 @@
       "voiceNotesNoDownloads": "Local Voice can't find your Downloads folder.",
       "describeLabel": "Describe stickers and videos",
       "describeDescription": "A local model describes what is heard and seen. One download of 5.2 GB.",
-      "describeServerToo": "and 38 MB for its server",
+      "describeServerToo": "and up to 65 MB for what it runs on",
       "describeDownloading": "Downloading the model, {{percent}}%",
       "describeFailed": "Couldn't download the model.",
       "describeRetry": "Try again",

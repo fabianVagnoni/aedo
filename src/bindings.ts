@@ -519,8 +519,8 @@ async describeAvailable() : Promise<boolean> {
     return await TAURI_INVOKE("describe_available");
 },
 /**
- * Whether the 38 MB server binary is still to download (cleanup hasn't fetched it), so the
- * setting's description names it.
+ * Whether the 38 MB server binary (cleanup's) or the 27 MB ONNX Runtime (read aloud's) is still
+ * to download, so the setting's description says up to 65 MB more.
  */
 async describeServerMissing() : Promise<boolean> {
     return await TAURI_INVOKE("describe_server_missing");
