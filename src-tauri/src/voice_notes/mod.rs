@@ -1325,21 +1325,31 @@ struct Item {
 }
 
 /// Holds a finished item's description while its frames are still being read, keeping the
-/// name of its History recording (`wav`) for when they come. True when held.
-fn held_for_frames(item: &mut Item, wav: Option<&str>) -> bool {
+/// name of its History recording (`wav`) for when they come. True when held. An item that will
+/// get a description already shows "Describing…" meanwhile, so a click outside the card doesn't
+/// close it and drop the description on its way ([`outside::closes_on_outside_press`]).
+fn held_for_frames(item: &mut Item, wav: Option<&str>, describe_on: bool) -> bool {
     if item.due == Due::Nothing {
         return false;
     }
     item.due = Due::Held(wav.map(str::to_owned));
+    if describes(item.note.kind, describe_on) && item.note.describe == DescribeState::None {
+        item.note.describe = DescribeState::Describing;
+    }
     true
 }
 
 /// Gives the item the frames the feed read. `Some(wav)` when its description was held for
-/// them: it goes ahead now, with that recording.
+/// them: it goes ahead now, with that recording, its job not yet made ([`describe_job`]).
 fn frames_came(item: &mut Item, frames: Vec<frames::Png>) -> Option<Option<String>> {
     item.frames = frames;
     match std::mem::replace(&mut item.due, Due::Nothing) {
-        Due::Held(wav) => Some(wav),
+        Due::Held(wav) => {
+            if item.note.describe == DescribeState::Describing {
+                item.note.describe = DescribeState::None;
+            }
+            Some(wav)
+        }
         Due::Nothing | Due::Frames => None,
     }
 }
@@ -1843,7 +1853,7 @@ impl Module {
     /// being read waits for them ([`Self::on_frames`]).
     fn describe_finished(&mut self, pos: usize, wav: Option<&str>) {
         let item = &mut self.items[pos];
-        if held_for_frames(item, wav) {
+        if held_for_frames(item, wav, describe_on(&self.app)) {
             return;
         }
         // Only a sticker or a video reads the setting.
@@ -3359,23 +3369,35 @@ mod tests {
         let mut item = finished_item(Kind::Video, NoteState::Done, "hola");
         item.frames.clear();
         // No frames coming: nothing is held.
-        assert!(!held_for_frames(&mut item, Some("e.wav")));
+        assert!(!held_for_frames(&mut item, Some("e.wav"), true));
         // The feed is reading them: the finished words hold the description, with History's
-        // recording, until they come.
+        // recording, until they come, and the card shows it on its way meanwhile, so a click
+        // outside doesn't close the card.
         item.due = Due::Frames;
-        assert!(held_for_frames(&mut item, Some("e.wav")));
+        assert!(held_for_frames(&mut item, Some("e.wav"), true));
         assert_eq!(item.due, Due::Held(Some("e.wav".into())));
+        assert_eq!(item.note.describe, DescribeState::Describing);
+        assert!(!outside::closes_on_outside_press([&item.note]));
         assert_eq!(
             frames_came(&mut item, vec![vec![7]]),
             Some(Some("e.wav".into()))
         );
         assert_eq!(item.frames, vec![vec![7]]);
         assert_eq!(item.due, Due::Nothing);
+        // Its job is still to make.
+        assert_eq!(item.note.describe, DescribeState::None);
+        assert!(describe_job(&mut item, true, recording()).is_some());
         // Frames that come before the words are done are only kept.
+        let mut item = finished_item(Kind::Video, NoteState::Done, "hola");
         item.due = Due::Frames;
         assert_eq!(frames_came(&mut item, vec![vec![8]]), None);
         assert_eq!(item.frames, vec![vec![8]]);
-        assert!(!held_for_frames(&mut item, Some("e.wav")));
+        assert!(!held_for_frames(&mut item, Some("e.wav"), true));
+        // With descriptions off, nothing shows as on its way.
+        let mut item = finished_item(Kind::Video, NoteState::Done, "hola");
+        item.due = Due::Frames;
+        assert!(held_for_frames(&mut item, Some("e.wav"), false));
+        assert_eq!(item.note.describe, DescribeState::None);
     }
 
     fn recording() -> Option<(i64, PathBuf)> {
