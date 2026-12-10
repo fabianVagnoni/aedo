@@ -117,6 +117,9 @@ fn environment(runtime: &Path) -> Result<&'static Environment, &'static str> {
     let env = ort::init_from(runtime)
         .map_err(|_| "ONNX Runtime can't be loaded")?
         .with_name("local-voice-describe")
+        // ort turns ONNX Runtime's telemetry (Windows ETW events, which the diagnostics
+        // service can upload) on by default; nothing of ours may leave the machine.
+        .with_telemetry(false)
         .build()
         .map_err(|_| "ONNX Runtime can't start")?;
     Ok(ENV.get_or_init(|| env))
