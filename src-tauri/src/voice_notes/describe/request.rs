@@ -76,6 +76,10 @@ pub(crate) const AUDIO_SECS: usize = 30;
 pub(crate) const SILENCE_DBFS: f32 = -50.0;
 /// The most characters of Parakeet's words sent.
 pub(crate) const MAX_WORDS_CHARS: usize = 600;
+/// Words past which the speech is long: the request then tells the model not to quote it. Told
+/// only by the system prompt to judge the length itself, the model quoted a 60 s video's 82 words
+/// in Spanish; a sticker's phrase is well under this.
+pub(crate) const LONG_SPEECH_WORDS: usize = 20;
 
 const SAMPLE_RATE: u32 = 16_000;
 const MAX_TOKENS: u32 = 120;
@@ -188,6 +192,14 @@ pub(crate) fn tags_line(lang: Lang, tags: &[Tag]) -> Option<String> {
     Some(format!("{lead}{}", kept.join(", ")))
 }
 
+/// The line added when the words are long ([`LONG_SPEECH_WORDS`]).
+pub(crate) fn long_speech_line(lang: Lang) -> &'static str {
+    match lang {
+        Lang::En => "The voice says more than one short sentence: do not copy its words; say in a few words what it talks about.",
+        Lang::Es => "La voz dice más de una frase corta: no copies sus palabras; di en pocas palabras de qué habla.",
+    }
+}
+
 /// The line said for silence.
 pub(crate) fn silent_line(lang: Lang) -> &'static str {
     match lang {
@@ -235,6 +247,9 @@ pub(crate) fn requests(input: &DescribeInput, lang: Lang) -> Requests {
             });
         }
         lines.extend(tags_line(lang, &input.tags));
+        if words.split_whitespace().count() > LONG_SPEECH_WORDS {
+            lines.push(long_speech_line(lang).to_string());
+        }
         lines.push(
             match lang {
                 Lang::En => "Describe this audio.",
@@ -482,6 +497,21 @@ mod tests {
             text_of(heard(&requests(&sound, Lang::Es))),
             "Transcripción automática de la voz: \"hey\"\nEtiquetas de un detector de sonidos (en inglés, con su probabilidad; pueden fallar): Whip 0.66\nDescribe este audio."
         );
+    }
+
+    #[test]
+    fn long_words_are_to_be_summed_up_not_quoted() {
+        let twenty = vec!["palabra"; LONG_SPEECH_WORDS].join(" ");
+        let short = requests(&input(2, 0.5, &twenty, 0), Lang::Es);
+        assert!(!text_of(heard(&short)).contains(long_speech_line(Lang::Es)));
+        let long = format!("{twenty} más");
+        for lang in [Lang::En, Lang::Es] {
+            let text = text_of(heard(&requests(&input(2, 0.5, &long, 0), lang)));
+            let lines: Vec<&str> = text.lines().collect();
+            // After the words (and tags), just before the instruction.
+            assert_eq!(lines.len(), 3);
+            assert_eq!(lines[1], long_speech_line(lang));
+        }
     }
 
     #[test]
