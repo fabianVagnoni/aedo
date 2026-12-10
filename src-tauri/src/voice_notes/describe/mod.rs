@@ -596,17 +596,30 @@ struct AppDescriber {
 
 impl AppDescriber {
     /// The tagger, loaded now if its files are verified. `None` (a failed load is warned about)
-    /// when it isn't downloaded or doesn't load: the description goes on without tags.
+    /// when it isn't downloaded or doesn't load: the description goes on without tags. One not
+    /// downloaded is fetched in the background, as turning the setting on would (an owner who
+    /// turned it on before the tagger existed has it on already).
     fn load_tagger(&self) -> Option<tagger::Tagger> {
         let ready = |asset: &Asset| match assets::state(&self.app, asset) {
             AssetState::Ready(path) => Some(path),
             _ => None,
         };
-        let runtime = ready(&crate::tts::ONNX_RUNTIME)?
+        let files = (
+            ready(&crate::tts::ONNX_RUNTIME),
+            ready(&DESCRIBE_TAGGER),
+            ready(&DESCRIBE_TAGGER_LABELS),
+        );
+        let (Some(runtime), Some(model), Some(labels)) = files else {
+            if let Some(engine) = self.app.try_state::<DescribeEngine>() {
+                info!("voice notes: describe: the tagger isn't downloaded; fetching it");
+                engine.on_in_background(&self.app);
+            }
+            return None;
+        };
+        let runtime = runtime
             .join("onnxruntime")
             .join("capi")
             .join("onnxruntime.dll");
-        let (model, labels) = (ready(&DESCRIBE_TAGGER)?, ready(&DESCRIBE_TAGGER_LABELS)?);
         let started = Instant::now();
         match tagger::Tagger::load(&runtime, &model, &labels) {
             Ok(tagger) => {

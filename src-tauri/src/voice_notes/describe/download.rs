@@ -253,7 +253,7 @@ impl DescribeEngine {
 
     /// The setting turned on: download what is missing, then start the server so the first
     /// description doesn't wait for it. Returns at once; the work runs in the background.
-    fn on_in_background(&self, app: &AppHandle) {
+    pub(super) fn on_in_background(&self, app: &AppHandle) {
         let (engine, app) = (self.clone(), app.clone());
         tauri::async_runtime::spawn(async move {
             if !engine.download(&app).await {
