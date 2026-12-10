@@ -405,21 +405,21 @@ a hint (which leaked nothing on the mismatched clips, but didn't help either, so
 
 The gate's eleven clips, scored 0 to 2 as before (22 points):
 
-| Clip               |        en |        es | Remark                                                                          |
-| ------------------ | --------: | --------: | ------------------------------------------------------------------------------- |
-| c01                |         2 |         2 |                                                                                 |
-| c02                |         2 |         1 | es says the voice sings; it speaks                                              |
-| c03                |         2 |         2 | the background music is now heard in both                                       |
-| c04                |         2 |         2 |                                                                                 |
-| c05                |         1 |         2 | en quotes Parakeet's words from the laughter; es: "a short laugh and a whisper" |
-| c06                |         2 |         2 |                                                                                 |
-| c07                |         1 |         1 | the siren is an alarm (see above)                                               |
-| c08                |         2 |         2 |                                                                                 |
-| c09                |         2 |         2 |                                                                                 |
-| c10                |         2 |         2 |                                                                                 |
-| c11                |         2 |         2 | the glass breaking is now heard in both                                         |
-| **Total**          | **20/22** | **20/22** | revision 2: 20/22 and 18/22                                                     |
-| c12 (60 s, limits) |         1 |         1 | speech summed up, not copied; the piano is missed                               |
+| Clip               |        en |        es | Remark                                                                                                        |
+| ------------------ | --------: | --------: | ------------------------------------------------------------------------------------------------------------- |
+| c01                |         2 |         2 |                                                                                                               |
+| c02                |         2 |         1 | es says the voice sings; it speaks                                                                            |
+| c03                |         2 |         2 | the background music is now heard in both                                                                     |
+| c04                |         2 |         2 |                                                                                                               |
+| c05                |         1 |         2 | en quotes Parakeet's words from the laughter; es: "a short laugh and a laughing sound" (was "…and a whisper") |
+| c06                |         2 |         2 |                                                                                                               |
+| c07                |         1 |         1 | the siren is an alarm (see above)                                                                             |
+| c08                |         2 |         2 |                                                                                                               |
+| c09                |         2 |         2 |                                                                                                               |
+| c10                |         2 |         2 |                                                                                                               |
+| c11                |         2 |         2 | the glass breaking is now heard in both                                                                       |
+| **Total**          | **20/22** | **20/22** | revision 2: 20/22 and 18/22                                                                                   |
+| c12 (60 s, limits) |         2 |         2 | speech summed up, not copied; the piano is heard since the other-sounds line (was 1 and 1)                    |
 
 Two things this run found and fixed:
 
@@ -429,6 +429,14 @@ Two things this run found and fixed:
   description (about 500 characters, the words the card already shows below it). The sound's
   prompt now quotes one short sentence and sums up longer speech: "a voice speaking in Spanish
   about a long dictation test and the weather forecast".
+
+A third fix came from the app's own videos (2026-12-11): the gate's keys clip, cut to the 5 s of
+a test video, has the glass breaking in its last second and a half, and the model left it out every
+time (temperature 0) though the tags line said Breaking 0.61. With words, the code now adds a line
+naming the kept tags of 0.30 or more that aren't the voice ("Besides the voice, the detector hears:
+Breaking. Say what that sound is too."). It fixed that video in both languages and the 60 s clip's
+piano; every other sound answer of the gate and the 15-clip set stayed word for word the same, and
+it fires on no clip without words, so the mismatched set's leaks can't change.
 
 Timings (warm, ms after the words, sound and frames: two requests now, and the tagging):
 

@@ -81,6 +81,38 @@ pub(crate) const MAX_WORDS_CHARS: usize = 600;
 /// in Spanish; a sticker's phrase is well under this.
 pub(crate) const LONG_SPEECH_WORDS: usize = 20;
 
+/// The score from which a tag that is no voice is named beside the words: told only by the system
+/// prompt and the tags line to mention the other sounds, the model left out a glass breaking right
+/// after a phrase (Breaking 0.61) in a 5 s video, every time.
+pub(crate) const OTHER_SOUND_SCORE: f32 = 0.3;
+
+/// The tagger's labels for the voice itself (speaking, singing, shouting): no sound beside it.
+/// Laughter, crying and screaming are not here: said after words, they are worth naming.
+pub(crate) const VOICE_TAGS: [&str; 22] = [
+    "Speech",
+    "Male speech",
+    "Female speech",
+    "Child speech",
+    "Conversation",
+    "Narration",
+    "Babbling",
+    "Speech synthesizer",
+    "Whispering",
+    "Chatter",
+    "Singing",
+    "Choir",
+    "Yodeling",
+    "Chant",
+    "Mantra",
+    "Male singing",
+    "Female singing",
+    "Child singing",
+    "Synthetic singing",
+    "Rapping",
+    "Humming",
+    "Shout",
+];
+
 const SAMPLE_RATE: u32 = 16_000;
 const MAX_TOKENS: u32 = 120;
 
@@ -192,6 +224,30 @@ pub(crate) fn tags_line(lang: Lang, tags: &[Tag]) -> Option<String> {
     Some(format!("{lead}{}", kept.join(", ")))
 }
 
+/// The line added beside words for the strong tags of other sounds: those the tags line keeps, at
+/// [`OTHER_SOUND_SCORE`] or more, that aren't the voice ([`VOICE_TAGS`]). `None` without any.
+pub(crate) fn other_sounds_line(lang: Lang, tags: &[Tag]) -> Option<String> {
+    let strong: Vec<&str> = tags
+        .iter()
+        .filter(|t| t.score >= MIN_TAG_SCORE && !BROAD_TAGS.contains(&t.label.as_str()))
+        .take(MAX_TAGS)
+        .filter(|t| t.score >= OTHER_SOUND_SCORE && !VOICE_TAGS.contains(&t.label.as_str()))
+        .map(|t| t.label.as_str())
+        .collect();
+    if strong.is_empty() {
+        return None;
+    }
+    let named = strong.join(", ");
+    Some(match lang {
+        Lang::En => {
+            format!("Besides the voice, the detector hears: {named}. Say what that sound is too.")
+        }
+        Lang::Es => {
+            format!("Además de la voz, el detector oye: {named}. Di también qué es ese sonido.")
+        }
+    })
+}
+
 /// The line added when the words are long ([`LONG_SPEECH_WORDS`]).
 pub(crate) fn long_speech_line(lang: Lang) -> &'static str {
     match lang {
@@ -247,6 +303,9 @@ pub(crate) fn requests(input: &DescribeInput, lang: Lang) -> Requests {
             });
         }
         lines.extend(tags_line(lang, &input.tags));
+        if !words.is_empty() {
+            lines.extend(other_sounds_line(lang, &input.tags));
+        }
         if words.split_whitespace().count() > LONG_SPEECH_WORDS {
             lines.push(long_speech_line(lang).to_string());
         }
@@ -491,11 +550,11 @@ mod tests {
         sound.tags = vec![tag("Whip", 0.66), tag("Whoosh", 0.14)];
         assert_eq!(
             text_of(heard(&requests(&sound, Lang::En))),
-            "Automatic speech transcript: \"hey\"\nTags from a sound detector (with their probability; they can be wrong): Whip 0.66\nDescribe this audio."
+            "Automatic speech transcript: \"hey\"\nTags from a sound detector (with their probability; they can be wrong): Whip 0.66\nBesides the voice, the detector hears: Whip. Say what that sound is too.\nDescribe this audio."
         );
         assert_eq!(
             text_of(heard(&requests(&sound, Lang::Es))),
-            "Transcripción automática de la voz: \"hey\"\nEtiquetas de un detector de sonidos (en inglés, con su probabilidad; pueden fallar): Whip 0.66\nDescribe este audio."
+            "Transcripción automática de la voz: \"hey\"\nEtiquetas de un detector de sonidos (en inglés, con su probabilidad; pueden fallar): Whip 0.66\nAdemás de la voz, el detector oye: Whip. Di también qué es ese sonido.\nDescribe este audio."
         );
     }
 
@@ -512,6 +571,52 @@ mod tests {
             assert_eq!(lines.len(), 3);
             assert_eq!(lines[1], long_speech_line(lang));
         }
+    }
+
+    #[test]
+    fn a_strong_sound_beside_the_words_is_named() {
+        let with = |words: &str, tags: Vec<Tag>, lang| {
+            let mut input = input(2, 0.5, words, 0);
+            input.tags = tags;
+            text_of(heard(&requests(&input, lang)))
+        };
+        let keys = || {
+            vec![
+                tag("Speech", 0.7),
+                tag("Breaking", 0.61),
+                tag("Speech synthesizer", 0.24),
+                tag("Chink", 0.29),
+            ]
+        };
+        // Words with a strong tag that is no voice: named, after the tags line.
+        for lang in [Lang::En, Lang::Es] {
+            let text = with("Oh no, I forgot my keys again.", keys(), lang);
+            let lines: Vec<&str> = text.lines().collect();
+            assert_eq!(lines.len(), 4);
+            assert_eq!(lines[2], other_sounds_line(lang, &keys()).unwrap());
+        }
+        assert_eq!(
+            other_sounds_line(Lang::En, &keys()).unwrap(),
+            "Besides the voice, the detector hears: Breaking. Say what that sound is too."
+        );
+        assert_eq!(
+            other_sounds_line(Lang::Es, &keys()).unwrap(),
+            "Además de la voz, el detector oye: Breaking. Di también qué es ese sonido."
+        );
+        // No words: the tags line alone, as before.
+        assert!(!with("", keys(), Lang::En).contains("Besides the voice"));
+        // The voice's own labels, singing included, are no other sound; nor a weak or broad tag.
+        let voice = vec![
+            tag("Speech", 0.9),
+            tag("Speech synthesizer", 0.8),
+            tag("Singing", 0.7),
+            tag("Female singing", 0.5),
+            tag("Shout", 0.4),
+            tag("Chink", 0.29),
+            tag("Sound effect", 0.6),
+        ];
+        assert_eq!(other_sounds_line(Lang::En, &voice), None);
+        assert!(!with("Hola a todos.", voice, Lang::Es).contains("Además de la voz"));
     }
 
     #[test]
