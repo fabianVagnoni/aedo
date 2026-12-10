@@ -8,7 +8,11 @@
 //!
 //! Rules enforced here:
 //! - CED-mini runs on the CPU through the ONNX Runtime read-aloud downloads, loaded by path
-//!   (`ort` load-dynamic); its graph takes the 16 kHz waveform and gives 527 probabilities.
+//!   (`ort` load-dynamic); its graph takes the 16 kHz waveform and gives 527 probabilities (its
+//!   output is named `logits`, but the export ends in a sigmoid: every value is 0 to 1).
+//! - The graph takes at most about 10 s (longer fails in its position embedding), so the first
+//!   30 s are cut into equal windows of at most 10 s ([`windows`]: no short tail window, whose
+//!   scores are noise) and each label keeps its best score over them: a sound anywhere counts.
 //! - Its labels come from the model's own `config.json` (`id2label`), downloaded and verified
 //!   beside it: no label list is copied into the app.
 //! - Tags are hints: without the tagger (not downloaded, failed to load or to run) a
@@ -31,6 +35,8 @@ const SAMPLE_RATE: usize = 16_000;
 pub(crate) const MAX_RETURNED: usize = 10;
 /// CPU threads for one run: the run is short and the GPU holds the models.
 const THREADS: usize = 2;
+/// The longest window CED-mini takes, in samples (10 s).
+const WINDOW: usize = 10 * SAMPLE_RATE;
 
 /// A loaded tagger.
 pub(crate) struct Tagger {
@@ -65,20 +71,36 @@ impl Tagger {
         if first.is_empty() {
             return Ok(Vec::new());
         }
-        let input = TensorRef::from_array_view(([1usize, first.len()], first))
-            .map_err(|_| "the input was refused")?;
-        let output = self
-            .session
-            .run(ort::inputs!["waveform" => input])
-            .map_err(|_| "the run failed")?;
-        let (_, scores) = output[0]
-            .try_extract_tensor::<f32>()
-            .map_err(|_| "the output is not scores")?;
-        if scores.len() != self.labels.len() {
-            return Err("the output does not match the labels");
+        let mut scores = vec![0f32; self.labels.len()];
+        for window in windows(first.len()) {
+            let part = &first[window];
+            let input = TensorRef::from_array_view(([1usize, part.len()], part))
+                .map_err(|_| "the input was refused")?;
+            let output = self
+                .session
+                .run(ort::inputs!["waveform" => input])
+                .map_err(|_| "the run failed")?;
+            let (_, these) = output[0]
+                .try_extract_tensor::<f32>()
+                .map_err(|_| "the output is not scores")?;
+            if these.len() != scores.len() {
+                return Err("the output does not match the labels");
+            }
+            for (score, this) in scores.iter_mut().zip(these) {
+                *score = score.max(*this);
+            }
         }
-        Ok(best(scores, &self.labels, MAX_RETURNED))
+        Ok(best(&scores, &self.labels, MAX_RETURNED))
     }
+}
+
+/// `len` samples cut into the fewest equal windows of at most [`WINDOW`], in order, covering
+/// every sample once.
+pub(crate) fn windows(len: usize) -> Vec<std::ops::Range<usize>> {
+    let count = len.div_ceil(WINDOW).max(1);
+    (0..count)
+        .map(|i| (len * i / count)..(len * (i + 1) / count))
+        .collect()
 }
 
 /// ONNX Runtime, loaded once in this process; a failure is not kept.
@@ -154,6 +176,29 @@ mod tests {
     }
 
     #[test]
+    fn long_sounds_are_cut_into_equal_windows_of_at_most_ten_seconds() {
+        let sec = SAMPLE_RATE;
+        assert_eq!(windows(5 * sec), vec![(0..5 * sec)]);
+        assert_eq!(windows(10 * sec), vec![(0..10 * sec)]);
+        // 10.5 s is two windows of 5.25 s, never 10 s and a 0.5 s tail.
+        assert_eq!(windows(10 * sec + sec / 2), [0..84_000, 84_000..168_000]);
+        assert_eq!(
+            windows(30 * sec),
+            [0..10 * sec, 10 * sec..20 * sec, 20 * sec..30 * sec]
+        );
+        for len in [1, 159_999, 160_001, 333_333, 480_000] {
+            let cut = windows(len);
+            assert_eq!(cut.first().unwrap().start, 0);
+            assert_eq!(cut.last().unwrap().end, len);
+            assert!(cut.windows(2).all(|w| w[0].end == w[1].start), "{len}");
+            assert!(
+                cut.iter().all(|w| !w.is_empty() && w.len() <= WINDOW),
+                "{len}"
+            );
+        }
+    }
+
+    #[test]
     fn the_best_come_first() {
         let labels: Vec<String> = ["Speech", "Whip", "Bark", "Music"]
             .iter()
@@ -190,6 +235,11 @@ mod tests {
         let wav = std::env::var("LOCAL_VOICE_WHIP_WAV").unwrap();
         let samples = crate::audio_toolkit::read_wav_samples(std::path::Path::new(&wav)).unwrap();
         let tags = tagger.tags(&samples).unwrap();
+        assert_eq!(tags[0].label, "Whip", "{tags:?}");
+        // Longer than one window: the whip, then silence up to 25 s.
+        let mut long = samples.clone();
+        long.resize(25 * SAMPLE_RATE, 0.0);
+        let tags = tagger.tags(&long).unwrap();
         assert_eq!(tags[0].label, "Whip", "{tags:?}");
     }
 }
