@@ -758,7 +758,7 @@ mod tests {
             DESCRIBE_TAGGER_LABELS.sha256,
             "4036cba16f3759f5588e731029327969ff30a475fe23268fa698530cd7fd10ea"
         );
-        assert!(!DESCRIBE_TAGGER.unzip && !DESCRIBE_TAGGER_LABELS.unzip);
+        const { assert!(!DESCRIBE_TAGGER.unzip && !DESCRIBE_TAGGER_LABELS.unzip) };
     }
 
     #[test]
