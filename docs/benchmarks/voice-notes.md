@@ -246,6 +246,9 @@ encode is 7 to 10 times slower (about 2.7 s instead of 0.8 to 1.0 s).
 
 ### The gate (Task 18)
 
+This section measured revision 2's single request (the sound, the frames and one prompt); the
+next section, "Two requests and sound tags", replaces its scores and timings.
+
 `voice_notes::describe::bench::description_gate_on_device`, run once. Method: Parakeet
 (`parakeet-tdt-0.6b-v3-Q8_0`) transcribes each of the twelve clips (the eleven of the spike and the
 60 s limits clip), is dropped, then the real description server starts (`server::start`: health and
@@ -334,10 +337,103 @@ sound-only answer for c12 ended mid-sentence (`...El tiempo hoy`). `request::par
 an answer (`finish_reason` "length") back to its last whole sentence. The answers scored above
 predate that fix.
 
+### Two requests and sound tags (2026-12-10)
+
+Why: the owner's live test. A sticker of a cat cracking a whip at the viewer, with a whip's crack
+for its sound, was described as a cat making cat sounds. The single request lets the picture decide
+what is heard. The spec's revision 3 splits the sound and the frames into two requests and adds the
+CED-mini sound tagger (spec §5.4).
+
+Method. Two sets, both through the app's own code
+(`voice_notes::describe::bench::description_gate_on_device`, which now tags each clip with the real
+tagger as the app does, and writes the tags beside each answer):
+
+- The gate's twelve clips, as before.
+- An evaluation set of 15 clips (`LOCAL_VOICE_DESCRIBE_CLIPS`): the six sound clips of the spike and
+  the owner's whip sticker (its sound recorded by a listen, three frames of its square), each with its
+  own frames, and eight with a sound that doesn't match the picture (a bark over the police car, a
+  siren over the dog, applause over the door, a knock over the laughing emoji, laughter over the
+  door, music over the applause picture, a bark over the whip cat, applause over the music staff).
+  The mismatches show whether the answer's sound comes from the sound or from the picture.
+
+Answers were read and scored by hand, not by keyword: a regex scorer undercounted (it missed
+"applause" and "chuckle") and once counted the picture's own music staff as a leak.
+
+What is heard, on the 15-clip set (the real sound named; a leak is a sound the picture suggests,
+named in what is heard, out of the 8 mismatched clips):
+
+| Request                         | Sound named, es | Sound named, en | Leaks |
+| ------------------------------- | --------------: | --------------: | ----: |
+| One request (revision 2)        |            6/15 |               - |     8 |
+| Two requests, no tags           |           12/15 |               - |     1 |
+| Two requests and tags (shipped) |           13/15 |           13/15 |     0 |
+
+(The first two rows are from the spike's scripts, Spanish only, scored by keyword; the keyword
+scorer's one false leak, the music staff, may be the second row's one. The last row is the app's
+code, scored by hand.) The two misses
+are the siren, in both languages and both pictures: the tagger itself puts Fire alarm (0.45) above
+Siren (0.31) on that synthetic siren, and the answer says "alarm" ("similar to a fire alarm or
+siren" in English). The whip is now "a whip" in both languages (tags: Whip 0.66).
+
+What is seen: every frame set is described from its own frames, and every caption in them (WOOF!,
+KNOCK, POLICE, BRAVO!, piano, Jajaja) is quoted, in both languages, after the frames' prompt began
+asking for written text (without it, "BRAVO!" was dropped). The whip itself is not seen: "a cat
+holding a black collar" / "a black leash". In the sticker's frames the whip is a thin,
+motion-blurred strip cut off at the left edge. Three vision setups gave the same reading (Gemma's
+projector at Q8 and BF16, Qwen3-VL-4B), and so did handing the frames' question the sound's tags as
+a hint (which leaked nothing on the mismatched clips, but didn't help either, so it was left out).
+
+The gate's eleven clips, scored 0 to 2 as before (22 points):
+
+| Clip               |        en |        es | Remark                                                                          |
+| ------------------ | --------: | --------: | ------------------------------------------------------------------------------- |
+| c01                |         2 |         2 |                                                                                 |
+| c02                |         2 |         1 | es says the voice sings; it speaks                                              |
+| c03                |         2 |         2 | the background music is now heard in both                                       |
+| c04                |         2 |         2 |                                                                                 |
+| c05                |         1 |         2 | en quotes Parakeet's words from the laughter; es: "a short laugh and a whisper" |
+| c06                |         2 |         2 |                                                                                 |
+| c07                |         1 |         1 | the siren is an alarm (see above)                                               |
+| c08                |         2 |         2 |                                                                                 |
+| c09                |         2 |         2 |                                                                                 |
+| c10                |         2 |         2 |                                                                                 |
+| c11                |         2 |         2 | the glass breaking is now heard in both                                         |
+| **Total**          | **20/22** | **20/22** | revision 2: 20/22 and 18/22                                                     |
+| c12 (60 s, limits) |         1 |         1 | speech summed up, not copied; the piano is missed                               |
+
+Two things this run found and fixed:
+
+- CED-mini's graph takes at most about 10 s; a longer sound failed, so a video went untagged. The
+  tagger now cuts the first 30 s into equal windows of at most 10 s.
+- Told to quote whatever is said, the model copied the 60 s clip's whole 30 s transcript into the
+  description (about 500 characters, the words the card already shows below it). The sound's
+  prompt now quotes one short sentence and sums up longer speech: "a voice speaking in Spanish
+  about a long dictation test and the weather forecast".
+
+Timings (warm, ms after the words, sound and frames: two requests now, and the tagging):
+
+| Set         | en median | en max (stickers) | es median | es max (stickers) | cold |
+| ----------- | --------: | ----------------: | --------: | ----------------: | ---: |
+| Gate clips  |     1,051 |             1,259 |       990 |             1,449 |  966 |
+| 15-clip set |       960 |             1,184 |       884 |             1,151 |  948 |
+
+Gates still met: at most 3 s warm (max 1.45 s) and 15 s cold (under 1 s after a 4.5 to 7.3 s start
+with warm-up). The second request costs about 0.1 s over revision 2's single one. Tagging: 15 to
+30 ms per clip on the CPU (136 ms for the 60 s clip's three windows), the first load 145 ms.
+
+Live, on the owner's whip sticker through the shortcut: "Se oye un sonido de látigo o algo similar,
+con un sonido agudo y rápido. Se ve un gato atigrado mirando directamente a la cámara." (before:
+the cat's own sounds).
+
 ### Reproducing
 
 `LOCAL_VOICE_DATA=<app data dir> LOCAL_VOICE_DESCRIBE_DIR=<folder with the two GGUFs, clips/ beside it>
 LOCAL_VOICE_MODEL=<Parakeet GGUF> cargo test --lib -j 6
 voice_notes::describe::bench::description_gate_on_device -- --ignored --exact --nocapture`. The
+tagger and ONNX Runtime come from the app data dir (without them the clips go untagged). Set
+`LOCAL_VOICE_DESCRIBE_CLIPS=<folder>` to run another set, such as the 15-clip evaluation; its
+answers go beside that folder. The tagger alone on a recording:
+`LOCAL_VOICE_DATA=<app data dir> LOCAL_VOICE_WHIP_WAV=<wav> cargo test --lib tagger_names_the_whip
+-- --ignored`. The
 frames are read from JPG files, decoded with `zune-jpeg` 0.4 (a dev-dependency only, already in the tree
 through `image`'s TIFF decoder; the app encodes PNG).

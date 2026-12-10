@@ -17,9 +17,10 @@ and in [docs/benchmarks/](docs/benchmarks/).
 | Qwen3-4B-Instruct-2507      | Apache-2.0            | clean-up model, downloaded after the first dictation                            |
 | llama.cpp `llama-server`    | MIT                   | runs the clean-up and description models, downloaded, run as a separate program |
 | Gemma 4 E4B-it              | Apache-2.0            | description model for stickers and videos, downloaded only if you turn it on    |
+| CED-mini                    | Apache-2.0            | sound tagger for descriptions, downloaded only if you turn them on              |
 | Kokoro-82M                  | Apache-2.0            | read-aloud model, downloaded on first use                                       |
 | kokoro-onnx model files     | MIT                   | Kokoro's ONNX export and voice pack, downloaded on first use                    |
-| ONNX Runtime (WebGPU)       | MIT                   | runs Kokoro, downloaded on first use                                            |
+| ONNX Runtime (WebGPU)       | MIT                   | runs Kokoro and the sound tagger, downloaded on first use                       |
 | DirectX Shader Compiler     | NCSA; Microsoft terms | comes with ONNX Runtime's download                                              |
 | espeak-ng 1.52.0            | GPL-3.0-or-later      | pronunciation for read aloud, downloaded, run as a separate program, not linked |
 
@@ -107,6 +108,17 @@ its pinned SHA-256 and keeps it in the user's app data folder (`%APPDATA%\com.lo
   `mmproj-gemma-4-E4B-it-Q8_0.gguf` from <https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF>
 - Downloaded only when you turn on "Describe stickers and videos" (about 5.2 GB), then run by the
   `llama-server` below on this computer.
+
+### CED-mini (sound tagger for descriptions, ONNX)
+
+- Model: CED-mini, from "CED: Consistent ensemble distillation for audio tagging"
+  (<https://arxiv.org/abs/2308.11957>, code at <https://github.com/RicherMans/CED>), trained on
+  AudioSet, released under the Apache License 2.0 (<https://www.apache.org/licenses/LICENSE-2.0>), as
+  stated on its model card
+- Files: `model.onnx` and `config.json` (its labels) from <https://huggingface.co/mispeech/ced-mini>,
+  revision `26c3ebcae85d4330f4fc26763f029539a3afcda0`
+- Downloaded only when you turn on "Describe stickers and videos" (about 11 MB), then run on this
+  computer's CPU by the ONNX Runtime below.
 
 ### llama.cpp (`llama-server`, Windows x64 Vulkan build)
 
