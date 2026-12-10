@@ -6,7 +6,7 @@ interface DescribeStore {
   progress: DescribeAssetsProgress | null;
   /** Events seen; a reply older than one is dropped, so it can't undo "ready". */
   seen: number;
-  /** Whether the 38 MB server is still to download (cleanup hasn't fetched it). */
+  /** Whether the 38 MB server or the 27 MB ONNX Runtime is still to download (cleanup or read aloud hasn't fetched it). */
   serverMissing: boolean;
 }
 

@@ -58,7 +58,7 @@ export const DescribeSetting: React.FC = () => {
     ready || (progress?.state === "missing" && progress.downloaded > 0);
   const percent = progress ? percentOf(progress) : 0;
   const description = t("settings.panel.describeDescription");
-  // "…One download of 5.2 GB." becomes "…One download of 5.2 GB and 38 MB for its server."
+  // "…One download of 5.2 GB." becomes "…One download of 5.2 GB and up to 65 MB for what it runs on."
   const withServer =
     serverMissing && !ready
       ? `${description.replace(/\.$/, "")} ${t("settings.panel.describeServerToo")}.`
