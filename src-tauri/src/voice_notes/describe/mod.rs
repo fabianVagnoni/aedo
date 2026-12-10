@@ -610,7 +610,8 @@ impl AppDescriber {
             ready(&DESCRIBE_TAGGER_LABELS),
         );
         let (Some(runtime), Some(model), Some(labels)) = files else {
-            if let Some(engine) = self.app.try_state::<DescribeEngine>() {
+            let engine = self.app.try_state::<DescribeEngine>();
+            if let Some(engine) = engine.filter(|_| crate::voice_notes::describe_on(&self.app)) {
                 info!("voice notes: describe: the tagger isn't downloaded; fetching it");
                 engine.on_in_background(&self.app);
             }
