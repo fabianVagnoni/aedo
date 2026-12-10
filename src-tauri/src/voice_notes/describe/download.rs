@@ -3,7 +3,9 @@
 //! Rules enforced here:
 //! - Nothing downloads until the owner turns the setting on: [`change_describe_enabled_setting`]
 //!   starts it, and [`start_describe_download`] only joins or restarts one while the setting is
-//!   on (General calls it on a retry and whenever the page opens).
+//!   on (General calls it on a retry and whenever the page opens); so does a description that
+//!   finds the sound tagger missing (an owner who turned the setting on before the tagger
+//!   existed), at most once a minute.
 //! - Six assets, projector, model, cleanup's server binary, the sound tagger and its labels,
 //!   then read-aloud's ONNX Runtime ([`DOWNLOAD_ASSETS`]), each resumable and SHA-256 checked by
 //!   `assets`, one download at a time. The progress counts only the bytes still missing, so a

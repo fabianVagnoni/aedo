@@ -435,8 +435,11 @@ a test video, has the glass breaking in its last second and a half, and the mode
 time (temperature 0) though the tags line said Breaking 0.61. With words, the code now adds a line
 naming the kept tags of 0.30 or more that aren't the voice ("Besides the voice, the detector hears:
 Breaking. Say what that sound is too."). It fixed that video in both languages and the 60 s clip's
-piano; every other sound answer of the gate and the 15-clip set stayed word for word the same, and
-it fires on no clip without words, so the mismatched set's leaks can't change.
+piano. Where the line doesn't fire, every sound answer of the gate and the 15-clip set stayed word
+for word the same; where it does, the music clip and the gate's keys clip say the same in other
+words, and the laugh in Spanish became "a short laugh and a laughing sound" (redundant, where it
+had invented a whisper). It fires on no clip without words, so the mismatched set's leaks can't
+change.
 
 Timings (warm, ms after the words, sound and frames: two requests now, and the tagging):
 
