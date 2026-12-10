@@ -13,6 +13,10 @@
 //!   rows are bottom-up ([`crop_to_bgra`]).
 //! - A frame is scaled down to at most 512 px on its long side, never up, alpha dropped, and
 //!   encoded as PNG ([`to_png`]).
+//! - A video's frame is turned as its player would show it: a phone stores what the sensor saw
+//!   and flags how far that is turned (`MF_MT_VIDEO_ROTATION` on the native type, the stored
+//!   frame's counter-clockwise turn), which Media Foundation's reader does not undo; the frame is
+//!   turned back clockwise ([`Turn`]). Checked against ffmpeg's picture of the same file.
 //! - Media Foundation runs on the calling thread, which this file starts it on and shuts it
 //!   down on, around each call (COM multithreaded): the caller is the feed thread, which owns
 //!   no COM object of its own while it waits.
@@ -80,9 +84,37 @@ pub(crate) fn fit(width: u32, height: u32, long_side: u32) -> (u32, u32) {
     (scale(width), scale(height))
 }
 
+/// How far a video's stored frames are turned clockwise to show them upright, as a player (and
+/// ffmpeg) shows them: its `MF_MT_VIDEO_ROTATION`, which says how far the stored frame sits
+/// counter-clockwise of upright.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Turn {
+    None,
+    Cw90,
+    Cw180,
+    Cw270,
+}
+
+impl Turn {
+    /// The turn for a rotation in degrees; anything but 90, 180 or 270 is none.
+    pub(crate) fn from_degrees(degrees: u32) -> Turn {
+        match degrees {
+            90 => Turn::Cw90,
+            180 => Turn::Cw180,
+            270 => Turn::Cw270,
+            _ => Turn::None,
+        }
+    }
+}
+
 /// A frame of `width` x `height` BGRA pixels (rows packed, top-down) as a PNG whose long side is
 /// at most 512 px. The alpha byte is dropped: RGB32 leaves it undefined.
 pub(crate) fn to_png(bgra: &[u8], width: u32, height: u32) -> Option<Png> {
+    to_png_turned(bgra, width, height, Turn::None)
+}
+
+/// [`to_png`], with the picture turned by `turn` after it is scaled.
+pub(crate) fn to_png_turned(bgra: &[u8], width: u32, height: u32, turn: Turn) -> Option<Png> {
     let pixels = (width as usize).checked_mul(height as usize)?;
     if pixels == 0 || bgra.len() < pixels.checked_mul(4)? {
         return None;
@@ -98,6 +130,13 @@ pub(crate) fn to_png(bgra: &[u8], width: u32, height: u32) -> Option<Png> {
     if (out_width, out_height) != (width, height) {
         image = image::imageops::resize(&image, out_width, out_height, FilterType::Triangle);
     }
+    // The image crate turns clockwise too.
+    image = match turn {
+        Turn::None => image,
+        Turn::Cw90 => image::imageops::rotate90(&image),
+        Turn::Cw180 => image::imageops::rotate180(&image),
+        Turn::Cw270 => image::imageops::rotate270(&image),
+    };
     let mut png = Vec::new();
     image
         .write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
@@ -184,7 +223,7 @@ mod mf {
         IMFAttributes, IMFSample, IMFSourceReader, MFCreateAttributes, MFCreateMediaType,
         MFCreateSourceReaderFromURL, MFMediaType_Video, MFShutdown, MFStartup, MFVideoFormat_RGB32,
         MFSTARTUP_LITE, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
-        MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_SUBTYPE, MF_PD_DURATION,
+        MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_SUBTYPE, MF_MT_VIDEO_ROTATION, MF_PD_DURATION,
         MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM,
         MF_SOURCE_READERF_ERROR, MF_SOURCE_READER_ALL_STREAMS,
         MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_AUDIO_STREAM,
@@ -194,7 +233,9 @@ mod mf {
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
     use windows::Win32::System::Variant::VT_UI8;
 
-    use super::{aperture_from_blob, crop_to_bgra, frame_times, to_png, Png, VideoInfo};
+    use super::{
+        aperture_from_blob, crop_to_bgra, frame_times, to_png_turned, Png, Turn, VideoInfo,
+    };
 
     /// Reads (samples before the wanted time, ticks and format changes included) and time the
     /// search for one frame may take. A key frame can be seconds before the wanted time: a
@@ -322,14 +363,16 @@ mod mf {
     }
 
     /// How the decoder lays out its RGB32 frames: the output type's size, stride and display
-    /// aperture. The decoder can announce a different one (the macroblock-padded size) with the
-    /// first sample, so it is read again whenever a read says the type changed.
+    /// aperture, and the native type's turn. The decoder can announce a different one (the
+    /// macroblock-padded size) with the first sample, so it is read again whenever a read says
+    /// the type changed.
     #[derive(Clone, Copy)]
     struct Layout {
         stride: i32,
         width: u32,
         height: u32,
         aperture: Option<super::Aperture>,
+        turn: Turn,
     }
 
     /// Selects the video alone and asks for RGB32.
@@ -380,11 +423,17 @@ mod mf {
                 .GetBlob(&MF_MT_MINIMUM_DISPLAY_APERTURE, &mut blob, None)
                 .ok()
                 .and_then(|()| aperture_from_blob(&blob));
+            // The file's own type carries the turn; none when it says nothing.
+            let turn = reader
+                .GetNativeMediaType(stream(MF_SOURCE_READER_FIRST_VIDEO_STREAM), 0)
+                .and_then(|native| native.GetUINT32(&MF_MT_VIDEO_ROTATION))
+                .map_or(Turn::None, Turn::from_degrees);
             Some(Layout {
                 stride,
                 width,
                 height,
                 aperture,
+                turn,
             })
         }
     }
@@ -483,7 +532,7 @@ mod mf {
             cropped.flatten()
         };
         let (bgra, width, height) = cropped?;
-        to_png(&bgra, width, height)
+        to_png_turned(&bgra, width, height, layout.turn)
     }
 }
 
@@ -816,6 +865,25 @@ mod tests {
         let png = to_png(&bgra, 1024, 512).expect("a PNG");
         let decoded = image::load_from_memory(&png).expect("decodes");
         assert_eq!((decoded.width(), decoded.height()), (512, 256));
+    }
+
+    #[test]
+    fn png_turns_a_frame_clockwise() {
+        // Red on the left, blue on the right.
+        let bgra = [0, 0, 255, 0, 255, 0, 0, 0];
+        let turned = |turn| {
+            let png = to_png_turned(&bgra, 2, 1, turn).expect("a PNG");
+            let decoded = image::load_from_memory(&png).expect("decodes").to_rgb8();
+            (decoded.dimensions(), decoded.into_raw())
+        };
+        let (red, blue) = ([255u8, 0, 0], [0u8, 0, 255]);
+        // A quarter turn clockwise brings the left side up.
+        assert_eq!(turned(Turn::Cw90), ((1, 2), [red, blue].concat()));
+        assert_eq!(turned(Turn::Cw180), ((2, 1), [blue, red].concat()));
+        assert_eq!(turned(Turn::Cw270), ((1, 2), [blue, red].concat()));
+        assert_eq!(turned(Turn::None), ((2, 1), [red, blue].concat()));
+        assert_eq!(Turn::from_degrees(90), Turn::Cw90);
+        assert_eq!(Turn::from_degrees(45), Turn::None);
     }
 
     #[test]

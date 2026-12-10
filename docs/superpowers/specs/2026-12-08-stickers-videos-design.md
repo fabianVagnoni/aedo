@@ -213,7 +213,7 @@ Revision 2's single request (P9: the sound, the frames and one prompt for both) 
 
 **Frames.**
 
-- From a video file: Media Foundation's source reader, video processing on, RGB32, at 5 %, 50 % and 95 % of the length, scaled and encoded as PNG with the `image` crate. If they can't be read, the video is described from its sound only.
+- From a video file: Media Foundation's source reader, video processing on, RGB32, at 5 %, 50 % and 95 % of the length, scaled, turned upright as a player shows them (the file's `MF_MT_VIDEO_ROTATION`, which the reader doesn't apply), and encoded as PNG with the `image` crate. If they can't be read, the video is described from its sound only.
 - From the screen, for a sticker: while listening, every 250 ms, the sticker's rectangle is copied from the screen (GDI `BitBlt` from the screen DC, physical pixels) into a ring of frames. A copy is kept only if, at that moment, the browser's root window is the foreground window, the pointer's original point still hits that root window (`WindowFromPoint`), the sticker's rectangle (re-read from its cached element) hasn't moved, and the card doesn't overlap it. After the stop, the first, middle and last kept frames are used; with none, the description is audio only.
 
 **Where it goes.** When the description is written, the entry's text becomes the description, a blank line, and the words (or the description alone when there are no words), through `HistoryManager::update_transcription`. History shows, copies and retains it like any entry. The card shows the two parts separately.
