@@ -112,6 +112,9 @@ pub(crate) fn environment(runtime: &Path) -> Result<&'static Environment, Kokoro
     let env = ort::init_from(runtime)
         .map_err(|e| KokoroError::Runtime(format!("{}: {e}", runtime.display())))?
         .with_name("local-voice-tts")
+        // ort turns ONNX Runtime's telemetry (Windows ETW events, which the diagnostics
+        // service can upload) on by default; nothing of ours may leave the machine.
+        .with_telemetry(false)
         .build()
         .map_err(|e| KokoroError::Runtime(e.to_string()))?;
     Ok(ENV.get_or_init(|| env))
