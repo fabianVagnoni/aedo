@@ -187,11 +187,17 @@ pub struct VoiceNotesChanged {
 pub(crate) enum Msg {
     /// An upstream job event, forwarded as is.
     Job(TranscriptionJob),
-    /// The feed handed a file to upstream: its History entry, or a failure; a video's frames
-    /// when descriptions are on.
+    /// The feed handed a file to upstream: its History entry, or a failure. `frames_due`: a
+    /// video's frames follow in [`Msg::Frames`], read after it was queued so that its words
+    /// never wait for them.
     Queued {
         card_id: u64,
         result: Result<i64, ()>,
+        frames_due: bool,
+    },
+    /// A queued video's frames (none with descriptions off, or when none could be read).
+    Frames {
+        card_id: u64,
         frames: Vec<frames::Png>,
     },
     /// The feed reached a file too big to transcribe by itself.
@@ -1106,23 +1112,31 @@ fn empty_folder(dir: &Path) {
     }
 }
 
-/// What the feed did with a file, with a video's frames (none for anything else, or with
-/// descriptions off).
+/// What the feed did with a file.
 #[derive(Debug, PartialEq, Eq)]
 enum Handed {
     /// Upstream has it: its History entry.
-    Queued(i64, Vec<frames::Png>),
-    /// A video with no sound track: nothing was queued.
+    Queued(i64),
+    /// A video with no sound track: nothing was queued. Its frames, none with descriptions off.
     NoSound(Vec<frames::Png>),
+}
+
+/// A queued video's copy, kept until its frames are read: after its entry is sent, so the
+/// words never wait for the frames.
+struct Pending {
+    folder: PathBuf,
+    copy: PathBuf,
+    duration: Duration,
 }
 
 /// Takes files in the order they were taken, one at a time: a file is handed over only
 /// after the one before it was decoded and queued (`submit` returns then). A file whose
 /// card id is in `skip` is dropped before anything is copied (a listened WAV, with its
 /// folder). `info` looks at a video's copy
-/// first (`None`: it can't be opened, and it is submitted anyway), then `look` reads its frames
-/// from the copy and its length (none with descriptions off); `submit` gets the copy and its
-/// kind.
+/// first (`None`: it can't be opened, and it is submitted anyway); `submit` gets the copy and
+/// its kind. `look` reads a video's frames from the copy at its length (none with descriptions
+/// off): a video with no sound track's at once, a queued one's after its entry was sent, so
+/// that its words never wait for them, in a [`Msg::Frames`] of their own.
 fn feed_loop(
     rx: Receiver<Feed>,
     dir: Option<&Path>,
@@ -1158,51 +1172,86 @@ fn feed_loop(
             }
             Err(())
         });
-        send(match result {
+        let (handed, pending) = match result {
+            Ok((handed, pending)) => (Ok(handed), pending),
+            Err(()) => (Err(()), None),
+        };
+        send(match handed {
             Ok(Handed::NoSound(frames)) => Msg::NoSound { card_id, frames },
-            Ok(Handed::Queued(entry_id, frames)) => Msg::Queued {
+            Ok(Handed::Queued(entry_id)) => Msg::Queued {
                 card_id,
                 result: Ok(entry_id),
-                frames,
+                frames_due: pending.is_some(),
             },
             Err(()) => Msg::Queued {
                 card_id,
                 result: Err(()),
-                frames: Vec::new(),
+                frames_due: false,
             },
         });
+        if let Some(pending) = pending {
+            let frames = catch_unwind(AssertUnwindSafe(|| {
+                look_at(&pending.copy, pending.duration, &mut look)
+            }))
+            .unwrap_or_else(|_| {
+                warn!("voice note: reading the frames panicked");
+                Vec::new()
+            });
+            if std::fs::remove_dir_all(&pending.folder).is_err() {
+                warn!("voice note: the copy could not be deleted");
+            }
+            send(Msg::Frames { card_id, frames });
+        }
     }
 }
 
-/// Hands one file over: a neutral copy in its own folder, submitted, then the folder goes. A
-/// listened WAV already sits in a folder of its own under its neutral name: it is submitted as
-/// it is, and its folder goes the same way.
+/// A video's frames from its copy, with the time they took logged.
+fn look_at(
+    copy: &Path,
+    duration: Duration,
+    look: &mut impl FnMut(&Path, Duration) -> Vec<frames::Png>,
+) -> Vec<frames::Png> {
+    let looked = Instant::now();
+    let frames = look(copy, duration);
+    if !frames.is_empty() {
+        info!(
+            "voice note: {} frames of a video, {} ms",
+            frames.len(),
+            looked.elapsed().as_millis()
+        );
+    }
+    frames
+}
+
+/// Hands one file over: a neutral copy in its own folder, submitted, then the folder goes,
+/// except a queued video's, returned as [`Pending`] for its frames. A listened WAV already
+/// sits in a folder of its own under its neutral name: it is submitted as it is, and its
+/// folder goes the same way.
 fn feed_one(
     dir: Option<&Path>,
     taken: &Taken,
     info: &mut impl FnMut(&Path) -> Option<frames::VideoInfo>,
     look: &mut impl FnMut(&Path, Duration) -> Vec<frames::Png>,
     submit: &mut impl FnMut(&Path, Kind) -> Result<i64, ()>,
-) -> Result<Handed, ()> {
+) -> Result<(Handed, Option<Pending>), ()> {
     let started = Instant::now();
     let Some(dir) = dir else {
         return Err(());
     };
     if let Some(folder) = own_folder(dir, &taken.path) {
         // A sticker's frames came with its listen.
-        let result =
-            submit(&taken.path, taken.kind).map(|entry_id| Handed::Queued(entry_id, Vec::new()));
+        let result = submit(&taken.path, taken.kind);
         if std::fs::remove_dir_all(folder).is_err() {
             warn!("voice note: the listened sound could not be deleted");
         }
-        if let Ok(Handed::Queued(entry_id, _)) = result {
+        if let Ok(entry_id) = result {
             info!(
                 "voice note: entry {entry_id} queued from a listen, {} KB, {} ms",
                 taken.size / 1024,
                 started.elapsed().as_millis()
             );
         }
-        return result;
+        return result.map(|entry_id| (Handed::Queued(entry_id), None));
     }
     let ext = taken
         .path
@@ -1217,47 +1266,46 @@ fn feed_one(
     let copy = copy_path(dir, millis, taken.app, taken.kind, &ext);
     let folder = dir.join(millis.to_string());
     let copied = std::fs::create_dir_all(&folder).and_then(|()| std::fs::copy(&taken.path, &copy));
+    let mut pending = None;
     let result = match copied {
-        Ok(_) if taken.kind == Kind::Video => {
-            let video = info(&copy);
-            // Read now, while the copy exists: it is deleted below.
-            let frames = video.map_or_else(Vec::new, |video| {
-                let looked = Instant::now();
-                let frames = look(&copy, video.duration);
-                if !frames.is_empty() {
-                    info!(
-                        "voice note: {} frames of a video, {} ms",
-                        frames.len(),
-                        looked.elapsed().as_millis()
-                    );
-                }
-                frames
-            });
-            if video.is_some_and(|video| !video.has_audio) {
+        Ok(_) if taken.kind == Kind::Video => match info(&copy) {
+            Some(video) if !video.has_audio => {
                 info!("voice note: a video with no sound track");
-                Ok(Handed::NoSound(frames))
-            } else {
-                submit(&copy, taken.kind).map(|entry_id| Handed::Queued(entry_id, frames))
+                // Read now, while the copy exists: it is deleted below.
+                Ok(Handed::NoSound(look_at(&copy, video.duration, look)))
             }
-        }
-        Ok(_) => submit(&copy, taken.kind).map(|entry_id| Handed::Queued(entry_id, Vec::new())),
+            video => {
+                let result = submit(&copy, taken.kind).map(Handed::Queued);
+                // A video that can't be opened has no length to take frames at.
+                if let (Ok(_), Some(video)) = (&result, video) {
+                    pending = Some(Pending {
+                        folder: folder.clone(),
+                        copy: copy.clone(),
+                        duration: video.duration,
+                    });
+                }
+                result
+            }
+        },
+        Ok(_) => submit(&copy, taken.kind).map(Handed::Queued),
         Err(_) => {
             warn!("voice note: the file could not be copied");
             Err(())
         }
     };
-    // Upstream has its own recording by now; the copy was only there to be decoded.
-    if std::fs::remove_dir_all(&folder).is_err() {
+    // Upstream has its own recording by now; the copy was only there to be decoded, and for
+    // a queued video's frames, read once its entry is sent.
+    if pending.is_none() && std::fs::remove_dir_all(&folder).is_err() {
         warn!("voice note: the copy could not be deleted");
     }
-    if let Ok(Handed::Queued(entry_id, _)) = result {
+    if let Ok(Handed::Queued(entry_id)) = result {
         info!(
             "voice note: entry {entry_id} queued, {} KB, {} ms",
             taken.size / 1024,
             started.elapsed().as_millis()
         );
     }
-    result
+    result.map(|handed| (handed, pending))
 }
 
 /// An item and the History entry behind it, once queued.
@@ -1272,6 +1320,40 @@ struct Item {
     /// A sticker's frames from its listen, or a video's from the feed, as PNG: they wait here
     /// for its description, which takes them.
     frames: Vec<frames::Png>,
+    /// Whether a queued video's frames are still to come from the feed.
+    due: Due,
+}
+
+/// Holds a finished item's description while its frames are still being read, keeping the
+/// name of its History recording (`wav`) for when they come. True when held.
+fn held_for_frames(item: &mut Item, wav: Option<&str>) -> bool {
+    if item.due == Due::Nothing {
+        return false;
+    }
+    item.due = Due::Held(wav.map(str::to_owned));
+    true
+}
+
+/// Gives the item the frames the feed read. `Some(wav)` when its description was held for
+/// them: it goes ahead now, with that recording.
+fn frames_came(item: &mut Item, frames: Vec<frames::Png>) -> Option<Option<String>> {
+    item.frames = frames;
+    match std::mem::replace(&mut item.due, Due::Nothing) {
+        Due::Held(wav) => Some(wav),
+        Due::Nothing | Due::Frames => None,
+    }
+}
+
+/// A queued video's frames, which the feed reads after it sent the video's entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Due {
+    /// None are coming: the item has all it will get.
+    Nothing,
+    /// The feed is reading them.
+    Frames,
+    /// The feed is reading them and the words are done: the description waits for the frames,
+    /// with the name of History's recording of the entry.
+    Held(Option<String>),
 }
 
 /// The claimed file as the watcher took it, with the slider's length: what [`tidy`] checks
@@ -1303,6 +1385,7 @@ fn unclaimed_item(card_id: u64, app: App, kind: Kind, state: NoteState) -> Item 
         saved: None,
         claimed: false,
         frames: Vec::new(),
+        due: Due::Nothing,
     }
 }
 
@@ -1559,6 +1642,7 @@ impl Module {
                 saved: None,
                 claimed: true,
                 frames: Vec::new(),
+                due: Due::Nothing,
             },
         );
         self.mark_changed();
@@ -1684,8 +1768,9 @@ impl Module {
             Msg::Queued {
                 card_id,
                 result: Ok(entry_id),
-                frames,
-            } => self.on_queued(card_id, entry_id, frames),
+                frames_due,
+            } => self.on_queued(card_id, entry_id, frames_due),
+            Msg::Frames { card_id, frames } => self.on_frames(card_id, frames),
             Msg::Queued {
                 card_id,
                 result: Err(()),
@@ -1742,10 +1827,25 @@ impl Module {
         self.publish();
     }
 
+    /// The feed read a queued video's frames: a description that waited for them goes ahead.
+    fn on_frames(&mut self, card_id: u64, frames: Vec<frames::Png>) {
+        let Some(pos) = self.items.iter().position(|item| item.note.id == card_id) else {
+            return;
+        };
+        if let Some(wav) = frames_came(&mut self.items[pos], frames) {
+            self.describe_finished(pos, wav.as_deref());
+            self.publish();
+        }
+    }
+
     /// Sends a finished item to the describe thread, when it gets a description
-    /// ([`describe_job`]). `wav` names its History recording.
+    /// ([`describe_job`]). `wav` names its History recording. A video whose frames are still
+    /// being read waits for them ([`Self::on_frames`]).
     fn describe_finished(&mut self, pos: usize, wav: Option<&str>) {
         let item = &mut self.items[pos];
+        if held_for_frames(item, wav) {
+            return;
+        }
         // Only a sticker or a video reads the setting.
         if !describes(item.note.kind, true) {
             return;
@@ -1902,16 +2002,16 @@ impl Module {
         }
     }
 
-    fn on_queued(&mut self, card_id: u64, entry_id: i64, frames: Vec<frames::Png>) {
+    fn on_queued(&mut self, card_id: u64, entry_id: i64, frames_due: bool) {
         let Some(item) = self.items.iter_mut().find(|item| item.note.id == card_id) else {
             // Cancelled or closed while it was being decoded.
             self.delete(&[entry_id]);
             return;
         };
         item.entry = Some(entry_id);
-        // A video's; a sticker's came with its listen, and the feed sends none for it.
-        if !frames.is_empty() {
-            item.frames = frames;
+        // A video's frames follow; a sticker's came with its listen.
+        if frames_due {
+            item.due = Due::Frames;
         }
         self.store.add(&self.app, entry_id);
         // Events that came before the id was known; later ones are applied as they come.
@@ -2148,6 +2248,7 @@ impl Module {
                     saved: None,
                     claimed: false,
                     frames: Vec::new(),
+                    due: Due::Nothing,
                 },
             );
         }
@@ -2826,8 +2927,8 @@ mod tests {
         let feed_rx = video_feed_of(&tmp.0.join("Downloads"), 4, &[3]);
         let skip = Mutex::new(HashSet::new());
         let mut looked_at = Vec::new();
-        let mut framed = Vec::new();
-        let mut submitted = Vec::new();
+        let framed = std::cell::RefCell::new(Vec::new());
+        let submitted = std::cell::RefCell::new(Vec::new());
         let mut out = Vec::new();
         feed_loop(
             feed_rx,
@@ -2848,14 +2949,18 @@ mod tests {
                 }
             },
             |copy: &Path, duration| {
-                // Read from the copy, before it is submitted and deleted, at the video's length.
+                // Read from the copy at the video's length: after a video with sound was
+                // submitted (its words never wait for its frames), and before the copy goes.
                 let card_id = u64::from_le_bytes(std::fs::read(copy).unwrap().try_into().unwrap());
-                framed.push((card_id, duration));
+                if card_id == 0 {
+                    assert_eq!(submitted.borrow().len(), 1);
+                }
+                framed.borrow_mut().push((card_id, duration));
                 vec![vec![card_id as u8]]
             },
             |copy: &Path, kind| {
                 let card_id = u64::from_le_bytes(std::fs::read(copy).unwrap().try_into().unwrap());
-                submitted.push((card_id, kind));
+                submitted.borrow_mut().push((card_id, kind));
                 Ok(card_id as i64)
             },
             |msg| out.push(msg),
@@ -2863,32 +2968,39 @@ mod tests {
         assert_eq!(looked_at, vec![0, 1, 2]);
         // A video that can't be opened has no length to take frames at.
         let five = Duration::from_secs(5);
-        assert_eq!(framed, vec![(0, five), (1, five)]);
-        assert_eq!(submitted, vec![(0, Kind::Video), (2, Kind::Video)]);
-        assert_eq!(out.len(), 4);
-        // The frames ride with the item's message, for its description.
+        assert_eq!(framed.into_inner(), vec![(0, five), (1, five)]);
+        assert_eq!(
+            submitted.into_inner(),
+            vec![(0, Kind::Video), (2, Kind::Video)]
+        );
+        assert_eq!(out.len(), 5);
+        // The entry goes first, and the frames follow it, for its description.
         assert!(matches!(
             &out[0],
             Msg::Queued {
                 card_id: 0,
                 result: Ok(0),
-                frames,
-            } if frames == &vec![vec![0u8]]
+                frames_due: true,
+            }
         ));
         assert!(matches!(
             &out[1],
-            Msg::NoSound { card_id: 1, frames } if frames == &vec![vec![1u8]]
+            Msg::Frames { card_id: 0, frames } if frames == &vec![vec![0u8]]
         ));
         assert!(matches!(
             &out[2],
+            Msg::NoSound { card_id: 1, frames } if frames == &vec![vec![1u8]]
+        ));
+        assert!(matches!(
+            &out[3],
             Msg::Queued {
                 card_id: 2,
                 result: Ok(2),
-                frames,
-            } if frames.is_empty()
+                frames_due: false,
+            }
         ));
         assert!(matches!(
-            out[3],
+            out[4],
             Msg::TooBig {
                 card_id: 3,
                 kind: Kind::Video
@@ -3240,6 +3352,30 @@ mod tests {
         item.note.text = Some(words.to_string());
         item.frames = vec![vec![1], vec![2]];
         item
+    }
+
+    #[test]
+    fn a_description_waits_for_frames_still_being_read() {
+        let mut item = finished_item(Kind::Video, NoteState::Done, "hola");
+        item.frames.clear();
+        // No frames coming: nothing is held.
+        assert!(!held_for_frames(&mut item, Some("e.wav")));
+        // The feed is reading them: the finished words hold the description, with History's
+        // recording, until they come.
+        item.due = Due::Frames;
+        assert!(held_for_frames(&mut item, Some("e.wav")));
+        assert_eq!(item.due, Due::Held(Some("e.wav".into())));
+        assert_eq!(
+            frames_came(&mut item, vec![vec![7]]),
+            Some(Some("e.wav".into()))
+        );
+        assert_eq!(item.frames, vec![vec![7]]);
+        assert_eq!(item.due, Due::Nothing);
+        // Frames that come before the words are done are only kept.
+        item.due = Due::Frames;
+        assert_eq!(frames_came(&mut item, vec![vec![8]]), None);
+        assert_eq!(item.frames, vec![vec![8]]);
+        assert!(!held_for_frames(&mut item, Some("e.wav")));
     }
 
     fn recording() -> Option<(i64, PathBuf)> {

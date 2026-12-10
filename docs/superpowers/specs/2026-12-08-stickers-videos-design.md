@@ -209,7 +209,7 @@ The description is the sound's answer, a space, and the frames' answer. A failed
 
 Revision 2's single request (P9: the sound, the frames and one prompt for both) is replaced: with both at once, the model describes the sound the picture suggests.
 
-**Order.** Frames of a video are read when the file is taken, before its job is queued, while the neutral copy exists; they wait in memory. Then Parakeet; then the description, which quotes Parakeet's words when they are one short sentence.
+**Order.** A video's job is queued first, and its frames are read from the neutral copy right after, while Parakeet transcribes it, so its words never wait for them (a 60 s video's frames took 1.2 to 2.5 s in a debug build); they wait in memory, and a description whose words are done waits for them. A video with no sound track has its frames read at once. Then Parakeet; then the description, which quotes Parakeet's words when they are one short sentence.
 
 **Frames.**
 
