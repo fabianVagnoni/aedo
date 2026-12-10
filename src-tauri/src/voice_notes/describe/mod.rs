@@ -452,6 +452,7 @@ pub(crate) fn start_queue(app: &AppHandle, msgs: Sender<Msg>) -> Option<Sender<J
         app: app.clone(),
         client: http_client(server::REQUEST_TIMEOUT).ok(),
         tagger: std::cell::RefCell::new(None),
+        tagger_missed: std::cell::Cell::new(None),
     };
     let spawned = thread::Builder::new()
         .name("voice-notes-describe".into())
@@ -588,10 +589,13 @@ struct AppDescriber {
     client: Option<reqwest::Client>,
     /// Loaded on first use, on the describe thread; `None` until then or while it can't be.
     tagger: std::cell::RefCell<Option<tagger::Tagger>>,
+    /// When the tagger last couldn't be had: it is tried again only [`START_RETRY_AFTER`] later,
+    /// not (with a warning) for every description.
+    tagger_missed: std::cell::Cell<Option<Instant>>,
 }
 
 impl AppDescriber {
-    /// The tagger, loaded now if its files are verified. `None` (said once per failed load)
+    /// The tagger, loaded now if its files are verified. `None` (a failed load is warned about)
     /// when it isn't downloaded or doesn't load: the description goes on without tags.
     fn load_tagger(&self) -> Option<tagger::Tagger> {
         let ready = |asset: &Asset| match assets::state(&self.app, asset) {
@@ -636,8 +640,10 @@ impl Describer for AppDescriber {
 
     fn tags(&self, samples: &[f32]) -> Vec<request::Tag> {
         let mut slot = self.tagger.borrow_mut();
-        if slot.is_none() {
+        let missed = self.tagger_missed.get().map(|at| at.elapsed());
+        if slot.is_none() && may_start(missed) {
             *slot = self.load_tagger();
+            self.tagger_missed.set(slot.is_none().then(Instant::now));
         }
         let Some(tagger) = slot.as_mut() else {
             return Vec::new();
