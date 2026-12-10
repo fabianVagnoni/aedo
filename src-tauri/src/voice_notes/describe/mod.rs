@@ -51,7 +51,6 @@ use serde_json::Value;
 use tauri::async_runtime::block_on;
 use tauri::{AppHandle, Manager};
 
-use super::files::Kind;
 use super::frames::Png;
 use super::{lock, Msg};
 use crate::assets::{self, Asset, AssetState};
@@ -398,7 +397,6 @@ pub(crate) struct Job {
     /// The History entry the description goes into, for the log; `None` for a video with no
     /// sound, which keeps nothing in History.
     pub entry_id: Option<i64>,
-    pub kind: Kind,
     /// History's recording of the item, read on the describe thread; `None`: no sound.
     pub wav: Option<PathBuf>,
     /// Parakeet's words for the whole media, possibly empty.
@@ -497,19 +495,19 @@ fn describe_one(describer: &impl Describer, job: Job) -> Result<String, Describe
     };
     let media_secs = samples.len() as f32 / SAMPLE_RATE;
     let input = DescribeInput {
-        kind: job.kind,
         words: request::cut_words(&job.words, media_secs),
         samples,
         frames: job.frames,
+        tags: Vec::new(),
     };
-    let body = request::body(&input, describer.lang());
+    let requests = request::requests(&input, describer.lang());
     drop(input);
 
     while describer.dictating() {
         thread::sleep(DICTATION_POLL);
     }
     let result = describer.ensure_running().and_then(|endpoint| {
-        let answer = describer.request(&endpoint, &body);
+        let answer = ask_both(describer, &endpoint, &requests);
         describer.touch();
         answer
     });
@@ -529,6 +527,33 @@ fn describe_one(describer: &impl Describer, job: Job) -> Result<String, Describe
         ),
     }
     result
+}
+
+/// What is heard (asked, unless silent), then what is seen. A failed question about the frames
+/// leaves what is heard: half a description beats none.
+fn ask_both(
+    describer: &impl Describer,
+    endpoint: &(String, String),
+    requests: &request::Requests,
+) -> Result<String, DescribeError> {
+    let heard = match &requests.heard {
+        request::Heard::Silent(line) => (*line).to_string(),
+        request::Heard::Ask(body) => describer.request(endpoint, body)?,
+    };
+    let seen = match &requests.seen {
+        Some(body) => match describer.request(endpoint, body) {
+            Ok(seen) => Some(seen),
+            Err(error) => {
+                warn!(
+                    "voice notes: describe: the frames were not described ({})",
+                    error.reason()
+                );
+                None
+            }
+        },
+        None => None,
+    };
+    Ok(request::compose(&heard, seen.as_deref()))
 }
 
 /// The app's describer: History's WAV, the engine, the settings' language and a loopback client.
@@ -748,7 +773,6 @@ mod tests {
         Job {
             card_id,
             entry_id: Some(card_id as i64),
-            kind: Kind::Sticker,
             wav: Some(PathBuf::from("entry.wav")),
             words: words.to_string(),
             frames: vec![vec![1, 2, 3]],
@@ -779,23 +803,26 @@ mod tests {
 
         let expected: Vec<(u64, Result<String, DescribeError>)> = (0..10)
             .map(|n| {
-                let text =
-                    format!("Automatic speech transcript: \"word{n}\"\nDescribe this sticker.");
+                let text = format!(
+                    "Automatic speech transcript: \"word{n}\"\nDescribe this audio. Describe what is seen."
+                );
                 (n, Ok(text))
             })
             .collect();
         assert_eq!(answers, expected);
 
         // The dictation is waited out before the first start; then each job starts (or finds)
-        // the server, sends its request and marks it done, one after the other.
+        // the server, asks about the sound, then the frames, and marks it done, one after the
+        // other.
         let events = fake.events.into_inner();
         assert_eq!(events[..2], ["dictating", "dictating"]);
-        for (n, step) in events[2..].chunks(3).enumerate() {
+        for (n, step) in events[2..].chunks(4).enumerate() {
             assert_eq!(step[0], "start", "job {n}");
             assert!(step[1].starts_with("request ") && step[1].contains(&format!("word{n}")));
-            assert_eq!(step[2], "touch", "job {n}");
+            assert_eq!(step[2], "request Describe what is seen.", "job {n}");
+            assert_eq!(step[3], "touch", "job {n}");
         }
-        assert_eq!(events.len(), 2 + 10 * 3);
+        assert_eq!(events.len(), 2 + 10 * 4);
     }
 
     #[test]
@@ -855,7 +882,10 @@ mod tests {
         let answers = run(&fake, vec![job(0, words)]);
         assert_eq!(
             answers[0].1,
-            Ok("Automatic speech transcript: \"one two\"\nDescribe this sticker.".into())
+            Ok(
+                "Automatic speech transcript: \"one two\"\nDescribe this audio. Describe what is seen."
+                    .into()
+            )
         );
     }
 
@@ -864,16 +894,60 @@ mod tests {
         let fake = Fake::default();
         let silent = Job {
             entry_id: None,
-            kind: Kind::Video,
             wav: None,
             words: String::new(),
             ..job(3, "")
         };
         let answers = run(&fake, vec![silent]);
+        // Silence is never asked about: its line is fixed, and only the frames are asked about.
         assert_eq!(
             answers[0].1,
-            Ok("The audio is silent.\nDescribe this video.".into())
+            Ok("Nothing can be heard. Describe what is seen.".into())
         );
+        let requests: Vec<String> = fake
+            .events
+            .borrow()
+            .iter()
+            .filter(|e| e.starts_with("request"))
+            .cloned()
+            .collect();
+        assert_eq!(requests, ["request Describe what is seen."]);
+    }
+
+    #[test]
+    fn a_failed_question_about_the_frames_keeps_what_is_heard() {
+        struct FramesFail(Fake);
+        impl Describer for FramesFail {
+            fn dictating(&self) -> bool {
+                false
+            }
+            fn sound(&self, wav: &Path) -> Option<Vec<f32>> {
+                self.0.sound(wav)
+            }
+            fn lang(&self) -> Lang {
+                Lang::En
+            }
+            fn ensure_running(&self) -> Result<(String, String), DescribeError> {
+                self.0.ensure_running()
+            }
+            fn request(&self, e: &(String, String), b: &Value) -> Result<String, DescribeError> {
+                match self.0.request(e, b)? {
+                    seen if seen == "Describe what is seen." => Err(DescribeError::Request),
+                    heard => Ok(heard),
+                }
+            }
+            fn touch(&self) {}
+        }
+        let fake = FramesFail(Fake {
+            sound_secs: 2,
+            ..Fake::default()
+        });
+        let (tx, rx) = mpsc::channel();
+        tx.send(job(0, "")).unwrap();
+        drop(tx);
+        let mut answers = Vec::new();
+        describe_loop(rx, &fake, |card_id, result| answers.push((card_id, result)));
+        assert_eq!(answers, [(0, Ok("Describe this audio.".into()))]);
     }
 
     #[test]

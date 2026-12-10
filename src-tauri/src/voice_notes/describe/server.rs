@@ -26,7 +26,6 @@ use base64::Engine as _;
 
 use super::request::{self, Lang};
 use crate::cleanup::server::{http_client, launch, Running, StartFailure};
-use crate::voice_notes::files::Kind;
 
 /// How long the model may take to load, the first Vulkan compile included.
 pub(crate) const HEALTH_TIMEOUT: Duration = Duration::from_secs(180);
@@ -129,11 +128,12 @@ async fn warm_up(running: &Running) -> Result<(), &'static str> {
     for _ in 0..WARM_UP_FRAMES {
         content.push(serde_json::json!({ "type": "image_url", "image_url": { "url": url } }));
     }
-    let text = request::instruction(Lang::En, Kind::Sticker, true);
+    // Sound and frames in one request: it is the compile that matters, not the answer.
+    let (prompt, text) = request::seen_prompt(Lang::En);
     content.push(serde_json::json!({ "type": "text", "text": text }));
     let body = serde_json::json!({
         "messages": [
-            { "role": "system", "content": request::system_prompt(Lang::En, true) },
+            { "role": "system", "content": prompt },
             { "role": "user", "content": content }
         ],
         "temperature": 0,

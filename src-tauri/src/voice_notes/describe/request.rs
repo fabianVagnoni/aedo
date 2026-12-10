@@ -1,14 +1,22 @@
-//! The request to the description server (spec §5.4 "Request" and "Prompts"): the system
-//! prompt, the sound, the frames and Parakeet's words, and the answer's text. Pure: no I/O.
+//! The requests to the description server (spec §5.4 "Request" and "Prompts", revision 4): the
+//! sound and the frames go in two requests, and the answers are joined. Pure: no I/O.
+//!
+//! Why two: asked about the sound and the frames at once, the model describes the sound the
+//! picture suggests (a dog's bark heard over a police car came out as "a siren"; a whip's crack
+//! over a cat as "a meow"). Asked apart, it says what it hears.
 //!
 //! Rules enforced here:
-//! - The prompts are the spec's text, in the app's language (Spanish when `app_language` starts
-//!   with `es`, English otherwise), and never name WhatsApp. Without frames the vision parts are
-//!   removed, or the model invents a picture.
-//! - The sound is the first [`AUDIO_SECS`] seconds as 16 kHz mono 16-bit WAV, left out when its
-//!   RMS is below [`SILENCE_DBFS`]; the text then says so.
+//! - "What is heard" is asked with the sound alone, Parakeet's words and the sound tagger's
+//!   labels; "what is seen" with the frames alone. Silence is never asked about: its line is
+//!   fixed ([`Heard::Silent`]). The answer is the two, heard first ([`compose`]).
+//! - The prompts are in the app's language (Spanish when `app_language` starts with `es`,
+//!   English otherwise), and never name WhatsApp.
+//! - The sound is the first [`AUDIO_SECS`] seconds as 16 kHz mono 16-bit WAV; below
+//!   [`SILENCE_DBFS`] RMS it is silent.
 //! - The words are cut to the share of the text matching the first 30 s, at a word boundary,
 //!   at most [`MAX_WORDS_CHARS`] characters.
+//! - The tagger's labels are hints, at most [`MAX_TAGS`] at [`MIN_TAG_SCORE`] or more, without
+//!   the ones too broad to name anything ([`BROAD_TAGS`]).
 //! - The fields are pinned: `temperature 0`, `max_tokens 120`, `cache_prompt false`,
 //!   `chat_template_kwargs.enable_thinking false`.
 //! - An answer that hit `max_tokens` ends at its last whole sentence (`…` when it has none),
@@ -19,7 +27,6 @@ use std::io::Cursor;
 use base64::Engine as _;
 use serde_json::{json, Value};
 
-use crate::voice_notes::files::Kind;
 use crate::voice_notes::frames::Png;
 
 /// The language of the prompts.
@@ -40,12 +47,28 @@ impl Lang {
     }
 }
 
-pub(crate) const PROMPT_EN: &str = "You describe animated stickers with sound and short videos for a dictation app. You get the audio and sometimes a few video frames. ALWAYS answer in English with one or two short sentences: first what is heard (speech, sounds, music, tone), then what is seen. If someone speaks, quote their words. If the audio is silent, say nothing can be heard. Do not invent words, sounds or objects that are not there. No preamble.";
-pub(crate) const PROMPT_ES: &str = "Describes stickers animados con sonido y vídeos cortos para una app de dictado. Recibes el audio y, a veces, algunos fotogramas. Responde SIEMPRE en español con una o dos frases cortas: primero lo que se oye (voz, sonidos, música, tono) y después lo que se ve. Si alguien habla, cita sus palabras entre comillas. Si el audio está en silencio, di que no se oye nada. No inventes palabras, sonidos ni objetos que no estén. Sin introducciones.";
+pub(crate) const HEARD_PROMPT_EN: &str = "You describe the sound of a sticker or short video. Listen to the audio only. Answer in English with one or two short sentences starting with \"You can hear\": what makes each sound and how it sounds (for example: a voice, laughter, a bark, a crack, a knock, a whistle, a siren, applause, music). If someone speaks, quote their exact words in the language they are spoken, without translating them. Also mention the music and any other sounds before, during or after the voice. If you are not sure of the source, describe how it sounds instead of guessing. No preamble.";
+pub(crate) const HEARD_PROMPT_ES: &str = "Describes el sonido de un sticker o vídeo corto. Escucha solo el audio. Responde en español con una o dos frases cortas que empiecen por «Se oye»: qué produce cada sonido y cómo suena (por ejemplo: voz, risa, ladrido, chasquido, golpe, silbido, sirena, aplausos, música). Si alguien habla, cita sus palabras exactas entre comillas, en el idioma en que se dicen, sin traducirlas. Menciona también la música y los demás sonidos que haya antes, durante o después de la voz. Si no estás seguro de la fuente, describe cómo suena en vez de adivinar. Sin introducciones.";
+pub(crate) const SEEN_PROMPT_EN: &str = "You describe what is seen in a few frames of an animated sticker or short video. Answer in English with one short sentence starting with \"You can see\": who or what appears, what it holds and what it does. Name objects precisely. Do not describe sounds. No preamble.";
+pub(crate) const SEEN_PROMPT_ES: &str = "Describes lo que se ve en unos fotogramas de un sticker animado o vídeo corto. Responde en español con una frase corta que empiece por «Se ve»: quién o qué aparece, qué sostiene y qué hace. Nombra los objetos con precisión. No describas sonidos. Sin introducciones.";
 
-/// The parts of the prompts that only make sense with frames.
-const VISION_PARTS_EN: [&str; 2] = [" and sometimes a few video frames", ", then what is seen"];
-const VISION_PARTS_ES: [&str; 2] = [" y, a veces, algunos fotogramas", " y después lo que se ve"];
+/// The tagger's labels too broad to name a sound.
+pub(crate) const BROAD_TAGS: [&str; 10] = [
+    "Speech",
+    "Animal",
+    "Domestic animals",
+    "Wild animals",
+    "Sound effect",
+    "Inside",
+    "Outside",
+    "Silence",
+    "Noise",
+    "Environmental noise",
+];
+/// A tag below this score is not sent.
+pub(crate) const MIN_TAG_SCORE: f32 = 0.15;
+/// The most tags sent.
+pub(crate) const MAX_TAGS: usize = 5;
 
 /// The longest sound sent, in seconds.
 pub(crate) const AUDIO_SECS: usize = 30;
@@ -59,27 +82,35 @@ const MAX_TOKENS: u32 = 120;
 
 /// What a description is made from.
 pub(crate) struct DescribeInput {
-    pub kind: Kind,
     /// 16 kHz mono, the whole media.
     pub samples: Vec<f32>,
     /// Parakeet's words for the whole media, possibly empty.
     pub words: String,
     pub frames: Vec<Png>,
+    /// The sound tagger's labels for the first 30 s, best first; empty without a tagger.
+    pub tags: Vec<Tag>,
 }
 
-/// The system prompt; without `frames`, without the vision parts.
-pub(crate) fn system_prompt(lang: Lang, frames: bool) -> String {
-    let (prompt, parts) = match lang {
-        Lang::En => (PROMPT_EN, VISION_PARTS_EN),
-        Lang::Es => (PROMPT_ES, VISION_PARTS_ES),
-    };
-    parts.iter().fold(prompt.to_string(), |text, part| {
-        if frames {
-            text
-        } else {
-            text.replacen(part, "", 1)
-        }
-    })
+/// One label of the sound tagger (AudioSet's names, in English) and its score, 0 to 1.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Tag {
+    pub label: String,
+    pub score: f32,
+}
+
+/// What is heard: a fixed line for silence, else the request that asks.
+#[derive(Debug)]
+pub(crate) enum Heard {
+    Silent(&'static str),
+    Ask(Value),
+}
+
+/// The two requests of one description.
+#[derive(Debug)]
+pub(crate) struct Requests {
+    pub heard: Heard,
+    /// What is seen; `None` without frames.
+    pub seen: Option<Value>,
 }
 
 /// Whether the first 30 s (nothing at all counts) are below [`SILENCE_DBFS`] in RMS.
@@ -137,62 +168,47 @@ pub(crate) fn wav_bytes(samples: &[f32]) -> Vec<u8> {
     wav.into_inner()
 }
 
-/// The user's instruction: a video is a video; a sticker is one while its frames are there;
-/// anything else is its sound alone.
-pub(crate) fn instruction(lang: Lang, kind: Kind, has_frames: bool) -> &'static str {
-    match (lang, kind, has_frames) {
-        (Lang::En, Kind::Video, _) => "Describe this video.",
-        (Lang::En, Kind::Sticker, true) => "Describe this sticker.",
-        (Lang::En, _, _) => "Describe this audio.",
-        (Lang::Es, Kind::Video, _) => "Describe este vídeo.",
-        (Lang::Es, Kind::Sticker, true) => "Describe este sticker.",
-        (Lang::Es, _, _) => "Describe este audio.",
+/// The line of the tagger's hints; `None` when no tag is left.
+pub(crate) fn tags_line(lang: Lang, tags: &[Tag]) -> Option<String> {
+    let kept: Vec<String> = tags
+        .iter()
+        .filter(|t| t.score >= MIN_TAG_SCORE && !BROAD_TAGS.contains(&t.label.as_str()))
+        .take(MAX_TAGS)
+        .map(|t| format!("{} {:.2}", t.label, t.score))
+        .collect();
+    if kept.is_empty() {
+        return None;
+    }
+    let lead = match lang {
+        Lang::En => "Tags from a sound detector (with their probability; they can be wrong): ",
+        Lang::Es => {
+            "Etiquetas de un detector de sonidos (en inglés, con su probabilidad; pueden fallar): "
+        }
+    };
+    Some(format!("{lead}{}", kept.join(", ")))
+}
+
+/// The line said for silence.
+pub(crate) fn silent_line(lang: Lang) -> &'static str {
+    match lang {
+        Lang::En => "Nothing can be heard.",
+        Lang::Es => "No se oye nada.",
     }
 }
 
-/// The body of the chat completion request.
-pub(crate) fn body(input: &DescribeInput, lang: Lang) -> Value {
-    let b64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
-    let first = &input.samples[..input.samples.len().min(AUDIO_SECS * SAMPLE_RATE as usize)];
-    let silent = is_silent(first);
+/// The system prompt and the instruction of the request about the frames.
+pub(crate) fn seen_prompt(lang: Lang) -> (&'static str, &'static str) {
+    match lang {
+        Lang::En => (SEEN_PROMPT_EN, "Describe what is seen."),
+        Lang::Es => (SEEN_PROMPT_ES, "Describe lo que se ve."),
+    }
+}
 
-    let mut content = Vec::new();
-    if !silent {
-        content.push(json!({
-            "type": "input_audio",
-            "input_audio": { "data": b64(&wav_bytes(first)), "format": "wav" }
-        }));
-    }
-    for frame in &input.frames {
-        content.push(json!({
-            "type": "image_url",
-            "image_url": { "url": format!("data:image/png;base64,{}", b64(frame)) }
-        }));
-    }
-
-    let mut lines = Vec::new();
-    let words = input.words.trim();
-    if !words.is_empty() {
-        lines.push(match lang {
-            Lang::En => format!("Automatic speech transcript: \"{words}\""),
-            Lang::Es => format!("Transcripción automática de la voz: \"{words}\""),
-        });
-    }
-    if silent {
-        lines.push(
-            match lang {
-                Lang::En => "The audio is silent.",
-                Lang::Es => "El audio está en silencio.",
-            }
-            .to_string(),
-        );
-    }
-    lines.push(instruction(lang, input.kind, !input.frames.is_empty()).to_string());
-    content.push(json!({ "type": "text", "text": lines.join("\n") }));
-
+/// A chat completion request with the pinned fields.
+fn chat(system: &str, content: Vec<Value>) -> Value {
     json!({
         "messages": [
-            { "role": "system", "content": system_prompt(lang, !input.frames.is_empty()) },
+            { "role": "system", "content": system },
             { "role": "user", "content": content }
         ],
         "temperature": 0,
@@ -200,6 +216,72 @@ pub(crate) fn body(input: &DescribeInput, lang: Lang) -> Value {
         "cache_prompt": false,
         "chat_template_kwargs": { "enable_thinking": false }
     })
+}
+
+/// The requests of one description: the sound (with the words and the tags) and the frames.
+pub(crate) fn requests(input: &DescribeInput, lang: Lang) -> Requests {
+    let b64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+    let first = &input.samples[..input.samples.len().min(AUDIO_SECS * SAMPLE_RATE as usize)];
+
+    let heard = if is_silent(first) {
+        Heard::Silent(silent_line(lang))
+    } else {
+        let mut lines = Vec::new();
+        let words = input.words.trim();
+        if !words.is_empty() {
+            lines.push(match lang {
+                Lang::En => format!("Automatic speech transcript: \"{words}\""),
+                Lang::Es => format!("Transcripción automática de la voz: \"{words}\""),
+            });
+        }
+        lines.extend(tags_line(lang, &input.tags));
+        lines.push(
+            match lang {
+                Lang::En => "Describe this audio.",
+                Lang::Es => "Describe este audio.",
+            }
+            .to_string(),
+        );
+        let prompt = match lang {
+            Lang::En => HEARD_PROMPT_EN,
+            Lang::Es => HEARD_PROMPT_ES,
+        };
+        Heard::Ask(chat(
+            prompt,
+            vec![
+                json!({
+                    "type": "input_audio",
+                    "input_audio": { "data": b64(&wav_bytes(first)), "format": "wav" }
+                }),
+                json!({ "type": "text", "text": lines.join("\n") }),
+            ],
+        ))
+    };
+
+    let seen = (!input.frames.is_empty()).then(|| {
+        let (prompt, instruction) = seen_prompt(lang);
+        let mut content: Vec<Value> = input
+            .frames
+            .iter()
+            .map(|frame| {
+                json!({
+                    "type": "image_url",
+                    "image_url": { "url": format!("data:image/png;base64,{}", b64(frame)) }
+                })
+            })
+            .collect();
+        content.push(json!({ "type": "text", "text": instruction }));
+        chat(prompt, content)
+    });
+    Requests { heard, seen }
+}
+
+/// The description: what is heard, then what is seen.
+pub(crate) fn compose(heard: &str, seen: Option<&str>) -> String {
+    match seen.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(seen) => format!("{} {seen}", heard.trim()),
+        None => heard.trim().to_string(),
+    }
 }
 
 /// The answer's text: the first choice's content, trimmed; `None` when there is none. An answer
@@ -253,50 +335,65 @@ fn whole_sentences(text: &str) -> String {
 mod tests {
     use super::*;
 
-    fn input(kind: Kind, secs: usize, amplitude: f32, words: &str, frames: usize) -> DescribeInput {
+    fn input(secs: usize, amplitude: f32, words: &str, frames: usize) -> DescribeInput {
         DescribeInput {
-            kind,
             samples: vec![amplitude; secs * 16_000],
             words: words.to_string(),
             frames: vec![vec![1, 2, 3]; frames],
+            tags: Vec::new(),
         }
     }
 
-    fn user_parts(body: &Value) -> Vec<Value> {
+    fn tag(label: &str, score: f32) -> Tag {
+        Tag {
+            label: label.to_string(),
+            score,
+        }
+    }
+
+    fn parts(body: &Value) -> Vec<Value> {
         body["messages"][1]["content"].as_array().unwrap().clone()
     }
 
-    fn text_of(body: &Value) -> String {
-        let parts = user_parts(body);
-        parts.last().unwrap()["text"].as_str().unwrap().to_string()
+    fn kinds(body: &Value) -> Vec<String> {
+        parts(body)
+            .iter()
+            .map(|p| p["type"].as_str().unwrap().to_string())
+            .collect()
     }
 
-    fn has_audio(body: &Value) -> bool {
-        user_parts(body).iter().any(|p| p["type"] == "input_audio")
+    fn text_of(body: &Value) -> String {
+        parts(body).last().unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    fn heard(sent: &Requests) -> &Value {
+        match &sent.heard {
+            Heard::Ask(body) => body,
+            Heard::Silent(line) => panic!("silent: {line}"),
+        }
     }
 
     #[test]
     fn prompts_are_the_spec_text() {
-        assert_eq!(system_prompt(Lang::En, true), "You describe animated stickers with sound and short videos for a dictation app. You get the audio and sometimes a few video frames. ALWAYS answer in English with one or two short sentences: first what is heard (speech, sounds, music, tone), then what is seen. If someone speaks, quote their words. If the audio is silent, say nothing can be heard. Do not invent words, sounds or objects that are not there. No preamble.");
-        assert_eq!(system_prompt(Lang::Es, true), "Describes stickers animados con sonido y vídeos cortos para una app de dictado. Recibes el audio y, a veces, algunos fotogramas. Responde SIEMPRE en español con una o dos frases cortas: primero lo que se oye (voz, sonidos, música, tono) y después lo que se ve. Si alguien habla, cita sus palabras entre comillas. Si el audio está en silencio, di que no se oye nada. No inventes palabras, sonidos ni objetos que no estén. Sin introducciones.");
-        assert_eq!(PROMPT_EN, system_prompt(Lang::En, true));
-        assert_eq!(PROMPT_ES, system_prompt(Lang::Es, true));
+        assert_eq!(HEARD_PROMPT_EN, "You describe the sound of a sticker or short video. Listen to the audio only. Answer in English with one or two short sentences starting with \"You can hear\": what makes each sound and how it sounds (for example: a voice, laughter, a bark, a crack, a knock, a whistle, a siren, applause, music). If someone speaks, quote their exact words in the language they are spoken, without translating them. Also mention the music and any other sounds before, during or after the voice. If you are not sure of the source, describe how it sounds instead of guessing. No preamble.");
+        assert_eq!(HEARD_PROMPT_ES, "Describes el sonido de un sticker o vídeo corto. Escucha solo el audio. Responde en español con una o dos frases cortas que empiecen por «Se oye»: qué produce cada sonido y cómo suena (por ejemplo: voz, risa, ladrido, chasquido, golpe, silbido, sirena, aplausos, música). Si alguien habla, cita sus palabras exactas entre comillas, en el idioma en que se dicen, sin traducirlas. Menciona también la música y los demás sonidos que haya antes, durante o después de la voz. Si no estás seguro de la fuente, describe cómo suena en vez de adivinar. Sin introducciones.");
+        assert_eq!(SEEN_PROMPT_EN, "You describe what is seen in a few frames of an animated sticker or short video. Answer in English with one short sentence starting with \"You can see\": who or what appears, what it holds and what it does. Name objects precisely. Do not describe sounds. No preamble.");
+        assert_eq!(SEEN_PROMPT_ES, "Describes lo que se ve en unos fotogramas de un sticker animado o vídeo corto. Responde en español con una frase corta que empiece por «Se ve»: quién o qué aparece, qué sostiene y qué hace. Nombra los objetos con precisión. No describas sonidos. Sin introducciones.");
     }
 
     #[test]
     fn prompts_never_name_whatsapp() {
-        for lang in [Lang::En, Lang::Es] {
-            for frames in [true, false] {
-                let prompt = system_prompt(lang, frames).to_lowercase();
-                assert!(!prompt.contains("whatsapp"), "{lang:?} {frames}");
-            }
+        for prompt in [
+            HEARD_PROMPT_EN,
+            HEARD_PROMPT_ES,
+            SEEN_PROMPT_EN,
+            SEEN_PROMPT_ES,
+        ] {
+            assert!(!prompt.to_lowercase().contains("whatsapp"), "{prompt}");
         }
-    }
-
-    #[test]
-    fn prompts_without_frames_drop_the_vision_parts() {
-        assert_eq!(system_prompt(Lang::En, false), "You describe animated stickers with sound and short videos for a dictation app. You get the audio. ALWAYS answer in English with one or two short sentences: first what is heard (speech, sounds, music, tone). If someone speaks, quote their words. If the audio is silent, say nothing can be heard. Do not invent words, sounds or objects that are not there. No preamble.");
-        assert_eq!(system_prompt(Lang::Es, false), "Describes stickers animados con sonido y vídeos cortos para una app de dictado. Recibes el audio. Responde SIEMPRE en español con una o dos frases cortas: primero lo que se oye (voz, sonidos, música, tono). Si alguien habla, cita sus palabras entre comillas. Si el audio está en silencio, di que no se oye nada. No inventes palabras, sonidos ni objetos que no estén. Sin introducciones.");
     }
 
     #[test]
@@ -319,41 +416,122 @@ mod tests {
     }
 
     #[test]
-    fn silent_audio_is_left_out() {
-        let silent = input(Kind::Sticker, 2, 0.0, "", 3);
-        let sent = body(&silent, Lang::En);
-        assert!(!has_audio(&sent));
-        assert_eq!(
-            text_of(&sent),
-            "The audio is silent.\nDescribe this sticker."
-        );
-        let sent = body(&silent, Lang::Es);
-        assert_eq!(
-            text_of(&sent),
-            "El audio está en silencio.\nDescribe este sticker."
-        );
+    fn silence_is_never_asked_about() {
+        let sent = requests(&input(2, 0.0, "", 3), Lang::En);
+        assert!(matches!(sent.heard, Heard::Silent("Nothing can be heard.")));
+        assert!(sent.seen.is_some(), "the frames are still described");
+        let sent = requests(&input(2, 0.0, "", 0), Lang::Es);
+        assert!(matches!(sent.heard, Heard::Silent("No se oye nada.")));
+        assert!(sent.seen.is_none());
+    }
 
-        let loud = input(Kind::Sticker, 2, 0.5, "", 3);
-        let sent = body(&loud, Lang::En);
-        assert!(has_audio(&sent));
-        assert!(!text_of(&sent).contains("silent"));
+    #[test]
+    fn the_sound_is_asked_about_without_the_frames() {
+        // The bug this split fixes: with frames in the same request, the model describes the
+        // sound the picture suggests.
+        let sent = requests(&input(2, 0.5, "", 3), Lang::En);
+        let body = heard(&sent);
+        assert_eq!(kinds(body), ["input_audio", "text"]);
+        assert_eq!(body["messages"][0]["content"], HEARD_PROMPT_EN);
+        assert_eq!(text_of(body), "Describe this audio.");
+        assert_eq!(parts(body)[0]["input_audio"]["format"], "wav");
+    }
+
+    #[test]
+    fn the_frames_are_asked_about_without_the_sound() {
+        let sent = requests(&input(2, 0.5, "hola", 2), Lang::Es);
+        let body = sent.seen.as_ref().unwrap();
+        assert_eq!(kinds(body), ["image_url", "image_url", "text"]);
+        assert_eq!(body["messages"][0]["content"], SEEN_PROMPT_ES);
+        assert_eq!(text_of(body), "Describe lo que se ve.", "no words, no tags");
+        assert_eq!(
+            parts(body)[0]["image_url"]["url"],
+            "data:image/png;base64,AQID",
+            "the frame's bytes, base64"
+        );
+        assert!(requests(&input(2, 0.5, "", 0), Lang::En).seen.is_none());
     }
 
     #[test]
     fn words_line_only_with_words() {
-        let with = body(&input(Kind::Video, 2, 0.5, "hola que tal", 3), Lang::Es);
+        let with = requests(&input(2, 0.5, "hola que tal", 3), Lang::Es);
         assert_eq!(
-            text_of(&with),
-            "Transcripción automática de la voz: \"hola que tal\"\nDescribe este vídeo."
+            text_of(heard(&with)),
+            "Transcripción automática de la voz: \"hola que tal\"\nDescribe este audio."
         );
-        let with = body(&input(Kind::Video, 2, 0.5, "hello there", 3), Lang::En);
+        let with = requests(&input(2, 0.5, "hello there", 3), Lang::En);
         assert_eq!(
-            text_of(&with),
-            "Automatic speech transcript: \"hello there\"\nDescribe this video."
+            text_of(heard(&with)),
+            "Automatic speech transcript: \"hello there\"\nDescribe this audio."
         );
         for none in ["", "  \n "] {
-            let without = body(&input(Kind::Video, 2, 0.5, none, 3), Lang::En);
-            assert_eq!(text_of(&without), "Describe this video.");
+            let without = requests(&input(2, 0.5, none, 3), Lang::En);
+            assert_eq!(text_of(heard(&without)), "Describe this audio.");
+        }
+    }
+
+    #[test]
+    fn tags_are_hints_after_the_words() {
+        let mut sound = input(2, 0.5, "hey", 0);
+        sound.tags = vec![tag("Whip", 0.66), tag("Whoosh", 0.14)];
+        assert_eq!(
+            text_of(heard(&requests(&sound, Lang::En))),
+            "Automatic speech transcript: \"hey\"\nTags from a sound detector (with their probability; they can be wrong): Whip 0.66\nDescribe this audio."
+        );
+        assert_eq!(
+            text_of(heard(&requests(&sound, Lang::Es))),
+            "Transcripción automática de la voz: \"hey\"\nEtiquetas de un detector de sonidos (en inglés, con su probabilidad; pueden fallar): Whip 0.66\nDescribe este audio."
+        );
+    }
+
+    #[test]
+    fn broad_weak_and_extra_tags_are_dropped() {
+        let tags = [
+            tag("Speech", 0.9),
+            tag("Animal", 0.8),
+            tag("Dog", 0.77),
+            tag("Bark", 0.48),
+            tag("Sound effect", 0.4),
+            tag("Bow-wow", 0.33),
+            tag("Growling", 0.3),
+            tag("Howl", 0.2),
+            tag("Whimper (dog)", 0.16),
+            tag("Canidae", 0.149),
+        ];
+        assert_eq!(
+            tags_line(Lang::En, &tags).unwrap(),
+            "Tags from a sound detector (with their probability; they can be wrong): Dog 0.77, Bark 0.48, Bow-wow 0.33, Growling 0.30, Howl 0.20"
+        );
+        assert_eq!(
+            tags_line(Lang::En, &[tag("Speech", 0.9), tag("Dog", 0.1)]),
+            None
+        );
+        assert_eq!(tags_line(Lang::Es, &[]), None);
+    }
+
+    #[test]
+    fn the_answers_are_joined_heard_first() {
+        assert_eq!(
+            compose(" Se oye un látigo. ", Some(" Se ve un gato. ")),
+            "Se oye un látigo. Se ve un gato."
+        );
+        assert_eq!(compose("No se oye nada.", None), "No se oye nada.");
+        assert_eq!(compose("No se oye nada.", Some("  ")), "No se oye nada.");
+    }
+
+    #[test]
+    fn request_fields_are_pinned() {
+        let sent = requests(&input(2, 0.5, "hi", 2), Lang::En);
+        for body in [heard(&sent), sent.seen.as_ref().unwrap()] {
+            assert_eq!(body["temperature"], 0);
+            assert_eq!(body["max_tokens"], 120);
+            assert_eq!(body["cache_prompt"], false);
+            assert_eq!(
+                body["chat_template_kwargs"],
+                json!({ "enable_thinking": false })
+            );
+            assert_eq!(body["messages"][0]["role"], "system");
+            assert_eq!(body["messages"][1]["role"], "user");
         }
     }
 
@@ -390,69 +568,9 @@ mod tests {
     }
 
     #[test]
-    fn sticker_video_and_audio_instructions() {
-        for (lang, video, sticker, audio) in [
-            (
-                Lang::En,
-                "Describe this video.",
-                "Describe this sticker.",
-                "Describe this audio.",
-            ),
-            (
-                Lang::Es,
-                "Describe este vídeo.",
-                "Describe este sticker.",
-                "Describe este audio.",
-            ),
-        ] {
-            let text = |kind, frames| text_of(&body(&input(kind, 2, 0.5, "", frames), lang));
-            assert_eq!(text(Kind::Video, 3), video);
-            assert_eq!(text(Kind::Video, 0), video, "a video is still a video");
-            assert_eq!(text(Kind::Sticker, 3), sticker);
-            assert_eq!(text(Kind::Sticker, 0), audio, "no frames: its sound alone");
-            assert_eq!(text(Kind::VoiceMessage, 0), audio);
-        }
-    }
-
-    #[test]
-    fn request_fields_are_pinned() {
-        let sent = body(&input(Kind::Sticker, 2, 0.5, "hi", 2), Lang::En);
-        assert_eq!(sent["temperature"], 0);
-        assert_eq!(sent["max_tokens"], 120);
-        assert_eq!(sent["cache_prompt"], false);
-        assert_eq!(
-            sent["chat_template_kwargs"],
-            json!({ "enable_thinking": false })
-        );
-        assert_eq!(sent["messages"][0]["role"], "system");
-        assert_eq!(
-            sent["messages"][0]["content"],
-            system_prompt(Lang::En, true)
-        );
-        assert_eq!(sent["messages"][1]["role"], "user");
-
-        // Order: sound, frames, text.
-        let parts = user_parts(&sent);
-        let kinds: Vec<&str> = parts.iter().map(|p| p["type"].as_str().unwrap()).collect();
-        assert_eq!(kinds, ["input_audio", "image_url", "image_url", "text"]);
-        assert_eq!(parts[0]["input_audio"]["format"], "wav");
-        assert_eq!(
-            parts[1]["image_url"]["url"], "data:image/png;base64,AQID",
-            "the frame's bytes, base64"
-        );
-
-        // Without frames the system prompt has no vision parts.
-        let sent = body(&input(Kind::Sticker, 2, 0.5, "", 0), Lang::Es);
-        assert_eq!(
-            sent["messages"][0]["content"],
-            system_prompt(Lang::Es, false)
-        );
-    }
-
-    #[test]
     fn only_the_first_thirty_seconds_are_sent() {
-        let sent = body(&input(Kind::Video, 40, 0.5, "", 0), Lang::En);
-        let data = user_parts(&sent)[0]["input_audio"]["data"]
+        let sent = requests(&input(40, 0.5, "", 0), Lang::En);
+        let data = parts(heard(&sent))[0]["input_audio"]["data"]
             .as_str()
             .unwrap()
             .to_string();

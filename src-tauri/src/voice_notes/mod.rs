@@ -883,12 +883,11 @@ fn describe_job(
         NoteState::NoSound if !item.frames.is_empty() => (None, None, String::new()),
         _ => return None,
     };
-    let (card_id, kind) = (note.id, note.kind);
+    let card_id = note.id;
     item.note.describe = DescribeState::Describing;
     Some(describe::Job {
         card_id,
         entry_id,
-        kind,
         wav,
         words,
         frames: std::mem::take(&mut item.frames),
@@ -3275,7 +3274,6 @@ mod tests {
         let job = describe_job(&mut item, true, recording()).expect("a job");
         assert_eq!(job.card_id, 5);
         assert_eq!(job.entry_id, Some(40));
-        assert_eq!(job.kind, Kind::Sticker);
         assert_eq!(job.wav, recording().map(|(_, wav)| wav));
         assert_eq!(job.words, "feliz cumpleaños");
         assert_eq!(job.frames, vec![vec![1], vec![2]]);

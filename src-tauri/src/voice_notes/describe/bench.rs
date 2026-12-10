@@ -1,5 +1,5 @@
 //! On-device benchmark of the description model (spec §7 gates): accuracy and timing through the
-//! app's own request code (`request::body`, `request::parse`, `request::cut_words`) and the real
+//! app's own request code (`request::requests`, `request::parse`, `request::compose`, `request::cut_words`) and the real
 //! description server (`server::start`). Results and method: docs/benchmarks/voice-notes.md,
 //! section "Descriptions". Test-only and ignored: it needs the clips, the models and the GPU.
 //!
@@ -37,7 +37,6 @@ use super::request::{self, DescribeInput, Lang};
 use super::server::{start, REQUEST_TIMEOUT};
 use crate::cleanup::server::{http_client, Running};
 use crate::vocabulary::bench::{load_model, read_wav, run};
-use crate::voice_notes::files::Kind;
 use crate::voice_notes::frames::{self, Png};
 
 const SAMPLE_RATE: f32 = 16_000.0;
@@ -104,7 +103,6 @@ async fn describe(
     let started = Instant::now();
     let secs = clip.samples.len() as f32 / SAMPLE_RATE;
     let input = DescribeInput {
-        kind: Kind::Sticker,
         samples: clip.samples.clone(),
         words: request::cut_words(&clip.words, secs),
         frames: if with_frames {
@@ -112,22 +110,34 @@ async fn describe(
         } else {
             Vec::new()
         },
+        tags: Vec::new(),
     };
-    let body = request::body(&input, lang);
-    let answer = match client
-        .post(format!("{}/chat/completions", running.base_url()))
-        .bearer_auth(running.api_key())
-        .json(&body)
-        .send()
-        .await
-    {
-        Ok(response) if response.status().is_success() => response
-            .json::<serde_json::Value>()
+    let requests = request::requests(&input, lang);
+    let ask = |body: serde_json::Value| async move {
+        match client
+            .post(format!("{}/chat/completions", running.base_url()))
+            .bearer_auth(running.api_key())
+            .json(&body)
+            .send()
             .await
-            .ok()
-            .and_then(|reply| request::parse(&reply)),
-        _ => None,
+        {
+            Ok(response) if response.status().is_success() => response
+                .json::<serde_json::Value>()
+                .await
+                .ok()
+                .and_then(|reply| request::parse(&reply)),
+            _ => None,
+        }
     };
+    let heard = match requests.heard {
+        request::Heard::Silent(line) => Some(line.to_string()),
+        request::Heard::Ask(body) => ask(body).await,
+    };
+    let seen = match requests.seen {
+        Some(body) => ask(body).await,
+        None => None,
+    };
+    let answer = heard.map(|heard| request::compose(&heard, seen.as_deref()));
     (answer, started.elapsed())
 }
 
