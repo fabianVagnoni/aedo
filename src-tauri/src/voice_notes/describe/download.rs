@@ -4,12 +4,14 @@
 //! - Nothing downloads until the owner turns the setting on: [`change_describe_enabled_setting`]
 //!   starts it, and [`start_describe_download`] only joins or restarts one while the setting is
 //!   on (General calls it on a retry and whenever the page opens).
-//! - Three assets, projector, model, then cleanup's server binary ([`DOWNLOAD_ASSETS`]), each
-//!   resumable and SHA-256 checked by `assets`, one download at a time. The progress counts only
-//!   the bytes still missing, so a server cleanup already fetched costs nothing.
+//! - Six assets, projector, model, cleanup's server binary, the sound tagger and its labels,
+//!   then read-aloud's ONNX Runtime ([`DOWNLOAD_ASSETS`]), each resumable and SHA-256 checked by
+//!   `assets`, one download at a time. The progress counts only the bytes still missing, so a
+//!   server or runtime another feature already fetched costs nothing.
 //! - Off keeps the files and stops the server. Only [`remove_describe_models`] deletes, and
-//!   only the two model files ([`MODEL_ASSETS`]), never the server binary cleanup shares, and
-//!   never while a download runs.
+//!   only the model files ([`MODEL_ASSETS`]: the model, the projector, the tagger and its
+//!   labels), never the server binary or the runtime other features share, and never while a
+//!   download runs.
 //! - The state goes out as codes ([`DescribeAssetsState`]) and sizes in bytes: the page words
 //!   them. A failed download raises no notice: General shows it under the switch.
 //! - Logs hold byte counts and fixed reasons, never a path or an error's text.
@@ -24,18 +26,34 @@ use specta::Type;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
-use super::{lock, DescribeEngine, DESCRIBE_MODEL, DESCRIBE_PROJECTOR};
+use super::{
+    lock, DescribeEngine, DESCRIBE_MODEL, DESCRIBE_PROJECTOR, DESCRIBE_TAGGER,
+    DESCRIBE_TAGGER_LABELS,
+};
 use crate::assets::{self, Asset, AssetState};
 use crate::cleanup::LLAMA_SERVER;
+use crate::tts::ONNX_RUNTIME;
 
 /// Retries inside one download, and the first pause between them, as the read-aloud voice has.
 const DOWNLOAD_RETRIES: u32 = 2;
 const DOWNLOAD_BACKOFF: Duration = Duration::from_secs(2);
 
 /// What a download fetches, in order.
-const DOWNLOAD_ASSETS: [&Asset; 3] = [&DESCRIBE_PROJECTOR, &DESCRIBE_MODEL, &LLAMA_SERVER];
-/// What "Remove the model" deletes: the model files, never the server binary.
-const MODEL_ASSETS: [&Asset; 2] = [&DESCRIBE_MODEL, &DESCRIBE_PROJECTOR];
+const DOWNLOAD_ASSETS: [&Asset; 6] = [
+    &DESCRIBE_PROJECTOR,
+    &DESCRIBE_MODEL,
+    &LLAMA_SERVER,
+    &DESCRIBE_TAGGER,
+    &DESCRIBE_TAGGER_LABELS,
+    &ONNX_RUNTIME,
+];
+/// What "Remove the model" deletes: the model files, never the server binary or the runtime.
+const MODEL_ASSETS: [&Asset; 4] = [
+    &DESCRIBE_MODEL,
+    &DESCRIBE_PROJECTOR,
+    &DESCRIBE_TAGGER,
+    &DESCRIBE_TAGGER_LABELS,
+];
 
 /// Where the download stands. Sent as the `describe-assets-progress` event while it runs and
 /// when it ends, and returned by [`start_describe_download`]. Sizes are in bytes. While
@@ -54,7 +72,7 @@ pub enum DescribeAssetsState {
     /// Something isn't downloaded and nothing is fetching it (the setting is off).
     Missing,
     Downloading,
-    /// All three assets are downloaded and verified.
+    /// All the assets are downloaded and verified.
     Ready,
     Failed,
 }
@@ -395,11 +413,12 @@ mod tests {
 
     #[test]
     fn progress_counts_only_missing_bytes() {
-        // Cleanup already fetched the server: only the two model files are to download.
+        // Cleanup already fetched the server and read-aloud the runtime: only the model files
+        // are to download.
         let states: Vec<_> = DOWNLOAD_ASSETS
             .iter()
             .map(|asset| {
-                let state = if asset.id == LLAMA_SERVER.id {
+                let state = if asset.id == LLAMA_SERVER.id || asset.id == ONNX_RUNTIME.id {
                     ready()
                 } else {
                     AssetState::Missing
@@ -408,7 +427,7 @@ mod tests {
             })
             .collect();
         let missing = assets::missing_bytes(&states);
-        assert_eq!(missing, 4_590_807_392 + 559_874_848);
+        assert_eq!(missing, 4_590_807_392 + 559_874_848 + 10_890_069 + 25_058);
 
         let (now, start) = progress_now(false, None, true, missing, 0);
         assert!(start);
@@ -582,6 +601,8 @@ mod tests {
         ));
         // Nothing left to remove is fine.
         remove_models_in(base.path()).unwrap();
-        assert!(MODEL_ASSETS.iter().all(|a| a.id != LLAMA_SERVER.id));
+        assert!(MODEL_ASSETS
+            .iter()
+            .all(|a| a.id != LLAMA_SERVER.id && a.id != ONNX_RUNTIME.id));
     }
 }

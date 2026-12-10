@@ -105,6 +105,13 @@ hf-hub = { git = "https://github.com/cjpais/hf-hub", branch = "cancellable-downl
 ] }
 # Read aloud: Kokoro text-to-speech (vendored from Parrot, see THIRD_PARTY_NOTICES.md).
 tts-rs = { path = "crates/tts-rs", features = ["kokoro"] }
+# The sound tagger of descriptions (voice_notes::describe::tagger), on the ONNX Runtime
+# read-aloud downloads: tts-rs's own version and features, so nothing more is compiled.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = [
+  "std",
+  "load-dynamic",
+  "api-22",
+] }
 # PNG frames of a video for the voice notes' description (already in the tree through Tauri).
 image = { version = "0.25.9", default-features = false, features = ["png"] }
 # The description's sound and frames, sent to the local description server (already in the

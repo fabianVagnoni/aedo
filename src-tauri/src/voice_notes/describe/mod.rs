@@ -36,6 +36,7 @@ mod bench;
 pub(crate) mod download;
 mod request;
 mod server;
+mod tagger;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -46,7 +47,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use log::{info, warn};
+use log::{debug, info, warn};
 use serde_json::Value;
 use tauri::async_runtime::block_on;
 use tauri::{AppHandle, Manager};
@@ -76,6 +77,26 @@ pub const DESCRIBE_PROJECTOR: Asset = Asset {
     sha256: "9257f21a0f5358204b4a612cff83fad2e56412f4f607f0049331ce60c0cf9d34",
     size: 559_874_848,
     dest: "describe/mmproj-gemma-4-E4B-it-Q8_0.gguf",
+    unzip: false,
+};
+
+/// CED-mini, the sound tagger (Apache-2.0): AudioSet's 527 labels, from the waveform.
+pub const DESCRIBE_TAGGER: Asset = Asset {
+    id: "describe-tagger",
+    url: "https://huggingface.co/mispeech/ced-mini/resolve/26c3ebcae85d4330f4fc26763f029539a3afcda0/model.onnx",
+    sha256: "2a86374dbe1fa03e96b0acf6a02618ac71852d12aa3d72a030b062ff1e5c5434",
+    size: 10_890_069,
+    dest: "describe/ced-mini.onnx",
+    unzip: false,
+};
+
+/// The tagger's `config.json`: its labels (`id2label`).
+pub const DESCRIBE_TAGGER_LABELS: Asset = Asset {
+    id: "describe-tagger-labels",
+    url: "https://huggingface.co/mispeech/ced-mini/resolve/26c3ebcae85d4330f4fc26763f029539a3afcda0/config.json",
+    sha256: "4036cba16f3759f5588e731029327969ff30a475fe23268fa698530cd7fd10ea",
+    size: 25_058,
+    dest: "describe/ced-mini.json",
     unzip: false,
 };
 
@@ -412,6 +433,8 @@ trait Describer {
     fn sound(&self, wav: &Path) -> Option<Vec<f32>>;
     /// The prompts' language.
     fn lang(&self) -> Lang;
+    /// The sound tagger's best labels for `samples`; empty without a tagger.
+    fn tags(&self, samples: &[f32]) -> Vec<request::Tag>;
     /// The server's base URL and key, started if it isn't running.
     fn ensure_running(&self) -> Result<(String, String), DescribeError>;
     /// Sends `body` to the server at `endpoint`: the answer's text.
@@ -428,6 +451,7 @@ pub(crate) fn start_queue(app: &AppHandle, msgs: Sender<Msg>) -> Option<Sender<J
     let describer = AppDescriber {
         app: app.clone(),
         client: http_client(server::REQUEST_TIMEOUT).ok(),
+        tagger: std::cell::RefCell::new(None),
     };
     let spawned = thread::Builder::new()
         .name("voice-notes-describe".into())
@@ -494,11 +518,12 @@ fn describe_one(describer: &impl Describer, job: Job) -> Result<String, Describe
         None => Vec::new(),
     };
     let media_secs = samples.len() as f32 / SAMPLE_RATE;
+    let tags = describer.tags(&samples);
     let input = DescribeInput {
         words: request::cut_words(&job.words, media_secs),
         samples,
         frames: job.frames,
-        tags: Vec::new(),
+        tags,
     };
     let requests = request::requests(&input, describer.lang());
     drop(input);
@@ -561,6 +586,38 @@ struct AppDescriber {
     app: AppHandle,
     /// Built once, with [`server::REQUEST_TIMEOUT`]; `None` if it couldn't be.
     client: Option<reqwest::Client>,
+    /// Loaded on first use, on the describe thread; `None` until then or while it can't be.
+    tagger: std::cell::RefCell<Option<tagger::Tagger>>,
+}
+
+impl AppDescriber {
+    /// The tagger, loaded now if its files are verified. `None` (said once per failed load)
+    /// when it isn't downloaded or doesn't load: the description goes on without tags.
+    fn load_tagger(&self) -> Option<tagger::Tagger> {
+        let ready = |asset: &Asset| match assets::state(&self.app, asset) {
+            AssetState::Ready(path) => Some(path),
+            _ => None,
+        };
+        let runtime = ready(&crate::tts::ONNX_RUNTIME)?
+            .join("onnxruntime")
+            .join("capi")
+            .join("onnxruntime.dll");
+        let (model, labels) = (ready(&DESCRIBE_TAGGER)?, ready(&DESCRIBE_TAGGER_LABELS)?);
+        let started = Instant::now();
+        match tagger::Tagger::load(&runtime, &model, &labels) {
+            Ok(tagger) => {
+                info!(
+                    "voice notes: describe: tagger loaded in {} ms",
+                    started.elapsed().as_millis()
+                );
+                Some(tagger)
+            }
+            Err(reason) => {
+                warn!("voice notes: describe: no tagger ({reason})");
+                None
+            }
+        }
+    }
 }
 
 impl Describer for AppDescriber {
@@ -575,6 +632,30 @@ impl Describer for AppDescriber {
 
     fn lang(&self) -> Lang {
         Lang::from_app_language(&crate::settings::get_settings(&self.app).app_language)
+    }
+
+    fn tags(&self, samples: &[f32]) -> Vec<request::Tag> {
+        let mut slot = self.tagger.borrow_mut();
+        if slot.is_none() {
+            *slot = self.load_tagger();
+        }
+        let Some(tagger) = slot.as_mut() else {
+            return Vec::new();
+        };
+        let started = Instant::now();
+        match tagger.tags(samples) {
+            Ok(tags) => {
+                debug!(
+                    "voice notes: describe: tagged in {} ms",
+                    started.elapsed().as_millis()
+                );
+                tags
+            }
+            Err(reason) => {
+                warn!("voice notes: describe: not tagged ({reason})");
+                Vec::new()
+            }
+        }
     }
 
     fn ensure_running(&self) -> Result<(String, String), DescribeError> {
@@ -658,6 +739,26 @@ mod tests {
             "9257f21a0f5358204b4a612cff83fad2e56412f4f607f0049331ce60c0cf9d34"
         );
         assert!(!DESCRIBE_PROJECTOR.unzip);
+
+        // The tagger and its labels, from one pinned revision of mispeech/ced-mini.
+        let ced = "https://huggingface.co/mispeech/ced-mini/resolve/26c3ebcae85d4330f4fc26763f029539a3afcda0/";
+        assert_eq!(DESCRIBE_TAGGER.id, "describe-tagger");
+        assert_eq!(DESCRIBE_TAGGER.dest, "describe/ced-mini.onnx");
+        assert_eq!(DESCRIBE_TAGGER.url, format!("{ced}model.onnx"));
+        assert_eq!(DESCRIBE_TAGGER.size, 10_890_069);
+        assert_eq!(
+            DESCRIBE_TAGGER.sha256,
+            "2a86374dbe1fa03e96b0acf6a02618ac71852d12aa3d72a030b062ff1e5c5434"
+        );
+        assert_eq!(DESCRIBE_TAGGER_LABELS.id, "describe-tagger-labels");
+        assert_eq!(DESCRIBE_TAGGER_LABELS.dest, "describe/ced-mini.json");
+        assert_eq!(DESCRIBE_TAGGER_LABELS.url, format!("{ced}config.json"));
+        assert_eq!(DESCRIBE_TAGGER_LABELS.size, 25_058);
+        assert_eq!(
+            DESCRIBE_TAGGER_LABELS.sha256,
+            "4036cba16f3759f5588e731029327969ff30a475fe23268fa698530cd7fd10ea"
+        );
+        assert!(!DESCRIBE_TAGGER.unzip && !DESCRIBE_TAGGER_LABELS.unzip);
     }
 
     #[test]
@@ -717,6 +818,8 @@ mod tests {
         fail_first_start: bool,
         /// The length of every recording, in seconds.
         sound_secs: usize,
+        /// What the tagger says of every recording.
+        tags: Vec<request::Tag>,
     }
 
     impl Describer for Fake {
@@ -736,6 +839,10 @@ mod tests {
 
         fn lang(&self) -> Lang {
             Lang::En
+        }
+
+        fn tags(&self, _samples: &[f32]) -> Vec<request::Tag> {
+            self.tags.clone()
         }
 
         fn ensure_running(&self) -> Result<(String, String), DescribeError> {
@@ -915,6 +1022,23 @@ mod tests {
     }
 
     #[test]
+    fn the_tags_reach_the_question_about_the_sound() {
+        let fake = Fake {
+            sound_secs: 2,
+            tags: vec![request::Tag {
+                label: "Whip".into(),
+                score: 0.66,
+            }],
+            ..Fake::default()
+        };
+        let answers = run(&fake, vec![job(0, "")]);
+        assert_eq!(
+            answers[0].1,
+            Ok("Tags from a sound detector (with their probability; they can be wrong): Whip 0.66\nDescribe this audio. Describe what is seen.".into())
+        );
+    }
+
+    #[test]
     fn a_failed_question_about_the_frames_keeps_what_is_heard() {
         struct FramesFail(Fake);
         impl Describer for FramesFail {
@@ -926,6 +1050,9 @@ mod tests {
             }
             fn lang(&self) -> Lang {
                 Lang::En
+            }
+            fn tags(&self, samples: &[f32]) -> Vec<request::Tag> {
+                self.0.tags(samples)
             }
             fn ensure_running(&self) -> Result<(String, String), DescribeError> {
                 self.0.ensure_running()
@@ -962,6 +1089,9 @@ mod tests {
             }
             fn lang(&self) -> Lang {
                 Lang::En
+            }
+            fn tags(&self, samples: &[f32]) -> Vec<request::Tag> {
+                self.0.tags(samples)
             }
             fn ensure_running(&self) -> Result<(String, String), DescribeError> {
                 self.0.ensure_running()

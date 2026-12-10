@@ -2516,6 +2516,7 @@ dependencies = [
  "objc2-service-management",
  "once_cell",
  "opusic-sys",
+ "ort",
  "rdev",
  "regex",
  "reqwest 0.12.28",
