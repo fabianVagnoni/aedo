@@ -1335,8 +1335,8 @@ struct Item {
 
 /// Holds a finished item's description while its frames are still being read, keeping the
 /// name of its History recording (`wav`) for when they come. True when held. An item that will
-/// get a description (one with words: [`describe_job`] makes no job for a failed one) already
-/// shows "Describing…" meanwhile, so a click outside the card doesn't close it and drop the
+/// get a description (one that ended `Done`, or `NoSound` with a silent track: [`describe_job`]
+/// makes no job for a failed one) already shows "Describing…" meanwhile, so a click outside the card doesn't close it and drop the
 /// description on its way ([`outside::closes_on_outside_press`]).
 fn held_for_frames(item: &mut Item, wav: Option<&str>, describe_on: bool) -> bool {
     if item.due == Due::Nothing {
@@ -1344,7 +1344,7 @@ fn held_for_frames(item: &mut Item, wav: Option<&str>, describe_on: bool) -> boo
     }
     item.due = Due::Held(wav.map(str::to_owned));
     if describes(item.note.kind, describe_on)
-        && item.note.state == NoteState::Done
+        && matches!(item.note.state, NoteState::Done | NoteState::NoSound)
         && item.note.describe == DescribeState::None
     {
         item.note.describe = DescribeState::Describing;
@@ -3443,6 +3443,14 @@ mod tests {
         item.due = Due::Frames;
         assert!(held_for_frames(&mut item, Some("e.wav"), false));
         assert_eq!(item.note.describe, DescribeState::None);
+        // A silent track ends with no sound: its frames alone are described, so it shows too.
+        let mut item = finished_item(Kind::Video, NoteState::NoSound, "");
+        item.due = Due::Frames;
+        assert!(held_for_frames(&mut item, None, true));
+        assert_eq!(item.note.describe, DescribeState::Describing);
+        assert!(!outside::closes_on_outside_press([&item.note]));
+        assert_eq!(frames_came(&mut item, vec![vec![9]]), Some(None));
+        assert!(describe_job(&mut item, true, None).is_some());
         // Nor for a failed job, which gets no description.
         let mut item = finished_item(Kind::Video, NoteState::Failed, "");
         item.due = Due::Frames;
