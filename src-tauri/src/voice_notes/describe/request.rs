@@ -1,4 +1,4 @@
-//! The requests to the description server (spec §5.4 "Request" and "Prompts", revision 4): the
+//! The requests to the description server (spec §5.4 "Request" and "Prompts", revision 3): the
 //! sound and the frames go in two requests, and the answers are joined. Pure: no I/O.
 //!
 //! Why two: asked about the sound and the frames at once, the model describes the sound the

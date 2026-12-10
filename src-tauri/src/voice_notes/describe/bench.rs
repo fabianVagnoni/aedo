@@ -173,6 +173,7 @@ async fn run_set(
         let tags: Vec<String> = clip
             .tags
             .iter()
+            .take(10)
             .map(|t| format!("{} {:.2}", t.label, t.score))
             .collect();
         let _ = writeln!(file, "tags: {}", tags.join(", "));

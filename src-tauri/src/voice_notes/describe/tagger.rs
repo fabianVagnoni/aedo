@@ -1,4 +1,4 @@
-//! The sound tagger (spec §5.4 "Sound tags", revision 4): CED-mini, an AudioSet classifier, names
+//! The sound tagger (spec §5.4 "Sound tags", revision 3): CED-mini, an AudioSet classifier, names
 //! the sounds of the first 30 s with AudioSet's 527 labels, and the best go to the description
 //! model as hints ([`super::request::tags_line`]).
 //!
@@ -31,8 +31,6 @@ use super::request::{Tag, AUDIO_SECS};
 
 /// CED-mini's sample rate.
 const SAMPLE_RATE: usize = 16_000;
-/// The most tags returned, best first.
-pub(crate) const MAX_RETURNED: usize = 10;
 /// CPU threads for one run: the run is short and the GPU holds the models.
 const THREADS: usize = 2;
 /// The longest window CED-mini takes, in samples (10 s).
@@ -65,7 +63,8 @@ impl Tagger {
         Ok(Self { session, labels })
     }
 
-    /// The best tags for the first [`AUDIO_SECS`] seconds of `samples` (16 kHz mono).
+    /// Every label with its score for the first [`AUDIO_SECS`] seconds of `samples` (16 kHz mono),
+    /// best first.
     pub(crate) fn tags(&mut self, samples: &[f32]) -> Result<Vec<Tag>, &'static str> {
         let first = &samples[..samples.len().min(AUDIO_SECS * SAMPLE_RATE)];
         if first.is_empty() {
@@ -90,7 +89,9 @@ impl Tagger {
                 *score = score.max(*this);
             }
         }
-        Ok(best(&scores, &self.labels, MAX_RETURNED))
+        // Every label: which say something is the request's choice (`request::tags_line`), and
+        // ten best could be broad ones only (a pet in a room: Animal, Domestic animals, Inside...).
+        Ok(best(&scores, &self.labels, self.labels.len()))
     }
 }
 
