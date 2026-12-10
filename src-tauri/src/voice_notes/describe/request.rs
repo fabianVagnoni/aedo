@@ -88,7 +88,7 @@ pub(crate) const OTHER_SOUND_SCORE: f32 = 0.3;
 
 /// The tagger's labels for the voice itself (speaking, singing, shouting): no sound beside it.
 /// Laughter, crying and screaming are not here: said after words, they are worth naming.
-pub(crate) const VOICE_TAGS: [&str; 22] = [
+pub(crate) const VOICE_TAGS: [&str; 27] = [
     "Speech",
     "Male speech",
     "Female speech",
@@ -111,6 +111,11 @@ pub(crate) const VOICE_TAGS: [&str; 22] = [
     "Rapping",
     "Humming",
     "Shout",
+    "Yell",
+    "Bellow",
+    "Whoop",
+    "Battle cry",
+    "Children shouting",
 ];
 
 const SAMPLE_RATE: u32 = 16_000;
