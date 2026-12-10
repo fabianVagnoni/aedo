@@ -4,8 +4,9 @@
 //! Design: docs/superpowers/specs/2026-12-08-stickers-videos-design.md §5.5 steps 2–3 and §5.6
 //! (all four layers). The rules enforced here:
 //!
-//! - **Refusals.** A browser with a session that is active and has a peak above zero is
-//!   playing something: nothing is touched. One whose sessions are all muted would capture
+//! - **Refusals.** A browser with a session that is active and has a peak above
+//!   [`PLAYING_PEAK`] is playing something: nothing is touched. A quieter active session is
+//!   not playing: a hovered WhatsApp sound sticker keeps Chrome's session active near -93 dBFS. One whose sessions are all muted would capture
 //!   silence. A browser with no session at all is the usual silent state, and is not refused.
 //! - **Journal first.** Before any volume changes, `listen_volume.json` in the app data folder
 //!   records, per program (image path) and output device, the original volume of its
@@ -207,13 +208,17 @@ pub(crate) enum Refusal {
     Muted,
 }
 
+/// The peak above which an active browser session is playing something: -60 dBFS, the
+/// listen's own silence line.
+pub(crate) const PLAYING_PEAK: f32 = 1e-3;
+
 /// The refusal for these browser sessions, if any. `peaks_over_200ms[i]` is the highest peak
 /// `browser[i]`'s meter showed over the refusal window; a session without one uses its own
 /// `peak`. No session at all is a silent browser: not refused. Playing is checked first.
 pub(crate) fn refusal(browser: &[Session], peaks_over_200ms: &[f32]) -> Option<Refusal> {
     let playing = browser.iter().enumerate().any(|(i, s)| {
         let peak = peaks_over_200ms.get(i).copied().unwrap_or(0.0).max(s.peak);
-        s.active && peak > 0.0
+        s.active && peak > PLAYING_PEAK
     });
     if playing {
         Some(Refusal::Playing)
@@ -2106,6 +2111,14 @@ mod tests {
     #[test]
     fn browser_without_sessions_is_not_refused() {
         assert_eq!(refusal(&[], &[]), None);
+    }
+
+    #[test]
+    fn a_near_silent_stream_is_not_playing() {
+        // A hovered WhatsApp sound sticker keeps Chrome's session active at about -93 dBFS.
+        let hovered = [browser(true, 0.0, false)];
+        assert_eq!(refusal(&hovered, &[2.3e-5]), None);
+        assert_eq!(refusal(&hovered, &[2e-3]), Some(Refusal::Playing));
     }
 
     #[test]
