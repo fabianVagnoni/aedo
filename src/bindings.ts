@@ -499,7 +499,8 @@ async startDescribeDownload() : Promise<DescribeAssetsProgress> {
 },
 /**
  * Deletes the two model files (not the server binary), after stopping the server that has
- * them open. Refused while a download runs.
+ * them open. Refused while the setting is on (the files are in use or wanted) and while a
+ * download runs; the download's claim is held for the removal, so none starts meanwhile.
  */
 async removeDescribeModels() : Promise<Result<null, string>> {
     try {
@@ -543,8 +544,9 @@ async voiceNotesCardHeight(height: number) : Promise<void> {
     await TAURI_INVOKE("voice_notes_card_height", { height });
 },
 /**
- * Copies a note's text. Through Rust because the card never has focus. An ordinary copy:
- * it shows in Win+V history like any copy the user makes.
+ * Copies what a note shows: its description, a blank line, then its words
+ * ([`copy_text`]). Through Rust because the card never has focus. An ordinary copy: it shows
+ * in Win+V history like any copy the user makes.
  */
 async voiceNoteCopy(id: number) : Promise<Result<null, string>> {
     try {
