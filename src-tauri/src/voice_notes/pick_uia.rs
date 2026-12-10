@@ -35,10 +35,11 @@ use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITH
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationInvokePattern,
-    IUIAutomationRangeValuePattern, IUIAutomationTreeWalker, IUIAutomationValuePattern,
-    TreeScope_Children, TreeScope_Descendants, UIA_BoundingRectanglePropertyId,
-    UIA_ControlTypePropertyId, UIA_InvokePatternId, UIA_NamePropertyId, UIA_RangeValuePatternId,
-    UIA_ValuePatternId, UIA_PROPERTY_ID,
+    IUIAutomationRangeValuePattern, IUIAutomationTogglePattern, IUIAutomationTreeWalker,
+    IUIAutomationValuePattern, TreeScope_Children, TreeScope_Descendants,
+    UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_InvokePatternId,
+    UIA_NamePropertyId, UIA_RangeValuePatternId, UIA_TogglePatternId, UIA_ValuePatternId,
+    UIA_PROPERTY_ID,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetAncestor, GetCursorPos, GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText,
@@ -626,10 +627,16 @@ impl Tree for UiaTree {
         }
     }
 
+    /// Invoke, or for a toggle button (WhatsApp's "Sonido del sticker" offers only Toggle, seen
+    /// on the device) one toggle: both are what a click does.
     fn invoke(&self, e: &IUIAutomationElement) -> bool {
         unsafe {
             e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
                 .and_then(|pattern| pattern.Invoke())
+                .or_else(|_| {
+                    e.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+                        .and_then(|pattern| pattern.Toggle())
+                })
                 .is_ok()
         }
     }
