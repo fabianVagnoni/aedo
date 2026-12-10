@@ -1172,10 +1172,19 @@ fn feed_loop(
             }
             Err(())
         });
-        let (handed, pending) = match result {
+        let (handed, mut pending) = match result {
             Ok((handed, pending)) => (Ok(handed), pending),
             Err(()) => (Err(()), None),
         };
+        // Cancelled while it was queued (the module takes the card out of `skip` only once it
+        // has its entry): the entry goes, and its frames aren't worth the wait of the next file.
+        if pending.is_some() && lock(skip).contains(&card_id) {
+            if let Some(pending) = pending.take() {
+                if std::fs::remove_dir_all(&pending.folder).is_err() {
+                    warn!("voice note: the copy could not be deleted");
+                }
+            }
+        }
         send(match handed {
             Ok(Handed::NoSound(frames)) => Msg::NoSound { card_id, frames },
             Ok(Handed::Queued(entry_id)) => Msg::Queued {
@@ -3014,6 +3023,38 @@ mod tests {
             Msg::TooBig {
                 card_id: 3,
                 kind: Kind::Video
+            }
+        ));
+        assert_eq!(copies_left(&copies), 0);
+    }
+
+    #[test]
+    fn a_video_cancelled_while_queued_has_no_frames_read() {
+        let tmp = TempDir::new();
+        let copies = tmp.0.join("voice_notes");
+        let feed_rx = video_feed_of(&tmp.0.join("Downloads"), 1, &[]);
+        let skip = Mutex::new(HashSet::new());
+        let mut out = Vec::new();
+        feed_loop(
+            feed_rx,
+            Some(&copies),
+            &skip,
+            |_| info(true),
+            |_, _| panic!("a cancelled video's frames are not read"),
+            |_, _| {
+                // × while upstream decodes it.
+                lock(&skip).insert(0);
+                Ok(9)
+            },
+            |msg| out.push(msg),
+        );
+        assert_eq!(out.len(), 1);
+        assert!(matches!(
+            out[0],
+            Msg::Queued {
+                card_id: 0,
+                result: Ok(9),
+                frames_due: false,
             }
         ));
         assert_eq!(copies_left(&copies), 0);
