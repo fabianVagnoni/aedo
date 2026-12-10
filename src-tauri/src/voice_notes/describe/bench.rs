@@ -6,7 +6,7 @@
 //! One run does everything, once, and is not a loop:
 //!
 //! 1. Parakeet transcribes each clip (the model is dropped before the server starts, so the two
-//!    never share the GPU's memory).
+//!    never share the GPU's memory), and the sound tagger tags it, as the app does.
 //! 2. The description server starts (health and warm-up, as the app does).
 //! 3. One request right after the warm-up is the cold timing; then, per language, every clip
 //!    with its three frames (the gate's answers, `answers-en.txt` and `answers-es.txt`), and every
@@ -19,7 +19,10 @@
 //!
 //! Environment:
 //!
-//! - `LOCAL_VOICE_DATA`: the app's data directory (read only: the server binary comes from it).
+//! - `LOCAL_VOICE_DATA`: the app's data directory (read only: the server binary, the tagger and
+//!   ONNX Runtime come from it; without the tagger the clips go untagged, as in the app).
+//! - `LOCAL_VOICE_DESCRIBE_CLIPS` (optional): another clips folder, such as the eval's mismatched
+//!   sounds and pictures; its answers go beside it.
 //! - `LOCAL_VOICE_DESCRIBE_DIR`: the folder with the two GGUFs; the clips are in `clips/` beside
 //!   it, and the answers go beside `clips/`.
 //! - `LOCAL_VOICE_MODEL`: the Parakeet GGUF (read only).
@@ -33,7 +36,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::request::{self, DescribeInput, Lang};
+use super::request::{self, DescribeInput, Lang, Tag};
 use super::server::{start, REQUEST_TIMEOUT};
 use crate::cleanup::server::{http_client, Running};
 use crate::vocabulary::bench::{load_model, read_wav, run};
@@ -44,12 +47,13 @@ const SAMPLE_RATE: f32 = 16_000.0;
 const WARM_GATE_MS: f64 = 3_000.0;
 const COLD_GATE_MS: f64 = 15_000.0;
 
-/// One clip: its name, sound, frames and Parakeet's words (for the whole sound).
+/// One clip: its name, sound, frames, Parakeet's words (for the whole sound) and its tags.
 struct Clip {
     name: String,
     samples: Vec<f32>,
     frames: Vec<Png>,
     words: String,
+    tags: Vec<Tag>,
 }
 
 /// The clips in `dir`, sorted by name: `<name>.wav` with `<name>_f0/f1/f2.jpg`.
@@ -70,6 +74,7 @@ fn read_clips(dir: &Path) -> Vec<Clip> {
                 .map(|n| frame_png(&dir.join(format!("{name}_f{n}.jpg"))))
                 .collect(),
             words: String::new(),
+            tags: Vec::new(),
             name,
         })
         .collect()
@@ -110,7 +115,7 @@ async fn describe(
         } else {
             Vec::new()
         },
-        tags: Vec::new(),
+        tags: clip.tags.clone(),
     };
     let requests = request::requests(&input, lang);
     let ask = |body: serde_json::Value| async move {
@@ -165,6 +170,12 @@ async fn run_set(
         let (answer, elapsed) = describe(running, client, clip, lang, with_frames).await;
         let _ = writeln!(file, "## {}", clip.name);
         let _ = writeln!(file, "words: {}", clip.words);
+        let tags: Vec<String> = clip
+            .tags
+            .iter()
+            .map(|t| format!("{} {:.2}", t.label, t.score))
+            .collect();
+        let _ = writeln!(file, "tags: {}", tags.join(", "));
         let _ = writeln!(file, "answer: {}\n", answer.as_deref().unwrap_or("(none)"));
         times.push((clip.name.clone(), ms(elapsed)));
     }
@@ -184,8 +195,15 @@ async fn description_gate_on_device() {
         std::env::var("LOCAL_VOICE_DESCRIBE_DIR").expect("set LOCAL_VOICE_DESCRIBE_DIR"),
     );
     let gpu = std::env::var("LOCAL_VOICE_GPU").ok();
-    let out_dir = models.parent().expect("a folder beside the models");
-    let mut clips = read_clips(&out_dir.join("clips"));
+    let clips_dir = match std::env::var("LOCAL_VOICE_DESCRIBE_CLIPS") {
+        Ok(dir) => PathBuf::from(dir),
+        Err(_) => models
+            .parent()
+            .expect("a folder beside the models")
+            .join("clips"),
+    };
+    let out_dir = clips_dir.parent().expect("a folder beside the clips");
+    let mut clips = read_clips(&clips_dir);
     println!("clips: {}", clips.len());
 
     // Parakeet's words for each clip; the model is gone before the server starts.
@@ -203,6 +221,28 @@ async fn description_gate_on_device() {
                 clip.words.chars().count()
             );
         }
+    }
+
+    // The tagger's labels, on the CPU, as the app gets them.
+    let runtime = base
+        .join(crate::tts::ONNX_RUNTIME.dest)
+        .join("onnxruntime")
+        .join("capi")
+        .join("onnxruntime.dll");
+    let tagger = super::tagger::Tagger::load(
+        &runtime,
+        &base.join(super::DESCRIBE_TAGGER.dest),
+        &base.join(super::DESCRIBE_TAGGER_LABELS.dest),
+    );
+    match tagger {
+        Ok(mut tagger) => {
+            for clip in &mut clips {
+                let started = Instant::now();
+                clip.tags = tagger.tags(&clip.samples).expect("tags");
+                println!("tags {}: {:.0} ms", clip.name, ms(started.elapsed()));
+            }
+        }
+        Err(reason) => println!("no tagger ({reason}): the clips go untagged"),
     }
 
     let server_dir = ensure_in(&base, &LLAMA_SERVER, |_, _| panic!("downloading"))
