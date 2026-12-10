@@ -21,6 +21,7 @@
 //! without the name, because a chat row's name is its message text and an Instagram bubble's
 //! is its message. The only other things read are a slider's value and range.
 
+use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
@@ -380,6 +381,7 @@ fn listen_here(
                 button: sticker.sound,
                 slider: None,
                 picture: Some(sticker.picture),
+                pressed: Cell::new(false),
             },
         ),
         Target::Player(player) => (
@@ -392,6 +394,7 @@ fn listen_here(
                 button: player.play,
                 slider: Some(player.slider),
                 picture: None,
+                pressed: Cell::new(false),
             },
         ),
         // Never offered to listen: saved notes come back as `Outcome::Saved`.
@@ -444,10 +447,32 @@ struct UiaPage<'a> {
     button: IUIAutomationElement,
     slider: Option<IUIAutomationElement>,
     picture: Option<IUIAutomationElement>,
+    /// Whether the first press was made.
+    pressed: Cell<bool>,
 }
 
+/// After switching a toggle off before the first press, the pause before switching it on.
+const TOGGLE_RESET: Duration = Duration::from_millis(150);
+
 impl Page for UiaPage<'_> {
+    /// A click. The first press of a toggle that is already on (WhatsApp's sticker sound, left
+    /// on) switches it off first, so the press starts the sound instead of stopping it.
     fn press(&self) -> bool {
+        if !self.pressed.replace(true) {
+            let on = self.tree.toggled_on(&self.button);
+            log::info!(
+                "voice notes: first press, toggle {}",
+                match on {
+                    Some(true) => "on",
+                    Some(false) => "off",
+                    None => "none",
+                }
+            );
+            if on == Some(true) {
+                let _ = self.tree.invoke(&self.button);
+                thread::sleep(TOGGLE_RESET);
+            }
+        }
         self.tree.invoke(&self.button)
     }
 
@@ -460,6 +485,18 @@ impl Page for UiaPage<'_> {
         unsafe { self.picture.as_ref()?.CurrentBoundingRectangle() }
             .ok()
             .map(to_rect)
+    }
+}
+
+impl UiaTree {
+    /// Whether a toggle button is on; `None` for a button that isn't a toggle.
+    fn toggled_on(&self, e: &IUIAutomationElement) -> Option<bool> {
+        unsafe {
+            let pattern = e
+                .GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+                .ok()?;
+            Some(pattern.CurrentToggleState().ok()?.0 == 1)
+        }
     }
 }
 
