@@ -326,9 +326,10 @@ pub fn start_describe_download(app: AppHandle) -> DescribeAssetsProgress {
     now
 }
 
-/// Deletes the two model files (not the server binary), after stopping the server that has
-/// them open. Refused while the setting is on (the files are in use or wanted) and while a
-/// download runs; the download's claim is held for the removal, so none starts meanwhile.
+/// Deletes the model files ([`MODEL_ASSETS`], not the server binary), after stopping the
+/// server that has them open. Refused while the setting is on (the files are in use or
+/// wanted) and while a download runs; the download's claim is held for the removal, so none
+/// starts meanwhile.
 #[tauri::command]
 #[specta::specta]
 pub async fn remove_describe_models(app: AppHandle) -> Result<(), String> {

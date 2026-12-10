@@ -498,9 +498,10 @@ async startDescribeDownload() : Promise<DescribeAssetsProgress> {
     return await TAURI_INVOKE("start_describe_download");
 },
 /**
- * Deletes the two model files (not the server binary), after stopping the server that has
- * them open. Refused while the setting is on (the files are in use or wanted) and while a
- * download runs; the download's claim is held for the removal, so none starts meanwhile.
+ * Deletes the model files ([`MODEL_ASSETS`], not the server binary), after stopping the
+ * server that has them open. Refused while the setting is on (the files are in use or
+ * wanted) and while a download runs; the download's claim is held for the removal, so none
+ * starts meanwhile.
  */
 async removeDescribeModels() : Promise<Result<null, string>> {
     try {
@@ -1485,7 +1486,7 @@ export type DescribeAssetsState =
  */
 "missing" | "downloading" | 
 /**
- * All three assets are downloaded and verified.
+ * All the assets are downloaded and verified.
  */
 "ready" | "failed"
 /**
