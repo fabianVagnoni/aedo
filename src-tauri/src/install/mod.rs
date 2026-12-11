@@ -3,3 +3,4 @@
 //! docs/superpowers/specs/2026-12-11-installer-design.md.
 
 pub mod model_home;
+pub mod packaged;
