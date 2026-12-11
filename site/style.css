@@ -168,6 +168,38 @@ h1 {
   color: var(--muted);
 }
 
+/* Voice messages: one card, an app and how per row. */
+.apps {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  margin: 18px 0 14px;
+}
+.apps > div {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  gap: 4px 18px;
+  align-items: baseline;
+  padding: 16px 22px;
+}
+.apps > div + div {
+  border-top: 1px solid var(--line);
+}
+.apps b {
+  font: 400 20px/1.3 var(--serif);
+}
+.apps p {
+  margin: 0;
+}
+.keys {
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .apps > div {
+    grid-template-columns: 1fr;
+  }
+}
+
 h2 {
   font: 400 28px/1.25 var(--serif);
   margin: 64px 0 12px;
