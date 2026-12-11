@@ -1,8 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="currentColor">
-  <!-- Working (transcribing): bars with dots between them. -->
-  <circle cx="8" cy="32" r="5.5"/>
-  <rect x="16" y="13" width="8" height="38" rx="4"/>
-  <circle cx="32" cy="32" r="5.5"/>
-  <rect x="40" y="13" width="8" height="38" rx="4"/>
-  <circle cx="56" cy="32" r="5.5"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Working (transcribing): the lyre holding three dots. -->
+  <path d="M6 11c4-4 11-3 11 5 0 6-4 10-4 17 0 12 8.5 22 19 22s19-10 19-22c0-7-4-11-4-17 0-8 7-9 11-5"/>
+  <g fill="currentColor" stroke="none"><circle cx="22.5" cy="35" r="4.6"/><circle cx="32" cy="35" r="4.6"/><circle cx="41.5" cy="35" r="4.6"/></g>
 </svg>

@@ -1,4 +1,4 @@
-// Renders Local Voice's icons from the SVGs beside this file, in Chromium
+// Renders Aedo's icons from the SVGs beside this file, in Chromium
 // through Playwright (a dev dependency):
 //
 //   bun src-tauri/icons/source/render.ts
@@ -15,23 +15,23 @@ const icons = join(here, "..");
 const resources = join(here, "..", "..", "resources");
 
 // Tray file names are upstream's. "Dark" theme icons are white, "light"
-// (`_dark`) black, "colored" the theme pink.
+// (`_dark`) black, "colored" the brand terracotta.
 const WHITE = "#ffffff";
 const BLACK = "#000000";
-const PINK = "#c03f7a";
+const TERRACOTTA = "#b4532f";
 const TRAY: [svg: string, color: string, out: string][] = [
   ["tray-idle.svg", WHITE, "tray_idle.png"],
   ["tray-idle.svg", BLACK, "tray_idle_dark.png"],
-  ["tray-idle.svg", PINK, "handy.png"],
+  ["tray-idle.svg", TERRACOTTA, "handy.png"],
   ["tray-recording.svg", WHITE, "tray_recording.png"],
   ["tray-recording.svg", BLACK, "tray_recording_dark.png"],
-  ["tray-recording.svg", PINK, "recording.png"],
+  ["tray-recording.svg", TERRACOTTA, "recording.png"],
   ["tray-working.svg", WHITE, "tray_transcribing.png"],
   ["tray-working.svg", BLACK, "tray_transcribing_dark.png"],
-  ["tray-working.svg", PINK, "transcribing.png"],
+  ["tray-working.svg", TERRACOTTA, "transcribing.png"],
   ["tray-warning.svg", WHITE, "tray_idle_warning.png"],
   ["tray-warning.svg", BLACK, "tray_idle_warning_dark.png"],
-  ["tray-warning.svg", PINK, "handy_warning.png"],
+  ["tray-warning.svg", TERRACOTTA, "handy_warning.png"],
 ];
 
 const browser = await chromium.launch();
