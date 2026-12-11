@@ -44,6 +44,20 @@ It is unsigned, so SmartScreen asks for "More info, Run anyway". If WebView2 is 
 
 **Where models go.** hf-hub downloads to `HF_HOME`, which defaults to the shared `%USERPROFILE%\.cache\huggingface`. No uninstaller knows that folder, so a fresh install measured on 2026-12-11 left the 705 MB speech model behind after it was removed. `install::model_home::init`, run right after `portable::init`, sets `HF_HOME` to `%APPDATA%\com.localvoice.app\huggingface`, the same way portable mode points it at `Data/huggingface`. It leaves `HF_HOME` alone in portable mode, when the user set it, and off Windows. `managers::model::hf_caches` keeps the shared cache as a second place where models are found and deleted, so a model downloaded before the move is used where it is and never downloaded again. New downloads go only to the app's folder.
 
+**App-local VC++ runtime.** `transcribe.dll` and the `ggml*.dll` backends import `MSVCP140`, `VCRUNTIME140` and `VCRUNTIME140_1` (checked with `dumpbin /dependents` on 2026-12-11), and `handy.exe` loads them. A fresh Windows may not have the VC++ 2015-2022 runtime. Builds from this PC worked only because other software had installed it. `build.rs`'s `stage_vc_runtime_dlls` copies the DLLs next to the app, but only when `HANDY_VC_REDIST_DIRS` is set. Upstream sets it in its release CI. `packaging/build-release.ps1` sets it from the newest redistributable `vswhere` finds, and `packaging/msix/build.ps1` refuses to package without the DLLs.
+
+### Microsoft Store package
+
+The Store is the main way to share Local Voice ([design](superpowers/specs/2026-12-11-installer-design.md)). A Store install shows no SmartScreen warning, and Windows updates it, so the app still makes no update checks. `packaging/msix/build.ps1` stages the same files as the NSIS install (`handy.exe`, the DLLs, `resources\`) and adds the tile logos from `icons/`. It fills `packaging/msix/AppxManifest.xml` and packs the folder with `makeappx`. The Store signs what is uploaded. The manifest:
+
+- runs the app with full trust;
+- declares the `microphone` capability, which a packaged app needs to show up in Windows' microphone privacy settings;
+- adds a `windows.startupTask`.
+
+A package ignores the `Run` key that tauri-plugin-autostart writes. So in a packaged process (`install::packaged::is_packaged`, `GetCurrentPackageFullName`), `autostart::apply_autostart` turns the startup task on or off through `Windows.ApplicationModel.StartupTask`, on its own MTA thread. The task is off in the manifest, and the app's own *Start at sign-in* setting, on by default, turns it on at first launch.
+
+Inside a package, writes to `%APPDATA%` and `%LOCALAPPDATA%` go to the package's private folders, which Windows deletes on uninstall. So the models, History and WebView cache never stay behind. Built and unit-tested on 2026-12-11; installing it on a test PC needs Developer Mode (`Add-AppxPackage -Register <stage>\AppxManifest.xml`), and that test is pending.
+
 The update check stays off until we have our own release pipeline and signing key. Re-enable it then: restore the environment and platform check in `update_checks_forced_disabled()`, add our endpoint and public key to `plugins.updater`, and set `createUpdaterArtifacts` to `true`.
 
 ### Where our code lives
