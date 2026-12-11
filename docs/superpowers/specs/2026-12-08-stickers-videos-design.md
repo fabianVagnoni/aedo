@@ -43,12 +43,12 @@ With the owner's consent, in Chrome, reading control types, sizes and button and
 
 **Description model.** Four audio-and-vision models ran on the app's `llama-server` b12927 (Vulkan) next to the running app, on 11 synthetic sticker-like clips (Spanish and English speech, laughter, a bark, a knock, a siren, applause, music, near silence) with three frames each, scored 0–2 per clip:
 
-| model | VRAM added | 5 s clip + 3 frames | score with frames / audio only | verdict |
-|---|---|---|---|---|
-| **Gemma 4 E4B-it** Q4_0 + mmproj Q8_0 | 3.1–3.3 GB | 0.8–1.0 s (2.7 s when 0.7 GB spilled to shared memory) | **20/22** / 16/22 | chosen |
-| Gemma 4 E2B-it | 2.3 GB | 0.5 s | 15–18 / 10 | invents quoted speech |
-| Qwen2.5-Omni-3B | 2.9 GB | 9 s | 13 / 15 | breaks with any system prompt |
-| Voxtral-Mini-3B | 2.9 GB | audio only | ~5 | speech only |
+| model                                 | VRAM added | 5 s clip + 3 frames                                    | score with frames / audio only | verdict                       |
+| ------------------------------------- | ---------- | ------------------------------------------------------ | ------------------------------ | ----------------------------- |
+| **Gemma 4 E4B-it** Q4_0 + mmproj Q8_0 | 3.1–3.3 GB | 0.8–1.0 s (2.7 s when 0.7 GB spilled to shared memory) | **20/22** / 16/22              | chosen                        |
+| Gemma 4 E2B-it                        | 2.3 GB     | 0.5 s                                                  | 15–18 / 10                     | invents quoted speech         |
+| Qwen2.5-Omni-3B                       | 2.9 GB     | 9 s                                                    | 13 / 15                        | breaks with any system prompt |
+| Voxtral-Mini-3B                       | 2.9 GB     | audio only                                             | ~5                             | speech only                   |
 
 What shapes the design: a request needs `chat_template_kwargs: {"enable_thinking": false}` or the answer is empty; the server takes WAV or MP3, not Ogg Opus; Gemma 4 takes 25 audio tokens per second; with frames, what the model says it hears leans on the picture (laughter over a door picture became "a knock on the door"), so silence is decided by the app; naming WhatsApp in the prompt biases answers toward "notification sound"; the first use compiles Vulkan pipelines once (84–130 s), cached by the driver afterwards (again after a driver update).
 

@@ -11,6 +11,7 @@
 **Spec:** `docs/superpowers/specs/2026-12-08-stickers-videos-design.md` (revision 2, approved 2026-12-08). It extends `docs/superpowers/specs/2026-12-07-voice-notes-design.md`; read both before any task. § numbers refer to the stickers-videos spec.
 
 Revision 2 of this plan answers a review against the code (1 critical, 8 important, 14 minor). The main changes:
+
 - The volume journal is per program, so a session created mid-listen is journaled before it is turned down.
 - A browser with no audio session is never refused.
 - Task 5 updates `pick_uia` so it builds.
@@ -56,25 +57,25 @@ Revision 2 of this plan answers a review against the code (1 critical, 8 importa
 
 ## File Structure
 
-| File | Responsibility |
-| --- | --- |
-| `voice_notes/files.rs` | + `Kind`, `App::Instagram`, video names, `MAX_VIDEO_BYTES`, `messenger_in_front`, neutral names by kind |
-| `voice_notes/watch.rs` | + `Front` trait and the foreground readings, `Taken.kind`, per-kind cap and timeout |
-| `voice_notes/claim.rs` | + video claims (60 s, `WhatsApp Video`) |
-| `voice_notes/pick.rs` | + `Site`, `Target`, sticker/video/album rows, `find_player` for Instagram, `Tree::{children, range}` |
-| `voice_notes/pick_uia.rs` | + Instagram window check, the new tree calls, the listen job on the UIA worker |
-| `voice_notes/frames.rs` | Video info and frames from a file (Media Foundation); sticker frames from the screen and their keep rules; PNG at ≤ 512 px |
-| `voice_notes/volume.rs` | Sessions of a program on every active output device, the journal, turn down / restore plans, refusals, session-created watch, the guardian |
-| `voice_notes/listen/mod.rs` | One listen: checks, turn down, capture, press, stop, put back, WAV |
-| `voice_notes/listen/capture.rs` | Process loopback capture (include tree), gain, default-device watch |
-| `voice_notes/listen/stop.rs` | Pure stop rules over 20 ms windows and slider readings |
-| `voice_notes/describe/mod.rs` | Assets, the engine (start on demand, idle stop, dictation first, exit), the queue thread, the setting command, download commands and event |
-| `voice_notes/describe/server.rs` | Server args, start through cleanup's launcher, warm-up |
-| `voice_notes/describe/request.rs` | Prompts, request body, silence, words cut, WAV bytes, response parse |
-| `voice_notes/mod.rs` | Items gain kind, description, listening; new messages; feed reads video info and frames |
-| `voice_notes/card.rs` | + Stop command |
-| `src/voicenote/*` | Kind labels, new states, Listening, description |
-| `src/hooks/useDescribeDownload.ts` | Progress, Retry, Remove for the description model |
+| File                               | Responsibility                                                                                                                             |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `voice_notes/files.rs`             | + `Kind`, `App::Instagram`, video names, `MAX_VIDEO_BYTES`, `messenger_in_front`, neutral names by kind                                    |
+| `voice_notes/watch.rs`             | + `Front` trait and the foreground readings, `Taken.kind`, per-kind cap and timeout                                                        |
+| `voice_notes/claim.rs`             | + video claims (60 s, `WhatsApp Video`)                                                                                                    |
+| `voice_notes/pick.rs`              | + `Site`, `Target`, sticker/video/album rows, `find_player` for Instagram, `Tree::{children, range}`                                       |
+| `voice_notes/pick_uia.rs`          | + Instagram window check, the new tree calls, the listen job on the UIA worker                                                             |
+| `voice_notes/frames.rs`            | Video info and frames from a file (Media Foundation); sticker frames from the screen and their keep rules; PNG at ≤ 512 px                 |
+| `voice_notes/volume.rs`            | Sessions of a program on every active output device, the journal, turn down / restore plans, refusals, session-created watch, the guardian |
+| `voice_notes/listen/mod.rs`        | One listen: checks, turn down, capture, press, stop, put back, WAV                                                                         |
+| `voice_notes/listen/capture.rs`    | Process loopback capture (include tree), gain, default-device watch                                                                        |
+| `voice_notes/listen/stop.rs`       | Pure stop rules over 20 ms windows and slider readings                                                                                     |
+| `voice_notes/describe/mod.rs`      | Assets, the engine (start on demand, idle stop, dictation first, exit), the queue thread, the setting command, download commands and event |
+| `voice_notes/describe/server.rs`   | Server args, start through cleanup's launcher, warm-up                                                                                     |
+| `voice_notes/describe/request.rs`  | Prompts, request body, silence, words cut, WAV bytes, response parse                                                                       |
+| `voice_notes/mod.rs`               | Items gain kind, description, listening; new messages; feed reads video info and frames                                                    |
+| `voice_notes/card.rs`              | + Stop command                                                                                                                             |
+| `src/voicenote/*`                  | Kind labels, new states, Listening, description                                                                                            |
+| `src/hooks/useDescribeDownload.ts` | Progress, Retry, Remove for the description model                                                                                          |
 
 Upstream hooks: `managers/transcription_jobs.rs` (empty is fine), `main.rs` (guardian mode), `lib.rs` (`RunEvent::Exit`, commands, event, startup restore), `settings.rs` (`describe_enabled`), `Cargo.toml` (two features, `image`), `src/stores/settingsStore.ts`, `src/components/panel/GeneralPage.tsx`, `src/overlay/RecordingOverlay.tsx` (hint union), locales, docs. Fork file refactored: `cleanup/server.rs` (`launch`).
 
@@ -309,7 +310,7 @@ One commit (Rust and card together).
   - Card: Listening shows "Listening…" (`voiceNote.state.listening`, "Escuchando…") with `m:ss` elapsed, a Stop button (`voiceNote.stop`, "Detener") and the line `voiceNote.quietBrowser` "Your browser is quiet while it listens" / "Tu navegador está en silencio mientras escucha"; an outside click does nothing while any item is Listening.
 
 - [ ] **Step 1: Failing tests:** `mod.rs` `press_during_listen_stops_it` (pure routing helper: `listening = true` → `PressRoute::StopListen`, no pick); `listened_capture_is_fed_as_empty_ok` (the module's handler with a fake feed records kind `Sticker`, neutral name `Sticker from WhatsApp.wav`); `refusal_touches_no_volume` (the listen's ordering function over `FakeMixer` and a fake capture: a `Playing` refusal → zero sets, capture never started); `capture_failure_turns_nothing_down`; `device_change_stops_and_restores` (fake capture flags a device change at 1 s → stop, restore sets logged); `cancel_restores_and_discards`; `listening_items_ignore_outside_clicks` (`closes_on_outside_press` with a Listening item → false). The listen's ordering is a function generic over `Mixer`, a capture trait and a clock, so these run on Linux.
-`listened_wav_is_not_copied_again` (the feed's submit sees the WAV's own path; its folder is gone afterwards); `pick_reply_for_a_listen_opens_no_claim`.
+      `listened_wav_is_not_copied_again` (the feed's submit sees the WAV's own path; its folder is gone afterwards); `pick_reply_for_a_listen_opens_no_claim`.
 - [ ] **Step 2:** `cargo test --lib -j 6 -- voice_notes` and `bun run test:voicenote` (elapsed formatting) — fail. **Step 3:** implement the module, the worker's listen and the card. **Step 4:** both pass; lint, `check:translations`; demo + screenshots of the Listening item.
 - [ ] **Step 5:** Commit `feat(voice-notes): Win+Alt+V listens to a sticker or an Instagram voice message`.
 - [ ] **Step 6 (controller, with the owner):** one sticker and one Instagram voice message in Chrome, then Edge; Chrome's mixer volume read before and after (owner's eyes on the Volume Mixer); the device loopback during the listen below −70 dBFS (a capture of the default endpoint by an `#[ignore]` helper, numbers only). Record in the ledger.
