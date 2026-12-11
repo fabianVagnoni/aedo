@@ -3,23 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Privacy policy: Local Voice</title>
+  <title>Privacy policy: Aedo</title>
+  <meta name="color-scheme" content="light dark">
   <link rel="stylesheet" href="style.css">
-  <link rel="icon" href="logo.png">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
 </head>
 <body>
 <main>
-  <header>
-    <a href="./"><img src="logo.png" alt="Local Voice"></a>
-    <span class="name">Privacy policy</span>
+  <header class="top">
+    <a class="brand" href="./" aria-label="Aedo"><svg class="lyre" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11c4-4 11-3 11 5 0 6-4 10-4 17 0 12 8.5 22 19 22s19-10 19-22c0-7-4-11-4-17 0-8 7-9 11-5"/><path d="M25.5 26v14M32 20v25M38.5 26v14"/></svg><svg class="word" viewBox="-4 -66 462 170" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" aria-hidden="true"><circle cx="50" cy="50" r="46"/><path d="M96 4V96"/><path d="M122 50H214A46 46 0 1 0 203.24 79.57"/><circle cx="286" cy="50" r="46"/><path d="M332 -62V96"/><circle cx="404" cy="50" r="46"/></svg></a>
     <nav><a href="es/privacidad.html" hreflang="es">Español</a></nav>
   </header>
+  <article class="doc">
+  <h1>Privacy policy</h1>
+  <p class="updated">Last updated 11 December 2026.</p>
 
-  <p class="lead">Last updated 11 December 2026.</p>
+  <p>Aedo runs on your computer. What you say, the text it reads aloud and what it reads on your screen never leave your computer. There is no account, no analytics and no advertising, and Aedo doesn't check for updates.</p>
 
-  <p>Local Voice runs on your computer. What you say, the text it reads aloud and what it reads on your screen never leave your computer. There is no account, no analytics and no advertising, and Local Voice doesn't check for updates.</p>
-
-  <h2>What Local Voice uses, and why</h2>
+  <h2>What Aedo uses, and why</h2>
   <ul>
     <li><strong>Microphone:</strong> only while you hold the dictation shortcut, or after you tap it to talk hands-free. The sound becomes text on your computer.</li>
     <li><strong>Text on your screen</strong>, through Windows accessibility (UI Automation):
@@ -28,7 +29,7 @@
         <li>to read the text you select aloud;</li>
         <li>to find a voice message or video when you ask for its text (<kbd>Windows</kbd> + <kbd>Alt</kbd> + <kbd>V</kbd>).</li>
       </ul></li>
-    <li><strong>A browser's sound:</strong> when you ask for a voice message's text, Local Voice listens to that browser's audio only. It may also take that one message from the browser's own cache, so it doesn't have to play it to the end.</li>
+    <li><strong>A browser's sound:</strong> when you ask for a voice message's text, Aedo listens to that browser's audio only. It may also take that one message from the browser's own cache, so it doesn't have to play it to the end.</li>
     <li><strong>Clipboard:</strong> to paste your words. That paste is kept out of Windows' clipboard history and cloud sync.</li>
     <li><strong>Your Downloads folder:</strong> to offer the text of voice notes and videos you save from a messenger.</li>
   </ul>
@@ -41,10 +42,10 @@
     <li>the models it downloaded.</li>
   </ul>
   <p>You can delete History entries in the app.</p>
-  <p>Uninstalling Local Voice always removes what it downloaded. History and settings are removed too if you tick <em>Also delete my History and settings</em>.</p>
+  <p>Uninstalling Aedo always removes what it downloaded. History and settings are removed too if you tick <em>Also delete my History and settings</em>.</p>
 
   <h2>What it downloads</h2>
-  <p>Local Voice downloads only from fixed addresses, and checks every file against its known fingerprint before using it:</p>
+  <p>Aedo downloads only from fixed addresses, and checks every file against its known fingerprint before using it:</p>
   <ul>
     <li><strong>The first time:</strong> the speech model from huggingface.co, and the read-aloud voice and its engine from github.com and files.pythonhosted.org.</li>
     <li><strong>Only if you turn on text cleanup or descriptions of sounds and videos:</strong> their models and runtime, from huggingface.co and github.com.</li>
@@ -53,7 +54,9 @@
   <p>This page and the installer are hosted by GitHub, which sees what any visit shows it, such as your IP address.</p>
 
   <h2>Contact</h2>
-  <p>Questions about this policy: <a href="https://github.com/fabianVagnoni/local-voice-app/issues">open an issue on GitHub</a>.</p>
+  <p>Questions about this policy: <a href="https://github.com/fabianVagnoni/aedo/issues">open an issue on GitHub</a>.</p>
+  </article>
+  <footer><a href="./">Home</a><a href="https://github.com/fabianVagnoni/aedo">Source code</a></footer>
 </main>
 </body>
 </html>

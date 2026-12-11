@@ -3,63 +3,77 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Local Voice: habla para escribir, en tu propio ordenador</title>
-  <meta name="description" content="Habla para escribir y escucha cualquier texto en voz alta, en cualquier app de Windows. Gratis, y nada de lo que dices sale de tu ordenador.">
+  <title>Aedo: habla para escribir, selecciona para escuchar</title>
+  <meta name="description" content="Aedo escribe lo que dices en cualquier app de Windows y lee en voz alta cualquier texto. Gratis, de código abierto, y nada de lo que dices sale de tu ordenador.">
+  <meta name="color-scheme" content="light dark">
   <link rel="stylesheet" href="../style.css">
-  <link rel="icon" href="../logo.png">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 </head>
 <body>
 <main>
-  <header>
-    <img src="../logo.png" alt="">
-    <span class="name">Local Voice</span>
+  <header class="top">
+    <a class="brand" href="./" aria-label="Aedo"><svg class="lyre" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11c4-4 11-3 11 5 0 6-4 10-4 17 0 12 8.5 22 19 22s19-10 19-22c0-7-4-11-4-17 0-8 7-9 11-5"/><path d="M25.5 26v14M32 20v25M38.5 26v14"/></svg><svg class="word" viewBox="-4 -66 462 170" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" aria-hidden="true"><circle cx="50" cy="50" r="46"/><path d="M96 4V96"/><path d="M122 50H214A46 46 0 1 0 203.24 79.57"/><circle cx="286" cy="50" r="46"/><path d="M332 -62V96"/><circle cx="404" cy="50" r="46"/></svg></a>
     <nav><a href="../" hreflang="en">English</a></nav>
   </header>
 
-  <h1>Habla para escribir. Selecciona texto para oírlo.</h1>
-  <p class="lead">En cualquier app de Windows. Gratis, y nada de lo que dices sale de tu ordenador.</p>
+  <section class="hero">
+    <svg class="lyre" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11c4-4 11-3 11 5 0 6-4 10-4 17 0 12 8.5 22 19 22s19-10 19-22c0-7-4-11-4-17 0-8 7-9 11-5"/><path d="M25.5 26v14M32 20v25M38.5 26v14"/></svg>
+    <p class="eyebrow">Dictado y lectura en voz alta para Windows</p>
+    <h1>Habla, y se escribe.<br>Selecciona, y se lee.</h1>
+    <p class="lead">Aedo escribe lo que dices en cualquier app y lee en voz alta cualquier texto. Todo ocurre en tu ordenador: nada de lo que dices sale de él.</p>
+    <a class="get" href="https://github.com/fabianVagnoni/aedo/releases/latest/download/Aedo-Setup.exe"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 17h12"/></svg>Descargar para Windows</a>
+    <p class="meta">Gratis y de código abierto · Windows 10 y 11</p>
+  </section>
 
-  <a class="get" href="https://github.com/fabianVagnoni/local-voice-app/releases/latest/download/LocalVoice-Setup.exe">Descargar para Windows</a>
-  <p class="alt">Gratis, para Windows 10 y 11.</p>
-
-  <h2>Windows puede avisarte la primera vez</h2>
-  <p>Local Voice es nueva, así que Windows aún no la conoce. Al abrir lo que descargaste, puede salir una ventana azul que dice <em>Windows protegió su PC</em>. Es normal:</p>
-  <div class="warn" aria-hidden="true">
-    <div class="ss"><b>Windows protegió su PC</b><span class="ss-text"></span><span class="mark">1</span><u>Más información</u><span class="ss-btns"><span>No ejecutar</span></span></div>
-    <div class="ss"><b>Windows protegió su PC</b><span class="ss-text"></span><span class="ss-btns"><span class="mark">2</span><span class="hl">Ejecutar de todas formas</span><span>No ejecutar</span></span></div>
+  <div class="facts">
+    <div class="fact"><b>Mantén <kbd>Ctrl</kbd> + <kbd>Win</kbd></b><p>Habla, suelta, y tus palabras aparecen donde estabas escribiendo.</p></div>
+    <div class="fact"><b>Toca <kbd>Alt</kbd> + <kbd>Win</kbd></b><p>Selecciona antes cualquier texto, y Aedo lo lee en voz alta.</p></div>
+    <div class="fact"><b>Se queda contigo</b><p>Sin cuentas, sin anuncios, sin analíticas. Tu voz nunca se sube a ningún sitio.</p></div>
   </div>
-  <ol class="steps">
-    <li>Haz clic en <strong>Más información</strong>.</li>
-    <li>Haz clic en <strong>Ejecutar de todas formas</strong>.</li>
-  </ol>
-  <p class="alt">Si el navegador pregunta si quieres conservar el archivo, elige <strong>Conservar</strong>.</p>
 
-  <h2>Cómo funciona</h2>
-  <ol class="steps">
-    <li>Abre lo que descargaste. Local Voice se instala y se abre sola.</li>
-    <li>Elige los idiomas que hablas. La primera vez descarga su modelo de voz (unos 700 MB) en un minuto o dos.</li>
-    <li>Mantén pulsado <kbd>Ctrl</kbd> + <kbd>Windows</kbd> y habla. Tus palabras aparecen donde estabas escribiendo.</li>
-    <li>Selecciona cualquier texto y toca <kbd>Alt</kbd> + <kbd>Windows</kbd> para oírlo.</li>
-  </ol>
+  <section>
+    <h2>Windows puede avisarte la primera vez</h2>
+    <p>Aedo es nuevo, así que Windows aún no lo conoce. Al abrir lo que descargaste, puede salir una ventana azul que dice <em>Windows protegió su PC</em>. Es normal:</p>
+    <div class="warn" aria-hidden="true">
+      <div class="ss"><b>Windows protegió su PC</b><span class="ss-text"></span><span class="mark">1</span><u>Más información</u><span class="ss-btns"><span>No ejecutar</span></span></div>
+      <div class="ss"><b>Windows protegió su PC</b><span class="ss-text"></span><span class="ss-btns"><span class="mark">2</span><span class="hl">Ejecutar de todas formas</span><span>No ejecutar</span></span></div>
+    </div>
+    <ol class="steps">
+      <li>Haz clic en <strong>Más información</strong>.</li>
+      <li>Haz clic en <strong>Ejecutar de todas formas</strong>.</li>
+    </ol>
+    <p class="note">Si el navegador pregunta si quieres conservar el archivo, elige <strong>Conservar</strong>.</p>
+  </section>
 
-  <h2>Qué necesitas</h2>
-  <div class="card">
-    <ul>
+  <section>
+    <h2>Primeros pasos</h2>
+    <ol class="steps">
+      <li>Abre lo que descargaste. Aedo se instala y se abre solo.</li>
+      <li>Elige los idiomas que hablas. La primera vez descarga su modelo de voz (unos 700 MB) en un minuto o dos.</li>
+      <li>Mantén pulsado <kbd>Ctrl</kbd> + <kbd>Windows</kbd> y habla. Tus palabras aparecen donde estabas escribiendo.</li>
+      <li>Selecciona cualquier texto y toca <kbd>Alt</kbd> + <kbd>Windows</kbd> para oírlo.</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Qué necesitas</h2>
+    <ul class="plain">
       <li>Windows 10 (versión 2004 o posterior) o Windows 11, de 64 bits</li>
       <li>Un micrófono</li>
       <li>Unos 2 GB libres</li>
       <li>Internet solo para la primera descarga</li>
     </ul>
-  </div>
-  <p>Funciona en cualquier ordenador. Con tarjeta gráfica va más rápido, pero en un ordenador reciente una frase tarda menos de un segundo incluso sin ella.</p>
+    <p class="note">Funciona en cualquier ordenador. Con tarjeta gráfica va más rápido, pero en un ordenador reciente una frase tarda menos de un segundo incluso sin ella.</p>
+  </section>
 
-  <h2>Actualizaciones</h2>
-  <p>Local Voice nunca busca actualizaciones en internet. Para tener una versión nueva, descárgala otra vez desde esta página y ábrela. Tu Historial y tus ajustes se quedan.</p>
+  <section>
+    <h2>Actualizaciones</h2>
+    <p>Aedo nunca busca actualizaciones en internet. Para tener una versión nueva, descárgalo otra vez desde esta página y ábrelo. Tu Historial y tus ajustes se quedan.</p>
+  </section>
 
-  <h2>Privada desde el diseño</h2>
-  <p>Local Voice convierte tu voz en texto en tu propio ordenador. No tiene cuentas, ni anuncios, ni analíticas, y nunca envía lo que dices a ningún sitio. <a href="privacidad.html">Política de privacidad</a></p>
+  <p class="name"><svg class="lyre" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11c4-4 11-3 11 5 0 6-4 10-4 17 0 12 8.5 22 19 22s19-10 19-22c0-7-4-11-4-17 0-8 7-9 11-5"/><path d="M25.5 26v14M32 20v25M38.5 26v14"/></svg>En la antigua Grecia, el aedo era el poeta que cantaba las historias en voz alta.<br>Aedo escribe lo que dices, y dice lo que has escrito.</p>
 
-  <footer>Local Voice es gratis y de código abierto (MIT), basada en <a href="https://github.com/cjpais/Handy">Handy</a>. <a href="https://github.com/fabianVagnoni/local-voice">Código fuente</a></footer>
+  <footer><a href="privacidad.html">Privacidad</a><a href="https://github.com/fabianVagnoni/aedo">Código fuente</a><span>Basado en <a href="https://github.com/cjpais/Handy">Handy</a> (MIT)</span></footer>
 </main>
 </body>
 </html>
