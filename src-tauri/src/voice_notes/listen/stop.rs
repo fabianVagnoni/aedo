@@ -7,10 +7,12 @@
 //! - **A sticker** ends [`STICKER_TAIL`] after its sound: the level was above [`SILENCE_DBFS`]
 //!   at some window, then stayed at or below it for a full second. Its sound plays once, so
 //!   silence before the sound does not end it.
-//! - **An Instagram message** has no silence rule (speech has gaps). Once sound has been heard
-//!   it ends when its slider reaches its maximum within [`SLIDER_END_SLACK`], and is
-//!   [`Stop::Paused`] when the slider has not moved for [`SLIDER_STILL`]. Before the first
-//!   sound neither counts: the slider may still show the maximum of a message played earlier.
+//! - **An Instagram message** has no silence rule of its own (speech has gaps). Once sound has
+//!   been heard it ends when its slider reaches its maximum within [`SLIDER_END_SLACK`], and is
+//!   [`Stop::Paused`] when the slider has not moved for [`SLIDER_STILL`] *and* nothing was
+//!   heard for [`PAUSE_QUIET`]. The slider alone is not enough: Chrome stops updating it while
+//!   its window is minimized or covered, and the message plays on. Before the first sound
+//!   neither counts: the slider may still show the maximum of a message played earlier.
 //! - **Nothing heard** within [`NOTHING_HEARD`] of the press ends either kind, as does the cap
 //!   ([`STICKER_CAP`], [`INSTAGRAM_CAP`]).
 //! - **Putting things back** ([`PutBack`]): an item still playing at the stop is pressed
@@ -20,7 +22,9 @@
 //!   the press started the item rather than stopped it (an owner's pause just before Stop):
 //!   pressed once more, at most [`MAX_PUT_BACK_PRESSES`] presses in all. The volume is
 //!   restored once the capture has been silent for 100 ms, the grace is over and
-//!   [`PRESS_SETTLE`] has passed since our last press, or [`QUIET_CAP`] after the stop.
+//!   [`PRESS_SETTLE`] has passed since our last press, or [`QUIET_CAP`] after the stop. An
+//!   Instagram message keeps the volume down [`PRESS_SETTLE`] after the stop at the least, and
+//!   sound later than [`PRESS_TAIL`] after the stop means it plays on: it is pressed.
 //!
 //! Times are measured from the press and given at the end of the window or reading they
 //! describe.
@@ -46,6 +50,9 @@ pub(crate) const INSTAGRAM_CAP: Duration = Duration::from_secs(600);
 pub(crate) const SLIDER_END_SLACK: f64 = 0.3;
 /// How long the slider may stand still, after sound was heard, before the message is paused.
 pub(crate) const SLIDER_STILL: Duration = Duration::from_secs(2);
+/// How long the capture must also be quiet for a still slider to mean a pause: longer than
+/// most gaps in speech, since a hidden window's slider stands still while the message plays.
+pub(crate) const PAUSE_QUIET: Duration = Duration::from_secs(3);
 /// How long after the stop the volume may stay down before the listen logs that it still
 /// does ([`PutBack`] decides when it goes back).
 pub(crate) const PUT_BACK_SILENCE: Duration = Duration::from_secs(2);
@@ -73,7 +80,8 @@ pub(crate) enum Stop {
     NothingHeard,
     /// The cap for this kind.
     Cap,
-    /// An Instagram message whose slider stopped moving after sound was heard.
+    /// An Instagram message whose slider stopped moving and whose sound stopped, after sound
+    /// was heard.
     Paused,
 }
 
@@ -114,6 +122,9 @@ impl Rules {
         } else if at >= NOTHING_HEARD {
             return Some(Stop::NothingHeard);
         }
+        if self.paused(at) {
+            return Some(Stop::Paused);
+        }
         (at >= self.cap()).then_some(Stop::Cap)
     }
 
@@ -136,9 +147,21 @@ impl Rules {
             _ => at,
         };
         self.slider = Some((value, moved_at));
-        // The stillness counts from the sound, not from before it.
-        let still_since = moved_at.max(self.first_heard?);
-        (at.saturating_sub(still_since) >= SLIDER_STILL).then_some(Stop::Paused)
+        self.paused(at).then_some(Stop::Paused)
+    }
+
+    /// Whether an Instagram message is paused at `at`: its slider has stood still for
+    /// [`SLIDER_STILL`] and nothing was heard for [`PAUSE_QUIET`], both counted from the first
+    /// sound at the earliest. Never before a slider reading or a sound.
+    fn paused(&self, at: Duration) -> bool {
+        let (Some((_, moved_at)), Some(first), Some(last)) =
+            (self.slider, self.first_heard, self.last_heard)
+        else {
+            return false;
+        };
+        self.kind != Kind::Sticker
+            && at.saturating_sub(moved_at.max(first)) >= SLIDER_STILL
+            && at.saturating_sub(last) >= PAUSE_QUIET
     }
 
     /// Whether any window so far was above silence.
@@ -175,6 +198,9 @@ pub(crate) struct PutBack {
     /// Nothing had been heard at the stop: sound now means the item started late.
     late_start: bool,
     last_heard: Option<Duration>,
+    /// Sound later than [`PRESS_TAIL`] after the stop, before any press of ours, means the
+    /// item plays on (see [`PutBack::pressed_if_it_plays_on`]).
+    plays_on: bool,
     press_now: bool,
     last_press: Option<Duration>,
     presses: u8,
@@ -200,20 +226,35 @@ impl PutBack {
             },
             late_start,
             last_heard,
+            plays_on: false,
             press_now: pressed && playing,
             last_press: None,
             presses: 0,
         }
     }
 
+    /// For an Instagram message: the volume stays down [`PRESS_SETTLE`] after the stop at the
+    /// least, and sound later than [`PRESS_TAIL`] after it means the message plays on and is
+    /// pressed, even if it looked stopped. Its slider stands still while Chrome's window is
+    /// minimized or covered, and the message plays on behind it.
+    pub(crate) fn pressed_if_it_plays_on(mut self) -> Self {
+        self.plays_on = true;
+        self.hold_until = self.hold_until.max(self.stopped + PRESS_SETTLE);
+        self
+    }
+
     /// A window above silence ended `at`. An item that ended by itself is never pressed for
     /// its tail; sound after a stop before the first sound, or later than [`PRESS_TAIL`]
-    /// after a press of ours, means it plays.
+    /// after a press of ours (or after the stop, see [`PutBack::pressed_if_it_plays_on`]),
+    /// means it plays.
     pub(crate) fn heard(&mut self, at: Duration) {
         self.last_heard = Some(at);
         let plays = match self.last_press {
             Some(press) => at.saturating_sub(press) > PRESS_TAIL,
-            None => self.late_start && at > self.stopped,
+            None => {
+                (self.late_start && at > self.stopped)
+                    || (self.plays_on && at.saturating_sub(self.stopped) > PRESS_TAIL)
+            }
         };
         if plays {
             // It started: no grace left to wait out once it is stopped again.
@@ -390,14 +431,46 @@ mod tests {
     }
 
     #[test]
-    fn instagram_paused_slider_stops_after_two_seconds() {
+    fn instagram_paused_when_slider_and_sound_both_stop() {
         let mut rules = Rules::new(Kind::VoiceMessage);
         assert_eq!(rules.window(ms(20), LOUD), None);
         assert_eq!(rules.slider(ms(500), 0.5, Some(30.0)), None);
         assert_eq!(rules.slider(secs(1), 1.0, Some(30.0)), None);
-        // Still at 1.0: 1.9 s later is not enough, 2 s is.
-        assert_eq!(rules.slider(ms(2900), 1.0, Some(30.0)), None);
-        assert_eq!(rules.slider(secs(3), 1.0, Some(30.0)), Some(Stop::Paused));
+        // Still at 1.0 for 2 s by 3 s, but the last sound was 2.98 s before: not yet.
+        assert_eq!(rules.slider(secs(3), 1.0, Some(30.0)), None);
+        // 3 s of quiet after the sound at 20 ms.
+        assert_eq!(rules.slider(ms(3020), 1.0, Some(30.0)), Some(Stop::Paused));
+    }
+
+    #[test]
+    fn a_frozen_slider_with_sound_is_not_paused() {
+        // Chrome minimized: the slider stays at 1.0 while the message plays on.
+        let mut rules = Rules::new(Kind::VoiceMessage);
+        let mut now = Duration::ZERO;
+        assert_eq!(rules.slider(ms(100), 0.0, Some(60.0)), None);
+        assert_eq!(feed(&mut rules, &mut now, secs(1), LOUD), None);
+        assert_eq!(rules.slider(now, 1.0, Some(60.0)), None);
+        for _ in 0..20 {
+            assert_eq!(feed(&mut rules, &mut now, secs(1), LOUD), None);
+            assert_eq!(rules.slider(now, 1.0, Some(60.0)), None);
+        }
+    }
+
+    #[test]
+    fn a_frozen_slider_then_silence_is_paused_on_the_windows() {
+        // The slider stops updating at 1 s; sound goes on to 10 s, then nothing. No slider
+        // reading after 1 s (the window is hidden): the windows alone end it, 3 s after the
+        // sound.
+        let mut rules = Rules::new(Kind::VoiceMessage);
+        let mut now = Duration::ZERO;
+        assert_eq!(feed(&mut rules, &mut now, secs(1), LOUD), None);
+        assert_eq!(rules.slider(now, 1.0, Some(60.0)), None);
+        assert_eq!(feed(&mut rules, &mut now, secs(9), LOUD), None);
+        assert_eq!(
+            feed(&mut rules, &mut now, secs(5), QUIET),
+            Some(Stop::Paused)
+        );
+        assert_eq!(now, secs(13));
     }
 
     #[test]
@@ -406,10 +479,11 @@ mod tests {
         // The slider stands still for 4 s while nothing is heard: no pause.
         assert_eq!(rules.slider(ms(500), 0.0, Some(30.0)), None);
         assert_eq!(rules.slider(secs(4), 0.0, Some(30.0)), None);
-        // Sound arrives; the two seconds count from here.
+        // Sound arrives; the stillness counts from here, the quiet from its end.
         assert_eq!(rules.window(ms(4020), LOUD), None);
-        assert_eq!(rules.slider(ms(5000), 0.0, Some(30.0)), None);
-        assert_eq!(rules.slider(ms(6020), 0.0, Some(30.0)), Some(Stop::Paused));
+        assert_eq!(rules.slider(ms(6020), 0.0, Some(30.0)), None);
+        assert_eq!(rules.slider(ms(7000), 0.0, Some(30.0)), None);
+        assert_eq!(rules.slider(ms(7020), 0.0, Some(30.0)), Some(Stop::Paused));
     }
 
     #[test]
@@ -507,6 +581,28 @@ mod tests {
         // Nothing heard at 5 s: the grace is over already.
         let mut back = PutBack::new(NOTHING_HEARD, true, None, false);
         assert_eq!(back.next(NOTHING_HEARD), Step::Restore);
+    }
+
+    #[test]
+    fn sound_after_a_stop_that_looked_final_is_pressed_for_a_message() {
+        // Paused by the rules at 8 s (the slider stood still), but it sounds on: a hidden
+        // window. Pressed once its sound outlasts the press tail, quiet 100 ms after.
+        let plays = |t: Duration| t <= ms(8_700);
+        let mut back = PutBack::new(secs(8), true, Some(ms(7_900)), false).pressed_if_it_plays_on();
+        let (presses, restored) = put_back_run(&mut back, secs(8), secs(20), plays);
+        assert_eq!(presses.len(), 1, "{presses:?}");
+        assert!(
+            presses[0] > ms(8_500) && presses[0] <= ms(8_560),
+            "{presses:?}"
+        );
+        assert!(
+            restored.is_some_and(|r| r >= presses[0] + PRESS_SETTLE),
+            "{restored:?}"
+        );
+        // A sticker (not marked) that ended by itself is never pressed for sound after it.
+        let mut back = PutBack::new(secs(8), true, Some(ms(7_900)), false);
+        let (presses, _) = put_back_run(&mut back, secs(8), secs(20), plays);
+        assert!(presses.is_empty(), "{presses:?}");
     }
 
     #[test]
