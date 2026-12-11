@@ -29,6 +29,33 @@ ManifestDPIAwareness PerMonitorV2
 !include "Win\COM.nsh"
 !include "Win\Propkey.nsh"
 !include "StrFunc.nsh"
+
+; --- LOCAL VOICE --- Close Local Voice without asking before its files are replaced or
+; removed. Tauri's CheckIfAppIsRunning first asks "Click OK to kill it", which a person
+; who knows nothing about computers can't answer. Only if closing fails is there a message.
+!macro CloseAppQuietly executableName productName
+  !if "${INSTALLMODE}" == "currentUser"
+    nsis_tauri_utils::FindProcessCurrentUser "${executableName}"
+  !else
+    nsis_tauri_utils::FindProcess "${executableName}"
+  !endif
+  Pop $R0
+  ${If} $R0 = 0
+    !if "${INSTALLMODE}" == "currentUser"
+      nsis_tauri_utils::KillProcessCurrentUser "${executableName}"
+    !else
+      nsis_tauri_utils::KillProcess "${executableName}"
+    !endif
+    Pop $R0
+    Sleep 500
+    ${If} $R0 <> 0
+    ${AndIf} $R0 <> 2
+      nsis_tauri_utils::StrReplace "$(appRunning)" "{{product_name}}" "${productName}"
+      Pop $R1
+      Abort $R1
+    ${EndIf}
+  ${EndIf}
+!macroend
 ${StrCase}
 ${StrLoc}
 
@@ -153,8 +180,19 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 
 ; Installer pages, must be ordered as they appear
 ; 1. Welcome Page
+; --- LOCAL VOICE --- What it does in one line, and Install right here: the folder,
+; install-type and reinstall pages are skipped, so this button starts the install.
+!define MUI_WELCOMEPAGE_TITLE "$(lvWelcomeTitle)"
+!define MUI_WELCOMEPAGE_TEXT "$(lvWelcomeText)"
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW WelcomeShowInstallButton
 !insertmacro MUI_PAGE_WELCOME
+Function WelcomeShowInstallButton
+  ${If} $PortableMode <> 1
+    GetDlgItem $0 $HWNDPARENT 1
+    SendMessage $0 ${WM_SETTEXT} 0 "STR:$(^InstallBtn)"
+  ${EndIf}
+FunctionEnd
 
 ; 2. License Page (if defined)
 !if "${LICENSE}" != ""
@@ -174,6 +212,9 @@ Var InstallTypeRadioPortable
 Page custom PageInstallType PageLeaveInstallType
 
 Function PageInstallType
+  ; --- LOCAL VOICE --- Never shown: a portable install is asked for with /PORTABLE,
+  ; so nobody has to choose between two kinds of install.
+  Abort
   ; Skip for passive/silent/update modes — portable flag is handled via /PORTABLE
   ${If} $PassiveMode = 1
   ${OrIf} ${Silent}
@@ -238,6 +279,10 @@ FunctionEnd
 Var ReinstallPageCheck
 Page custom PageReinstall PageLeaveReinstall
 Function PageReinstall
+  ; --- LOCAL VOICE --- Never shown: a newer (or the same) version installs over the
+  ; earlier copy, as Tauri's update mode does, instead of asking whether to uninstall it
+  ; first. History and settings live outside the install folder and are kept.
+  Abort
   ; --- PORTABLE MODE --- Skip reinstall page for portable installs
   ${If} $PortableMode = 1
     Abort
@@ -442,7 +487,9 @@ Function PageLeaveReinstall
 FunctionEnd
 
 ; 5. Choose install directory page
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+; --- LOCAL VOICE --- Only for a portable install: a normal one always goes to
+; %LOCALAPPDATA%\Local Voice (or where an earlier copy is).
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassiveOrNotPortable
 !insertmacro MUI_PAGE_DIRECTORY
 
 ; 6. Start menu shortcut page
@@ -461,9 +508,8 @@ Var AppStartMenuFolder
 
 ; 8. Finish page
 ;
-; Don't auto jump to finish page after installation page,
-; because the installation page has useful info that can be used debug any issues with the installer.
-!define MUI_FINISHPAGE_NOAUTOCLOSE
+; --- LOCAL VOICE --- Jump straight on after the installation page: a normal install
+; then starts Local Voice and closes (see FinishOrStart), like Mullvad's installer.
 ; Use show readme button in the finish page as a button create a desktop shortcut
 !define MUI_FINISHPAGE_SHOWREADME
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "$(createDesktop)"
@@ -471,8 +517,20 @@ Var AppStartMenuFolder
 ; Show run app after installation.
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_FUNCTION RunMainBinary
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+!define MUI_PAGE_CUSTOMFUNCTION_PRE FinishOrStart
 !insertmacro MUI_PAGE_FINISH
+
+; --- LOCAL VOICE --- A normal install doesn't show the finish page: it makes the
+; desktop shortcut, starts Local Voice (whose first-run panel takes over) and closes.
+; A portable install keeps the page and its two choices.
+Function FinishOrStart
+  ${IfThen} $PassiveMode = 1 ${|} Abort ${|}
+  ${If} $PortableMode <> 1
+    Call CreateOrUpdateDesktopShortcut
+    Call RunMainBinary
+    Abort
+  ${EndIf}
+FunctionEnd
 
 Function RunMainBinary
   nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
@@ -508,7 +566,7 @@ Function un.ConfirmShow ; Add add a `Delete app data` check box
   IntOp $5 $5 / 96
   IntOp $6 $6 / 96
   IntOp $7 $7 / 96
-  System::Call 'user32::CreateWindowEx(i r3, w "${__NSD_CheckBox_CLASS}", w "$(deleteAppData)", i ${__NSD_CheckBox_STYLE}, i r4, i r5, i r6, i r7, p r1, i0, i0, i0) i .s'
+  System::Call 'user32::CreateWindowEx(i r3, w "${__NSD_CheckBox_CLASS}", w "$(lvDeleteHistory)", i ${__NSD_CheckBox_STYLE}, i r4, i r5, i r6, i r7, p r1, i0, i0, i0) i .s'
   Pop $DeleteAppDataCheckbox
   SendMessage $HWNDPARENT ${WM_GETFONT} 0 0 $1
   SendMessage $DeleteAppDataCheckbox ${WM_SETFONT} $1 1
@@ -531,6 +589,14 @@ FunctionEnd
 {{#each language_files}}
   !include "{{this}}"
 {{/each}}
+
+; --- LOCAL VOICE --- Our own text, in the languages listed in tauri.conf.json.
+LangString lvWelcomeTitle ${LANG_ENGLISH} "Local Voice"
+LangString lvWelcomeText ${LANG_ENGLISH} "Talk to type. Select text to hear it. In any app, and nothing leaves this computer.$\r$\n$\r$\nClick Install to start. It takes a few seconds."
+LangString lvDeleteHistory ${LANG_ENGLISH} "Also delete my History and settings"
+LangString lvWelcomeTitle ${LANG_SPANISH} "Local Voice"
+LangString lvWelcomeText ${LANG_SPANISH} "Habla para escribir. Selecciona texto para oírlo. En cualquier app, y nada sale de este ordenador.$\r$\n$\r$\nHaz clic en Instalar para empezar. Tarda unos segundos."
+LangString lvDeleteHistory ${LANG_SPANISH} "Borrar también mi historial y ajustes"
 
 Function .onInit
   ${GetOptions} $CMDLINE "/P" $PassiveMode
@@ -730,7 +796,7 @@ Section Install
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
-  !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  !insertmacro CloseAppQuietly "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
   ; Copy main executable
   File "${MAINBINARYSRCPATH}"
@@ -882,7 +948,7 @@ Section Uninstall
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
 
-  !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  !insertmacro CloseAppQuietly "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
   ; Delete the app directory and its content from disk
   ; Copy main executable
@@ -968,6 +1034,19 @@ Section Uninstall
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
   ${EndIf}
 
+  ; --- LOCAL VOICE --- Downloaded models, runtimes and caches never stay behind: they can be
+  ; downloaded again, and they are gigabytes a person wouldn't know to delete. History,
+  ; settings and recordings stay unless the box was ticked (below).
+  ${If} $UpdateMode <> 1
+    SetShellVarContext current
+    RmDir /r "$APPDATA\${BUNDLEID}\huggingface"
+    RmDir /r "$APPDATA\${BUNDLEID}\models"
+    RmDir /r "$APPDATA\${BUNDLEID}\tts"
+    RmDir /r "$APPDATA\${BUNDLEID}\cleanup"
+    RmDir /r "$APPDATA\${BUNDLEID}\describe"
+    RmDir /r "$LOCALAPPDATA\${BUNDLEID}"
+  ${EndIf}
+
   ; Delete app data if the checkbox is selected
   ; and if not updating
   ${If} $DeleteAppDataCheckboxState = 1
@@ -1015,6 +1094,11 @@ FunctionEnd
 Function SkipIfPassiveOrPortable
   ${IfThen} $PassiveMode = 1  ${|} Abort ${|}
   ${IfThen} $PortableMode = 1  ${|} Abort ${|}
+FunctionEnd
+; --- LOCAL VOICE ---
+Function SkipIfPassiveOrNotPortable
+  ${IfThen} $PassiveMode = 1  ${|} Abort ${|}
+  ${IfThen} $PortableMode <> 1  ${|} Abort ${|}
 FunctionEnd
 Function un.SkipIfPassive
   ${IfThen} $PassiveMode = 1  ${|} Abort ${|}

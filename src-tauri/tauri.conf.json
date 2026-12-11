@@ -75,7 +75,8 @@
       "nsis": {
         "template": "nsis/installer.nsi",
         "installerIcon": "icons/icon.ico",
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "languages": ["English", "Spanish"]
       }
     }
   },
