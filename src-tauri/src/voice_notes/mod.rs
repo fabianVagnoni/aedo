@@ -312,7 +312,7 @@ fn listen_hint(end: &ListenEnd) -> Option<&'static str> {
         ListenEnd::Refused(Refusal::Playing) => Some(HINT_BROWSER_PLAYING),
         ListenEnd::Refused(Refusal::Muted) => Some(HINT_BROWSER_MUTED),
         ListenEnd::Unsupported | ListenEnd::CouldNotPlay => Some(HINT_COULD_NOT_PLAY),
-        ListenEnd::Captured { .. } | ListenEnd::Cancelled => None,
+        ListenEnd::Captured { .. } | ListenEnd::Cached { .. } | ListenEnd::Cancelled => None,
     }
 }
 
@@ -1047,15 +1047,29 @@ fn own_folder<'a>(dir: &Path, path: &'a Path) -> Option<&'a Path> {
     path.parent().filter(|folder| folder.parent() == Some(dir))
 }
 
-/// Writes a listen's capture as `<dir>/<millis>/Sticker from WhatsApp.wav` (or
-/// `Voice message from Instagram.wav`), already neutral: the feed submits it as it is. The
-/// file as the feed takes it; `None` when it can't be written (its folder is removed then).
-fn listened_file(dir: &Path, millis: u128, app: App, kind: Kind, samples: &[f32]) -> Option<Taken> {
-    let path = copy_path(dir, millis, app, kind, "wav");
+/// What a listen brought back: its capture, or the browser's own copy of an Instagram message.
+#[derive(Clone, Copy)]
+enum Heard<'a> {
+    Wav(&'a [f32]),
+    Mp4(&'a [u8]),
+}
+
+/// Writes what a listen brought back as `<dir>/<millis>/Sticker from WhatsApp.wav` (or
+/// `Voice message from Instagram.wav`, or `.m4a` for the browser's copy), already neutral: the
+/// feed submits it as it is. The file as the feed takes it; `None` when it can't be written
+/// (its folder is removed then).
+fn listened_file(dir: &Path, millis: u128, app: App, kind: Kind, heard: Heard) -> Option<Taken> {
+    let ext = match heard {
+        Heard::Wav(_) => "wav",
+        Heard::Mp4(_) => "m4a",
+    };
+    let path = copy_path(dir, millis, app, kind, ext);
     let folder = own_folder(dir, &path)?;
     // The error can hold the path: it is never logged.
-    let written = std::fs::create_dir_all(folder)
-        .is_ok_and(|()| crate::audio_toolkit::save_wav_file(&path, samples).is_ok());
+    let written = std::fs::create_dir_all(folder).is_ok_and(|()| match heard {
+        Heard::Wav(samples) => crate::audio_toolkit::save_wav_file(&path, samples).is_ok(),
+        Heard::Mp4(bytes) => std::fs::write(&path, bytes).is_ok(),
+    });
     if !written {
         let _ = std::fs::remove_dir_all(folder);
         return None;
@@ -1964,9 +1978,12 @@ impl Module {
         let pos = self.items.iter().position(|item| item.note.id == card_id);
         match (end, pos) {
             (ListenEnd::Captured { samples, frames }, Some(_)) => {
-                self.on_captured(card_id, &samples, frames)
+                self.on_captured(card_id, Heard::Wav(&samples), frames)
             }
-            (ListenEnd::Captured { .. }, None) => {
+            (ListenEnd::Cached { mp4 }, Some(_)) => {
+                self.on_captured(card_id, Heard::Mp4(&mp4), Vec::new())
+            }
+            (ListenEnd::Captured { .. } | ListenEnd::Cached { .. }, None) => {
                 info!("voice notes: the listened item was closed; its sound is discarded")
             }
             (ListenEnd::Cancelled, Some(pos)) => {
@@ -1988,16 +2005,16 @@ impl Module {
         }
     }
 
-    /// The listen's capture becomes a WAV in the copy folder, fed as a file of the item's
-    /// kind; the frames wait on the item.
-    fn on_captured(&mut self, card_id: u64, samples: &[f32], frames: Vec<frames::Png>) {
+    /// What the listen brought back becomes a file in the copy folder, fed as a file of the
+    /// item's kind; the frames wait on the item.
+    fn on_captured(&mut self, card_id: u64, heard: Heard, frames: Vec<frames::Png>) {
         let Some(item) = self.items.iter().find(|item| item.note.id == card_id) else {
             return;
         };
         let (app, kind) = (item.note.app, item.note.kind);
         let millis = u128::from(unix_ms());
         let taken =
-            copy_folder(&self.app).and_then(|dir| listened_file(&dir, millis, app, kind, samples));
+            copy_folder(&self.app).and_then(|dir| listened_file(&dir, millis, app, kind, heard));
         let state = match taken {
             Some(taken) => {
                 let path = taken.path.clone();
@@ -3081,7 +3098,7 @@ mod tests {
             1_765_000_000_123,
             App::WhatsApp,
             Kind::Sticker,
-            &samples,
+            Heard::Wav(&samples),
         )
         .expect("written");
         // The feed, faked: what the module sends it.
@@ -3103,8 +3120,16 @@ mod tests {
         assert_eq!(read.len(), samples.len());
         assert!(taken.size > 32_000);
 
-        let taken = listened_file(&dir, 5, App::Instagram, Kind::VoiceMessage, &samples).unwrap();
+        let wav = Heard::Wav(&samples);
+        let taken = listened_file(&dir, 5, App::Instagram, Kind::VoiceMessage, wav).unwrap();
         assert_eq!(file_name(&taken.path), "Voice message from Instagram.wav");
+
+        // The browser's copy of an Instagram message: its bytes as they are, as an .m4a.
+        let mp4 = Heard::Mp4(b"\0\0\0\x08ftyp");
+        let taken = listened_file(&dir, 6, App::Instagram, Kind::VoiceMessage, mp4).unwrap();
+        assert_eq!(file_name(&taken.path), "Voice message from Instagram.m4a");
+        assert_eq!(std::fs::read(&taken.path).unwrap(), b"\0\0\0\x08ftyp");
+        assert_eq!(taken.size, 8);
     }
 
     #[test]
@@ -3113,8 +3138,9 @@ mod tests {
         let dir = tmp.0.join("voice_notes");
         let (feed_tx, feed_rx) = mpsc::channel();
         let samples = vec![0.1f32; 3200];
-        let first = listened_file(&dir, 1, App::WhatsApp, Kind::Sticker, &samples).unwrap();
-        let skipped = listened_file(&dir, 2, App::WhatsApp, Kind::Sticker, &samples).unwrap();
+        let wav = Heard::Wav(&samples);
+        let first = listened_file(&dir, 1, App::WhatsApp, Kind::Sticker, wav).unwrap();
+        let skipped = listened_file(&dir, 2, App::WhatsApp, Kind::Sticker, wav).unwrap();
         let first_path = first.path.clone();
         feed_tx.send((1, first)).unwrap();
         feed_tx.send((2, skipped)).unwrap();

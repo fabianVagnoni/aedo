@@ -20,7 +20,9 @@
 //!   [`SLIDER_EVERY`] into [`Rules::slider`], and with descriptions on a sticker's area is
 //!   looked at every [`FRAME_EVERY`], keeping at most [`MAX_FRAMES`] frames.
 //! - **Stops** on the rules, on Stop, ×, Win+Alt+V, a dictation, the default output device
-//!   changing, the browser exiting, or the capture ending.
+//!   changing, the browser exiting, or the capture ending; an Instagram message also on the
+//!   browser's own copy of it ([`Hooks::cached`], looked at every [`CACHE_EVERY`] once sound was
+//!   heard), which then stands for the capture.
 //! - **Put back** ([`PutBack`]). Pressed again when the item is still playing at a stop it
 //!   didn't reach by itself: the cap, Stop, ×, Win+Alt+V, a dictation, a device change or the
 //!   capture ending all leave it playing. A sticker is playing when sound came within
@@ -35,7 +37,8 @@
 //!   never from its callback), then the guard restores on this thread; the watch's callback
 //!   holds the guard only weakly, and one caught mid-call is given 1 s to let go.
 //! - **What comes out.** A cancel is discarded; nothing heard, or a press that failed, is
-//!   [`ListenEnd::CouldNotPlay`]; anything else is the capture and up to three frames as PNG.
+//!   [`ListenEnd::CouldNotPlay`]; the browser's copy is [`ListenEnd::Cached`]; anything else is
+//!   the capture and up to three frames as PNG.
 //!
 //! Logs: fixed reasons and durations in ms only.
 
@@ -65,6 +68,8 @@ pub(crate) const TICK: Duration = WINDOW;
 const REFUSAL_WINDOW: Duration = Duration::from_millis(200);
 /// How often Instagram's slider is read.
 const SLIDER_EVERY: Duration = Duration::from_millis(100);
+/// How often the browser's cache is looked at for an Instagram message's copy.
+const CACHE_EVERY: Duration = Duration::from_millis(500);
 /// How often a sticker's area is looked at for a frame.
 const FRAME_EVERY: Duration = Duration::from_millis(250);
 /// The most frames kept: 30 s of a sticker (its cap) at one every 250 ms.
@@ -164,6 +169,9 @@ pub(crate) trait Hooks {
     fn interrupt(&self) -> Option<Interrupt>;
     /// A frame of `area_then` when the sticker is in plain view ([`crate::voice_notes::frames::keep`]).
     fn frame(&self, area_then: Rect, area_now: Option<Rect>) -> Option<Frame>;
+    /// The browser's own copy of the Instagram message, `length` seconds long, once it is whole
+    /// in its cache (`cached::CacheWatch`, started by [`Hooks::listening`]): an MP4's bytes.
+    fn cached(&self, length: f64) -> Option<Vec<u8>>;
 }
 
 /// What to listen to.
@@ -200,6 +208,8 @@ enum Why {
     StreamEnded,
     /// The button could not be pressed.
     NotPressed,
+    /// The browser's own copy of the message was found.
+    Cached,
 }
 
 impl Why {
@@ -217,6 +227,7 @@ impl Why {
             Why::DeviceChanged => "the output device changed",
             Why::StreamEnded => "the capture ended",
             Why::NotPressed => "not pressed",
+            Why::Cached => "a cached copy",
         }
     }
 
@@ -433,7 +444,10 @@ where
     let mut ended = false;
     let mut frames: VecDeque<Frame> = VecDeque::new();
     let mut slider = Slider::default();
-    let (mut next_slider, mut next_frame) = (pressed, pressed);
+    let (mut next_slider, mut next_frame, mut next_cache) = (pressed, pressed, pressed);
+    // The message's length, the slider's maximum, and its copy once the cache has it.
+    let mut length = None;
+    let mut copy = None;
     let why = if !page.press() {
         Why::NotPressed
     } else {
@@ -455,10 +469,19 @@ where
                 next_slider = now + SLIDER_EVERY;
                 if let Some((value, max)) = page.slider() {
                     let max = Some(max).filter(|max| max.is_finite() && *max > 0.0);
+                    length = max.or(length);
                     slider.read(now, value, max);
                     if let Some(stop) = rules.slider(at, value, max) {
                         break Why::Rule(stop);
                     }
+                }
+            }
+            // Only once sound came: the copy that appears is then surely the message playing.
+            if let (Some(length), true) = (length, rules.heard() && now >= next_cache) {
+                next_cache = now + CACHE_EVERY;
+                if let Some(mp4) = hooks.cached(length) {
+                    copy = Some(mp4);
+                    break Why::Cached;
                 }
             }
             if let (Some(area), true) = (plan.area, plan.describe_on) {
@@ -529,6 +552,9 @@ where
 
     match why {
         Why::Interrupt(Interrupt::Cancel) => ListenEnd::Cancelled,
+        Why::Cached => ListenEnd::Cached {
+            mp4: copy.unwrap_or_default(),
+        },
         Why::NotPressed => ListenEnd::CouldNotPlay,
         _ if !rules.heard() => ListenEnd::CouldNotPlay,
         _ => {
@@ -555,6 +581,8 @@ mod tests {
     const ORIGINAL: f32 = 0.8;
     const LOUD: f32 = -20.0;
     const QUIET_DBFS: f32 = -90.0;
+    /// What the fake cache gives as the message's copy.
+    const COPY: &[u8] = b"an mp4";
 
     type Log = Arc<Mutex<Vec<String>>>;
     type Presses = Arc<Mutex<Vec<Instant>>>;
@@ -750,6 +778,10 @@ mod tests {
         on_created: RefCell<Option<OnCreated>>,
         /// A session that appears just before the watch registers.
         appears_on_watch: RefCell<Option<(&'static FakeMixer, Session)>>,
+        /// The browser's copy of the message, whole once the clock reaches this from its start.
+        cached_at: Option<Duration>,
+        /// When the copy was asked for, from the clock's start, and the length asked.
+        asked: RefCell<Vec<(Duration, f64)>>,
     }
 
     impl Hooks for FakeHooks<'_> {
@@ -786,6 +818,12 @@ mod tests {
 
         fn frame(&self, _area_then: Rect, _area_now: Option<Rect>) -> Option<Frame> {
             None
+        }
+
+        fn cached(&self, length: f64) -> Option<Vec<u8>> {
+            let now = self.clock.elapsed();
+            self.asked.borrow_mut().push((now, length));
+            (now >= self.cached_at?).then(|| COPY.to_vec())
         }
     }
 
@@ -867,6 +905,8 @@ mod tests {
                 interrupt_at,
                 on_created: RefCell::default(),
                 appears_on_watch: RefCell::default(),
+                cached_at: None,
+                asked: RefCell::default(),
             }
         }
 
@@ -1471,5 +1511,73 @@ mod tests {
         assert!(matches!(end, ListenEnd::Captured { .. }), "{end:?}");
         assert_eq!(w.presses(), 1, "{:?}", lines(&w.log));
         assert_eq!(w.mixer.volume(), ORIGINAL);
+    }
+
+    #[test]
+    fn a_cached_copy_ends_the_listen_and_pauses_the_message() {
+        // A minute long, playing and sounding from the press; the browser's copy is whole at
+        // 2.5 s. The listen ends there with the copy, pauses the message first, then restores.
+        let mut w = World::instagram("ig-cached", |t| (t.as_secs_f64(), 60.0));
+        w.answers = Some(|t, presses| {
+            if presses.get(1).is_some_and(|&p| t > p + ms(100)) {
+                QUIET_DBFS
+            } else {
+                LOUD
+            }
+        });
+        let mut hooks = w.hooks(None);
+        hooks.cached_at = Some(Duration::from_millis(2_500));
+        let end = w.run(&hooks, |_| QUIET_DBFS, None);
+        let ListenEnd::Cached { mp4 } = end else {
+            panic!("{end:?}");
+        };
+        assert_eq!(mp4, COPY);
+        let log = lines(&w.log);
+        assert_eq!(w.presses(), 2, "{log:?}");
+        assert!(last(&log, "pressed") < last(&log, &back_up()), "{log:?}");
+        assert_eq!(w.mixer.volume(), ORIGINAL);
+        assert!(
+            w.clock.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            w.clock.elapsed()
+        );
+        // Asked with the slider's maximum, every half second at most.
+        let asked = hooks.asked.borrow();
+        assert!(asked.iter().all(|&(_, length)| length == 60.0), "{asked:?}");
+        assert!(
+            asked.windows(2).all(|p| p[1].0 - p[0].0 >= CACHE_EVERY),
+            "{asked:?}"
+        );
+    }
+
+    #[test]
+    fn the_cache_is_asked_only_for_instagram_after_sound() {
+        // Silent for the first second, then sounding: nothing asked before the sound.
+        let w = World::instagram("ig-cache-late", |t| (t.as_secs_f64().min(6.0), 6.0));
+        let hooks = w.hooks(None);
+        let end = w.run(
+            &hooks,
+            |t| {
+                if t > Duration::from_secs(1) && t < Duration::from_secs(6) {
+                    LOUD
+                } else {
+                    QUIET_DBFS
+                }
+            },
+            None,
+        );
+        assert!(matches!(end, ListenEnd::Captured { .. }), "{end:?}");
+        let asked = hooks.asked.borrow();
+        assert!(!asked.is_empty());
+        assert!(
+            asked.iter().all(|&(at, _)| at > Duration::from_secs(1)),
+            "{asked:?}"
+        );
+
+        // A sticker has no slider and no copy to look for.
+        let w = world("sticker-no-cache", session("sticker-no-cache"));
+        let hooks = w.hooks(None);
+        w.run(&hooks, |t| loud_until(t, Duration::from_secs(2)), None);
+        assert!(hooks.asked.borrow().is_empty());
     }
 }

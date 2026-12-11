@@ -18,6 +18,7 @@
 //! ([`shut`]), no listen begins. [`stop`] and [`cancel`] only set flags the listen reads every
 //! 20 ms.
 
+mod cached;
 mod capture;
 mod run;
 mod stop;
@@ -107,6 +108,8 @@ fn requested() -> Option<Interrupt> {
 pub(crate) enum ListenEnd {
     /// The sound, after the gain, and up to three frames of a sticker.
     Captured { samples: Vec<f32>, frames: Vec<Png> },
+    /// The browser's own copy of an Instagram message: an MP4's bytes (see `cached`).
+    Cached { mp4: Vec<u8> },
     /// Nothing was heard, or it couldn't be started.
     CouldNotPlay,
     /// The browser was playing or muted: nothing was touched.
@@ -122,6 +125,7 @@ impl ListenEnd {
     pub(crate) fn reason(&self) -> &'static str {
         match self {
             ListenEnd::Captured { .. } => "captured",
+            ListenEnd::Cached { .. } => "the browser's copy",
             ListenEnd::CouldNotPlay => "could not play",
             ListenEnd::Refused(Refusal::Playing) => "the browser is playing",
             ListenEnd::Refused(Refusal::Muted) => "the browser is muted",
