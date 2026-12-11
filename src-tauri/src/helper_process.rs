@@ -1,4 +1,4 @@
-//! Helper processes Local Voice starts beside the app (the cleanup
+//! Helper processes Aedo starts beside the app (the cleanup
 //! `llama-server`, the read-aloud worker): no console window, and on Windows
 //! a Job Object that kills them when the app exits or crashes.
 

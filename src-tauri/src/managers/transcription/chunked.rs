@@ -27,7 +27,7 @@ pub(super) struct PendingSetup {
     pub plan: Plan,
     pub info: LoadedInfo,
     pub settings: AppSettings,
-    /// Local Voice: the dictation's vocabulary ticket.
+    /// Aedo: the dictation's vocabulary ticket.
     pub vocab: Option<TicketRef>,
 }
 
@@ -64,7 +64,7 @@ pub(super) struct ChunkedDecode<'a> {
     /// The first run that failed or was cancelled; nothing more is decoded
     /// after it.
     failure: Option<EngineError>,
-    /// Local Voice: the live preview, for a recording shown in the overlay.
+    /// Aedo: the live preview, for a recording shown in the overlay.
     preview: Option<ChunkPreview>,
 }
 
@@ -133,7 +133,7 @@ impl<'a> ChunkedDecode<'a> {
         }
         let chunks = self.chunker.push(pcm);
         self.decode(chunks);
-        // Local Voice: the audio after the last cut, as tentative text.
+        // Aedo: the audio after the last cut, as tentative text.
         if let (Some(preview), None) = (&mut self.preview, &self.failure) {
             let tail = self.chunker.pending();
             preview.tick(self.tm, self.mark, &self.setup, &self.model_id, tail);

@@ -17,7 +17,7 @@ import { NavRow } from "./PanelPage";
 import { DescribeSetting } from "./DescribeSetting";
 
 /**
- * Whether Local Voice can find the Downloads folder (voice notes watch it).
+ * Whether Aedo can find the Downloads folder (voice notes watch it).
  * Assumed found until the answer arrives, so the note never flashes.
  */
 function useDownloadsFound(enabled: boolean): boolean {

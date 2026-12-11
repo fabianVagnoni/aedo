@@ -50,7 +50,7 @@
     "customModelDescription": "公式サポート対象外",
     "migration": {
       "title": "モデルの更新が必要です",
-      "description": "Local Voice は新しい種類のモデルを使用するようになりました。文字起こしを続けるには、新しいバージョンをダウンロードしてください。古いバージョンは削除されます。",
+      "description": "Aedo は新しい種類のモデルを使用するようになりました。文字起こしを続けるには、新しいバージョンをダウンロードしてください。古いバージョンは削除されます。",
       "replaces": "{{name}} の後継",
       "oldFormat": "旧形式",
       "failed": "ダウンロードに失敗しました",
@@ -87,11 +87,11 @@
     "permissions": {
       "microphone": {
         "name": "マイク",
-        "why": "Local Voice があなたの声を聞くために必要です。音声はこのコンピューター上でテキストに変換され、アップロードされることはありません。"
+        "why": "Aedo があなたの声を聞くために必要です。音声はこのコンピューター上でテキストに変換され、アップロードされることはありません。"
       },
       "accessibility": {
         "name": "アクセシビリティ",
-        "why": "どのアプリでもショートカットが使え、Local Voice がカーソル位置にテキストを入力できるようにします。"
+        "why": "どのアプリでもショートカットが使え、Aedo がカーソル位置にテキストを入力できるようにします。"
       },
       "errors": {
         "checkFailed": "権限の確認に失敗しました。もう一度お試しください。",
@@ -105,20 +105,20 @@
       "openSettings": "設定を開く",
       "allowed": "許可済み",
       "waiting": "待機中",
-      "turnOnMac": "システム設定で Local Voice をオンにして、ここに戻ってください。",
+      "turnOnMac": "システム設定で Aedo をオンにして、ここに戻ってください。",
       "turnOnWindows": "Windows の設定でマイクへのアクセスをオンにして、ここに戻ってください。",
       "welcomeBack": "おかえりなさい。前回の続きから始めます。",
-      "relaunch": "このあとショートカットが反応しない場合は、<relaunch>Local Voice を再起動</relaunch>してください。この画面にすぐ戻れます。"
+      "relaunch": "このあとショートカットが反応しない場合は、<relaunch>Aedo を再起動</relaunch>してください。この画面にすぐ戻れます。"
     },
     "shell": {
       "back": "戻る",
       "continue": "続ける",
       "close": "Close",
-      "closeHint": "Local Voice keeps running in the tray, by the clock.",
-      "closeHintUnknown": "Local Voice keeps running.",
-      "closeHintMac": "Local Voice keeps running in the menu bar.",
-      "closeHintLinux": "Local Voice keeps running in the system tray.",
-      "closeHintNoTray": "Minimizes the window. Local Voice keeps running.",
+      "closeHint": "Aedo keeps running in the tray, by the clock.",
+      "closeHintUnknown": "Aedo keeps running.",
+      "closeHintMac": "Aedo keeps running in the menu bar.",
+      "closeHintLinux": "Aedo keeps running in the system tray.",
+      "closeHintNoTray": "Minimizes the window. Aedo keeps running.",
       "progress": "ステップ {{step}} / {{count}}"
     },
     "welcome": {
@@ -126,11 +126,11 @@
       "titleDictation": "Talk to type, in any app.",
       "subtitle": "音声入力で使う言語を選んでください",
       "languagesLabel": "言語",
-      "noMatch": "「{{query}}」に一致する言語はありません。Local Voice のモデルは約100言語に対応しており、ほかの言語は設定から選べます。",
+      "noMatch": "「{{query}}」に一致する言語はありません。Aedo のモデルは約100言語に対応しており、ほかの言語は設定から選べます。",
       "appLanguage": "アプリの言語",
       "menusIn": "メニューは<b>{{language}}</b>で表示",
       "chinese": {
-        "question": "{{languages}}を話しますね。Local Voice にはどの文字で書かせますか?",
+        "question": "{{languages}}を話しますね。Aedo にはどの文字で書かせますか?",
         "label": "中国語の文字",
         "zh-Hans": "簡体字",
         "zh-Hant": "台湾",
@@ -232,13 +232,13 @@
     },
     "done": {
       "title": "準備完了です",
-      "subMac": "Local Voice はメニューバーにいます。どのアプリでも <keys/> を押したまま、またはタップして話してください。",
-      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Local Voice icon by the clock.",
+      "subMac": "Aedo はメニューバーにいます。どのアプリでも <keys/> を押したまま、またはタップして話してください。",
+      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Aedo icon by the clock.",
       "hint": "これらは後から設定で変更できます",
-      "atLogin": "ログイン時に Local Voice を起動する",
+      "atLogin": "ログイン時に Aedo を起動する",
       "finish": "完了",
       "panel": {
-        "name": "Local Voice",
+        "name": "Aedo",
         "ready": "準備完了",
         "languages": "言語",
         "shortcut": "ショートカット",
@@ -367,7 +367,7 @@
         "description": "貼り付ける前に、NVIDIA GPU 上のローカルモデルでフィラー語を削除し、句読点を整えます。データがパソコンの外に出ることはありません。"
       },
       "shortcut": {
-        "title": "Local Voice ショートカット",
+        "title": "Aedo ショートカット",
         "description": "音声録音を開始するキーボードショートカットを設定",
         "loading": "ショートカットを読み込み中…",
         "none": "ショートカットが設定されていません",
@@ -420,7 +420,7 @@
       },
       "preferredLanguages": {
         "title": "使用する言語",
-        "description": "あなたが話す言語です。Local Voice はこれをもとにモデルをおすすめします。",
+        "description": "あなたが話す言語です。Aedo はこれをもとにモデルをおすすめします。",
         "noMatch": "「{{query}}」に一致する言語はありません",
         "weak": "{{languages}}をうまく認識できるモデルはまだありません。"
       },
@@ -454,7 +454,7 @@
       "voiceNotes": "Voice notes",
       "voiceNotesLabel": "Transcribe voice notes I save",
       "voiceNotesDescription": "When you download a voice note or a video from a messenger, its text appears in a card. Or point at a WhatsApp voice note, video or sticker, or an Instagram voice message, and press {{shortcut}}.",
-      "voiceNotesNoDownloads": "Local Voice can't find your Downloads folder.",
+      "voiceNotesNoDownloads": "Aedo can't find your Downloads folder.",
       "describeLabel": "Describe stickers and videos",
       "describeDescription": "A local model describes what is heard and seen. One download of 5.2 GB.",
       "describeServerToo": "and up to 65 MB for what it runs on",
@@ -489,17 +489,17 @@
         "fits": "選んだ言語向け",
         "untested": "未テスト"
       },
-      "untestedNote": "Local Voice ではテストされていません。速度が遅かったり、間違いが多かったりする可能性があります。",
+      "untestedNote": "Aedo ではテストされていません。速度が遅かったり、間違いが多かったりする可能性があります。",
       "untestedHidden_one": "音声入力向けに調整されていないモデルがあと {{count}} 個あります。検索で見つけられます。",
       "untestedHidden_other": "音声入力向けに調整されていないモデルがあと {{count}} 個あります。検索で見つけられます。",
-      "emptyYours": "モデルはまだありません。下から選ぶとダウンロードされ、Local Voice が使用します。",
+      "emptyYours": "モデルはまだありません。下から選ぶとダウンロードされ、Aedo が使用します。",
       "showMore": "さらに {{count}} 個を表示",
       "showFewer": "表示を減らす",
       "download": "ダウンロードして使用",
       "downloadingThenUse": "{{total}} のうち {{percent}}%、完了後に切り替え",
       "loading": "読み込み中…",
       "deleteAsk": "{{name}} を削除しますか? {{size}} の空き容量が増えます。",
-      "deleteAskActive": "{{name}} を削除しますか? ほかのモデルを選ぶまで、Local Voice は文字起こしできません。",
+      "deleteAskActive": "{{name}} を削除しますか? ほかのモデルを選ぶまで、Aedo は文字起こしできません。",
       "cancel": "キャンセル",
       "deleteModel": "{{name}} を削除",
       "cancelDownload": "{{name}} のダウンロードを中止",
@@ -513,14 +513,14 @@
         "marks": "? はまだ測定されていません。— はその言語を聞き取れません。"
       },
       "retiredNotice": {
-        "title": "古いモデルは Local Voice で使用できなくなりました",
+        "title": "古いモデルは Aedo で使用できなくなりました",
         "description": "コンピューター上で {{size}} を使用しています。",
         "delete": "モデルを削除",
         "deleteFailed": "一部の古いモデルを削除できませんでした。詳細はログを確認してください。"
       },
       "rescan": {
         "label": "再スキャン",
-        "tooltip": "Local Voice を使わずに models フォルダーまたは Hugging Face キャッシュに追加されたモデルを再スキャンします"
+        "tooltip": "Aedo を使わずに models フォルダーまたは Hugging Face キャッシュに追加されたモデルを再スキャンします"
       }
     },
     "languages": {
@@ -590,12 +590,12 @@
         "description": "ウィンドウを開かずにシステムトレイに起動。"
       },
       "autostart": {
-        "label": "ログイン時に Local Voice を起動する",
-        "description": "コンピューターにログインしたときに Local Voice を自動的に起動。"
+        "label": "ログイン時に Aedo を起動する",
+        "description": "コンピューターにログインしたときに Aedo を自動的に起動。"
       },
       "showTrayIcon": {
         "label": "トレイアイコンを表示",
-        "description": "システムトレイに Local Voice のアイコンを表示します。"
+        "description": "システムトレイに Aedo のアイコンを表示します。"
       },
       "overlay": {
         "style": {
@@ -832,7 +832,7 @@
       },
       "updateChecks": {
         "label": "アップデートを確認",
-        "description": "Local Voice の新しいバージョンを自動的にチェック",
+        "description": "Aedo の新しいバージョンを自動的にチェック",
         "lockedDescription": "システム設定により無効化されています (HANDY_DISABLE_UPDATER)"
       },
       "whatsNewPreview": {
@@ -937,7 +937,7 @@
       },
       "keyboardDiagnostic": {
         "title": "キーボード診断",
-        "description": "キーボードイベントが Local Voice に届いているかを確認します。記録されるのはイベント数のみで、押したキーの内容は記録されません。",
+        "description": "キーボードイベントが Aedo に届いているかを確認します。記録されるのはイベント数のみで、押したキーの内容は記録されません。",
         "run": "10 秒間の診断を実行",
         "running": "待機中… ショートカットを数回押してください (例: Option+Space)",
         "secureInputLabel": "Secure Input",
@@ -951,7 +951,7 @@
         "mouse": "マウス",
         "verdictBlocked": "Secure Input がキーイベントをブロックしています。解消されるまで、通常キーを含むショートカットは動作しません。",
         "verdictSuspicious": "修飾キーのイベントは届いていますが、キーイベントは届いていません。Secure Input は無効と報告されているのに、何かがキーを抑制しています。GitHub で報告してください。",
-        "verdictOk": "キーイベントは Local Voice に正常に届いています。",
+        "verdictOk": "キーイベントは Aedo に正常に届いています。",
         "verdictNoEvents": "イベントを検出できませんでした。テスト中にキーを押しましたか？",
         "failed": "診断に失敗しました: {{error}}"
       }
@@ -960,15 +960,15 @@
       "title": "概要",
       "version": {
         "title": "バージョン",
-        "description": "Local Voice の現在のバージョン"
+        "description": "Aedo の現在のバージョン"
       },
       "whatsNewUpdates": {
         "label": "新機能を表示",
-        "description": "Local Voice のアップデート後にリリースノートを表示"
+        "description": "Aedo のアップデート後にリリースノートを表示"
       },
       "appDataDirectory": {
         "title": "アプリデータディレクトリ",
-        "description": "Local Voice がデータを保存する場所"
+        "description": "Aedo がデータを保存する場所"
       },
       "sourceCode": {
         "title": "ソースコード",
@@ -977,12 +977,12 @@
       },
       "licenses": {
         "title": "Licenses",
-        "description": "Licenses of the open-source parts Local Voice uses",
+        "description": "Licenses of the open-source parts Aedo uses",
         "button": "View licenses"
       },
       "basedOn": {
         "title": "Based on Handy",
-        "description": "Local Voice is built on Handy, the open-source app by CJ Pais",
+        "description": "Aedo is built on Handy, the open-source app by CJ Pais",
         "button": "View Handy"
       },
       "acknowledgments": {
@@ -990,7 +990,7 @@
         "ggml": {
           "title": "ggml",
           "description": "オンデバイス機械学習推論のための高性能テンソルライブラリ",
-          "details": "Local Voice のローカルの音声からテキストへの文字起こしは transcribe.cpp と ggml を基盤としています。Georgi Gerganov 氏と貢献者の皆様の素晴らしい仕事に感謝します。"
+          "details": "Aedo のローカルの音声からテキストへの文字起こしは transcribe.cpp と ggml を基盤としています。Georgi Gerganov 氏と貢献者の皆様の素晴らしい仕事に感謝します。"
         }
       }
     }
@@ -1011,7 +1011,7 @@
     "portableUpdateBrowseButton": "GitHub Releases を開く"
   },
   "whatsNew": {
-    "title": "Local Voice v{{version}} の新機能"
+    "title": "Aedo v{{version}} の新機能"
   },
   "common": {
     "playbackPosition": "再生位置",
@@ -1046,7 +1046,7 @@
     "pasteFailedTitle": "テキストの貼り付けに失敗しました",
     "pasteFailed": "アクティブなアプリにテキストを貼り付けられませんでした。",
     "pasteBlockedElevatedTitle": "管理者アプリに貼り付けできません",
-    "pasteBlockedElevated": "アクティブなアプリが管理者として実行されているため、Local Voice は貼り付けできません。文字起こしは履歴からコピーできます。",
+    "pasteBlockedElevated": "アクティブなアプリが管理者として実行されているため、Aedo は貼り付けできません。文字起こしは履歴からコピーできます。",
     "postProcessFailedTitle": "後処理なしで貼り付けました",
     "postProcessFailed": "後処理が完了しなかったため、文字起こしをそのまま貼り付けました。",
     "filePostProcessFailedTitle": "後処理なしで文字起こししました",
@@ -1089,11 +1089,11 @@
   },
   "appLanguage": {
     "title": "アプリの言語",
-    "description": "Local Voice インターフェースの言語を変更"
+    "description": "Aedo インターフェースの言語を変更"
   },
   "theme": {
     "title": "アプリのテーマ",
-    "description": "Local Voice をシステムのテーマに合わせるか、ライトまたはダークで固定するかを選択します",
+    "description": "Aedo をシステムのテーマに合わせるか、ライトまたはダークで固定するかを選択します",
     "options": {
       "system": "システム",
       "light": "ライト",
@@ -1174,8 +1174,8 @@
       "done": "Transcript",
       "failed": "Couldn't transcribe it",
       "modelNotReady": "Speech model isn't ready",
-      "tooLong": "Too long for a voice note. Drop it on Local Voice to transcribe it.",
-      "tooBig": "Too big to transcribe by itself. Drop it on Local Voice to transcribe it.",
+      "tooLong": "Too long for a voice note. Drop it on Aedo to transcribe it.",
+      "tooBig": "Too big to transcribe by itself. Drop it on Aedo to transcribe it.",
       "noSound": "This video has no sound",
       "noWords": "No words in this sticker",
       "noSpeech": "No one speaks",

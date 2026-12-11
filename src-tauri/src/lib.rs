@@ -55,7 +55,7 @@ pub use utils::apply_handy_gdk_backend;
 pub use utils::env_flag_enabled;
 #[cfg(target_os = "linux")]
 pub use utils::{disable_gamescope_wsi_layer, gamescope_wsi_disabled_by_handy};
-// Local Voice: the volume guardian, run from `main` before Tauri.
+// Aedo: the volume guardian, run from `main` before Tauri.
 pub use voice_notes::{is_guardian_invocation, run_guardian};
 
 use env_filter::Builder as EnvFilterBuilder;
@@ -124,7 +124,7 @@ fn build_console_filter() -> env_filter::Filter {
 
 fn show_main_window(app: &AppHandle) {
     if let Some(main_window) = app.get_webview_window("main") {
-        // Local Voice: the main window is the panel above the tray icon.
+        // Aedo: the main window is the panel above the tray icon.
         panel::place(app, &main_window);
         if let Err(e) = main_window.unminimize() {
             log::error!("Failed to unminimize webview window: {}", e);
@@ -245,7 +245,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     app_handle.manage(tray::TrayState::new());
     app_handle.manage(TranscriptionJobManager::new(app_handle));
     app_handle.manage(cleanup::CleanupEngine::new());
-    // Local Voice: read aloud's state, and its voice download at start.
+    // Aedo: read aloud's state, and its voice download at start.
     app_handle.manage(tts::read_aloud::TtsState::default());
     tts::read_aloud::on_app_start(app_handle);
 
@@ -292,7 +292,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
             .show_menu_on_left_click(false)
             .on_tray_icon_event(|tray, event| {
                 use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
-                // Local Voice: a click toggles the panel (a double click's
+                // Aedo: a click toggles the panel (a double click's
                 // second click is handled there too).
                 if let TrayIconEvent::Click {
                     button: MouseButton::Left,
@@ -314,7 +314,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
         .on_menu_event(|app, event| match event.id.as_ref() {
             "settings" => {
                 show_main_window(app);
-                // Local Voice: the panel opens on its settings page.
+                // Aedo: the panel opens on its settings page.
                 let _ = app.emit_to("main", "panel-open-settings", ());
             }
             "secure_input_warning" => {
@@ -1073,8 +1073,8 @@ pub fn run(cli_args: CliArgs) {
             // for portable mode (redirects WebView2 cache to portable Data dir)
             let mut win_builder =
                 tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("/".into()))
-                    .title("Local Voice")
-                    // Local Voice: a frameless panel above the tray icon;
+                    .title("Aedo")
+                    // Aedo: a frameless panel above the tray icon;
                     // on top and out of the taskbar once `panel::apply_mode`
                     // says so.
                     .inner_size(panel::PANEL_SIZE.0, panel::PANEL_SIZE.1)
@@ -1163,7 +1163,7 @@ pub fn run(cli_args: CliArgs) {
             app.manage(TranscriptionCoordinator::new(app_handle.clone()));
 
             initialize_core_logic(&app_handle);
-            // Local Voice: transcribe voice notes saved into Downloads.
+            // Aedo: transcribe voice notes saved into Downloads.
             voice_notes::start(&app_handle);
 
             // Secure Input monitor (macOS): detects stuck secure input that
@@ -1200,7 +1200,7 @@ pub fn run(cli_args: CliArgs) {
                 tray::set_tray_visibility(&app_handle, false);
             }
 
-            // Local Voice: the panel opens by itself at first run or without a
+            // Aedo: the panel opens by itself at first run or without a
             // speech model (unless --start-hidden); otherwise it waits for a
             // tray click. But if permission onboarding is required, always show the window.
             let has_speech_model = app_handle
@@ -1238,7 +1238,7 @@ pub fn run(cli_args: CliArgs) {
             tauri::WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _res = window.hide();
-                // Local Voice: a hidden window has nothing selected.
+                // Aedo: a hidden window has nothing selected.
                 selection::clear_own_selection();
 
                 #[cfg(target_os = "macos")]
@@ -1258,7 +1258,7 @@ pub fn run(cli_args: CliArgs) {
                     // No tray: keep the dock icon visible so the user can reopen
                 }
             }
-            // Local Voice: the panel hides when it loses focus (a normal
+            // Aedo: the panel hides when it loses focus (a normal
             // window, at first run or without a tray, stays).
             tauri::WindowEvent::Focused(false) if window.label() == "main" => {
                 panel::on_blur(window.app_handle());
@@ -1298,7 +1298,7 @@ pub fn run(cli_args: CliArgs) {
             }
             show_main_window(app);
         }
-        // Local Voice: the cleanup llama-server and read-aloud worker are ours to stop,
+        // Aedo: the cleanup llama-server and read-aloud worker are ours to stop,
         // and a browser the voice notes turned down is put back.
         tauri::RunEvent::Exit => {
             cleanup::stop_on_exit(app);

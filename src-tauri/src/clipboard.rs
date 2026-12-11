@@ -71,7 +71,7 @@ fn finish_clipboard_paste(
 }
 
 /// Pastes text using the clipboard: saves current content, writes text, sends paste keystroke, restores clipboard.
-#[cfg_attr(target_os = "windows", allow(dead_code))] // Local Voice: `clipboard_privacy` on Windows
+#[cfg_attr(target_os = "windows", allow(dead_code))] // Aedo: `clipboard_privacy` on Windows
 fn paste_via_clipboard(
     text: &str,
     app_handle: &AppHandle,
@@ -986,7 +986,7 @@ fn paste_as_configured(
                     }
                 }
             }
-            // Local Voice: under the clipboard lock, out of clipboard history
+            // Aedo: under the clipboard lock, out of clipboard history
             // and cloud sync (`clipboard_privacy`).
             #[cfg(target_os = "windows")]
             crate::clipboard_privacy::paste(

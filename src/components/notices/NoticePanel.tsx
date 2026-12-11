@@ -78,7 +78,7 @@ const NoticeCard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     if (!panelOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      // Local Voice: this Esc is the list's, not the panel's.
+      // Aedo: this Esc is the list's, not the panel's.
       event.preventDefault();
       hide();
     };

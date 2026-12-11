@@ -1376,11 +1376,11 @@ spoken_languages?: string[]; overlay_position?: OverlayPosition; debug_mode?: bo
  */
 screen_words_enabled?: boolean; 
 /**
- * Local Voice: transcribe voice notes saved into Downloads (voice_notes). On by default.
+ * Aedo: transcribe voice notes saved into Downloads (voice_notes). On by default.
  */
 voice_notes_enabled?: boolean; 
 /**
- * Local Voice: a local model describes stickers and videos (voice_notes::describe). Off by
+ * Aedo: a local model describes stickers and videos (voice_notes::describe). Off by
  * default: it is a 5.2 GB download.
  */
 describe_enabled?: boolean; model_unload_timeout?: ModelUnloadTimeout; word_correction_threshold?: number; history_limit?: number; recording_retention_period?: RecordingRetentionPeriod; paste_method?: PasteMethod; clipboard_handling?: ClipboardHandling; auto_submit?: boolean; auto_submit_key?: AutoSubmitKey; post_process_enabled?: boolean; post_process_provider_id?: string; post_process_providers?: PostProcessProvider[]; post_process_api_keys?: SecretMap; post_process_models?: Partial<{ [key in string]: string }>; post_process_prompts?: LLMPrompt[]; post_process_selected_prompt_id?: string | null; mute_while_recording?: boolean; append_trailing_space?: boolean; app_language?: string; theme?: Theme; experimental_enabled?: boolean; lazy_stream_close?: boolean; 
@@ -1397,11 +1397,11 @@ airpods_mode?: boolean; keyboard_implementation?: KeyboardImplementation; show_t
  */
 reliable_paste?: boolean; typing_tool?: TypingTool; external_script_path?: string | null; filler_word_removal_enabled?: boolean; 
 /**
- * Local Voice: clean up dictation with the local llama-server.
+ * Aedo: clean up dictation with the local llama-server.
  */
 cleanup_enabled?: boolean; 
 /**
- * Local Voice: read-aloud speed, 1.0 is normal. Read through
+ * Aedo: read-aloud speed, 1.0 is normal. Read through
  * [`AppSettings::read_aloud_speed`], which clamps it.
  */
 read_aloud_speed?: number; custom_filler_words?: string[] | null; 

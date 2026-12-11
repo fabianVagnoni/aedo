@@ -77,7 +77,7 @@ impl<'a> LiveSession<'a> {
                     model_id,
                     backend,
                 );
-                // Local Voice: preview in the Live overlay (spec §5.3), which
+                // Aedo: preview in the Live overlay (spec §5.3), which
                 // then stays open while the recording is transcribed.
                 if live_overlay {
                     tm.stream_active.store(true, Ordering::Release);

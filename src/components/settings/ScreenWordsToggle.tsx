@@ -8,7 +8,7 @@ interface ScreenWordsToggleProps {
   grouped?: boolean;
 }
 
-// Local Voice: opt-in spelling of names seen on screen (src-tauri/src/vocabulary).
+// Aedo: opt-in spelling of names seen on screen (src-tauri/src/vocabulary).
 export const ScreenWordsToggle: React.FC<ScreenWordsToggleProps> = React.memo(
   ({ descriptionMode = "tooltip", grouped = false }) => {
     const { t } = useTranslation();

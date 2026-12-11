@@ -2745,7 +2745,7 @@ mod tests {
 
     #[test]
     fn no_model_downloads_from_handys_cdn() {
-        // Local Voice's privacy rule: STT models come only from Hugging Face.
+        // Aedo's privacy rule: STT models come only from Hugging Face.
         // The legacy Whisper entries are seeded inline in `ModelManager::new`
         // (which needs an AppHandle), so scan this file's source for the host;
         // the needle is split with `concat!` so this test doesn't match itself.

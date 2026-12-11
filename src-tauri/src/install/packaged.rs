@@ -1,4 +1,4 @@
-//! Local Voice installed from the Microsoft Store runs as an MSIX package (see
+//! Aedo installed from the Microsoft Store runs as an MSIX package (see
 //! `packaging/msix/`). Inside a package, Windows ignores the `Run` key that
 //! tauri-plugin-autostart writes, so *Start at sign-in* turns the manifest's
 //! startup task on and off instead.

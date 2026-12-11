@@ -30,7 +30,7 @@ export const AboutSettings: React.FC = () => {
     fetchVersion();
   }, []);
 
-  // Local Voice: the notices bundled with the app, a local file.
+  // Aedo: the notices bundled with the app, a local file.
   const handleLicensesClick = async () => {
     const result = await commands.openLicenseNotices();
     if (result.status === "error")
@@ -62,7 +62,7 @@ export const AboutSettings: React.FC = () => {
             variant="secondary"
             size="md"
             onClick={() =>
-              openUrl("https://github.com/fabianVagnoni/local-voice")
+              openUrl("https://github.com/fabianVagnoni/aedo")
             }
           >
             {t("settings.about.sourceCode.button")}

@@ -2,11 +2,11 @@
 
 This file provides guidance to AI coding assistants working with code in this repository.
 
-## Local Voice fork
+## Aedo fork
 
-This repository is **Local Voice**, a Windows-first fork of [Handy](https://github.com/cjpais/Handy) (`upstream`). It adds local text-to-speech and transcript cleanup around Handy's speech-to-text. The rest of this file is Handy's guidance and still applies to the code we inherit. Where it says "Handy" it means this app. See [docs/architecture.md](docs/architecture.md) for the fork's design, one section per module of ours.
+This repository is **Aedo**, a Windows-first fork of [Handy](https://github.com/cjpais/Handy) (`upstream`). It adds local text-to-speech and transcript cleanup around Handy's speech-to-text. The rest of this file is Handy's guidance and still applies to the code we inherit. Where it says "Handy" it means this app. See [docs/architecture.md](docs/architecture.md) for the fork's design, one section per module of ours.
 
-**Identity.** Product name `Local Voice`, bundle identifier `com.localvoice.app`. Only user-facing identity changed. Internal names stay as upstream has them (the `handy` cargo package, the `handy_app_lib` crate, `handy-*` paths) so merges stay cheap. Don't rename them.
+**Identity.** Product name `Aedo` (called Local Voice up to 0.1.0), bundle identifier `com.localvoice.app`. The identifier keeps the old name on purpose: it names the data folders, so History, settings and models carry over. Don't change it. Only user-facing identity changed. Internal names stay as upstream has them (the `handy` cargo package, the `handy_app_lib` crate, `handy-*` paths) so merges stay cheap. Don't rename them.
 
 **Privacy rule.** The only automatic network traffic is fixed-URL, SHA-256-verified model and binary downloads. Transcript cleanup runs on a local `llama-server` (`src-tauri/src/cleanup/`). The settings offer only that local post-processing provider; upstream's cloud providers (`llm_client.rs`) stay in the code but out of the UI, so don't bring them back. A store that names a cloud provider is moved to the local one on load (`cleanup::local_only`). The updater is force-disabled (`update_checks_forced_disabled()`), there is no Handy CDN: `MIRRORS` in `src-tauri/src/catalog/mod.rs` is empty, and the legacy Whisper entries seeded in `src-tauri/src/managers/model.rs` point at Hugging Face with their original SHA-256 (a test fails if `blob.handy.computer` returns). STT models download from Hugging Face, through Handy's catalog or those entries. Don't add telemetry, update checks or other network calls.
 

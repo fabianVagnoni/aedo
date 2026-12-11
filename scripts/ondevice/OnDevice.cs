@@ -1,4 +1,4 @@
-// On-device check helpers for Local Voice (Windows only). Loaded by
+// On-device check helpers for Aedo (Windows only). Loaded by
 // scripts/ondevice/lv.ps1 through Add-Type. Test harness only: key and mouse
 // injection (SendInput), window-only capture, Notepad text polling, master
 // volume, and virtual-desktop membership.

@@ -73,7 +73,7 @@ export const MicrophoneSelector: React.FC<MicrophoneSelectorProps> = React.memo(
     const { t } = useTranslation();
     const { resetSetting, isUpdating, isLoading, getSetting } = useSettings();
     const selected = getSetting("selected_microphone");
-    // Local Voice: the arrow only when there's a choice to undo.
+    // Aedo: the arrow only when there's a choice to undo.
     const isDefault = !selected || selected.toLowerCase() === "default";
 
     const handleReset = async () => {

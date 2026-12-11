@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Local Voice as an MSIX package for the Microsoft Store. build.ps1 fills the
+  Aedo as an MSIX package for the Microsoft Store. build.ps1 fills the
   {{...}} values: Name, Publisher and PublisherDisplayName come from Partner Center
   for the Store, or are made up for a package tested on this PC.
   See docs/architecture.md#microsoft-store-package.
@@ -15,7 +15,7 @@
   <Identity Name="{{NAME}}" Publisher="{{PUBLISHER}}" Version="{{VERSION}}" ProcessorArchitecture="x64" />
 
   <Properties>
-    <DisplayName>Local Voice</DisplayName>
+    <DisplayName>Aedo</DisplayName>
     <PublisherDisplayName>{{PUBLISHER_DISPLAY_NAME}}</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
@@ -32,7 +32,7 @@
   <Applications>
     <Application Id="LocalVoice" Executable="handy.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
-        DisplayName="Local Voice"
+        DisplayName="Aedo"
         Description="Talk to type. Select text to hear it. Everything runs on this computer."
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
@@ -41,7 +41,7 @@
         <!-- Start at sign-in. Off until the app turns it on from its own setting
              (install::packaged), which is on by default and shown in onboarding. -->
         <desktop:Extension Category="windows.startupTask" Executable="handy.exe" EntryPoint="Windows.FullTrustApplication">
-          <desktop:StartupTask TaskId="LocalVoiceStartup" Enabled="false" DisplayName="Local Voice" />
+          <desktop:StartupTask TaskId="LocalVoiceStartup" Enabled="false" DisplayName="Aedo" />
         </desktop:Extension>
       </Extensions>
     </Application>

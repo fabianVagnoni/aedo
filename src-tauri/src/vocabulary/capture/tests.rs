@@ -29,7 +29,7 @@ fn private_and_password_manager_windows_are_excluded() {
         assert!(excluded("Vault", exe), "{exe}");
     }
     // The app itself (a stand-in name under test).
-    assert!(excluded("Local Voice", "HANDY.exe"));
+    assert!(excluded("Aedo", "HANDY.exe"));
 
     assert!(!excluded("Inbox - Outlook", "notepad.exe"));
     assert!(!excluded("Inbox - Outlook", "OUTLOOK.EXE"));

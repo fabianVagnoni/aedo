@@ -1,74 +1,349 @@
-/* Local Voice's web page: the app's colors (src/styles/theme.css), no fonts or scripts loaded. */
+/* Aedo's web page. The app's colors: ivory, warm ink and one terracotta, plus a serif
+   Windows already has for headings. No web fonts, scripts or trackers are loaded. */
 :root {
-  --text: #0f0f0f;
-  --muted: #555;
-  --bg: #fbfbfb;
-  --card: #fff;
-  --accent: #c03f7a;
-  --accent-hover: #a8336a;
-  --line: #e7e3e5;
+  --ink: #1d1a1e;
+  --muted: #6b635e;
+  --bg: #faf7f2;
+  --card: #fffdf9;
+  --line: #e9e0d6;
+  --accent: #b4532f;
+  --accent-hover: #9e4527;
+  --mark: #b4532f;
+  --serif:
+    "Palatino Linotype", Palatino, "Book Antiqua", "Iowan Old Style", Georgia,
+    serif;
+  --sans:
+    "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --text: #fbfbfb;
-    --muted: #bbb;
-    --bg: #2c2b29;
-    --card: #353431;
-    --line: #48464a;
+    --ink: #f5f0e8;
+    --muted: #b3aaa2;
+    --bg: #1c1917;
+    --card: #24201d;
+    --line: #3a332e;
+    --mark: #e39a7b;
   }
 }
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+}
 body {
   margin: 0;
-  font: 17px/1.55 "Segoe UI", system-ui, -apple-system, sans-serif;
-  color: var(--text);
+  font: 17px/1.6 var(--sans);
+  color: var(--ink);
   background: var(--bg);
 }
-main { max-width: 680px; margin: 0 auto; padding: 48px 22px 64px; }
-header { display: flex; align-items: center; gap: 14px; }
-header img { width: 56px; height: 56px; }
-header .name { font-size: 26px; font-weight: 650; }
-nav { margin-left: auto; font-size: 15px; }
-h1 { font-size: 34px; line-height: 1.2; margin: 40px 0 12px; }
-h2 { font-size: 21px; margin: 40px 0 8px; }
-p, li { color: var(--text); }
-.lead { font-size: 19px; color: var(--muted); margin: 0 0 28px; }
-a { color: var(--accent); }
+
+/* No line ending on a lone short word. */
+p,
+li {
+  text-wrap: pretty;
+}
+main {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 32px 24px 72px;
+}
+a {
+  color: inherit;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--line);
+}
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+/* Top bar: the lyre and the lettering, and the other language. */
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.brand .lyre {
+  width: 30px;
+  height: 30px;
+  color: var(--mark);
+}
+.brand .word {
+  height: 23px;
+}
+.top nav {
+  font-size: 15px;
+  color: var(--muted);
+}
+
+/* The opening: one sentence, one button. */
+.hero {
+  text-align: center;
+  padding: 76px 0 36px;
+}
+.hero .lyre {
+  width: 76px;
+  height: 76px;
+  color: var(--mark);
+}
+.eyebrow {
+  margin: 22px auto 0;
+  /* Breaks evenly on a phone instead of leaving one word alone. */
+  text-wrap: balance;
+  font-size: 14px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+h1 {
+  font: 400 clamp(30px, 8vw, 54px) / 1.12 var(--serif);
+  letter-spacing: -0.01em;
+  margin: 14px 0 18px;
+}
+.lead {
+  font-size: 19px;
+  color: var(--muted);
+  max-width: 600px;
+  margin: 0 auto 34px;
+}
 .get {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   background: var(--accent);
   color: #fff;
   text-decoration: none;
-  font-size: 19px;
+  font-size: 18px;
   font-weight: 600;
-  padding: 14px 28px;
-  border-radius: 12px;
+  padding: 15px 30px;
+  border-radius: 999px;
+  box-shadow: 0 10px 24px -14px rgba(120, 50, 25, 0.7);
 }
-.get:hover { background: var(--accent-hover); }
-.alt { font-size: 15px; color: var(--muted); margin-top: 12px; }
-ol.steps { padding-left: 22px; }
-ol.steps li { margin: 6px 0; }
-kbd {
-  font: inherit;
+.get:hover {
+  background: var(--accent-hover);
+}
+.get svg {
+  width: 18px;
+  height: 18px;
+}
+.meta {
+  margin: 14px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* Three short facts. */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 48px 0 8px;
+}
+@media (max-width: 640px) {
+  .facts {
+    grid-template-columns: 1fr;
+  }
+}
+.fact {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 20px 20px 18px;
+}
+.fact b {
+  display: block;
+  font: 400 20px/1.3 var(--serif);
+  margin-bottom: 6px;
+}
+.fact p {
+  margin: 0;
   font-size: 15px;
-  padding: 1px 7px;
+  color: var(--muted);
+}
+
+h2 {
+  font: 400 28px/1.25 var(--serif);
+  margin: 64px 0 12px;
+}
+section > p {
+  margin: 0 0 12px;
+}
+ol.steps {
+  list-style: none;
+  counter-reset: s;
+  padding: 0;
+  margin: 18px 0 0;
+}
+ol.steps li {
+  counter-increment: s;
+  position: relative;
+  padding: 0 0 14px 44px;
+}
+ol.steps li::before {
+  content: counter(s);
+  position: absolute;
+  left: 0;
+  top: -2px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--card);
+  font: 400 16px/26px var(--serif);
+  text-align: center;
+  color: var(--mark);
+}
+kbd {
+  font: 600 14px var(--sans);
+  padding: 1px 8px;
   border: 1px solid var(--line);
   border-bottom-width: 2px;
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--card);
+  white-space: nowrap;
 }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 6px 20px; }
-footer { margin-top: 56px; font-size: 14px; color: var(--muted); }
+.note {
+  font-size: 15px;
+  color: var(--muted);
+}
+ul.plain {
+  padding-left: 20px;
+  margin: 8px 0;
+}
+ul.plain li {
+  margin: 4px 0;
+}
 
 /* The Windows SmartScreen warning, drawn so the page can show which two clicks get past it. */
-.warn { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0 8px; }
-@media (max-width: 560px) { .warn { grid-template-columns: 1fr; } }
-.ss { position: relative; background: #0f5ea8; color: #fff; border-radius: 10px; padding: 16px 16px 14px; font-size: 14px; display: flex; flex-direction: column; gap: 10px; }
-.ss b { font-size: 17px; font-weight: 600; }
-.ss-text { display: block; height: 22px; background: repeating-linear-gradient(#ffffff40 0 6px, transparent 6px 11px); width: 85%; }
-.ss u { color: #fff; align-self: flex-start; outline: 3px solid #ffd23f; outline-offset: 3px; border-radius: 2px; }
-.ss-btns { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 6px; }
-.ss-btns span:not(.mark) { border: 1px solid #ffffffb0; padding: 4px 10px; font-size: 13px; white-space: nowrap; }
-.ss-btns .hl { outline: 3px solid #ffd23f; outline-offset: 2px; }
-.mark { background: #ffd23f; color: #0f0f0f; font-weight: 700; border-radius: 50%; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; }
-.ss > .mark { position: absolute; left: -10px; top: 44px; }
+.warn {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  max-width: 540px;
+  margin: 20px 0 14px;
+}
+@media (max-width: 560px) {
+  .warn {
+    grid-template-columns: 1fr;
+  }
+}
+.ss {
+  position: relative;
+  background: #0f5ea8;
+  color: #fff;
+  border-radius: 8px;
+  padding: 13px 14px 12px;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 8px 22px -16px rgba(15, 60, 110, 0.9);
+}
+.ss b {
+  font-size: 15px;
+  font-weight: 600;
+}
+.ss-text {
+  display: block;
+  height: 17px;
+  background: repeating-linear-gradient(#ffffff40 0 6px, transparent 6px 11px);
+  width: 85%;
+}
+.ss u {
+  color: #fff;
+  align-self: flex-start;
+  outline: 3px solid #ffd23f;
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+.ss-btns {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  align-items: center;
+  margin-top: 6px;
+}
+.ss-btns span:not(.mark) {
+  border: 1px solid #ffffffb0;
+  padding: 3px 9px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.ss-btns .hl {
+  outline: 3px solid #ffd23f;
+  outline-offset: 2px;
+}
+.mark {
+  background: #ffd23f;
+  color: #0f0f0f;
+  font-weight: 700;
+  border-radius: 50%;
+  width: 21px;
+  height: 21px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+}
+.ss > .mark {
+  position: absolute;
+  left: -9px;
+  top: 36px;
+}
+
+/* Where the name comes from. */
+.name {
+  margin: 72px 0 0;
+  padding: 30px 0 0;
+  border-top: 1px solid var(--line);
+  text-align: center;
+  font: italic 400 19px/1.6 var(--serif);
+  color: var(--muted);
+}
+.name .lyre {
+  width: 26px;
+  height: 26px;
+  color: var(--mark);
+  display: block;
+  margin: 0 auto 10px;
+}
+
+footer {
+  margin-top: 40px;
+  font-size: 14px;
+  color: var(--muted);
+  text-align: center;
+}
+footer > a,
+footer > span {
+  margin: 0 10px;
+}
+
+/* Privacy page. */
+.doc h1 {
+  font-size: 40px;
+  text-align: left;
+  margin: 56px 0 6px;
+}
+.doc h2 {
+  font-size: 23px;
+  margin: 36px 0 8px;
+}
+.doc .updated {
+  color: var(--muted);
+  font-size: 15px;
+  margin: 0 0 24px;
+}
+.doc ul {
+  padding-left: 22px;
+}
+.doc li {
+  margin: 4px 0;
+}

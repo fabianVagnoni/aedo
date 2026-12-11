@@ -50,7 +50,7 @@
     "customModelDescription": "Not officially supported",
     "migration": {
       "title": "Your models need an update",
-      "description": "Local Voice now uses a newer kind of model. Download the new version to keep transcribing. Old versions will be removed.",
+      "description": "Aedo now uses a newer kind of model. Download the new version to keep transcribing. Old versions will be removed.",
       "replaces": "Replaces {{name}}",
       "oldFormat": "Old format",
       "failed": "Download failed",
@@ -87,11 +87,11 @@
     "permissions": {
       "microphone": {
         "name": "Microphone",
-        "why": "So Local Voice can hear you. Audio is turned into text on this computer and never uploaded."
+        "why": "So Aedo can hear you. Audio is turned into text on this computer and never uploaded."
       },
       "accessibility": {
         "name": "Accessibility",
-        "why": "So your shortcut works in every app, and Local Voice can type the text where your cursor is."
+        "why": "So your shortcut works in every app, and Aedo can type the text where your cursor is."
       },
       "errors": {
         "checkFailed": "Failed to check permissions. Please try again.",
@@ -105,20 +105,20 @@
       "openSettings": "Open settings",
       "allowed": "Allowed",
       "waiting": "Waiting",
-      "turnOnMac": "Turn on Local Voice in System Settings, then come back here.",
+      "turnOnMac": "Turn on Aedo in System Settings, then come back here.",
       "turnOnWindows": "Turn on microphone access in Windows Settings, then come back here.",
       "welcomeBack": "Welcome back. Picking up where you left off.",
-      "relaunch": "Shortcut not responding after this? <relaunch>Relaunch Local Voice</relaunch> and you'll land right back here."
+      "relaunch": "Shortcut not responding after this? <relaunch>Relaunch Aedo</relaunch> and you'll land right back here."
     },
     "shell": {
       "back": "Back",
       "continue": "Continue",
       "close": "Close",
-      "closeHint": "Local Voice keeps running in the tray, by the clock.",
-      "closeHintUnknown": "Local Voice keeps running.",
-      "closeHintMac": "Local Voice keeps running in the menu bar.",
-      "closeHintLinux": "Local Voice keeps running in the system tray.",
-      "closeHintNoTray": "Minimizes the window. Local Voice keeps running.",
+      "closeHint": "Aedo keeps running in the tray, by the clock.",
+      "closeHintUnknown": "Aedo keeps running.",
+      "closeHintMac": "Aedo keeps running in the menu bar.",
+      "closeHintLinux": "Aedo keeps running in the system tray.",
+      "closeHintNoTray": "Minimizes the window. Aedo keeps running.",
       "progress": "Step {{step}} of {{count}}"
     },
     "welcome": {
@@ -130,7 +130,7 @@
       "appLanguage": "App language",
       "menusIn": "Menus in <b>{{language}}</b>",
       "chinese": {
-        "question": "You speak {{languages}}. Which characters should Local Voice write?",
+        "question": "You speak {{languages}}. Which characters should Aedo write?",
         "label": "Chinese characters",
         "zh-Hans": "Simplified",
         "zh-Hant": "Taiwan",
@@ -232,13 +232,13 @@
     },
     "done": {
       "title": "You're all set",
-      "subMac": "Local Voice is in your menu bar now. Hold <keys/> and talk, or tap it to talk hands-free; tap again to stop.",
-      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Local Voice icon by the clock.",
+      "subMac": "Aedo is in your menu bar now. Hold <keys/> and talk, or tap it to talk hands-free; tap again to stop.",
+      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Aedo icon by the clock.",
       "hint": "You can change these later in Settings",
-      "atLogin": "Start Local Voice when I log in",
+      "atLogin": "Start Aedo when I log in",
       "finish": "Done",
       "panel": {
-        "name": "Local Voice",
+        "name": "Aedo",
         "ready": "Ready",
         "languages": "Languages",
         "shortcut": "Dictation",
@@ -367,7 +367,7 @@
         "description": "Removes filler words, fixes punctuation"
       },
       "shortcut": {
-        "title": "Local Voice shortcuts",
+        "title": "Aedo shortcuts",
         "description": "Configure keyboard shortcuts to trigger speech-to-text recording",
         "loading": "Loading shortcuts...",
         "none": "No shortcuts configured",
@@ -454,7 +454,7 @@
       "voiceNotes": "Voice notes",
       "voiceNotesLabel": "Transcribe voice notes I save",
       "voiceNotesDescription": "When you download a voice note or a video from a messenger, its text appears in a card. Or point at a WhatsApp voice note, video or sticker, or an Instagram voice message, and press {{shortcut}}.",
-      "voiceNotesNoDownloads": "Local Voice can't find your Downloads folder.",
+      "voiceNotesNoDownloads": "Aedo can't find your Downloads folder.",
       "describeLabel": "Describe stickers and videos",
       "describeDescription": "A local model describes what is heard and seen. One download of 5.2 GB.",
       "describeServerToo": "and up to 65 MB for what it runs on",
@@ -489,17 +489,17 @@
         "fits": "For your languages",
         "untested": "Untested"
       },
-      "untestedNote": "Not tested with Local Voice. They may be slower or make more mistakes.",
+      "untestedNote": "Not tested with Aedo. They may be slower or make more mistakes.",
       "untestedHidden_one": "{{count}} more model isn’t tuned for dictation. Search to find it.",
       "untestedHidden_other": "{{count}} more models aren’t tuned for dictation. Search to find one.",
-      "emptyYours": "No models yet. Pick one below: it downloads, then Local Voice uses it.",
+      "emptyYours": "No models yet. Pick one below: it downloads, then Aedo uses it.",
       "showMore": "Show {{count}} more",
       "showFewer": "Show fewer",
       "download": "Download and use",
       "downloadingThenUse": "{{percent}}% of {{total}}, then switches",
       "loading": "Loading…",
       "deleteAsk": "Delete {{name}}? It frees {{size}}.",
-      "deleteAskActive": "Delete {{name}}? Local Voice can’t transcribe until you pick another.",
+      "deleteAskActive": "Delete {{name}}? Aedo can’t transcribe until you pick another.",
       "cancel": "Cancel",
       "deleteModel": "Delete {{name}}",
       "cancelDownload": "Stop downloading {{name}}",
@@ -513,14 +513,14 @@
         "marks": "? hasn’t been measured yet. — doesn’t hear that language."
       },
       "retiredNotice": {
-        "title": "Old models no longer work with Local Voice",
+        "title": "Old models no longer work with Aedo",
         "description": "They're taking up {{size}} on your computer.",
         "delete": "Delete models",
         "deleteFailed": "Some old models couldn't be deleted. Check the log for details."
       },
       "rescan": {
         "label": "Rescan",
-        "tooltip": "Rescan for models added to the models folder or Hugging Face cache outside Local Voice"
+        "tooltip": "Rescan for models added to the models folder or Hugging Face cache outside Aedo"
       }
     },
     "languages": {
@@ -590,12 +590,12 @@
         "description": "Launch to system tray without opening the window."
       },
       "autostart": {
-        "label": "Start Local Voice when I log in",
+        "label": "Start Aedo when I log in",
         "description": "It waits in the tray, ready for your shortcuts"
       },
       "showTrayIcon": {
         "label": "Show tray icon",
-        "description": "Display the Local Voice icon in the system tray."
+        "description": "Display the Aedo icon in the system tray."
       },
       "overlay": {
         "style": {
@@ -832,7 +832,7 @@
       },
       "updateChecks": {
         "label": "Check for updates",
-        "description": "Automatically check for new versions of Local Voice",
+        "description": "Automatically check for new versions of Aedo",
         "lockedDescription": "Disabled by system configuration (HANDY_DISABLE_UPDATER)"
       },
       "whatsNewPreview": {
@@ -937,7 +937,7 @@
       },
       "keyboardDiagnostic": {
         "title": "Keyboard diagnostic",
-        "description": "Checks whether keyboard events reach Local Voice. Only event counts are recorded — never which keys you press.",
+        "description": "Checks whether keyboard events reach Aedo. Only event counts are recorded — never which keys you press.",
         "run": "Run 10s diagnostic",
         "running": "Listening… press your shortcut a few times (e.g. Option+Space)",
         "secureInputLabel": "Secure Input",
@@ -951,7 +951,7 @@
         "mouse": "Mouse",
         "verdictBlocked": "Secure Input is blocking key events — keyed shortcuts cannot work until it is resolved.",
         "verdictSuspicious": "Modifier events arrived but no key events — something is suppressing keys even though Secure Input reports disabled. Please report this on GitHub.",
-        "verdictOk": "Key events are reaching Local Voice normally.",
+        "verdictOk": "Key events are reaching Aedo normally.",
         "verdictNoEvents": "No events captured — did you press any keys during the test?",
         "failed": "Diagnostic failed: {{error}}"
       }
@@ -960,15 +960,15 @@
       "title": "About",
       "version": {
         "title": "Version",
-        "description": "Current version of Local Voice"
+        "description": "Current version of Aedo"
       },
       "whatsNewUpdates": {
         "label": "Show what's new",
-        "description": "Show release notes after Local Voice updates"
+        "description": "Show release notes after Aedo updates"
       },
       "appDataDirectory": {
         "title": "App data directory",
-        "description": "Location where Local Voice stores its data"
+        "description": "Location where Aedo stores its data"
       },
       "sourceCode": {
         "title": "Source code",
@@ -977,12 +977,12 @@
       },
       "licenses": {
         "title": "Licenses",
-        "description": "Licenses of the open-source parts Local Voice uses",
+        "description": "Licenses of the open-source parts Aedo uses",
         "button": "View licenses"
       },
       "basedOn": {
         "title": "Based on Handy",
-        "description": "Local Voice is built on Handy, the open-source app by CJ Pais",
+        "description": "Aedo is built on Handy, the open-source app by CJ Pais",
         "button": "View Handy"
       },
       "acknowledgments": {
@@ -990,7 +990,7 @@
         "ggml": {
           "title": "ggml",
           "description": "High-performance tensor library for on-device machine learning inference",
-          "details": "Local Voice's local speech-to-text is built on transcribe.cpp and ggml. Thanks to the amazing work by Georgi Gerganov and contributors."
+          "details": "Aedo's local speech-to-text is built on transcribe.cpp and ggml. Thanks to the amazing work by Georgi Gerganov and contributors."
         }
       }
     }
@@ -1011,7 +1011,7 @@
     "portableUpdateBrowseButton": "Open GitHub releases"
   },
   "whatsNew": {
-    "title": "New in Local Voice v{{version}}"
+    "title": "New in Aedo v{{version}}"
   },
   "common": {
     "playbackPosition": "Playback position",
@@ -1038,7 +1038,7 @@
     "microphoneSilentTitle": "Microphone is silent",
     "microphoneSilent": "Your microphone sent only silence. Check that it isn't muted, or choose a different microphone in Settings.",
     "recordingFailedTitle": "Failed to start recording",
-    "modelLoadFailed": "Local Voice couldn't load this model. Try again or choose a different one.",
+    "modelLoadFailed": "Aedo couldn't load this model. Try again or choose a different one.",
     "modelLoadFailedTitle": "Failed to load model",
     "noModelSelected": "Download or select a model in Settings > Models.",
     "noModelSelectedTitle": "No model selected",
@@ -1046,7 +1046,7 @@
     "pasteFailedTitle": "Failed to paste text",
     "pasteFailed": "Text could not be pasted into the active application.",
     "pasteBlockedElevatedTitle": "Can't paste into admin apps",
-    "pasteBlockedElevated": "The active application is running as administrator, so Local Voice can't paste into it. You can copy the transcript from History.",
+    "pasteBlockedElevated": "The active application is running as administrator, so Aedo can't paste into it. You can copy the transcript from History.",
     "postProcessFailedTitle": "Pasted without post-processing",
     "postProcessFailed": "Post Process didn't finish, so the transcript was pasted as is.",
     "filePostProcessFailedTitle": "Transcribed without post-processing",
@@ -1089,11 +1089,11 @@
   },
   "appLanguage": {
     "title": "Application Language",
-    "description": "Change the language of the Local Voice interface"
+    "description": "Change the language of the Aedo interface"
   },
   "theme": {
     "title": "Application Theme",
-    "description": "Choose whether Local Voice follows your system theme or stays light or dark",
+    "description": "Choose whether Aedo follows your system theme or stays light or dark",
     "options": {
       "system": "System",
       "light": "Light",
@@ -1174,8 +1174,8 @@
       "done": "Transcript",
       "failed": "Couldn't transcribe it",
       "modelNotReady": "Speech model isn't ready",
-      "tooLong": "Too long for a voice note. Drop it on Local Voice to transcribe it.",
-      "tooBig": "Too big to transcribe by itself. Drop it on Local Voice to transcribe it.",
+      "tooLong": "Too long for a voice note. Drop it on Aedo to transcribe it.",
+      "tooBig": "Too big to transcribe by itself. Drop it on Aedo to transcribe it.",
       "noSound": "This video has no sound",
       "noWords": "No words in this sticker",
       "noSpeech": "No one speaks",

@@ -1,6 +1,6 @@
 # Build Instructions
 
-This guide covers how to set up the development environment and build Local Voice from source. Local Voice is Windows-first: the Windows steps are the ones we build and test with. The macOS and Linux notes are Handy's, kept for upstream merges, and untested for this fork (where they say Handy, read Local Voice).
+This guide covers how to set up the development environment and build Aedo from source. Aedo is Windows-first: the Windows steps are the ones we build and test with. The macOS and Linux notes are Handy's, kept for upstream merges, and untested for this fork (where they say Handy, read Aedo).
 
 ## Prerequisites
 
@@ -87,7 +87,7 @@ This guide covers how to set up the development environment and build Local Voic
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/fabianVagnoni/local-voice.git
+git clone https://github.com/fabianVagnoni/aedo.git
 cd local-voice
 ```
 
@@ -109,9 +109,9 @@ bun tauri dev
 bun run tauri build
 ```
 
-This compiles a release binary and builds the installer. Local Voice builds only the NSIS installer (`bundle.targets` in `src-tauri/tauri.conf.json`): `src-tauri/target/release/bundle/nsis/Local Voice_<version>_x64-setup.exe`. It installs per user (`installMode: currentUser`), so it needs no administrator rights, and it is not signed, so SmartScreen warns about it. The models, `llama-server`, ONNX Runtime and espeak-ng are not in it; the app downloads them on first use.
+This compiles a release binary and builds the installer. Aedo builds only the NSIS installer (`bundle.targets` in `src-tauri/tauri.conf.json`): `src-tauri/target/release/bundle/nsis/Aedo_<version>_x64-setup.exe`. It installs per user (`installMode: currentUser`), so it needs no administrator rights, and it is not signed, so SmartScreen warns about it. The models, `llama-server`, ONNX Runtime and espeak-ng are not in it; the app downloads them on first use.
 
-**What ships** is built by `src-tauri/packaging/build-release.ps1` (PowerShell, from anywhere). It runs `bun run tauri build` with `HANDY_VC_REDIST_DIRS` pointing at Visual Studio's VC++ redistributable, so `msvcp140.dll` and `vcruntime140*.dll` sit next to `transcribe.dll` and the `ggml` backends that need them. A fresh Windows may not have that runtime. It copies the installer to `bundle/nsis/LocalVoice-Setup.exe`, the name the download page links to on GitHub Releases. With `-Msix` it also builds the Microsoft Store package from the same files: `bundle/msix/Local Voice_<version>_x64.msix`, through `packaging/msix/build.ps1` and the Windows SDK's `makeappx`. Pass Partner Center's Product identity with `-MsixName`, `-MsixPublisher` and `-MsixPublisherDisplayName` for the Store; without them the package is for testing on this PC.
+**What ships** is built by `src-tauri/packaging/build-release.ps1` (PowerShell, from anywhere). It runs `bun run tauri build` with `HANDY_VC_REDIST_DIRS` pointing at Visual Studio's VC++ redistributable, so `msvcp140.dll` and `vcruntime140*.dll` sit next to `transcribe.dll` and the `ggml` backends that need them. A fresh Windows may not have that runtime. It copies the installer to `bundle/nsis/Aedo-Setup.exe`, the name the download page links to on GitHub Releases. With `-Msix` it also builds the Microsoft Store package from the same files: `bundle/msix/Aedo_<version>_x64.msix`, through `packaging/msix/build.ps1` and the Windows SDK's `makeappx`. Pass Partner Center's Product identity with `-MsixName`, `-MsixPublisher` and `-MsixPublisherDisplayName` for the Store; without them the package is for testing on this PC.
 
 The release build links with LTO and one codegen unit, so it is slow. To keep the machine usable meanwhile, run it at low priority with fewer jobs:
 
@@ -291,7 +291,7 @@ failed to bundle project `program not found`
 
 that's the code-signing step: Handy's `tauri.conf.json` configures a custom
 `signCommand` (`trusted-signing-cli`, Azure Trusted Signing) that only exists
-in its release CI environment. Local Voice's config has none, so this only
+in its release CI environment. Aedo's config has none, so this only
 happens if an upstream merge brings it back; remove it from `bundle.windows`
 (see [docs/architecture.md](docs/architecture.md#fork-and-upstream)). To skip
 bundling anyway:

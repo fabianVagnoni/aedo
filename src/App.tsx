@@ -52,7 +52,7 @@ function App() {
     (state) => state.refreshOutputDevices,
   );
   const hasCompletedPostOnboardingInit = useRef(false);
-  // Local Voice: Esc hides the tray panel, on every screen.
+  // Aedo: Esc hides the tray panel, on every screen.
   usePanelEscape();
 
   useEffect(() => {
@@ -272,7 +272,7 @@ function App() {
     );
   } else {
     content = (
-      // Local Voice: the tray panel's pages (components/panel/).
+      // Aedo: the tray panel's pages (components/panel/).
       <div dir={direction} className="h-screen">
         <PanelApp
           onPreviewOnboarding={setOnboardingPreview}

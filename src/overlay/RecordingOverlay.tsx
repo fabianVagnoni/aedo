@@ -23,7 +23,7 @@ type OverlayState =
   | "processing"
   | "notice"
   | "live_notice"
-  // Local Voice: read aloud is reading, or says why it can't.
+  // Aedo: read aloud is reading, or says why it can't.
   | "reading"
   | "hint";
 
@@ -476,7 +476,7 @@ const RecordingOverlay: React.FC = () => {
     state === "processing" ? t("overlay.processing") : transcribingLabel;
   const reading = state === "reading";
 
-  // Local Voice: speaker bars (left) | label | stop (right), on the working
+  // Aedo: speaker bars (left) | label | stop (right), on the working
   // pill's grid.
   const readingRow = (
     <div className="sbase">

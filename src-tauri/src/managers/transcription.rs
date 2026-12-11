@@ -613,7 +613,7 @@ impl TranscriptionManager {
                     Some(key) => (Backend::Auto, DeviceSelector::Key(key)),
                     // Without a valid exact device, backend selection
                     // handles the retired generic GPU state and host
-                    // CPU guard. Local Voice: Auto prefers the discrete GPU.
+                    // CPU guard. Aedo: Auto prefers the discrete GPU.
                     None => match gpu_pick::auto_device_key(
                         accelerator,
                         transcribe_gpu_disabled_for_host(),
@@ -686,7 +686,7 @@ impl TranscriptionManager {
                 error: None,
             },
         );
-        // Local Voice: say once if dictation runs on the CPU (spec 8.8).
+        // Aedo: say once if dictation runs on the CPU (spec 8.8).
         gpu_pick::report_cpu(
             &self.app_handle,
             Some(&info),
@@ -923,7 +923,7 @@ impl TranscriptionManager {
         };
         self.touch_activity();
 
-        // Local Voice: frames queued behind a slow decode are fed as one.
+        // Aedo: frames queued behind a slow decode are fed as one.
         for cmd in preview::coalesce_feeds(&rx) {
             match cmd {
                 StreamCmd::Feed(pcm) => {
@@ -1057,7 +1057,7 @@ impl TranscriptionManager {
             .setup
             .spoken_language(outcome.model_detected_language.as_deref());
         let terms = crate::vocabulary::correction_terms_at_stop(&self.app_handle, vocab, &settings);
-        // Local Voice: learning skips what the first pass's phonetic rule writes.
+        // Aedo: learning skips what the first pass's phonetic rule writes.
         crate::vocabulary::note_first_pass(vocab, &outcome.text, &terms);
         let final_result = finish_text(outcome, &settings, &terms);
 
@@ -1087,7 +1087,7 @@ impl TranscriptionManager {
         }
 
         self.maybe_unload_immediately("transcription");
-        // Local Voice: a CPU worker may have replaced one the GPU crashed.
+        // Aedo: a CPU worker may have replaced one the GPU crashed.
         let loaded = self.engine.loaded();
         gpu_pick::report_cpu(
             &self.app_handle,
@@ -1330,7 +1330,7 @@ fn finish_text(outcome: RunOutcome, settings: &AppSettings, terms: &[String]) ->
 /// configured on the loaded model, and what post-processing needs to know.
 struct RunSetup {
     run_options: RunOptions,
-    /// Local Voice: the My words a run's transcript must not merely read
+    /// Aedo: the My words a run's transcript must not merely read
     /// back. Never screen words, so they can't make speech look like an echo.
     echo_words: Vec<String>,
     /// The language every run uses, and how it was chosen.
@@ -1775,7 +1775,7 @@ fn post_process_transcription_text(
             None => raw,
         };
 
-        // Local Voice: the vocabulary corrector, in place of fuzzy matching.
+        // Aedo: the vocabulary corrector, in place of fuzzy matching.
         let corrected = if terms.is_empty() {
             raw
         } else {
@@ -1978,7 +1978,7 @@ fn resolve_gpu_device(
     gpu_device.map(str::to_string)
 }
 
-/// Local Voice: the name of the GPU transcription loads on (the user's
+/// Aedo: the name of the GPU transcription loads on (the user's
 /// choice, or the discrete GPU under Auto), so cleanup can use the same one.
 pub fn transcription_gpu_name(tm: &TranscriptionManager) -> Option<String> {
     let settings = get_settings(&tm.app_handle);
@@ -1993,7 +1993,7 @@ pub fn transcription_gpu_name(tm: &TranscriptionManager) -> Option<String> {
     gpu_pick::device_name(&tm.engine.devices()?, &key)
 }
 
-/// Local Voice: the devices the engine listed, for cleanup's GPU check.
+/// Aedo: the devices the engine listed, for cleanup's GPU check.
 pub fn transcription_devices(tm: &TranscriptionManager) -> Option<Vec<DeviceInfo>> {
     tm.engine.devices()
 }
@@ -2578,7 +2578,7 @@ mod tests {
         assert!(!echoes_vocabulary("Handy Qwen VRAM", &[]));
     }
 
-    /// Local Voice: the echo check reads back My words only, even when a boost model's list
+    /// Aedo: the echo check reads back My words only, even when a boost model's list
     /// holds screen, recent and learned words, so those can't make speech look like an echo.
     #[test]
     fn echo_words_are_my_words_only() {

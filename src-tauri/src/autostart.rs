@@ -26,7 +26,7 @@ pub fn apply_autostart(app: &AppHandle, enabled: bool) {
         return;
     }
 
-    // Local Voice from the Microsoft Store: Windows ignores the Run key for a package.
+    // Aedo from the Microsoft Store: Windows ignores the Run key for a package.
     if crate::install::packaged::is_packaged() {
         match crate::install::packaged::set_startup_task(enabled) {
             Ok(state) => log::info!("Start at sign-in (enabled={enabled}): startup task {state}"),
@@ -41,7 +41,7 @@ pub fn apply_autostart(app: &AppHandle, enabled: bool) {
     } else {
         manager.disable()
     };
-    // Local Voice: disabling with no entry to remove fails with os error 2
+    // Aedo: disabling with no entry to remove fails with os error 2
     // (not found), and then it is already off. The plugin keeps only the message.
     let result = result.or_else(|e| {
         let already_off = !enabled && e.to_string().contains("(os error 2)");

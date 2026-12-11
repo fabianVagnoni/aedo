@@ -118,7 +118,7 @@ export const ShortcutInput: React.FC<ShortcutInputProps> = ({
               : t("settings.general.shortcut.pressKeys")}
           </div>
         ) : (
-          // Local Voice: keycaps, as Home shows them, in a box that reads as
+          // Aedo: keycaps, as Home shows them, in a box that reads as
           // a button; click to record.
           <Tooltip
             text={t("settings.general.shortcut.clickToChange")}

@@ -8,7 +8,7 @@ interface CleanupToggleProps {
   grouped?: boolean;
 }
 
-// Local Voice: the local cleanup pass on the main shortcut (src-tauri/src/cleanup).
+// Aedo: the local cleanup pass on the main shortcut (src-tauri/src/cleanup).
 export const CleanupToggle: React.FC<CleanupToggleProps> = React.memo(
   ({ descriptionMode = "tooltip", grouped = false }) => {
     const { t } = useTranslation();

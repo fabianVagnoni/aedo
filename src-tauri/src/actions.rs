@@ -453,7 +453,7 @@ pub(crate) struct ProcessedTranscription {
     pub post_process_prompt: Option<String>,
     /// `final_text` is the bare transcript because post-processing failed.
     pub post_process_failed: bool,
-    /// Local Voice: the main shortcut's cleanup pass was skipped.
+    /// Aedo: the main shortcut's cleanup pass was skipped.
     pub cleanup_notice: Option<Notice>,
 }
 
@@ -520,7 +520,7 @@ impl ShortcutAction for TranscribeAction {
     fn start(&self, app: &AppHandle, binding_id: &str, _shortcut_str: &str) {
         let start_time = Instant::now();
         debug!("TranscribeAction::start called for binding: {}", binding_id);
-        // Local Voice: a dictation stops a read aloud first.
+        // Aedo: a dictation stops a read aloud first.
         crate::tts::read_aloud::stop_for_other(app);
 
         // Load model in the background
@@ -603,14 +603,14 @@ impl ShortcutAction for TranscribeAction {
             long_form: false,
         };
         let live = live_decode(expected_model, settings.long_form_chunking);
-        // Local Voice: this dictation's vocabulary ticket.
+        // Aedo: this dictation's vocabulary ticket.
         let vocab = crate::vocabulary::begin(app, settings.screen_words_enabled);
         if live != LiveDecode::None {
             tm.start_stream(Some(vocab));
         }
         let plan_elapsed = plan_started.elapsed();
 
-        // Sizing the overlay follows the same live decode. Local Voice: a
+        // Sizing the overlay follows the same live decode. Aedo: a
         // chunked decode shows its preview there too (spec §5.3); one with no
         // live decode gets the compact pill instead of an empty live window.
         let overlay_started = Instant::now();
@@ -691,7 +691,7 @@ impl ShortcutAction for TranscribeAction {
         if recording_error.is_none() {
             // Dynamically register the cancel shortcut in a separate task to avoid deadlock
             shortcut::register_cancel_shortcut(app);
-            // Local Voice: start the cleanup server while the user speaks.
+            // Aedo: start the cleanup server while the user speaks.
             if !self.post_process {
                 crate::cleanup::dictation::on_recording_start(app);
             }
@@ -699,7 +699,7 @@ impl ShortcutAction for TranscribeAction {
             // Starting failed (for example due to blocked microphone permissions).
             // Revert UI state so we don't stay stuck in the recording overlay.
             tm.cancel_stream();
-            crate::vocabulary::on_cancel(app); // Local Voice: no stale ticket.
+            crate::vocabulary::on_cancel(app); // Aedo: no stale ticket.
             set_tray_state(app, TrayIconState::Idle);
             if let Some(err) = recording_error {
                 notices::raise(
@@ -756,7 +756,7 @@ impl ShortcutAction for TranscribeAction {
 
         let binding_id = binding_id.to_string(); // Clone binding_id for the async task
         let post_process = self.post_process;
-        // Local Voice: the cleanup this recording started, taken before the
+        // Aedo: the cleanup this recording started, taken before the
         // next recording can replace it.
         let cleanup = (!post_process).then(|| crate::cleanup::dictation::take_ticket(app));
         let vocab = crate::vocabulary::take_ticket(app);
@@ -869,7 +869,7 @@ impl ShortcutAction for TranscribeAction {
                                         post_process,
                                     )
                                     .await;
-                                    // Local Voice: the main shortcut's cleanup pass.
+                                    // Aedo: the main shortcut's cleanup pass.
                                     if let Some(cleanup) = cleanup {
                                         processed.cleanup_notice =
                                             cleanup.clean(&ah, &processed.final_text).await.apply(
@@ -939,7 +939,7 @@ impl ShortcutAction for TranscribeAction {
                                 let post_process_failed = processed.post_process_failed;
                                 let cleanup_notice = processed.cleanup_notice;
                                 let rm_for_paste = Arc::clone(&rm);
-                                // Local Voice: `paste` takes the text, the memory keeps a copy.
+                                // Aedo: `paste` takes the text, the memory keeps a copy.
                                 let typed_text = final_text.clone();
                                 // Taken before the paste thread exists, and so
                                 // before the next session can start.
@@ -1025,7 +1025,7 @@ impl ShortcutAction for TranscribeAction {
                                             sample_count,
                                             stop_time,
                                         );
-                                        // Local Voice: fetch the cleanup model
+                                        // Aedo: fetch the cleanup model
                                         // once dictation works.
                                         if outcome == TranscriptionOutcome::Typed {
                                             crate::cleanup::download::on_dictation_typed(&ah_clone);
@@ -1124,7 +1124,7 @@ impl ShortcutAction for CancelAction {
     }
 }
 
-// Local Voice: read the selection aloud. It fires on the release of a tap,
+// Aedo: read the selection aloud. It fires on the release of a tap,
 // so the shortcut's keys are up by the time the selection is read.
 struct ReadAloudAction;
 
@@ -1138,7 +1138,7 @@ impl ShortcutAction for ReadAloudAction {
     }
 }
 
-// Local Voice: save the WhatsApp voice note under the pointer. It fires on
+// Aedo: save the WhatsApp voice note under the pointer. It fires on
 // press; read aloud's Alt+Win tap is spoiled first (`voice_notes::on_shortcut`).
 struct VoiceNoteAction;
 

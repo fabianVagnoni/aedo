@@ -9,7 +9,7 @@ import { usePressAway } from "@/hooks/usePressAway";
 import { languageList } from "@/lib/constants/languages";
 import { CapturedKeys, Keycaps } from "../shared/Keycaps";
 import { Switch } from "../ui/Switch";
-import { LocalVoiceGlyph } from "../icons/LocalVoiceMark";
+import { AppGlyph } from "../icons/AppMark";
 
 interface TrayPanelProps {
   os: OSType;
@@ -87,7 +87,7 @@ export const TrayPanel: React.FC<TrayPanelProps> = ({
   return (
     <div className="try-panel" onMouseDown={(ev) => ev.preventDefault()}>
       <div className="try-panel-head">
-        <LocalVoiceGlyph size={17} />
+        <AppGlyph size={17} />
         <span className="try-panel-name">
           {t("onboarding.done.panel.name")}
         </span>

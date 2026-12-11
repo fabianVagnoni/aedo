@@ -1,10 +1,10 @@
-# Local Voice
+# Aedo
 
 Dictate into any app, and have any text read aloud, on your own PC. Speech recognition, text clean-up and
 the voice all run on your graphics card. Nothing you say or select leaves the computer.
 
 <p>
-  <img src="docs/screenshots/panel-home-light.png" alt="The Local Voice panel: Ready, hold Ctrl Win to dictate, tap Alt Win to read aloud, and a box to try it in" width="300">
+  <img src="docs/screenshots/panel-home-light.png" alt="The Aedo panel: Ready, hold Ctrl Win to dictate, tap Alt Win to read aloud, and a box to try it in" width="300">
   <img src="docs/screenshots/panel-settings-general.png" alt="General settings: microphone, shortcuts, languages and clean-up" width="300">
 </p>
 
@@ -12,7 +12,7 @@ the voice all run on your graphics card. Nothing you say or select leaves the co
 
 - **Hold Ctrl + Win and talk.** Let go, and what you said is typed where your cursor is, in any app. A
   short tap starts hands-free dictation; tap again to stop.
-- **Select text and tap Alt + Win.** Local Voice reads it aloud. Tap again, or press Esc, to stop.
+- **Select text and tap Alt + Win.** Aedo reads it aloud. Tap again, or press Esc, to stop.
 - **Add the names it gets wrong.** Put names, products and jargon in My words and dictation helps spell them as you
   wrote them. "Use words on screen" (off until you turn it on) also picks up names from the app you are
   dictating into. Nothing you say or see on screen leaves the computer. The only words kept are the ones you add and, with the switch on, a few
@@ -29,9 +29,9 @@ the voice all run on your graphics card. Nothing you say or select leaves the co
 - **Stickers, videos and Instagram voice messages (Windows).** The same shortcut works on a WhatsApp video
   (saved, read and, once transcribed, moved to the Recycle Bin), on a WhatsApp sound sticker and on an
   Instagram voice message in Chrome or Edge (Brave not checked yet). A sticker or an Instagram message
-  can't be saved, so Local Voice plays it in the browser at near-silence and captures only that browser's
+  can't be saved, so Aedo plays it in the browser at near-silence and captures only that browser's
   sound. The browser's volume comes back when the listen ends, and if the app crashes or is killed, at the
-  latest the next time Local Voice starts. It does nothing while the browser is already playing something.
+  latest the next time Aedo starts. It does nothing while the browser is already playing something.
   Sound stickers in WhatsApp Web in Chrome and videos saved into Downloads were checked on a device;
   Instagram voice messages, Edge and the shortcut on a WhatsApp video not yet. In Settings → General,
   "Describe stickers and videos" (off until you turn it
@@ -43,25 +43,18 @@ All three shortcuts can be changed in Settings.
 
 ## Install
 
-1. Download `Local Voice_…_x64-setup.exe` from the [Releases](https://github.com/fabianVagnoni/local-voice/releases)
-   page.
-2. Run it. The installer isn't signed yet, so Windows SmartScreen says "Windows protected your PC". Click
-   **More info**, then **Run anyway**.
-3. Choose **Normal installation** (recommended): it installs for your user account with a Start menu
-   entry and an uninstaller, and doesn't ask for administrator rights. **Portable installation** puts
-   everything in one folder (on the Desktop unless you pick another) and keeps settings and downloads
-   in a `Data` folder next to the app, with no shortcuts or uninstaller; to remove it, delete the
-   folder.
-4. On the rare Windows without Microsoft's WebView2 runtime, the installer downloads it from Microsoft
-   first.
+**[Download Aedo for Windows](https://fabianvagnoni.github.io/aedo/)**, open it, and Aedo installs and opens by itself. It installs for your user account, with no administrator rights and no choices to make.
 
-To uninstall a normal installation, use Windows Settings → Apps. Downloaded speech files stay in
-`%APPDATA%\com.localvoice.app`; delete that folder to remove them too.
+- The installer isn't signed yet, so Windows SmartScreen may say "Windows protected your PC". Click **More info**, then **Run anyway**.
+- To update, download it again and open it. History and settings stay.
+- To uninstall, use Windows Settings → Apps. It removes everything Aedo downloaded, and also your History and settings if you tick the box.
+- For a portable copy that keeps everything in one folder, run the installer with `/PORTABLE`.
+- Aedo was called Local Voice up to 0.1.0. Installing Aedo replaces Local Voice and keeps its History, settings and models.
 
 ## First run
 
 A short setup opens: pick the languages you speak, try dictation, then try read aloud. While you go through
-it, Local Voice downloads what it needs in the background, once:
+it, Aedo downloads what it needs in the background, once:
 
 - about 705 MB of speech recognition files (Parakeet, for most European languages; another model if you
   pick a language it doesn't cover),
@@ -87,7 +80,7 @@ download finishes.
 - Windows 11, 64-bit (tested). Windows 10, 64-bit, should work but is untested.
 - An NVIDIA graphics card, RTX 5060 or better, is required for the full experience: fast dictation,
   clean-up and read aloud, all on the graphics card.
-- Without one, Local Voice still works, more slowly. Dictation runs on other graphics cards, AMD and
+- Without one, Aedo still works, more slowly. Dictation runs on other graphics cards, AMD and
   Intel included, or on the processor (CPU) when there is no usable one. Read aloud uses a dedicated
   AMD or Intel card with at least 2 GB of memory, or falls back to the CPU. Dictation clean-up only
   runs on a graphics card and is skipped otherwise, so dictation is typed as you said it.
@@ -95,11 +88,11 @@ download finishes.
 
 ## Settings
 
-Local Voice lives in the tray, by the clock. Click its icon to open the panel: it shows whether
+Aedo lives in the tray, by the clock. Click its icon to open the panel: it shows whether
 everything is ready, your shortcuts, and a box to try them in. The gear opens Settings:
 
 - **General:** microphone, the shortcuts, your languages, dictation clean-up, voice speed, voice notes, and
-  starting Local Voice when you log in.
+  starting Aedo when you log in.
 - **Advanced:** the speech model, sounds, how text is typed, history, and the rest of the options
   inherited from Handy.
 
@@ -115,7 +108,7 @@ Click outside the panel or press Esc to close it.
   don't reach Windows while Alt + Win is the read-aloud shortcut. If you use them, pick another
   read-aloud shortcut in Settings → General.
 - **Read aloud in terminals.** In Windows Terminal, PowerShell, Command Prompt and other terminals,
-  Local Voice never sends Ctrl + C (it would stop the running program), so it can only read a selection
+  Aedo never sends Ctrl + C (it would stop the running program), so it can only read a selection
   the terminal exposes to accessibility tools. If it can't, it says "Couldn't read the selection here".
   The same goes for code editors such as VS Code (turn on its screen reader mode).
 - **Read aloud runs on the CPU.** If the graphics card can't be used, read aloud still works but takes
@@ -123,9 +116,9 @@ Click outside the panel or press Esc to close it.
 
 ## Credits and licenses
 
-Local Voice is a fork of [Handy](https://github.com/cjpais/Handy) by CJ Pais, which provides the
+Aedo is a fork of [Handy](https://github.com/cjpais/Handy) by CJ Pais, which provides the
 recording, speech recognition, model downloads and much of the settings. Handy is MIT licensed, and so is
-Local Voice (see [LICENSE](LICENSE)). It builds on:
+Aedo (see [LICENSE](LICENSE)). It builds on:
 
 | Component                                                                                     | Used for                                    | License                                                 |
 | --------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------- |
