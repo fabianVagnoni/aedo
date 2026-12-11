@@ -17,6 +17,7 @@ mod helper_process;
 mod helpers;
 mod input;
 mod language_detection;
+mod install;
 mod languages;
 mod licenses;
 mod llm_client;
@@ -700,6 +701,8 @@ pub fn run(cli_args: CliArgs) {
 
     // Detect portable mode before anything else
     portable::init();
+    // Then keep downloaded models in the app's own folder (install::model_home).
+    install::model_home::init();
 
     // Parse console logging directives from RUST_LOG, falling back to info-level logging
     // when the variable is unset
