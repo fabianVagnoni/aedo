@@ -226,10 +226,13 @@ pub fn shows_tray_icon(windows: bool, stored: bool) -> bool {
     windows || stored
 }
 
-/// Whether the panel opens by itself when the app starts: only at first
-/// run, when it holds the onboarding. Otherwise it waits for a click.
-pub fn opens_at_start(set_up: bool) -> bool {
-    !set_up
+/// Whether the panel opens by itself when the app starts: at first run, when
+/// it holds the onboarding, and when no speech model is on disk, so the person
+/// sees why dictation can't work and the Download button. That happens after
+/// uninstalling, which always deletes the downloads, then installing again.
+/// Otherwise it waits for a click.
+pub fn opens_at_start(set_up: bool, has_speech_model: bool) -> bool {
+    !set_up || !has_speech_model
 }
 
 /// When the panel last opened and when losing focus last hid it, and the
@@ -631,9 +634,11 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_opens_by_itself_only_at_first_run() {
-        assert!(opens_at_start(false));
-        assert!(!opens_at_start(true));
+    fn the_panel_opens_by_itself_at_first_run_or_without_a_speech_model() {
+        assert!(opens_at_start(false, false));
+        assert!(opens_at_start(false, true));
+        assert!(opens_at_start(true, false));
+        assert!(!opens_at_start(true, true));
     }
 
     #[test]
