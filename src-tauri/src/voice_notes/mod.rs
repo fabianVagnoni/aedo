@@ -296,6 +296,7 @@ static BUSY: Busy = Busy(AtomicBool::new(false));
 const HINT_POINT: &str = "nothingToTranscribe";
 const HINT_ALBUM: &str = "openVideoFirst";
 const HINT_NO_LISTEN: &str = "stickersInChrome";
+const HINT_SILENT_STICKER: &str = "stickerHasNoSound";
 const HINT_NOT_SAVED: &str = "couldNotSaveVoiceNote";
 const HINT_SLOW: &str = "whatsappSlow";
 const HINT_MODEL: &str = "modelNotReady";
@@ -363,6 +364,7 @@ fn hint_for(miss: Miss) -> &'static str {
         Miss::NotANote => HINT_POINT,
         Miss::Album => HINT_ALBUM,
         Miss::NoListen => HINT_NO_LISTEN,
+        Miss::SilentSticker => HINT_SILENT_STICKER,
         Miss::CouldNotSave => HINT_NOT_SAVED,
         Miss::Slow => HINT_SLOW,
     }
@@ -518,6 +520,10 @@ fn finish_pick(
                 Miss::Album => info!("voice notes: pick, an album, {} ms", ms_since(pressed)),
                 Miss::NoListen => info!(
                     "voice notes: pick, no listening in this browser, {} ms",
+                    ms_since(pressed)
+                ),
+                Miss::SilentSticker => info!(
+                    "voice notes: pick, a sticker with no sound, {} ms",
                     ms_since(pressed)
                 ),
                 Miss::CouldNotSave => {
@@ -2413,6 +2419,7 @@ mod tests {
     fn albums_and_stickers_in_other_browsers_have_their_hints() {
         assert_eq!(hint_for(Miss::Album), "openVideoFirst");
         assert_eq!(hint_for(Miss::NoListen), "stickersInChrome");
+        assert_eq!(hint_for(Miss::SilentSticker), "stickerHasNoSound");
     }
 
     #[test]

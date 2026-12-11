@@ -36,6 +36,7 @@ type ReadAloudHint =
   | "nothingToTranscribe"
   | "openVideoFirst"
   | "stickersInChrome"
+  | "stickerHasNoSound"
   | "couldNotSaveVoiceNote"
   | "whatsappSlow"
   | "modelNotReady"

@@ -1112,6 +1112,7 @@
       "nothingToTranscribe": "Nothing to transcribe here",
       "openVideoFirst": "Open the video first",
       "stickersInChrome": "Stickers work in Chrome or Edge",
+      "stickerHasNoSound": "This sticker has no sound",
       "couldNotSaveVoiceNote": "Couldn't save this note",
       "whatsappSlow": "WhatsApp was slow. Press again.",
       "modelNotReady": "Speech model isn't ready",
