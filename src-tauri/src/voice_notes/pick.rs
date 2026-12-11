@@ -53,6 +53,9 @@ pub(crate) const DOWNLOAD_LABELS: [&str; 2] = ["Descargar", "Download"];
 /// Labels of a sound sticker's sound button (WhatsApp). The English one is provisional until
 /// checked on the device.
 pub(crate) const STICKER_SOUND_LABELS: [&str; 2] = ["Sonido del sticker", "Sticker sound"];
+/// How a sticker's picture button is named (WhatsApp, es and en): "Sticker" and its tags, or
+/// "Sticker sin etiquetas" with none. Matched only on big buttons of a row the pick holds.
+pub(crate) const STICKER_PICTURE_PREFIX: &str = "Sticker";
 /// Labels of the play button of Instagram's voice message player. The English one is
 /// provisional until checked on the device.
 pub(crate) const PLAY_LABELS: [&str; 2] = ["Reproducir", "Play"];
@@ -216,6 +219,8 @@ pub(crate) enum Miss {
     Album,
     /// A sticker in a browser the app can't listen to.
     NoListen,
+    /// A sticker with no sound button: nothing to hear.
+    SilentSticker,
     /// The note was found but WhatsApp's Download item was not reached.
     CouldNotSave,
     /// The browser did not answer before [`ABANDON_AFTER`]: the pick was given up. Nothing is
@@ -433,6 +438,17 @@ fn media_row<T: Tree>(
             area,
             bubble,
         }));
+    }
+
+    // No sound button, but a sticker's picture: a big button named "Sticker…" (a still sticker
+    // holds a big image, an animated one is itself big). A small one is a sender's name.
+    let is_sticker = |(b, name): &(T::El, Option<String>)| {
+        name.as_deref()
+            .is_some_and(|n| n.starts_with(STICKER_PICTURE_PREFIX))
+            && t.rect(b).is_some_and(is_big)
+    };
+    if buttons.iter().any(is_sticker) {
+        return Err(Miss::SilentSticker);
     }
 
     // Media buttons: each one with a duration for a name, and each other one with a big image.
@@ -1493,6 +1509,45 @@ mod tests {
             t.hit.set(Some(row));
             assert_eq!(target(&t, Site::WhatsApp, true).err(), Some(Miss::NotANote));
         }
+    }
+
+    #[test]
+    fn a_sticker_without_a_sound_button_is_a_silent_sticker() {
+        // A still sticker (a button around a big image), in a browser the app listens to or not.
+        for listens in [true, false] {
+            let t = FakeTree::new();
+            let (_, row, _, _) = t.media_chat(&[("Sticker de gato", BIG)]);
+            t.hit.set(Some(row));
+            assert_eq!(
+                target(&t, Site::WhatsApp, listens).err(),
+                Some(Miss::SilentSticker)
+            );
+            assert!(t.invoked().is_empty());
+        }
+        // An animated one: a big button with no Image inside.
+        let t = FakeTree::new();
+        let (_, row, bubble, _) = t.media_chat(&[]);
+        let picture = t.add(BUTTON, "Sticker sin etiquetas", Some(bubble));
+        t.with_rect(picture, rect(50, 110, 336, 396));
+        t.hit.set(Some(row));
+        assert_eq!(
+            target(&t, Site::WhatsApp, true).err(),
+            Some(Miss::SilentSticker)
+        );
+    }
+
+    #[test]
+    fn a_small_button_named_sticker_is_no_silent_sticker() {
+        // A sender called "Sticker…" is a small button, not a sticker's picture.
+        let t = FakeTree::new();
+        let (_, row, _, _) = t.media_chat(&[("Stickers del grupo", None)]);
+        t.hit.set(Some(row));
+        assert_eq!(target(&t, Site::WhatsApp, true).err(), Some(Miss::NotANote));
+        // And a photo stays nothing to transcribe.
+        let t = FakeTree::new();
+        let (_, row, _, _) = t.media_chat(&[("Abrir foto", BIG)]);
+        t.hit.set(Some(row));
+        assert_eq!(target(&t, Site::WhatsApp, true).err(), Some(Miss::NotANote));
     }
 
     #[test]
