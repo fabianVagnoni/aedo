@@ -1,0 +1,61 @@
+/* Local Voice's web page: the app's colors (src/styles/theme.css), no fonts or scripts loaded. */
+:root {
+  --text: #0f0f0f;
+  --muted: #555;
+  --bg: #fbfbfb;
+  --card: #fff;
+  --accent: #c03f7a;
+  --accent-hover: #a8336a;
+  --line: #e7e3e5;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #fbfbfb;
+    --muted: #bbb;
+    --bg: #2c2b29;
+    --card: #353431;
+    --line: #48464a;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font: 17px/1.55 "Segoe UI", system-ui, -apple-system, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+main { max-width: 680px; margin: 0 auto; padding: 48px 22px 64px; }
+header { display: flex; align-items: center; gap: 14px; }
+header img { width: 56px; height: 56px; }
+header .name { font-size: 26px; font-weight: 650; }
+nav { margin-left: auto; font-size: 15px; }
+h1 { font-size: 34px; line-height: 1.2; margin: 40px 0 12px; }
+h2 { font-size: 21px; margin: 40px 0 8px; }
+p, li { color: var(--text); }
+.lead { font-size: 19px; color: var(--muted); margin: 0 0 28px; }
+a { color: var(--accent); }
+.get {
+  display: inline-block;
+  background: var(--accent);
+  color: #fff;
+  text-decoration: none;
+  font-size: 19px;
+  font-weight: 600;
+  padding: 14px 28px;
+  border-radius: 12px;
+}
+.get:hover { background: var(--accent-hover); }
+.alt { font-size: 15px; color: var(--muted); margin-top: 12px; }
+ol.steps { padding-left: 22px; }
+ol.steps li { margin: 6px 0; }
+kbd {
+  font: inherit;
+  font-size: 15px;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--card);
+}
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 6px 20px; }
+footer { margin-top: 56px; font-size: 14px; color: var(--muted); }

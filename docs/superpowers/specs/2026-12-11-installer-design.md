@@ -82,3 +82,4 @@ Each item is one commit with its tests and docs.
 - **Store developer account:** at partner.microsoft.com, with ID and selfie. Needed for step 5 only.
 - **Developer Mode on this PC:** Settings → System → For developers. Needed to test step 2.
 - **Signing the NSIS fallback:** Certum or SignPath, or leave it unsigned for technical users only.
+- **Where the page and the installer live:** this repository is private. Free GitHub Pages and downloadable Releases need a public repository. Either make this one public (MIT, like Handy), or use a small public repository holding only `site/` and the release files. The page is ready in `site/` either way; the Store also needs the privacy page at a public address.
