@@ -32,27 +32,54 @@ ManifestDPIAwareness PerMonitorV2
 
 ; --- LOCAL VOICE --- Close Local Voice without asking before its files are replaced or
 ; removed. Tauri's CheckIfAppIsRunning first asks "Click OK to kill it", which a person
-; who knows nothing about computers can't answer. Only if closing fails is there a message.
+; who knows nothing about computers can't answer, and it kills every process with the
+; exe's name: upstream Handy's is handy.exe too. So: Windows won't open a running
+; program's file for writing, which tells whether this folder's copy runs. If it does,
+; close the processes started from this folder (PowerShell reads each one's path through
+; WMI, which works from this 32-bit installer too), then any left by name. Only if the
+; file is still in use is there a message.
+!macro LvExeInUse exe out
+  ClearErrors
+  FileOpen $R9 "${exe}" a
+  ${If} ${Errors}
+    StrCpy ${out} 1
+  ${Else}
+    FileClose $R9
+    StrCpy ${out} 0
+  ${EndIf}
+!macroend
+
+!macro LvWaitExeFree exe out
+  ${ForEach} $R8 1 20 + 1
+    !insertmacro LvExeInUse "${exe}" ${out}
+    ${If} ${out} = 0
+      ${ExitFor}
+    ${EndIf}
+    Sleep 250
+  ${Next}
+!macroend
+
 !macro CloseAppQuietly executableName productName
-  !if "${INSTALLMODE}" == "currentUser"
-    nsis_tauri_utils::FindProcessCurrentUser "${executableName}"
-  !else
-    nsis_tauri_utils::FindProcess "${executableName}"
-  !endif
-  Pop $R0
-  ${If} $R0 = 0
-    !if "${INSTALLMODE}" == "currentUser"
-      nsis_tauri_utils::KillProcessCurrentUser "${executableName}"
-    !else
-      nsis_tauri_utils::KillProcess "${executableName}"
-    !endif
-    Pop $R0
-    Sleep 500
-    ${If} $R0 <> 0
-    ${AndIf} $R0 <> 2
-      nsis_tauri_utils::StrReplace "$(appRunning)" "{{product_name}}" "${productName}"
-      Pop $R1
-      Abort $R1
+  ${If} ${FileExists} "$INSTDIR\${executableName}"
+    !insertmacro LvExeInUse "$INSTDIR\${executableName}" $R0
+    ${If} $R0 = 1
+      System::Call 'Kernel32::SetEnvironmentVariable(t "LV_CLOSE_DIR", t "$INSTDIR")'
+      nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$d = $$env:LV_CLOSE_DIR.TrimEnd([char]92) + [char]92; Get-CimInstance Win32_Process | Where-Object { $$_.Name -eq '${executableName}' -and $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$d, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }"`
+      Pop $R0
+      !insertmacro LvWaitExeFree "$INSTDIR\${executableName}" $R0
+    ${EndIf}
+    ${If} $R0 = 1
+      !if "${INSTALLMODE}" == "currentUser"
+        nsis_tauri_utils::KillProcessCurrentUser "${executableName}"
+      !else
+        nsis_tauri_utils::KillProcess "${executableName}"
+      !endif
+      Pop $R0
+      !insertmacro LvWaitExeFree "$INSTDIR\${executableName}" $R0
+    ${EndIf}
+    ${If} $R0 = 1
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(lvStillOpen)" /SD IDOK
+      Abort
     ${EndIf}
   ${EndIf}
 !macroend
@@ -594,12 +621,16 @@ FunctionEnd
 LangString lvWelcomeTitle ${LANG_ENGLISH} "Local Voice"
 LangString lvWelcomeText ${LANG_ENGLISH} "Talk to type. Select text to hear it. In any app, and nothing leaves this computer.$\r$\n$\r$\nClick Install to start. It takes a few seconds."
 LangString lvDeleteHistory ${LANG_ENGLISH} "Also delete my History and settings"
+LangString lvStillOpen ${LANG_ENGLISH} "Local Voice is still open. Close it from its icon by the clock, then try again."
 LangString lvWelcomeTitle ${LANG_SPANISH} "Local Voice"
 LangString lvWelcomeText ${LANG_SPANISH} "Habla para escribir. Selecciona texto para oírlo. En cualquier app, y nada sale de este ordenador.$\r$\n$\r$\nHaz clic en Instalar para empezar. Tarda unos segundos."
 LangString lvDeleteHistory ${LANG_SPANISH} "Borrar también mi historial y ajustes"
+LangString lvStillOpen ${LANG_SPANISH} "Local Voice sigue abierta. Ciérrala desde su icono junto al reloj y vuelve a intentarlo."
 
 Function .onInit
-  ${GetOptions} $CMDLINE "/P" $PassiveMode
+  ; --- LOCAL VOICE --- "/P " with a space, so /PORTABLE doesn't count as /P: GetOptions
+  ; matches by prefix and stops at the first hit.
+  ${GetOptions} "$CMDLINE " "/P " $R9
   ${IfNot} ${Errors}
     StrCpy $PassiveMode 1
   ${EndIf}
@@ -798,6 +829,16 @@ Section Install
 
   !insertmacro CloseAppQuietly "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
+  ; --- LOCAL VOICE --- Installing over an older version replaces its files in place (the
+  ; reinstall page is skipped). Remove the old DLLs and resources first: a file a newer
+  ; version dropped would stay, the uninstaller wouldn't know it, and ggml loads every
+  ; ggml-*.dll beside the exe. Only in Local Voice's own folder, never a portable one.
+  ${If} $PortableMode <> 1
+  ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    Delete "$INSTDIR\*.dll"
+    RMDir /r "$INSTDIR\resources"
+  ${EndIf}
+
   ; Copy main executable
   File "${MAINBINARYSRCPATH}"
 
@@ -931,7 +972,9 @@ Function un.onInit
 
   !insertmacro MUI_UNGETLANGUAGE
 
-  ${GetOptions} $CMDLINE "/P" $PassiveMode
+  ; --- LOCAL VOICE --- "/P " with a space, so /PORTABLE doesn't count as /P: GetOptions
+  ; matches by prefix and stops at the first hit.
+  ${GetOptions} "$CMDLINE " "/P " $R9
   ${IfNot} ${Errors}
     StrCpy $PassiveMode 1
   ${EndIf}
