@@ -43,16 +43,22 @@ pub fn moved() -> bool {
     MOVED.get().copied().unwrap_or(false)
 }
 
-/// The `HF_HOME` to set, or `None` to leave it as it is.
+/// The `HF_HOME` to set, or `None` to leave it as it is. An `HF_HOME` that is
+/// already the app's own folder is ours, not the user's: a process the app
+/// started inherits it.
 fn home_for(
     portable: bool,
     user_hf_home: Option<&Path>,
     app_data_root: Option<&Path>,
 ) -> Option<PathBuf> {
-    if portable || user_hf_home.is_some() {
+    if portable {
         return None;
     }
-    Some(app_data_root?.join(IDENTIFIER).join("huggingface"))
+    let home = app_data_root?.join(IDENTIFIER).join("huggingface");
+    match user_hf_home {
+        Some(user) if user != home => None,
+        _ => Some(home),
+    }
 }
 
 #[cfg(windows)]
@@ -86,6 +92,13 @@ mod tests {
         assert_eq!(home_for(true, None, Some(root)), None);
         assert_eq!(home_for(false, Some(Path::new(r"D:\hf")), Some(root)), None);
         assert_eq!(home_for(false, None, None), None);
+    }
+
+    #[test]
+    fn an_inherited_hf_home_that_is_the_apps_own_stays_the_apps() {
+        let root = Path::new(r"C:\Users\a\AppData\Roaming");
+        let own = root.join("com.localvoice.app").join("huggingface");
+        assert_eq!(home_for(false, Some(&own), Some(root)), Some(own.clone()));
     }
 
     #[test]

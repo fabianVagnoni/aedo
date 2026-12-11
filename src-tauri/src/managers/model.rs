@@ -323,6 +323,7 @@ fn hf_caches() -> Vec<Cache> {
     if crate::portable::is_portable() || crate::install::model_home::moved() {
         let legacy = crate::portable::previous_hf_home()
             .map(|home| Cache::new(home.join("hub")))
+            .filter(|cache| cache.path() != current.path())
             .unwrap_or_default();
         if legacy.path() != current.path() {
             caches.push(legacy);
