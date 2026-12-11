@@ -10,13 +10,13 @@
      light/dark pair; the active tokens below and the `data-theme` overrides
      in App.css reference these, so a hex value lives in exactly one place. */
   --light-color-text: #0f0f0f;
-  --light-color-background: #fbfbfb;
-  --light-color-logo-primary: #faa2ca;
-  --light-color-logo-stroke: #382731;
+  --light-color-background: #faf7f2;
+  --light-color-logo-primary: #e8a084;
+  --light-color-logo-stroke: #2e2426;
 
   --dark-color-text: #fbfbfb;
   --dark-color-background: #2c2b29;
-  --dark-color-logo-primary: #f28cbb;
+  --dark-color-logo-primary: #e39a7b;
 
   /* Status colors. Each has a -wash tint below. */
   /* Light warning text needs this depth for 4.5:1 on its own wash (4.88:1),
@@ -30,12 +30,12 @@
   --light-color-ink-3: #6b6b6b;
   --dark-color-ink-3: #a0a0a0;
 
-  /* Live signs (the overlay's listening dot and bars): the button pink on
-     light, the logo pink on dark, each well over 3:1 on its background. */
-  --light-color-live: #c03f7a;
+  /* Live signs (the overlay's listening dot and bars): the button terracotta
+     on light (4.7:1), the logo terracotta on dark (6.2:1). */
+  --light-color-live: #b4532f;
   --dark-color-live: var(--dark-color-logo-primary);
 
-  /* Success. Pink already means "recording", so it gets its own hue. */
+  /* Success. Terracotta already means "recording", so it gets its own hue. */
   --light-color-moss: #2f7d5b;
   --dark-color-moss: #86c9a4;
 
@@ -61,29 +61,29 @@
   --light-demo-wallpaper:
     radial-gradient(
       110% 80% at 90% 105%,
-      color-mix(in srgb, var(--light-color-logo-primary) 50%, #fbfbfb) 0%,
+      color-mix(in srgb, var(--light-color-logo-primary) 50%, #faf7f2) 0%,
       transparent 60%
     ),
     radial-gradient(
       90% 80% at 5% -5%,
-      color-mix(in srgb, #c7b9ef 55%, #fbfbfb) 0%,
+      color-mix(in srgb, #e6cdb4 55%, #faf7f2) 0%,
       transparent 62%
     ),
-    color-mix(in srgb, #e9e1f3 60%, #fbfbfb);
+    color-mix(in srgb, #efe4d8 60%, #faf7f2);
   --dark-demo-wallpaper:
     radial-gradient(
       110% 80% at 90% 105%,
-      color-mix(in srgb, var(--dark-color-logo-primary) 26%, #1b1719) 0%,
+      color-mix(in srgb, var(--dark-color-logo-primary) 26%, #1c1816) 0%,
       transparent 60%
     ),
     radial-gradient(
       90% 80% at 5% -5%,
-      color-mix(in srgb, #7c68c0 38%, #1b1719) 0%,
+      color-mix(in srgb, #8a6a52 38%, #1c1816) 0%,
       transparent 62%
     ),
-    #1f1a1e;
+    #1f1b19;
 
-  /* The wordmark. Dark mode outlines it in white to cut down on pinks. */
+  /* The wordmark. Dark mode outlines it in white to cut down on color. */
   --light-color-wordmark: var(--light-color-logo-primary);
   --light-color-wordmark-stroke: var(--light-color-logo-stroke);
   --dark-color-wordmark: var(--dark-color-logo-primary);
@@ -135,10 +135,10 @@
   );
 
   /* Tokens that do not change between light and dark */
-  /* Primary buttons: deep enough for white text at 4.5:1 (4.96), and a
-     darker hover rather than a faded one. */
-  --color-background-ui: #c03f7a;
-  --color-background-ui-hover: #a8336a;
+  /* Primary buttons, Aedo's terracotta: deep enough for white text at 4.5:1
+     (4.98), and a darker hover rather than a faded one. */
+  --color-background-ui: #b4532f;
+  --color-background-ui-hover: #9e4527;
   --color-mid-gray: #808080;
 
   /* Active palette — defaults to light, follows the OS via the media query

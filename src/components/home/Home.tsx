@@ -11,7 +11,7 @@ import { Keycaps } from "../shared/Keycaps";
 import { Button } from "../ui/Button";
 import { useOnboardingModels } from "../onboarding/useOnboardingModels";
 import { autoPick } from "../onboarding/autoPick";
-import { LocalVoiceWordmark } from "../icons/LocalVoiceMark";
+import { AppWordmark } from "../icons/AppMark";
 import { PanelPage } from "../panel/PanelPage";
 import {
   homeStatus,
@@ -150,7 +150,7 @@ export const Home: React.FC<HomeProps> = ({ onSettings, onModels, footer }) => {
 
   return (
     <PanelPage
-      title={<LocalVoiceWordmark />}
+      title={<AppWordmark />}
       action={
         <button
           type="button"

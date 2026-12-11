@@ -7,7 +7,7 @@ import {
   LanguageSearchField,
   useLanguagePicker,
 } from "../../shared/LanguagePicker";
-import { LocalVoiceWordmark } from "../../icons/LocalVoiceMark";
+import { AppWordmark } from "../../icons/AppMark";
 import { OnboardingShell, ScreenHeader } from "../OnboardingShell";
 import { AppLanguageMenu } from "../AppLanguageMenu";
 import { useOnboardingStore } from "../onboardingStore";
@@ -94,7 +94,7 @@ export const Welcome: React.FC<WelcomeProps> = ({
       }
     >
       <div className="flex h-full min-h-0 flex-col items-center px-gutter pt-[6px] pb-[4px] text-center">
-        <LocalVoiceWordmark size="lg" className="mb-[14px] leading-none" />
+        <AppWordmark size="lg" className="mb-[14px] leading-none" />
         <ScreenHeader
           title={t(welcomeTitleKey(readAloud))}
           sub={t("onboarding.welcome.subtitle")}

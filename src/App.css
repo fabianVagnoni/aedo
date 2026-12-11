@@ -26,6 +26,8 @@
   --color-ink-3: var(--color-ink-3);
   --color-line: var(--color-line);
   --color-line-strong: var(--color-line-strong);
+  /* The lyre beside the name: the brand terracotta, the color live signs use. */
+  --color-mark: var(--color-live);
 }
 
 /* Noto Sans CJK subset (see src/lib/utils/cjkFont.ts): Windows' CJK fonts
@@ -270,4 +272,16 @@
   fill: var(--color-wordmark-stroke);
   stroke: var(--color-wordmark-stroke);
   stroke-width: 1;
+}
+
+/* Range thumbs: an ivory dot ringed in the brand terracotta, not the system
+   blue that WebView2 draws by default. */
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--color-background);
+  border: 2px solid var(--color-background-ui);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
