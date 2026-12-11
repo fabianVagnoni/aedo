@@ -12,12 +12,15 @@
 //!   panic, which restores too).
 //! - The module hears [`Msg::Listening`] when the card should show the item, and always one
 //!   [`Msg::Listened`] at the end.
+//! - For an Instagram message the browser's caches are noted as the card shows it, just before
+//!   the press, so the copy the press brings can be told apart (`cached`).
 //!
 //! [`listening`]: super::listening
 //! [`Owner`]: super::Owner
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
 use std::time::Instant;
 
 use log::{info, warn};
@@ -25,9 +28,11 @@ use tauri::AppHandle;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
 
+use super::cached::{cache_dirs, CacheWatch};
 use super::run::{self, Frame, Hooks, Interrupt, OnCreated, Page, Plan, SystemClock, Volume};
 use super::{requested, ListenEnd, ListenJob, Live, Owner};
 use crate::vocabulary::capture::Rect;
+use crate::voice_notes::files::Kind;
 use crate::voice_notes::volume::{self, SessionWatch, WasapiMixer};
 use crate::voice_notes::{card, frames, Msg};
 
@@ -99,6 +104,8 @@ fn listen<F: FnOnce() -> bool>(
         job,
         reply,
         browser: Process::open(job.pid),
+        exe: plan.exe.clone(),
+        cache: RefCell::new(None),
     };
     run::listen(&plan, &volume, &SystemClock, page, &hooks, Live::start)
 }
@@ -108,6 +115,10 @@ struct WorkerHooks<'a, F> {
     job: &'a ListenJob,
     reply: &'a Cell<Option<F>>,
     browser: Option<Process>,
+    /// The browser's image path.
+    exe: String,
+    /// The browser's caches as they were before the press (an Instagram message only).
+    cache: RefCell<Option<CacheWatch>>,
 }
 
 impl<F: FnOnce() -> bool> Hooks for WorkerHooks<'_, F> {
@@ -131,6 +142,14 @@ impl<F: FnOnce() -> bool> Hooks for WorkerHooks<'_, F> {
 
     fn listening(&self) {
         let job = self.job;
+        if job.kind == Kind::VoiceMessage {
+            let local = std::env::var_os("LOCALAPPDATA").unwrap_or_default();
+            let watch = CacheWatch::start(cache_dirs(Path::new(&self.exe), Path::new(&local)));
+            if watch.is_none() {
+                info!("voice notes: listen: no browser cache found; listening to the end");
+            }
+            *self.cache.borrow_mut() = watch;
+        }
         card::send(
             self.app,
             Msg::Listening {
@@ -154,6 +173,14 @@ impl<F: FnOnce() -> bool> Hooks for WorkerHooks<'_, F> {
             .as_ref()
             .is_some_and(Process::exited)
             .then_some(Interrupt::BrowserGone)
+    }
+
+    fn cached(&self, length: f64) -> Option<Vec<u8>> {
+        let copy = self.cache.borrow_mut().as_mut()?.look(length);
+        if copy.is_some() {
+            info!("voice notes: listen: the browser's copy of the message is whole");
+        }
+        copy
     }
 
     fn frame(&self, area_then: Rect, area_now: Option<Rect>) -> Option<Frame> {
