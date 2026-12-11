@@ -37,6 +37,12 @@ body {
   color: var(--ink);
   background: var(--bg);
 }
+
+/* No line ending on a lone short word. */
+p,
+li {
+  text-wrap: pretty;
+}
 main {
   max-width: 720px;
   margin: 0 auto;
@@ -88,21 +94,23 @@ a:hover {
   color: var(--mark);
 }
 .eyebrow {
-  margin: 22px 0 0;
+  margin: 22px auto 0;
+  /* Breaks evenly on a phone instead of leaving one word alone. */
+  text-wrap: balance;
   font-size: 14px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--muted);
 }
 h1 {
-  font: 400 clamp(36px, 7vw, 54px) / 1.12 var(--serif);
+  font: 400 clamp(30px, 8vw, 54px) / 1.12 var(--serif);
   letter-spacing: -0.01em;
   margin: 14px 0 18px;
 }
 .lead {
   font-size: 19px;
   color: var(--muted);
-  max-width: 540px;
+  max-width: 600px;
   margin: 0 auto 34px;
 }
 .get {
