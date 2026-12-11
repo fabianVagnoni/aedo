@@ -38,6 +38,13 @@ The first production build of the installer was installed on the owner's laptop.
   - an unsigned or OV-signed download as the main channel: it always warns;
   - WinGet: command line only.
 
+**Owner's decision for the first version (2026-12-11): no Store yet.** The simplest way out comes first; the Store follows if Local Voice gets traction. So:
+- **The channel:** the NSIS installer, unsigned, on GitHub Releases as `LocalVoice-Setup.exe`. The page's button links to `releases/latest/download/LocalVoice-Setup.exe`, so it never needs editing for a new version.
+- **The warning:** the page shows the SmartScreen window, drawn, with the two clicks that get past it (*More info*, *Run anyway*).
+- **Where:** a small public repository, `fabianVagnoni/local-voice-app`, holding the page (GitHub Pages) and the releases. This repository stays private.
+- **Updates:** none automatic (the privacy rule). The page says to download again; an install over the old one keeps History and settings.
+- **What stays for later:** the MSIX work (`packaging/msix/`, `install/packaged.rs`, `store-listing.md`). `build-release.ps1` builds the MSIX only with `-Msix`.
+
 ## Work, in order
 
 Each item is one commit with its tests and docs.
@@ -57,7 +64,10 @@ Each item is one commit with its tests and docs.
    - `llama-server` started from the package's AppData;
    - espeak-ng's unpack, which runs `msiexec`;
    - start at sign-in;
-   - uninstall leaves nothing behind.
+   - uninstall leaves nothing behind;
+   - *Open folder* buttons (recordings, app data, logs). They hand Explorer the real `%APPDATA%` path, but a package's writes there go to its private folder, so Explorer may open an empty or missing folder. If it does, open `ApplicationData.Current.LocalCacheFolder`'s path instead;
+   - whether espeak-ng's `msiexec /a` writes into the package's folder or the real `%APPDATA%`. The Windows Installer service runs outside the package, so its files might survive an uninstall;
+   - WebView2: the package doesn't carry it. Windows 11 has it built in, and Windows 10 almost always has it through Edge.
 
    Needs Developer Mode on this PC, one admin toggle by the owner.
 3. **NSIS installer in one click** (fallback channel):
@@ -77,9 +87,8 @@ Each item is one commit with its tests and docs.
 - **Smaller or quantized speech models.** The download was fast once the network was free.
 - **A self-updater for the NSIS build.** The privacy rule forbids update checks, and Store installs update through Windows.
 
-## Open questions (owner)
+## Open questions (owner), for when the Store is back
 
 - **Store developer account:** at partner.microsoft.com, with ID and selfie. Needed for step 5 only.
 - **Developer Mode on this PC:** Settings → System → For developers. Needed to test step 2.
-- **Signing the NSIS fallback:** Certum or SignPath, or leave it unsigned for technical users only.
-- **Where the page and the installer live:** this repository is private. Free GitHub Pages and downloadable Releases need a public repository. Either make this one public (MIT, like Handy), or use a small public repository holding only `site/` and the release files. The page is ready in `site/` either way; the Store also needs the privacy page at a public address.
+- **Signing the installer:** Certum or SignPath, if the SmartScreen warning turns out to stop friends.

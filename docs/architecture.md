@@ -48,7 +48,7 @@ It is unsigned, so SmartScreen asks for "More info, Run anyway". If WebView2 is 
 
 ### Microsoft Store package
 
-The Store is the main way to share Local Voice ([design](superpowers/specs/2026-12-11-installer-design.md)). A Store install shows no SmartScreen warning, and Windows updates it, so the app still makes no update checks. `packaging/msix/build.ps1` stages the same files as the NSIS install (`handy.exe`, the DLLs, `resources\`) and adds the tile logos from `icons/`. It fills `packaging/msix/AppxManifest.xml` and packs the folder with `makeappx`. The Store signs what is uploaded. The manifest:
+Not used yet: the first version ships only the NSIS installer from GitHub Releases, and the Store comes later if Local Voice gets traction ([design](superpowers/specs/2026-12-11-installer-design.md)). `build-release.ps1` builds the package only with `-Msix`. A Store install shows no SmartScreen warning, and Windows updates it, so the app still makes no update checks. `packaging/msix/build.ps1` stages the same files as the NSIS install (`handy.exe`, the DLLs, `resources\`) and adds the tile logos from `icons/`. It fills `packaging/msix/AppxManifest.xml` and packs the folder with `makeappx`. The Store signs what is uploaded. The manifest:
 
 - runs the app with full trust;
 - declares the `microphone` capability, which a packaged app needs to show up in Windows' microphone privacy settings;

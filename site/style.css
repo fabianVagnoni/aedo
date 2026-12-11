@@ -59,3 +59,16 @@ kbd {
 }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 6px 20px; }
 footer { margin-top: 56px; font-size: 14px; color: var(--muted); }
+
+/* The Windows SmartScreen warning, drawn so the page can show which two clicks get past it. */
+.warn { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0 8px; }
+@media (max-width: 560px) { .warn { grid-template-columns: 1fr; } }
+.ss { position: relative; background: #0f5ea8; color: #fff; border-radius: 10px; padding: 16px 16px 14px; font-size: 14px; display: flex; flex-direction: column; gap: 10px; }
+.ss b { font-size: 17px; font-weight: 600; }
+.ss-text { display: block; height: 22px; background: repeating-linear-gradient(#ffffff40 0 6px, transparent 6px 11px); width: 85%; }
+.ss u { color: #fff; align-self: flex-start; outline: 3px solid #ffd23f; outline-offset: 3px; border-radius: 2px; }
+.ss-btns { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 6px; }
+.ss-btns span:not(.mark) { border: 1px solid #ffffffb0; padding: 4px 10px; font-size: 13px; white-space: nowrap; }
+.ss-btns .hl { outline: 3px solid #ffd23f; outline-offset: 2px; }
+.mark { background: #ffd23f; color: #0f0f0f; font-weight: 700; border-radius: 50%; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; }
+.ss > .mark { position: absolute; left: -10px; top: 44px; }

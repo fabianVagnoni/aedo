@@ -1,16 +1,17 @@
-# Builds what Local Voice ships on Windows: the NSIS installer (GitHub Releases) and the
-# MSIX package (Microsoft Store). Needs what BUILD.md lists on PATH: bun, Rust, CMake
-# and the Vulkan SDK.
+# Builds what Local Voice ships on Windows: the NSIS installer, published on GitHub
+# Releases as LocalVoice-Setup.exe (the name the download page links to), and, with
+# -Msix, the Microsoft Store package. Needs what BUILD.md lists on PATH: bun, Rust,
+# CMake and the Vulkan SDK.
 #
-#   build-release.ps1 [-MsixName ... -MsixPublisher ... -MsixPublisherDisplayName ...] [-NoMsix]
+#   build-release.ps1 [-Msix [-MsixName ... -MsixPublisher ... -MsixPublisherDisplayName ...]]
 #
 # The -Msix* values are Partner Center's Product identity; without them the package is
 # for testing on this PC (see msix\build.ps1).
 param(
+    [switch]$Msix,
     [string]$MsixName,
     [string]$MsixPublisher,
-    [string]$MsixPublisherDisplayName,
-    [switch]$NoMsix
+    [string]$MsixPublisherDisplayName
 )
 $ErrorActionPreference = "Stop"
 $repo = Resolve-Path "$PSScriptRoot\..\.."
@@ -36,7 +37,11 @@ try {
 
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$repo\src-tauri\target" }
 $release = "$target\release"
-if (-not $NoMsix) {
+# The download page links to releases/latest/download/LocalVoice-Setup.exe, so every
+# release carries the installer under this one name.
+$setup = Get-ChildItem "$release\bundle\nsis\*_x64-setup.exe" | Sort-Object LastWriteTime | Select-Object -Last 1
+Copy-Item $setup.FullName "$release\bundle\nsis\LocalVoice-Setup.exe" -Force
+if ($Msix) {
     $version = (Get-Content "$repo\src-tauri\tauri.conf.json" -Raw | ConvertFrom-Json).version
     $msix = @{ AppDir = $release; Out = "$release\bundle\msix\Local Voice_${version}_x64.msix" }
     if ($MsixName) { $msix.Name = $MsixName }
