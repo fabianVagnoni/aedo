@@ -65,9 +65,7 @@ export const AppWordmark: React.FC<{
   size?: "sm" | "lg";
   className?: string;
 }> = ({ size = "sm", className = "" }) => (
-  <span
-    className={`inline-flex items-center gap-[7px] text-text ${className}`}
-  >
+  <span className={`inline-flex items-center gap-[7px] text-text ${className}`}>
     <AppGlyph size={size === "lg" ? 26 : 20} className="text-mark" />
     <AppLettering height={size === "lg" ? 21 : 16} />
   </span>

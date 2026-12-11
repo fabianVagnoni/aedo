@@ -1,79 +1,209 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Aedo: speak to type, select to listen</title>
-  <meta name="description" content="Aedo types what you say in any app on Windows, and reads any text aloud. Free, open source, and nothing you say leaves your computer.">
-  <meta name="color-scheme" content="light dark">
-  <link rel="stylesheet" href="style.css">
-  <link rel="icon" href="favicon.svg" type="image/svg+xml">
-</head>
-<body>
-<main>
-  <header class="top">
-    <a class="brand" href="./" aria-label="Aedo"><svg class="lyre" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11c4-4 11-3 11 5 0 6-4 10-4 17 0 12 8.5 22 19 22s19-10 19-22c0-7-4-11-4-17 0-8 7-9 11-5"/><path d="M25.5 26v14M32 20v25M38.5 26v14"/></svg><svg class="word" viewBox="-4 -66 462 170" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" aria-hidden="true"><circle cx="50" cy="50" r="46"/><path d="M96 4V96"/><path d="M122 50H214A46 46 0 1 0 203.24 79.57"/><circle cx="286" cy="50" r="46"/><path d="M332 -62V96"/><circle cx="404" cy="50" r="46"/></svg></a>
-    <nav><a href="es/" hreflang="es">Español</a></nav>
-  </header>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Aedo: speak to type, select to listen</title>
+    <meta
+      name="description"
+      content="Aedo types what you say in any app on Windows, and reads any text aloud. Free, open source, and nothing you say leaves your computer."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <main>
+      <header class="top">
+        <a class="brand" href="./" aria-label="Aedo"
+          ><svg
+            class="lyre"
+            viewBox="0 0 64 64"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="3.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path
+              d="M6 11c4-4 11-3 11 5 0 6-4 10-4 17 0 12 8.5 22 19 22s19-10 19-22c0-7-4-11-4-17 0-8 7-9 11-5"
+            />
+            <path d="M25.5 26v14M32 20v25M38.5 26v14" /></svg
+          ><svg
+            class="word"
+            viewBox="-4 -66 462 170"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="8"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="50" cy="50" r="46" />
+            <path d="M96 4V96" />
+            <path d="M122 50H214A46 46 0 1 0 203.24 79.57" />
+            <circle cx="286" cy="50" r="46" />
+            <path d="M332 -62V96" />
+            <circle cx="404" cy="50" r="46" /></svg
+        ></a>
+        <nav><a href="es/" hreflang="es">Español</a></nav>
+      </header>
 
-  <section class="hero">
-    <svg class="lyre" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11c4-4 11-3 11 5 0 6-4 10-4 17 0 12 8.5 22 19 22s19-10 19-22c0-7-4-11-4-17 0-8 7-9 11-5"/><path d="M25.5 26v14M32 20v25M38.5 26v14"/></svg>
-    <p class="eyebrow">Dictation and read-aloud for Windows</p>
-    <h1>Speak, and it’s written.<br>Select, and it’s read.</h1>
-    <p class="lead">Aedo types what you say in any app, and reads any text aloud. It all happens on your computer, so nothing you say ever leaves it.</p>
-    <a class="get" href="https://github.com/fabianVagnoni/aedo/releases/latest/download/Aedo-Setup.exe"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 17h12"/></svg>Download for Windows</a>
-    <p class="meta">Free and open source · Windows 10 and 11</p>
-  </section>
+      <section class="hero">
+        <svg
+          class="lyre"
+          viewBox="0 0 64 64"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="3.6"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path
+            d="M6 11c4-4 11-3 11 5 0 6-4 10-4 17 0 12 8.5 22 19 22s19-10 19-22c0-7-4-11-4-17 0-8 7-9 11-5"
+          />
+          <path d="M25.5 26v14M32 20v25M38.5 26v14" />
+        </svg>
+        <p class="eyebrow">Dictation and read-aloud for Windows</p>
+        <h1>Speak, and it’s written.<br />Select, and it’s read.</h1>
+        <p class="lead">
+          Aedo types what you say in any app, and reads any text aloud. It all
+          happens on your computer, so nothing you say ever leaves it.
+        </p>
+        <a
+          class="get"
+          href="https://github.com/fabianVagnoni/aedo/releases/latest/download/Aedo-Setup.exe"
+          ><svg
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 17h12" /></svg
+          >Download for Windows</a
+        >
+        <p class="meta">Free and open source · Windows 10 and 11</p>
+      </section>
 
-  <div class="facts">
-    <div class="fact"><b>Hold <kbd>Ctrl</kbd> + <kbd>Win</kbd></b><p>Talk, let go, and your words appear wherever you were typing.</p></div>
-    <div class="fact"><b>Tap <kbd>Alt</kbd> + <kbd>Win</kbd></b><p>Select any text first, and Aedo reads it aloud.</p></div>
-    <div class="fact"><b>Stays with you</b><p>No account, no ads, no analytics. Your voice is never uploaded.</p></div>
-  </div>
+      <div class="facts">
+        <div class="fact">
+          <b>Hold <kbd>Ctrl</kbd> + <kbd>Win</kbd></b>
+          <p>Talk, let go, and your words appear wherever you were typing.</p>
+        </div>
+        <div class="fact">
+          <b>Tap <kbd>Alt</kbd> + <kbd>Win</kbd></b>
+          <p>Select any text first, and Aedo reads it aloud.</p>
+        </div>
+        <div class="fact">
+          <b>Stays with you</b>
+          <p>No account, no ads, no analytics. Your voice is never uploaded.</p>
+        </div>
+      </div>
 
-  <section>
-    <h2>Windows may warn you the first time</h2>
-    <p>Aedo is new, so Windows doesn’t know it yet. When you open what you downloaded, a blue window may say <em>Windows protected your PC</em>. That’s expected:</p>
-    <div class="warn" aria-hidden="true">
-      <div class="ss"><b>Windows protected your PC</b><span class="ss-text"></span><span class="mark">1</span><u>More info</u><span class="ss-btns"><span>Don't run</span></span></div>
-      <div class="ss"><b>Windows protected your PC</b><span class="ss-text"></span><span class="ss-btns"><span class="mark">2</span><span class="hl">Run anyway</span><span>Don't run</span></span></div>
-    </div>
-    <ol class="steps">
-      <li>Click <strong>More info</strong>.</li>
-      <li>Click <strong>Run anyway</strong>.</li>
-    </ol>
-    <p class="note">If your browser asks whether to keep the file, choose <strong>Keep</strong>.</p>
-  </section>
+      <section>
+        <h2>Windows may warn you the first time</h2>
+        <p>
+          Aedo is new, so Windows doesn’t know it yet. When you open what you
+          downloaded, a blue window may say <em>Windows protected your PC</em>.
+          That’s expected:
+        </p>
+        <div class="warn" aria-hidden="true">
+          <div class="ss">
+            <b>Windows protected your PC</b><span class="ss-text"></span
+            ><span class="mark">1</span><u>More info</u
+            ><span class="ss-btns"><span>Don't run</span></span>
+          </div>
+          <div class="ss">
+            <b>Windows protected your PC</b><span class="ss-text"></span
+            ><span class="ss-btns"
+              ><span class="mark">2</span><span class="hl">Run anyway</span
+              ><span>Don't run</span></span
+            >
+          </div>
+        </div>
+        <ol class="steps">
+          <li>Click <strong>More info</strong>.</li>
+          <li>Click <strong>Run anyway</strong>.</li>
+        </ol>
+        <p class="note">
+          If your browser asks whether to keep the file, choose
+          <strong>Keep</strong>.
+        </p>
+      </section>
 
-  <section>
-    <h2>Getting started</h2>
-    <ol class="steps">
-      <li>Open what you downloaded. Aedo installs and opens by itself.</li>
-      <li>Pick the languages you speak. The first time, it downloads its speech model (about 700 MB) in a minute or two.</li>
-      <li>Hold <kbd>Ctrl</kbd> + <kbd>Windows</kbd> and talk. Your words appear wherever you were typing.</li>
-      <li>Select any text and tap <kbd>Alt</kbd> + <kbd>Windows</kbd> to hear it.</li>
-    </ol>
-  </section>
+      <section>
+        <h2>Getting started</h2>
+        <ol class="steps">
+          <li>Open what you downloaded. Aedo installs and opens by itself.</li>
+          <li>
+            Pick the languages you speak. The first time, it downloads its
+            speech model (about 700 MB) in a minute or two.
+          </li>
+          <li>
+            Hold <kbd>Ctrl</kbd> + <kbd>Windows</kbd> and talk. Your words
+            appear wherever you were typing.
+          </li>
+          <li>
+            Select any text and tap <kbd>Alt</kbd> + <kbd>Windows</kbd> to hear
+            it.
+          </li>
+        </ol>
+      </section>
 
-  <section>
-    <h2>What you need</h2>
-    <ul class="plain">
-      <li>Windows 10 (version 2004 or later) or Windows 11, 64-bit</li>
-      <li>A microphone</li>
-      <li>About 2 GB of free space</li>
-      <li>Internet only for the first download</li>
-    </ul>
-    <p class="note">It runs on any computer. A graphics card makes it faster, but on a recent computer a sentence takes under a second even without one.</p>
-  </section>
+      <section>
+        <h2>What you need</h2>
+        <ul class="plain">
+          <li>Windows 10 (version 2004 or later) or Windows 11, 64-bit</li>
+          <li>A microphone</li>
+          <li>About 2 GB of free space</li>
+          <li>Internet only for the first download</li>
+        </ul>
+        <p class="note">
+          It runs on any computer. A graphics card makes it faster, but on a
+          recent computer a sentence takes under a second even without one.
+        </p>
+      </section>
 
-  <section>
-    <h2>Updates</h2>
-    <p>Aedo never checks the internet for updates. To get a new version, download it again from this page and open it. Your History and settings stay.</p>
-  </section>
+      <section>
+        <h2>Updates</h2>
+        <p>
+          Aedo never checks the internet for updates. To get a new version,
+          download it again from this page and open it. Your History and
+          settings stay.
+        </p>
+      </section>
 
-  <p class="name"><svg class="lyre" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11c4-4 11-3 11 5 0 6-4 10-4 17 0 12 8.5 22 19 22s19-10 19-22c0-7-4-11-4-17 0-8 7-9 11-5"/><path d="M25.5 26v14M32 20v25M38.5 26v14"/></svg>In ancient Greece, an aedo was the bard who sang stories aloud.<br>Aedo writes what you say, and says what you’ve written.</p>
+      <p class="name">
+        <svg
+          class="lyre"
+          viewBox="0 0 64 64"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="3.6"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path
+            d="M6 11c4-4 11-3 11 5 0 6-4 10-4 17 0 12 8.5 22 19 22s19-10 19-22c0-7-4-11-4-17 0-8 7-9 11-5"
+          />
+          <path d="M25.5 26v14M32 20v25M38.5 26v14" /></svg
+        >In ancient Greece, an aedo was the bard who sang stories aloud.<br />Aedo
+        writes what you say, and says what you’ve written.
+      </p>
 
-  <footer><a href="privacy.html">Privacy</a><a href="https://github.com/fabianVagnoni/aedo">Source code</a><span>Based on <a href="https://github.com/cjpais/Handy">Handy</a> (MIT)</span></footer>
-</main>
-</body>
+      <footer>
+        <a href="privacy.html">Privacy</a
+        ><a href="https://github.com/fabianVagnoni/aedo">Source code</a
+        ><span
+          >Based on
+          <a href="https://github.com/cjpais/Handy">Handy</a> (MIT)</span
+        >
+      </footer>
+    </main>
+  </body>
 </html>
