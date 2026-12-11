@@ -6,7 +6,7 @@ it, how it works, what it needs, and the privacy policy. English at the root, Sp
 trackers, so the page itself sends nothing anywhere.
 
 It is published from the public repository `fabianVagnoni/local-voice-app` with GitHub
-Pages; this repository is private. The download button points at
+Pages; the source stays in this repository. The download button points at
 `https://github.com/fabianVagnoni/local-voice-app/releases/latest/download/LocalVoice-Setup.exe`,
 so each release must carry the installer under that name. `src-tauri/packaging/build-release.ps1`
 writes it to `bundle/nsis/LocalVoice-Setup.exe`.
