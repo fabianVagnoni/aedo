@@ -57,7 +57,7 @@ const OVERLAY_STREAM_HEIGHT: f64 = 120.0;
 
 const NOTICE_STATE: &str = "notice";
 const LIVE_NOTICE_STATE: &str = "live_notice";
-// Local Voice: read aloud's states (tts/read_aloud.rs), not dictation sessions.
+// Aedo: read aloud's states (tts/read_aloud.rs), not dictation sessions.
 const READING_STATE: &str = "reading";
 const HINT_STATE: &str = "hint";
 
@@ -549,7 +549,7 @@ fn show_overlay_state(app_handle: &AppHandle, state: &str) {
     if settings.overlay_style == OverlayStyle::None {
         return;
     }
-    // Local Voice: read aloud's states leave the dictation flags alone.
+    // Aedo: read aloud's states leave the dictation flags alone.
     if is_dictation_state(state) {
         OVERLAY_SESSION_SHOWING.store(true, Ordering::SeqCst);
         OVERLAY_SESSION_LIVE.store(is_live_state(state), Ordering::SeqCst);
@@ -732,13 +732,13 @@ pub fn is_session_showing() -> bool {
     OVERLAY_SESSION_SHOWING.load(Ordering::SeqCst)
 }
 
-/// Local Voice: whether a session still shows the Live window though its
+/// Aedo: whether a session still shows the Live window though its
 /// model turned out to have no live preview.
 fn live_window_unused(session_showing: bool, session_live: bool) -> bool {
     session_showing && session_live
 }
 
-/// Local Voice: the session's model has no live preview after all (that's
+/// Aedo: the session's model has no live preview after all (that's
 /// known only once it's loaded; Whisper, say), so the Live window would stay
 /// empty: shrink it to the compact pill while the session still shows it.
 /// On the main thread, so it runs after the session's own show.
@@ -753,7 +753,7 @@ pub fn show_compact_without_preview(app_handle: &AppHandle) {
     });
 }
 
-/// Local Voice: shows that read aloud is reading; the overlay's cancel stops
+/// Aedo: shows that read aloud is reading; the overlay's cancel stops
 /// it. Hidden by [`hide_reading_overlay`].
 pub fn show_reading_overlay(app_handle: &AppHandle) {
     show_overlay_state(app_handle, READING_STATE);
@@ -764,7 +764,7 @@ pub fn show_reading_overlay(app_handle: &AppHandle) {
     });
 }
 
-/// Local Voice: hides the reading state, unless something newer has shown.
+/// Aedo: hides the reading state, unless something newer has shown.
 pub fn hide_reading_overlay(app_handle: &AppHandle) {
     let handle = app_handle.clone();
     // On the main thread, so it runs after a show still queued there.
@@ -777,7 +777,7 @@ pub fn hide_reading_overlay(app_handle: &AppHandle) {
     });
 }
 
-/// Local Voice: shows read aloud's `hint` (a key under `overlay.hint`) and
+/// Aedo: shows read aloud's `hint` (a key under `overlay.hint`) and
 /// fades it after [`HINT_HOLD`] unless something newer has shown.
 pub fn show_overlay_hint(app_handle: &AppHandle, hint: &'static str) {
     if !OVERLAY_ENABLED.load(Ordering::Relaxed) {
@@ -859,7 +859,7 @@ static OVERLAY_SHOW_GENERATION: AtomicU64 = AtomicU64::new(0);
 /// `OVERLAY_SHOW_GENERATION`.
 static OVERLAY_NOTICE_GENERATION: AtomicU64 = AtomicU64::new(u64::MAX);
 
-/// Local Voice: the show generation of the latest reading state; it's on
+/// Aedo: the show generation of the latest reading state; it's on
 /// screen while this matches `OVERLAY_SHOW_GENERATION`.
 static OVERLAY_READING_GENERATION: AtomicU64 = AtomicU64::new(u64::MAX);
 
@@ -878,7 +878,7 @@ pub fn hide_recording_overlay(app_handle: &AppHandle) {
 }
 
 /// Fades out and hides the overlay window, leaving the session flags alone
-/// (Local Voice: read aloud's hides, which never own them).
+/// (Aedo: read aloud's hides, which never own them).
 fn hide_overlay_window(app_handle: &AppHandle) {
     // Always hide the overlay regardless of settings - if setting was changed while recording,
     // we still want to hide it properly

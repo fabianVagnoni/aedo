@@ -1,6 +1,6 @@
 ---
 name: Bug Report
-about: Something in Local Voice does not work as it should
+about: Something in Aedo does not work as it should
 title: "[BUG] "
 labels: ["bug"]
 assignees: ""

@@ -470,10 +470,10 @@ pub struct AppSettings {
     /// Opt-in: spell names from the app being dictated into (vocabulary). Off by default.
     #[serde(default)]
     pub screen_words_enabled: bool,
-    /// Local Voice: transcribe voice notes saved into Downloads (voice_notes). On by default.
+    /// Aedo: transcribe voice notes saved into Downloads (voice_notes). On by default.
     #[serde(default = "default_voice_notes_enabled")]
     pub voice_notes_enabled: bool,
-    /// Local Voice: a local model describes stickers and videos (voice_notes::describe). Off by
+    /// Aedo: a local model describes stickers and videos (voice_notes::describe). Off by
     /// default: it is a 5.2 GB download.
     #[serde(default)]
     pub describe_enabled: bool,
@@ -543,10 +543,10 @@ pub struct AppSettings {
     pub external_script_path: Option<String>,
     #[serde(default = "default_filler_word_removal_enabled")]
     pub filler_word_removal_enabled: bool,
-    /// Local Voice: clean up dictation with the local llama-server.
+    /// Aedo: clean up dictation with the local llama-server.
     #[serde(default = "default_cleanup_enabled")]
     pub cleanup_enabled: bool,
-    /// Local Voice: read-aloud speed, 1.0 is normal. Read through
+    /// Aedo: read-aloud speed, 1.0 is normal. Read through
     /// [`AppSettings::read_aloud_speed`], which clamps it.
     #[serde(default = "default_read_aloud_speed")]
     pub read_aloud_speed: f32,
@@ -756,7 +756,7 @@ fn default_read_aloud_speed() -> f32 {
 /// The read-aloud speeds Kokoro sounds natural at.
 pub const READ_ALOUD_SPEEDS: std::ops::RangeInclusive<f32> = 0.8..=1.5;
 
-/// Local Voice: the bundled llama-server (see `cleanup`).
+/// Aedo: the bundled llama-server (see `cleanup`).
 pub const LOCAL_BUILTIN_PROVIDER_ID: &str = "local_builtin";
 
 fn default_post_process_provider_id() -> String {
@@ -765,7 +765,7 @@ fn default_post_process_provider_id() -> String {
 
 fn default_post_process_providers() -> Vec<PostProcessProvider> {
     let mut providers = vec![
-        // Local Voice: base_url is filled in at runtime from
+        // Aedo: base_url is filled in at runtime from
         // `CleanupEngine::ensure_running`. Plain text output: the benchmark
         // found JSON schema mode slower and flaky.
         PostProcessProvider {
@@ -1009,7 +1009,7 @@ fn ensure_post_process_defaults(settings: &mut AppSettings) -> bool {
 pub const SETTINGS_STORE_PATH: &str = "settings_store.json";
 
 pub fn get_default_settings() -> AppSettings {
-    // Local Voice: hold Ctrl+Win to dictate (`super` is the Windows key).
+    // Aedo: hold Ctrl+Win to dictate (`super` is the Windows key).
     #[cfg(target_os = "windows")]
     let default_shortcut = "ctrl+super";
     #[cfg(target_os = "macos")]
@@ -1030,7 +1030,7 @@ pub fn get_default_settings() -> AppSettings {
             current_binding: default_shortcut.to_string(),
         },
     );
-    // Local Voice: post-processing has no default shortcut; the user binds one.
+    // Aedo: post-processing has no default shortcut; the user binds one.
     let default_post_process_shortcut = "";
 
     bindings.insert(
@@ -1054,7 +1054,7 @@ pub fn get_default_settings() -> AppSettings {
             current_binding: "escape".to_string(),
         },
     );
-    // Local Voice: tap Alt+Win to read the selection aloud (Windows only,
+    // Aedo: tap Alt+Win to read the selection aloud (Windows only,
     // where the selection can be read; unbound elsewhere).
     let default_read_aloud_shortcut = if cfg!(target_os = "windows") {
         "alt+super"
@@ -1071,7 +1071,7 @@ pub fn get_default_settings() -> AppSettings {
             current_binding: default_read_aloud_shortcut.to_string(),
         },
     );
-    // Local Voice: Win+Alt+V saves the WhatsApp voice note under the pointer
+    // Aedo: Win+Alt+V saves the WhatsApp voice note under the pointer
     // (Windows only, where the pick can work; unbound elsewhere).
     let default_voice_note_shortcut = if cfg!(target_os = "windows") {
         "alt+super+v"
@@ -1267,9 +1267,9 @@ pub fn get_settings(app: &AppHandle) -> AppSettings {
     };
 
     let defaults_changed = ensure_post_process_defaults(&mut settings);
-    // Local Voice: transcripts never go to a cloud provider an old store names.
+    // Aedo: transcripts never go to a cloud provider an old store names.
     let made_local = crate::cleanup::local_only::keep_post_processing_local(&mut settings);
-    // Local Voice: the panel opens from the tray icon, so Windows keeps it.
+    // Aedo: the panel opens from the tray icon, so Windows keeps it.
     settings.show_tray_icon = crate::panel::shows_tray_icon(cfg!(windows), settings.show_tray_icon);
     if defaults_changed || made_local {
         store.set("settings", serde_json::to_value(&settings).unwrap());
@@ -1573,7 +1573,7 @@ fn self_update_possible() -> bool {
 /// can't work against an immutable /nix/store install — or when this build
 /// cannot install its own update (see `linux_self_update_possible`).
 ///
-/// Local Voice has no release pipeline or update endpoint yet, so this is
+/// Aedo has no release pipeline or update endpoint yet, so this is
 /// always `true`: the app must never contact Handy's update server.
 /// Re-enable at the release milestone, restoring the env/platform check
 /// below (kept so merges from upstream stay trivial).
@@ -1637,7 +1637,7 @@ mod tests {
         assert!(!update_checks_effectively_enabled(&get_default_settings()));
     }
 
-    /// Local Voice dictates by holding Ctrl+Win. `super` is the name handy-keys
+    /// Aedo dictates by holding Ctrl+Win. `super` is the name handy-keys
     /// writes and parses for the Windows key (`Hotkey::to_handy_string`).
     #[cfg(target_os = "windows")]
     #[test]
@@ -1657,7 +1657,7 @@ mod tests {
         assert_eq!(post_process.current_binding, "");
     }
 
-    /// Local Voice reads the selection aloud on a tap of Alt+Win.
+    /// Aedo reads the selection aloud on a tap of Alt+Win.
     #[cfg(target_os = "windows")]
     #[test]
     fn windows_read_aloud_defaults_to_alt_win() {
@@ -1668,7 +1668,7 @@ mod tests {
         assert!(hotkey.key.is_none(), "modifier-only, like Ctrl+Win");
     }
 
-    /// Local Voice saves the WhatsApp voice note under the pointer on Win+Alt+V: a real key, so
+    /// Aedo saves the WhatsApp voice note under the pointer on Win+Alt+V: a real key, so
     /// no modifier is swallowed. Unbound where the shortcut can't work.
     #[test]
     fn windows_voice_note_defaults_to_win_alt_v() {
@@ -1931,7 +1931,7 @@ mod tests {
             defaults.bindings["transcribe"].current_binding,
             "ctrl+alt+space"
         );
-        // Local Voice: the post-process shortcut ships unbound on every OS.
+        // Aedo: the post-process shortcut ships unbound on every OS.
         assert_eq!(
             defaults.bindings["transcribe_with_post_process"].current_binding,
             "",
@@ -2280,7 +2280,7 @@ mod tests {
         );
     }
 
-    /// Local Voice: cleanup runs on the bundled llama-server by default, with
+    /// Aedo: cleanup runs on the bundled llama-server by default, with
     /// plain text output (the benchmark found JSON schema mode slower and
     /// flaky). Its base URL is filled in at runtime.
     #[test]

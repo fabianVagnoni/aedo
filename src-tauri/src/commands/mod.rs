@@ -203,7 +203,7 @@ pub fn complete_onboarding(app: AppHandle) -> Result<(), String> {
     let mut settings = crate::settings::get_settings(&app);
     settings.onboarding_completed = true;
     crate::settings::write_settings(&app, settings);
-    // Local Voice: from now on the window is the tray panel.
+    // Aedo: from now on the window is the tray panel.
     crate::panel::apply_mode(&app);
     // Shortcuts are inert until initialized: never leave onboarding without
     // them, whatever the frontend did (both calls are idempotent).

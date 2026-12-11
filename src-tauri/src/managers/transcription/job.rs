@@ -58,7 +58,7 @@ impl TranscriptionManager {
             setup,
             ..
         } = self.batch_context(&audio, None)?;
-        // Local Voice: no ticket here, so My words plus learned words.
+        // Aedo: no ticket here, so My words plus learned words.
         let terms = crate::vocabulary::active_terms(&self.app_handle, None, &settings);
 
         let backend = settings.vad_backend;

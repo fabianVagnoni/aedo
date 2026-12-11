@@ -68,7 +68,7 @@ export const SettingContainer: React.FC<SettingContainerProps> = ({
     );
   }
 
-  // Horizontal layout (default). Local Voice: in the narrow panel a control
+  // Horizontal layout (default). Aedo: in the narrow panel a control
   // that doesn't fit beside its title wraps under it, to the end.
   const horizontalContainerClasses = `${
     grouped
@@ -100,7 +100,7 @@ export const SettingContainer: React.FC<SettingContainerProps> = ({
     );
   }
 
-  // Local Voice: the description runs under the title and the control, the
+  // Aedo: the description runs under the title and the control, the
   // row's full width, so a short line doesn't wrap beside the control.
   return (
     <div className={horizontalContainerClasses}>

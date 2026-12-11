@@ -50,7 +50,7 @@
     "customModelDescription": "Офіційно не підтримується",
     "migration": {
       "title": "Ваші моделі потребують оновлення",
-      "description": "Local Voice тепер використовує моделі нового типу. Завантажте нову версію, щоб і далі транскрибувати. Старі версії буде видалено.",
+      "description": "Aedo тепер використовує моделі нового типу. Завантажте нову версію, щоб і далі транскрибувати. Старі версії буде видалено.",
       "replaces": "Замінює {{name}}",
       "oldFormat": "Старий формат",
       "failed": "Помилка завантаження",
@@ -87,11 +87,11 @@
     "permissions": {
       "microphone": {
         "name": "Мікрофон",
-        "why": "Щоб Local Voice міг вас чути. Звук перетворюється на текст на цьому комп'ютері й нікуди не надсилається."
+        "why": "Щоб Aedo міг вас чути. Звук перетворюється на текст на цьому комп'ютері й нікуди не надсилається."
       },
       "accessibility": {
         "name": "Універсальний доступ",
-        "why": "Щоб ваша комбінація клавіш працювала в усіх програмах, а Local Voice міг вводити текст там, де стоїть курсор."
+        "why": "Щоб ваша комбінація клавіш працювала в усіх програмах, а Aedo міг вводити текст там, де стоїть курсор."
       },
       "errors": {
         "checkFailed": "Не вдалося перевірити дозволи. Будь ласка, спробуйте ще раз.",
@@ -105,20 +105,20 @@
       "openSettings": "Відкрити налаштування",
       "allowed": "Дозволено",
       "waiting": "Очікування",
-      "turnOnMac": "Увімкніть Local Voice в Системних налаштуваннях і поверніться сюди.",
+      "turnOnMac": "Увімкніть Aedo в Системних налаштуваннях і поверніться сюди.",
       "turnOnWindows": "Увімкніть доступ до мікрофона в Параметрах Windows і поверніться сюди.",
       "welcomeBack": "З поверненням. Продовжуємо з того місця, де ви зупинилися.",
-      "relaunch": "Комбінація клавіш після цього не реагує? <relaunch>Перезапустіть Local Voice</relaunch>, і ви повернетеся просто сюди."
+      "relaunch": "Комбінація клавіш після цього не реагує? <relaunch>Перезапустіть Aedo</relaunch>, і ви повернетеся просто сюди."
     },
     "shell": {
       "back": "Назад",
       "continue": "Продовжити",
       "close": "Close",
-      "closeHint": "Local Voice keeps running in the tray, by the clock.",
-      "closeHintUnknown": "Local Voice keeps running.",
-      "closeHintMac": "Local Voice keeps running in the menu bar.",
-      "closeHintLinux": "Local Voice keeps running in the system tray.",
-      "closeHintNoTray": "Minimizes the window. Local Voice keeps running.",
+      "closeHint": "Aedo keeps running in the tray, by the clock.",
+      "closeHintUnknown": "Aedo keeps running.",
+      "closeHintMac": "Aedo keeps running in the menu bar.",
+      "closeHintLinux": "Aedo keeps running in the system tray.",
+      "closeHintNoTray": "Minimizes the window. Aedo keeps running.",
       "progress": "Крок {{step}} з {{count}}"
     },
     "welcome": {
@@ -126,11 +126,11 @@
       "titleDictation": "Talk to type, in any app.",
       "subtitle": "Оберіть мови, якими ви диктуватимете",
       "languagesLabel": "Мови",
-      "noMatch": "Жодна мова не відповідає «{{query}}». Моделі Local Voice охоплюють близько 100 мов; решту можна знайти в налаштуваннях.",
+      "noMatch": "Жодна мова не відповідає «{{query}}». Моделі Aedo охоплюють близько 100 мов; решту можна знайти в налаштуваннях.",
       "appLanguage": "Мова застосунку",
       "menusIn": "Меню мовою: <b>{{language}}</b>",
       "chinese": {
-        "question": "Ви говорите такими мовами: {{languages}}. Якими ієрогліфами Local Voice має писати?",
+        "question": "Ви говорите такими мовами: {{languages}}. Якими ієрогліфами Aedo має писати?",
         "label": "Китайські ієрогліфи",
         "zh-Hans": "Спрощені",
         "zh-Hant": "Тайвань",
@@ -232,13 +232,13 @@
     },
     "done": {
       "title": "Усе готово",
-      "subMac": "Local Voice тепер у рядку меню. Утримуйте або натискайте <keys/> у будь-якій програмі, щоб говорити.",
-      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Local Voice icon by the clock.",
+      "subMac": "Aedo тепер у рядку меню. Утримуйте або натискайте <keys/> у будь-якій програмі, щоб говорити.",
+      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Aedo icon by the clock.",
       "hint": "Ви можете змінити це пізніше в налаштуваннях",
-      "atLogin": "Запускати Local Voice під час входу в систему",
+      "atLogin": "Запускати Aedo під час входу в систему",
       "finish": "Готово",
       "panel": {
-        "name": "Local Voice",
+        "name": "Aedo",
         "ready": "Готово",
         "languages": "Мови",
         "shortcut": "Комбінація клавіш",
@@ -420,7 +420,7 @@
       },
       "preferredLanguages": {
         "title": "Бажані мови",
-        "description": "Мови, якими ви говорите. Local Voice використовує їх, щоб рекомендувати моделі.",
+        "description": "Мови, якими ви говорите. Aedo використовує їх, щоб рекомендувати моделі.",
         "noMatch": "Жодна мова не відповідає «{{query}}»",
         "weak": "Жодна модель поки що не розпізнає добре: {{languages}}."
       },
@@ -454,7 +454,7 @@
       "voiceNotes": "Voice notes",
       "voiceNotesLabel": "Transcribe voice notes I save",
       "voiceNotesDescription": "When you download a voice note or a video from a messenger, its text appears in a card. Or point at a WhatsApp voice note, video or sticker, or an Instagram voice message, and press {{shortcut}}.",
-      "voiceNotesNoDownloads": "Local Voice can't find your Downloads folder.",
+      "voiceNotesNoDownloads": "Aedo can't find your Downloads folder.",
       "describeLabel": "Describe stickers and videos",
       "describeDescription": "A local model describes what is heard and seen. One download of 5.2 GB.",
       "describeServerToo": "and up to 65 MB for what it runs on",
@@ -489,17 +489,17 @@
         "fits": "Для ваших мов",
         "untested": "Не перевірені"
       },
-      "untestedNote": "Не перевірені з Local Voice. Вони можуть працювати повільніше або робити більше помилок.",
+      "untestedNote": "Не перевірені з Aedo. Вони можуть працювати повільніше або робити більше помилок.",
       "untestedHidden_one": "Ще {{count}} модель не налаштована для диктування. Скористайтеся пошуком, щоб її знайти.",
       "untestedHidden_other": "Ще {{count}} моделей не налаштовано для диктування. Скористайтеся пошуком, щоб знайти потрібну.",
-      "emptyYours": "Моделей поки немає. Оберіть одну нижче: вона завантажиться, і Local Voice її використає.",
+      "emptyYours": "Моделей поки немає. Оберіть одну нижче: вона завантажиться, і Aedo її використає.",
       "showMore": "Показати ще {{count}}",
       "showFewer": "Показати менше",
       "download": "Завантажити й використовувати",
       "downloadingThenUse": "{{percent}}% з {{total}}, потім перемкнеться",
       "loading": "Завантаження…",
       "deleteAsk": "Видалити {{name}}? Це звільнить {{size}}.",
-      "deleteAskActive": "Видалити {{name}}? Local Voice не зможе транскрибувати, доки ви не оберете іншу модель.",
+      "deleteAskActive": "Видалити {{name}}? Aedo не зможе транскрибувати, доки ви не оберете іншу модель.",
       "cancel": "Скасувати",
       "deleteModel": "Видалити {{name}}",
       "cancelDownload": "Зупинити завантаження {{name}}",
@@ -513,14 +513,14 @@
         "marks": "? ще не виміряно. — не розпізнає цю мову."
       },
       "retiredNotice": {
-        "title": "Старі моделі більше не працюють з Local Voice",
+        "title": "Старі моделі більше не працюють з Aedo",
         "description": "Вони займають {{size}} на вашому комп'ютері.",
         "delete": "Видалити моделі",
         "deleteFailed": "Не вдалося видалити деякі старі моделі. Подробиці дивіться в журналі."
       },
       "rescan": {
         "label": "Пересканувати",
-        "tooltip": "Пересканувати моделі, додані до папки моделей або кешу Hugging Face поза межами Local Voice"
+        "tooltip": "Пересканувати моделі, додані до папки моделей або кешу Hugging Face поза межами Aedo"
       }
     },
     "languages": {
@@ -590,12 +590,12 @@
         "description": "Запускати в системному треї без відкриття вікна"
       },
       "autostart": {
-        "label": "Запускати Local Voice під час входу в систему",
-        "description": "Автоматично запускати Local Voice при вході в систему"
+        "label": "Запускати Aedo під час входу в систему",
+        "description": "Автоматично запускати Aedo при вході в систему"
       },
       "showTrayIcon": {
         "label": "Показати значок у треї",
-        "description": "Відображати значок Local Voice у системному треї."
+        "description": "Відображати значок Aedo у системному треї."
       },
       "overlay": {
         "style": {
@@ -832,7 +832,7 @@
       },
       "updateChecks": {
         "label": "Перевірка оновлень",
-        "description": "Автоматично перевіряти наявність нових версій Local Voice",
+        "description": "Автоматично перевіряти наявність нових версій Aedo",
         "lockedDescription": "Вимкнено системною конфігурацією (HANDY_DISABLE_UPDATER)"
       },
       "whatsNewPreview": {
@@ -937,7 +937,7 @@
       },
       "keyboardDiagnostic": {
         "title": "Діагностика клавіатури",
-        "description": "Перевіряє, чи доходять події клавіатури до Local Voice. Записується лише кількість подій — ніколи те, які клавіші ви натискаєте.",
+        "description": "Перевіряє, чи доходять події клавіатури до Aedo. Записується лише кількість подій — ніколи те, які клавіші ви натискаєте.",
         "run": "Запустити 10-секундну діагностику",
         "running": "Прослуховування… натисніть свою комбінацію кілька разів (наприклад, Option+Space)",
         "secureInputLabel": "Secure Input",
@@ -951,7 +951,7 @@
         "mouse": "Миша",
         "verdictBlocked": "Secure Input блокує події клавіш — комбінації зі звичайною клавішею не працюватимуть, доки це не буде усунуто.",
         "verdictSuspicious": "Події модифікаторів надходять, а події клавіш — ні: щось пригнічує клавіші, хоча Secure Input позначено як вимкнений. Будь ласка, повідомте про це на GitHub.",
-        "verdictOk": "Події клавіш надходять до Local Voice нормально.",
+        "verdictOk": "Події клавіш надходять до Aedo нормально.",
         "verdictNoEvents": "Подій не зафіксовано — ви натискали клавіші під час тесту?",
         "failed": "Не вдалося виконати діагностику: {{error}}"
       }
@@ -960,15 +960,15 @@
       "title": "Інфо",
       "version": {
         "title": "Версія",
-        "description": "Поточна версія Local Voice"
+        "description": "Поточна версія Aedo"
       },
       "whatsNewUpdates": {
         "label": "Показувати новини",
-        "description": "Показувати примітки до випуску після оновлень Local Voice"
+        "description": "Показувати примітки до випуску після оновлень Aedo"
       },
       "appDataDirectory": {
         "title": "Папка даних програми",
-        "description": "Розташування даних Local Voice"
+        "description": "Розташування даних Aedo"
       },
       "sourceCode": {
         "title": "Вихідний код",
@@ -977,12 +977,12 @@
       },
       "licenses": {
         "title": "Licenses",
-        "description": "Licenses of the open-source parts Local Voice uses",
+        "description": "Licenses of the open-source parts Aedo uses",
         "button": "View licenses"
       },
       "basedOn": {
         "title": "Based on Handy",
-        "description": "Local Voice is built on Handy, the open-source app by CJ Pais",
+        "description": "Aedo is built on Handy, the open-source app by CJ Pais",
         "button": "View Handy"
       },
       "acknowledgments": {
@@ -990,7 +990,7 @@
         "ggml": {
           "title": "ggml",
           "description": "Високопродуктивний інференс моделі автоматичного розпізнавання мовлення Whisper від OpenAI",
-          "details": "Local Voice використовує ggml для швидкої локальної обробки мовлення в текст. Дякуємо за чудову роботу Георгію Герганову та контриб'юторам."
+          "details": "Aedo використовує ggml для швидкої локальної обробки мовлення в текст. Дякуємо за чудову роботу Георгію Герганову та контриб'юторам."
         }
       }
     }
@@ -1011,7 +1011,7 @@
     "portableUpdateBrowseButton": "Відкрити GitHub Releases"
   },
   "whatsNew": {
-    "title": "Нове в Local Voice v{{version}}"
+    "title": "Нове в Aedo v{{version}}"
   },
   "common": {
     "playbackPosition": "Позиція відтворення",
@@ -1038,7 +1038,7 @@
     "microphoneSilentTitle": "Мікрофон мовчить",
     "microphoneSilent": "Мікрофон передає лише тишу. Перевірте, чи не вимкнено звук, або виберіть інший мікрофон у Налаштуваннях.",
     "recordingFailedTitle": "Не вдалося розпочати запис",
-    "modelLoadFailed": "Local Voice не вдалося завантажити цю модель. Спробуйте ще раз або виберіть іншу.",
+    "modelLoadFailed": "Aedo не вдалося завантажити цю модель. Спробуйте ще раз або виберіть іншу.",
     "modelLoadFailedTitle": "Не вдалося завантажити модель",
     "noModelSelected": "Завантажте або виберіть модель у розділі Налаштування > Моделі.",
     "noModelSelectedTitle": "Модель не вибрано",
@@ -1046,7 +1046,7 @@
     "pasteFailedTitle": "Не вдалося вставити текст",
     "pasteFailed": "Не вдалося вставити текст до активної програми.",
     "pasteBlockedElevatedTitle": "Вставлення заблоковано",
-    "pasteBlockedElevated": "Активна програма запущена від імені адміністратора, тому Local Voice не може вставити в неї текст. Розшифровку можна скопіювати з Історії.",
+    "pasteBlockedElevated": "Активна програма запущена від імені адміністратора, тому Aedo не може вставити в неї текст. Розшифровку можна скопіювати з Історії.",
     "postProcessFailedTitle": "Вставлено без постобробки",
     "postProcessFailed": "Постобробка не завершилася, тому розшифровку вставлено як є.",
     "filePostProcessFailedTitle": "Розшифровано без постобробки",
@@ -1089,11 +1089,11 @@
   },
   "appLanguage": {
     "title": "Мова інтерфейсу",
-    "description": "Змінити мову інтерфейсу Local Voice"
+    "description": "Змінити мову інтерфейсу Aedo"
   },
   "theme": {
     "title": "Тема застосунку",
-    "description": "Виберіть, чи має Local Voice слідувати темі системи, чи залишатися світлою або темною",
+    "description": "Виберіть, чи має Aedo слідувати темі системи, чи залишатися світлою або темною",
     "options": {
       "system": "Системна",
       "light": "Світла",
@@ -1174,8 +1174,8 @@
       "done": "Transcript",
       "failed": "Couldn't transcribe it",
       "modelNotReady": "Speech model isn't ready",
-      "tooLong": "Too long for a voice note. Drop it on Local Voice to transcribe it.",
-      "tooBig": "Too big to transcribe by itself. Drop it on Local Voice to transcribe it.",
+      "tooLong": "Too long for a voice note. Drop it on Aedo to transcribe it.",
+      "tooBig": "Too big to transcribe by itself. Drop it on Aedo to transcribe it.",
       "noSound": "This video has no sound",
       "noWords": "No words in this sticker",
       "noSpeech": "No one speaks",

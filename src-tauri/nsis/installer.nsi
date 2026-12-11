@@ -1,4 +1,4 @@
-; Custom NSIS template for Local Voice with portable mode support, kept from Handy's.
+; Custom NSIS template for Aedo with portable mode support, kept from Handy's.
 ; Based on tauri-apps/tauri@tauri-v2.9.1 crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi
 ; Portable changes are marked with "; --- PORTABLE MODE ---" comments.
 ;
@@ -30,7 +30,7 @@ ManifestDPIAwareness PerMonitorV2
 !include "Win\Propkey.nsh"
 !include "StrFunc.nsh"
 
-; --- LOCAL VOICE --- Close Local Voice without asking before its files are replaced or
+; --- AEDO --- Close Aedo without asking before its files are replaced or
 ; removed. Tauri's CheckIfAppIsRunning first asks "Click OK to kill it", which a person
 ; who knows nothing about computers can't answer, and it kills every process with the
 ; exe's name: upstream Handy's is handy.exe too. So: Windows won't open a running
@@ -60,13 +60,17 @@ ManifestDPIAwareness PerMonitorV2
 !macroend
 
 !macro CloseAppQuietly executableName productName
-  ${If} ${FileExists} "$INSTDIR\${executableName}"
-    !insertmacro LvExeInUse "$INSTDIR\${executableName}" $R0
+  !insertmacro LvCloseIn "$INSTDIR" "${executableName}"
+!macroend
+
+!macro LvCloseIn dir executableName
+  ${If} ${FileExists} "${dir}\${executableName}"
+    !insertmacro LvExeInUse "${dir}\${executableName}" $R0
     ${If} $R0 = 1
-      System::Call 'Kernel32::SetEnvironmentVariable(t "LV_CLOSE_DIR", t "$INSTDIR")'
+      System::Call 'Kernel32::SetEnvironmentVariable(t "LV_CLOSE_DIR", t "${dir}")'
       nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$d = $$env:LV_CLOSE_DIR.TrimEnd([char]92) + [char]92; Get-CimInstance Win32_Process | Where-Object { $$_.Name -eq '${executableName}' -and $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$d, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }"`
       Pop $R0
-      !insertmacro LvWaitExeFree "$INSTDIR\${executableName}" $R0
+      !insertmacro LvWaitExeFree "${dir}\${executableName}" $R0
     ${EndIf}
     ${If} $R0 = 1
       !if "${INSTALLMODE}" == "currentUser"
@@ -75,7 +79,7 @@ ManifestDPIAwareness PerMonitorV2
         nsis_tauri_utils::KillProcess "${executableName}"
       !endif
       Pop $R0
-      !insertmacro LvWaitExeFree "$INSTDIR\${executableName}" $R0
+      !insertmacro LvWaitExeFree "${dir}\${executableName}" $R0
     ${EndIf}
     ${If} $R0 = 1
       MessageBox MB_OK|MB_ICONEXCLAMATION "$(lvStillOpen)" /SD IDOK
@@ -207,7 +211,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 
 ; Installer pages, must be ordered as they appear
 ; 1. Welcome Page
-; --- LOCAL VOICE --- What it does in one line, and Install right here: the folder,
+; --- AEDO --- What it does in one line, and Install right here: the folder,
 ; install-type and reinstall pages are skipped, so this button starts the install.
 !define MUI_WELCOMEPAGE_TITLE "$(lvWelcomeTitle)"
 !define MUI_WELCOMEPAGE_TEXT "$(lvWelcomeText)"
@@ -239,7 +243,7 @@ Var InstallTypeRadioPortable
 Page custom PageInstallType PageLeaveInstallType
 
 Function PageInstallType
-  ; --- LOCAL VOICE --- Never shown: a portable install is asked for with /PORTABLE,
+  ; --- AEDO --- Never shown: a portable install is asked for with /PORTABLE,
   ; so nobody has to choose between two kinds of install.
   Abort
   ; Skip for passive/silent/update modes — portable flag is handled via /PORTABLE
@@ -286,7 +290,7 @@ Function PageLeaveInstallType
   ${NSD_GetState} $InstallTypeRadioPortable $0
   ${If} $0 = ${BST_CHECKED}
     StrCpy $PortableMode 1
-    ; --- PORTABLE MODE --- Switch default directory to Desktop\Local Voice for portable
+    ; --- PORTABLE MODE --- Switch default directory to Desktop\Aedo for portable
     ${If} $INSTDIR == "${PLACEHOLDER_INSTALL_DIR}"
     ${OrIf} $INSTDIR == "$LOCALAPPDATA\${PRODUCTNAME}"
       StrCpy $INSTDIR "$DESKTOP\${PRODUCTNAME}"
@@ -306,7 +310,7 @@ FunctionEnd
 Var ReinstallPageCheck
 Page custom PageReinstall PageLeaveReinstall
 Function PageReinstall
-  ; --- LOCAL VOICE --- Never shown: a newer (or the same) version installs over the
+  ; --- AEDO --- Never shown: a newer (or the same) version installs over the
   ; earlier copy, as Tauri's update mode does, instead of asking whether to uninstall it
   ; first. History and settings live outside the install folder and are kept.
   Abort
@@ -514,8 +518,8 @@ Function PageLeaveReinstall
 FunctionEnd
 
 ; 5. Choose install directory page
-; --- LOCAL VOICE --- Only for a portable install: a normal one always goes to
-; %LOCALAPPDATA%\Local Voice (or where an earlier copy is).
+; --- AEDO --- Only for a portable install: a normal one always goes to
+; %LOCALAPPDATA%\Aedo (or where an earlier copy is).
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassiveOrNotPortable
 !insertmacro MUI_PAGE_DIRECTORY
 
@@ -535,8 +539,8 @@ Var AppStartMenuFolder
 
 ; 8. Finish page
 ;
-; --- LOCAL VOICE --- Jump straight on after the installation page: a normal install
-; then starts Local Voice and closes (see FinishOrStart), like Mullvad's installer.
+; --- AEDO --- Jump straight on after the installation page: a normal install
+; then starts Aedo and closes (see FinishOrStart), like Mullvad's installer.
 ; Use show readme button in the finish page as a button create a desktop shortcut
 !define MUI_FINISHPAGE_SHOWREADME
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "$(createDesktop)"
@@ -547,8 +551,8 @@ Var AppStartMenuFolder
 !define MUI_PAGE_CUSTOMFUNCTION_PRE FinishOrStart
 !insertmacro MUI_PAGE_FINISH
 
-; --- LOCAL VOICE --- A normal install doesn't show the finish page: it makes the
-; desktop shortcut, starts Local Voice (whose first-run panel takes over) and closes.
+; --- AEDO --- A normal install doesn't show the finish page: it makes the
+; desktop shortcut, starts Aedo (whose first-run panel takes over) and closes.
 ; A portable install keeps the page and its two choices.
 Function FinishOrStart
   ${IfThen} $PassiveMode = 1 ${|} Abort ${|}
@@ -617,18 +621,18 @@ FunctionEnd
   !include "{{this}}"
 {{/each}}
 
-; --- LOCAL VOICE --- Our own text, in the languages listed in tauri.conf.json.
-LangString lvWelcomeTitle ${LANG_ENGLISH} "Local Voice"
+; --- AEDO --- Our own text, in the languages listed in tauri.conf.json.
+LangString lvWelcomeTitle ${LANG_ENGLISH} "Aedo"
 LangString lvWelcomeText ${LANG_ENGLISH} "Talk to type. Select text to hear it. In any app, and nothing leaves this computer.$\r$\n$\r$\nClick Install to start. It takes a few seconds."
 LangString lvDeleteHistory ${LANG_ENGLISH} "Also delete my History and settings"
-LangString lvStillOpen ${LANG_ENGLISH} "Local Voice is still open. Close it from its icon by the clock, then try again."
-LangString lvWelcomeTitle ${LANG_SPANISH} "Local Voice"
+LangString lvStillOpen ${LANG_ENGLISH} "Aedo is still open. Close it from its icon by the clock, then try again."
+LangString lvWelcomeTitle ${LANG_SPANISH} "Aedo"
 LangString lvWelcomeText ${LANG_SPANISH} "Habla para escribir. Selecciona texto para oírlo. En cualquier app, y nada sale de este ordenador.$\r$\n$\r$\nHaz clic en Instalar para empezar. Tarda unos segundos."
 LangString lvDeleteHistory ${LANG_SPANISH} "Borrar también mi historial y ajustes"
-LangString lvStillOpen ${LANG_SPANISH} "Local Voice sigue abierta. Ciérrala desde su icono junto al reloj y vuelve a intentarlo."
+LangString lvStillOpen ${LANG_SPANISH} "Aedo sigue abierto. Ciérralo desde su icono junto al reloj y vuelve a intentarlo."
 
 Function .onInit
-  ; --- LOCAL VOICE --- "/P " with a space, so /PORTABLE doesn't count as /P: GetOptions
+  ; --- AEDO --- "/P " with a space, so /PORTABLE doesn't count as /P: GetOptions
   ; matches by prefix and stops at the first hit.
   ${GetOptions} "$CMDLINE " "/P " $R9
   ${IfNot} ${Errors}
@@ -828,11 +832,14 @@ Section Install
   !endif
 
   !insertmacro CloseAppQuietly "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ${If} $PortableMode <> 1
+    Call LvRetireOldName
+  ${EndIf}
 
-  ; --- LOCAL VOICE --- Installing over an older version replaces its files in place (the
+  ; --- AEDO --- Installing over an older version replaces its files in place (the
   ; reinstall page is skipped). Remove the old DLLs and resources first: a file a newer
   ; version dropped would stay, the uninstaller wouldn't know it, and ggml loads every
-  ; ggml-*.dll beside the exe. Only in Local Voice's own folder, never a portable one.
+  ; ggml-*.dll beside the exe. Only in Aedo's own folder, never a portable one.
   ${If} $PortableMode <> 1
   ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
     Delete "$INSTDIR\*.dll"
@@ -972,7 +979,7 @@ Function un.onInit
 
   !insertmacro MUI_UNGETLANGUAGE
 
-  ; --- LOCAL VOICE --- "/P " with a space, so /PORTABLE doesn't count as /P: GetOptions
+  ; --- AEDO --- "/P " with a space, so /PORTABLE doesn't count as /P: GetOptions
   ; matches by prefix and stops at the first hit.
   ${GetOptions} "$CMDLINE " "/P " $R9
   ${IfNot} ${Errors}
@@ -1077,7 +1084,7 @@ Section Uninstall
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
   ${EndIf}
 
-  ; --- LOCAL VOICE --- Downloaded models, runtimes and caches never stay behind: they can be
+  ; --- AEDO --- Downloaded models, runtimes and caches never stay behind: they can be
   ; downloaded again, and they are gigabytes a person wouldn't know to delete. History,
   ; settings and recordings stay unless the box was ticked (below).
   ${If} $UpdateMode <> 1
@@ -1119,6 +1126,37 @@ Section Uninstall
   ${EndIf}
 SectionEnd
 
+; --- AEDO --- Aedo was called Local Voice up to 0.1.0. The app is the same and so is
+; its identifier, so History, settings and models carry over by themselves; only the
+; program's name changed, and with it its folder, shortcuts and registry entries.
+; Installing Aedo retires a Local Voice install: closes it and removes its program
+; folder, shortcuts, uninstall entry and start-at-sign-in value (Aedo writes its own
+; when it starts). Its data folders are left alone.
+!define LV_OLD_NAME "Local Voice"
+!define LV_OLD_UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${LV_OLD_NAME}"
+Function LvRetireOldName
+  ReadRegStr $R1 HKCU "${LV_OLD_UNINSTKEY}" "InstallLocation"
+  ${If} $R1 == ""
+    Return
+  ${EndIf}
+  ; Written with quotes around it.
+  StrCpy $R2 $R1 1
+  ${If} $R2 == '"'
+    StrCpy $R1 $R1 -1 1
+  ${EndIf}
+  ${If} $R1 != $INSTDIR
+  ${AndIf} ${FileExists} "$R1\${MAINBINARYNAME}.exe"
+  ${AndIf} ${FileExists} "$R1\uninstall.exe"
+    !insertmacro LvCloseIn "$R1" "${MAINBINARYNAME}.exe"
+    RMDir /r "$R1"
+  ${EndIf}
+  Delete "$SMPROGRAMS\${LV_OLD_NAME}.lnk"
+  Delete "$DESKTOP\${LV_OLD_NAME}.lnk"
+  DeleteRegKey HKCU "${LV_OLD_UNINSTKEY}"
+  DeleteRegKey HKCU "Software\${LV_OLD_NAME}"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${LV_OLD_NAME}"
+FunctionEnd
+
 Function RestorePreviousInstallLocation
   ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
   StrCmp $4 "" +2 0
@@ -1138,7 +1176,7 @@ Function SkipIfPassiveOrPortable
   ${IfThen} $PassiveMode = 1  ${|} Abort ${|}
   ${IfThen} $PortableMode = 1  ${|} Abort ${|}
 FunctionEnd
-; --- LOCAL VOICE ---
+; --- AEDO ---
 Function SkipIfPassiveOrNotPortable
   ${IfThen} $PassiveMode = 1  ${|} Abort ${|}
   ${IfThen} $PortableMode <> 1  ${|} Abort ${|}

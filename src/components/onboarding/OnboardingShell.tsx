@@ -41,7 +41,7 @@ export const OnboardingShell: React.FC<OnboardingShellProps> = ({
       data-onboarding=""
       className="h-screen w-full flex overflow-hidden bg-background select-none cursor-default"
     >
-      {/* Disabled buttons go neutral so the only pink one is the next step.
+      {/* Disabled buttons go neutral so the only terracotta one is the next step.
           The column is capped so a long row truncates instead of widening. */}
       <div className="relative grid h-full w-full grid-cols-[minmax(0,1fr)] grid-rows-[44px_minmax(0,1fr)_auto] font-ui text-body leading-[1.5] text-text antialiased [&_button:disabled]:border-line [&_button:disabled]:bg-wash [&_button:disabled]:text-ink-3 [&_button:disabled]:opacity-100">
         <div className="relative flex items-center justify-between ps-gutter pe-[12px]">
@@ -194,7 +194,7 @@ export const ScreenSub: React.FC<{
 );
 
 /**
- * Local Voice: the window has no frame, so this is its close button. It
+ * Aedo: the window has no frame, so this is its close button. It
  * hides the window to the tray (minimizes it without one); the tip says
  * where the app went, as this system names it.
  */

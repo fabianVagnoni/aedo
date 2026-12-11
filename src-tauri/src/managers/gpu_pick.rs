@@ -1,4 +1,4 @@
-//! Local Voice: prefer the discrete GPU when the transcription device is
+//! Aedo: prefer the discrete GPU when the transcription device is
 //! automatic. Upstream's Auto lets the library pick, which on a laptop can be
 //! the integrated GPU. See docs/benchmarks/stt.md. Also tells the user, once
 //! per app session, when dictation runs on the CPU (`DictationOnCpu`).

@@ -1,7 +1,7 @@
 [package]
 name = "handy"
-version = "0.1.0"
-description = "Local Voice"
+version = "0.2.0"
+description = "Aedo"
 authors = ["cjpais"]
 edition = "2021"
 license = "MIT"

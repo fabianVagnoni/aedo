@@ -799,7 +799,7 @@ mod tests {
         assert!(!held.is_chord_key(&key_event(Some(Key::A), true)));
     }
 
-    /// Local Voice: Alt+Win (read aloud) is modifier-only too, so Win+Alt+R
+    /// Aedo: Alt+Win (read aloud) is modifier-only too, so Win+Alt+R
     /// (Game Bar) must not read aloud on release.
     #[test]
     fn read_aloud_on_alt_win_is_a_chord_hotkey() {

@@ -467,7 +467,7 @@ export const PostProcessingSettings: React.FC = () => {
 
   return (
     <div className="max-w-3xl w-full mx-auto space-y-6">
-      {/* Local Voice: no second shortcut; cleanup runs on the main one. */}
+      {/* Aedo: no second shortcut; cleanup runs on the main one. */}
       <SettingsGroup title={t("settings.postProcessing.api.title")}>
         <PostProcessingSettingsApi />
       </SettingsGroup>

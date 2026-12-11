@@ -343,7 +343,7 @@ fn load(
         Some(device) => device.is_gpu(),
         None => !backend_name.is_empty() && !backend_name.eq_ignore_ascii_case("cpu"),
     };
-    // Local Voice: few CPU threads on a GPU, so a busy CPU doesn't stall every step.
+    // Aedo: few CPU threads on a GPU, so a busy CPU doesn't stall every step.
     let session = model
         .session_with(&super::threads::session_options(on_gpu))
         .map_err(|e| format!("Failed to create session: {e}"))?;

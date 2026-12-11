@@ -50,7 +50,7 @@
     "customModelDescription": "غير مدعوم رسميًا",
     "migration": {
       "title": "نماذجك بحاجة إلى تحديث",
-      "description": "يستخدم Local Voice الآن نوعًا أحدث من النماذج. نزّل الإصدار الجديد لمواصلة التفريغ الصوتي. ستتم إزالة الإصدارات القديمة.",
+      "description": "يستخدم Aedo الآن نوعًا أحدث من النماذج. نزّل الإصدار الجديد لمواصلة التفريغ الصوتي. ستتم إزالة الإصدارات القديمة.",
       "replaces": "يحل محل {{name}}",
       "oldFormat": "تنسيق قديم",
       "failed": "فشل التنزيل",
@@ -87,11 +87,11 @@
     "permissions": {
       "microphone": {
         "name": "الميكروفون",
-        "why": "ليتمكن Local Voice من سماعك. يُحوَّل الصوت إلى نص على هذا الكمبيوتر ولا يُرفع أبدًا."
+        "why": "ليتمكن Aedo من سماعك. يُحوَّل الصوت إلى نص على هذا الكمبيوتر ولا يُرفع أبدًا."
       },
       "accessibility": {
         "name": "إمكانية الوصول",
-        "why": "ليعمل اختصارك في كل التطبيقات، ويتمكن Local Voice من كتابة النص حيث يوجد المؤشر."
+        "why": "ليعمل اختصارك في كل التطبيقات، ويتمكن Aedo من كتابة النص حيث يوجد المؤشر."
       },
       "errors": {
         "checkFailed": "فشل التحقق من الأذونات. يرجير المحاولة مرة أخرى.",
@@ -105,20 +105,20 @@
       "openSettings": "فتح الإعدادات",
       "allowed": "تم السماح",
       "waiting": "في الانتظار",
-      "turnOnMac": "فعّل Local Voice في «إعدادات النظام»، ثم عد إلى هنا.",
+      "turnOnMac": "فعّل Aedo في «إعدادات النظام»، ثم عد إلى هنا.",
       "turnOnWindows": "فعّل الوصول إلى الميكروفون في «إعدادات Windows»، ثم عد إلى هنا.",
       "welcomeBack": "أهلًا بعودتك. سنكمل من حيث توقفت.",
-      "relaunch": "الاختصار لا يستجيب بعد هذا؟ <relaunch>أعد تشغيل Local Voice</relaunch> وستعود إلى هنا مباشرة."
+      "relaunch": "الاختصار لا يستجيب بعد هذا؟ <relaunch>أعد تشغيل Aedo</relaunch> وستعود إلى هنا مباشرة."
     },
     "shell": {
       "back": "رجوع",
       "continue": "متابعة",
       "close": "Close",
-      "closeHint": "Local Voice keeps running in the tray, by the clock.",
-      "closeHintUnknown": "Local Voice keeps running.",
-      "closeHintMac": "Local Voice keeps running in the menu bar.",
-      "closeHintLinux": "Local Voice keeps running in the system tray.",
-      "closeHintNoTray": "Minimizes the window. Local Voice keeps running.",
+      "closeHint": "Aedo keeps running in the tray, by the clock.",
+      "closeHintUnknown": "Aedo keeps running.",
+      "closeHintMac": "Aedo keeps running in the menu bar.",
+      "closeHintLinux": "Aedo keeps running in the system tray.",
+      "closeHintNoTray": "Minimizes the window. Aedo keeps running.",
       "progress": "الخطوة {{step}} من {{count}}"
     },
     "welcome": {
@@ -126,11 +126,11 @@
       "titleDictation": "Talk to type, in any app.",
       "subtitle": "اختر اللغات التي ستُملي بها",
       "languagesLabel": "اللغات",
-      "noMatch": "لا توجد لغة تطابق «{{query}}». تغطي نماذج Local Voice نحو 100 لغة، والمزيد في الإعدادات.",
+      "noMatch": "لا توجد لغة تطابق «{{query}}». تغطي نماذج Aedo نحو 100 لغة، والمزيد في الإعدادات.",
       "appLanguage": "لغة التطبيق",
       "menusIn": "القوائم بـ<b>{{language}}</b>",
       "chinese": {
-        "question": "أنت تتحدث {{languages}}. بأي حروف يجب أن يكتب Local Voice؟",
+        "question": "أنت تتحدث {{languages}}. بأي حروف يجب أن يكتب Aedo؟",
         "label": "الحروف الصينية",
         "zh-Hans": "المبسّطة",
         "zh-Hant": "تايوان",
@@ -232,13 +232,13 @@
     },
     "done": {
       "title": "كل شيء جاهز",
-      "subMac": "Local Voice الآن في شريط القوائم. اضغط مطوّلًا أو انقر على <keys/> في أي تطبيق لتتحدث.",
-      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Local Voice icon by the clock.",
+      "subMac": "Aedo الآن في شريط القوائم. اضغط مطوّلًا أو انقر على <keys/> في أي تطبيق لتتحدث.",
+      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Aedo icon by the clock.",
       "hint": "يمكنك تغيير هذه لاحقًا من الإعدادات",
-      "atLogin": "تشغيل Local Voice عند تسجيل الدخول",
+      "atLogin": "تشغيل Aedo عند تسجيل الدخول",
       "finish": "تم",
       "panel": {
-        "name": "Local Voice",
+        "name": "Aedo",
         "ready": "جاهز",
         "languages": "اللغات",
         "shortcut": "الاختصار",
@@ -367,7 +367,7 @@
         "description": "يزيل كلمات الحشو ويصحح علامات الترقيم بنموذج محلي على وحدة معالجة الرسومات NVIDIA قبل اللصق. لا يغادر أي شيء جهازك."
       },
       "shortcut": {
-        "title": "اختصارات Local Voice",
+        "title": "اختصارات Aedo",
         "description": "إعداد اختصارات لوحة المفاتيح لبدء تسجيل التفريغ الصوتي",
         "loading": "جاري تحميل الاختصارات...",
         "none": "لا توجد اختصارات مجهزة",
@@ -420,7 +420,7 @@
       },
       "preferredLanguages": {
         "title": "اللغات المفضلة",
-        "description": "اللغات التي تتحدثها. يستخدمها Local Voice للتوصية بالنماذج.",
+        "description": "اللغات التي تتحدثها. يستخدمها Aedo للتوصية بالنماذج.",
         "noMatch": "لا توجد لغة تطابق «{{query}}»",
         "weak": "لا يوجد نموذج يتعرف على {{languages}} جيدًا بعد."
       },
@@ -454,7 +454,7 @@
       "voiceNotes": "Voice notes",
       "voiceNotesLabel": "Transcribe voice notes I save",
       "voiceNotesDescription": "When you download a voice note or a video from a messenger, its text appears in a card. Or point at a WhatsApp voice note, video or sticker, or an Instagram voice message, and press {{shortcut}}.",
-      "voiceNotesNoDownloads": "Local Voice can't find your Downloads folder.",
+      "voiceNotesNoDownloads": "Aedo can't find your Downloads folder.",
       "describeLabel": "Describe stickers and videos",
       "describeDescription": "A local model describes what is heard and seen. One download of 5.2 GB.",
       "describeServerToo": "and up to 65 MB for what it runs on",
@@ -489,17 +489,17 @@
         "fits": "للغاتك",
         "untested": "غير مختبرة"
       },
-      "untestedNote": "لم تُختبر مع Local Voice. قد تكون أبطأ أو ترتكب أخطاء أكثر.",
+      "untestedNote": "لم تُختبر مع Aedo. قد تكون أبطأ أو ترتكب أخطاء أكثر.",
       "untestedHidden_one": "نموذج آخر ({{count}}) غير مضبوط للإملاء. ابحث للعثور عليه.",
       "untestedHidden_other": "{{count}} من النماذج الأخرى غير مضبوطة للإملاء. ابحث للعثور على أحدها.",
-      "emptyYours": "لا توجد نماذج بعد. اختر واحدًا أدناه: يُنزَّل ثم يستخدمه Local Voice.",
+      "emptyYours": "لا توجد نماذج بعد. اختر واحدًا أدناه: يُنزَّل ثم يستخدمه Aedo.",
       "showMore": "عرض {{count}} أخرى",
       "showFewer": "عرض أقل",
       "download": "تنزيل واستخدام",
       "downloadingThenUse": "{{percent}}% من {{total}}، ثم يتم التبديل",
       "loading": "جارٍ التحميل…",
       "deleteAsk": "حذف {{name}}؟ سيحرر {{size}}.",
-      "deleteAskActive": "حذف {{name}}؟ لن يستطيع Local Voice التفريغ الصوتي حتى تختار نموذجًا آخر.",
+      "deleteAskActive": "حذف {{name}}؟ لن يستطيع Aedo التفريغ الصوتي حتى تختار نموذجًا آخر.",
       "cancel": "إلغاء",
       "deleteModel": "حذف {{name}}",
       "cancelDownload": "إيقاف تنزيل {{name}}",
@@ -513,14 +513,14 @@
         "marks": "? لم يُقَس بعد. — لا يسمع تلك اللغة."
       },
       "retiredNotice": {
-        "title": "النماذج القديمة لم تعد تعمل مع Local Voice",
+        "title": "النماذج القديمة لم تعد تعمل مع Aedo",
         "description": "إنها تشغل {{size}} على جهاز الكمبيوتر الخاص بك.",
         "delete": "حذف النماذج",
         "deleteFailed": "تعذّر حذف بعض النماذج القديمة. تحقق من السجل لمزيد من التفاصيل."
       },
       "rescan": {
         "label": "إعادة الفحص",
-        "tooltip": "إعادة الفحص بحثًا عن النماذج المضافة إلى مجلد النماذج أو ذاكرة Hugging Face التخزينية المؤقتة خارج Local Voice"
+        "tooltip": "إعادة الفحص بحثًا عن النماذج المضافة إلى مجلد النماذج أو ذاكرة Hugging Face التخزينية المؤقتة خارج Aedo"
       }
     },
     "languages": {
@@ -590,12 +590,12 @@
         "description": ".التشغيل في صينية النظام دون فتح النافذة"
       },
       "autostart": {
-        "label": "تشغيل Local Voice عند تسجيل الدخول",
-        "description": ".بدء تشغيل Local Voice تلقائياً عند تسجيل الدخول إلى جهاز الكمبيوتر الخاص بك"
+        "label": "تشغيل Aedo عند تسجيل الدخول",
+        "description": ".بدء تشغيل Aedo تلقائياً عند تسجيل الدخول إلى جهاز الكمبيوتر الخاص بك"
       },
       "showTrayIcon": {
         "label": "إظهار أيقونة شريط النظام",
-        "description": ".عرض أيقونة Local Voice في شريط النظام"
+        "description": ".عرض أيقونة Aedo في شريط النظام"
       },
       "overlay": {
         "style": {
@@ -832,7 +832,7 @@
       },
       "updateChecks": {
         "label": "التحقق من وجود تحديثات",
-        "description": "التحقق تلقائياً من وجود إصدارات جديدة من Local Voice",
+        "description": "التحقق تلقائياً من وجود إصدارات جديدة من Aedo",
         "lockedDescription": "معطّل بواسطة إعدادات النظام (HANDY_DISABLE_UPDATER)"
       },
       "whatsNewPreview": {
@@ -937,7 +937,7 @@
       },
       "keyboardDiagnostic": {
         "title": "تشخيص لوحة المفاتيح",
-        "description": "يتحقق مما إذا كانت أحداث لوحة المفاتيح تصل إلى Local Voice. يُسجَّل عدد الأحداث فقط — ولا تُسجَّل أبدًا المفاتيح التي تضغط عليها.",
+        "description": "يتحقق مما إذا كانت أحداث لوحة المفاتيح تصل إلى Aedo. يُسجَّل عدد الأحداث فقط — ولا تُسجَّل أبدًا المفاتيح التي تضغط عليها.",
         "run": "تشغيل تشخيص لمدة 10 ثوانٍ",
         "running": "جارٍ الاستماع… اضغط اختصارك عدة مرات (مثل Option+Space)",
         "secureInputLabel": "Secure Input",
@@ -951,7 +951,7 @@
         "mouse": "الماوس",
         "verdictBlocked": "يحجب Secure Input أحداث المفاتيح — لا يمكن للاختصارات التي تتضمن مفتاحًا عاديًا أن تعمل حتى تُحلّ المشكلة.",
         "verdictSuspicious": "وصلت أحداث مفاتيح التعديل لكن لم يصل أي حدث مفتاح — هناك شيء يمنع المفاتيح رغم أن Secure Input يظهر معطلاً. يُرجى الإبلاغ عن ذلك على GitHub.",
-        "verdictOk": "أحداث المفاتيح تصل إلى Local Voice بشكل طبيعي.",
+        "verdictOk": "أحداث المفاتيح تصل إلى Aedo بشكل طبيعي.",
         "verdictNoEvents": "لم يُسجَّل أي حدث — هل ضغطت أي مفاتيح أثناء الاختبار؟",
         "failed": "فشل التشخيص: {{error}}"
       }
@@ -960,15 +960,15 @@
       "title": "حول",
       "version": {
         "title": "الإصدار",
-        "description": "الإصدار الحالي من Local Voice"
+        "description": "الإصدار الحالي من Aedo"
       },
       "whatsNewUpdates": {
         "label": "إظهار الجديد",
-        "description": "إظهار ملاحظات الإصدار بعد تحديثات Local Voice"
+        "description": "إظهار ملاحظات الإصدار بعد تحديثات Aedo"
       },
       "appDataDirectory": {
         "title": "مجلد بيانات التطبيق",
-        "description": "الموقع الذي يخزن فيه Local Voice بياناته"
+        "description": "الموقع الذي يخزن فيه Aedo بياناته"
       },
       "sourceCode": {
         "title": "كود المصدر",
@@ -977,12 +977,12 @@
       },
       "licenses": {
         "title": "Licenses",
-        "description": "Licenses of the open-source parts Local Voice uses",
+        "description": "Licenses of the open-source parts Aedo uses",
         "button": "View licenses"
       },
       "basedOn": {
         "title": "Based on Handy",
-        "description": "Local Voice is built on Handy, the open-source app by CJ Pais",
+        "description": "Aedo is built on Handy, the open-source app by CJ Pais",
         "button": "View Handy"
       },
       "acknowledgments": {
@@ -990,7 +990,7 @@
         "ggml": {
           "title": "ggml",
           "description": "استنتاج عالي الأداء لنموذج التعرف التلقائي على الكلام Whisper من OpenAI",
-          "details": ".يستخدم Local Voice برنامج ggml لمعالجة سريعة ومحلية لتحويل الكلام إلى نص. شكراً للعمل الرائع الذي قام به Georgi Gerganov والمساهمون"
+          "details": ".يستخدم Aedo برنامج ggml لمعالجة سريعة ومحلية لتحويل الكلام إلى نص. شكراً للعمل الرائع الذي قام به Georgi Gerganov والمساهمون"
         }
       }
     }
@@ -1011,7 +1011,7 @@
     "portableUpdateBrowseButton": "فتح GitHub Releases"
   },
   "whatsNew": {
-    "title": "الجديد في Local Voice v{{version}}"
+    "title": "الجديد في Aedo v{{version}}"
   },
   "common": {
     "playbackPosition": "موضع التشغيل",
@@ -1038,7 +1038,7 @@
     "microphoneSilentTitle": "الميكروفون صامت",
     "microphoneSilent": "لم يرسل الميكروفون سوى الصمت. تأكد من أنه غير مكتوم، أو اختر ميكروفونًا آخر من الإعدادات.",
     "recordingFailedTitle": "فشل في بدء التسجيل",
-    "modelLoadFailed": "تعذر على Local Voice تحميل هذا النموذج. حاول مرة أخرى أو اختر نموذجًا آخر.",
+    "modelLoadFailed": "تعذر على Aedo تحميل هذا النموذج. حاول مرة أخرى أو اختر نموذجًا آخر.",
     "modelLoadFailedTitle": "فشل في تحميل النموذج",
     "noModelSelected": "نزّل نموذجًا أو اختره من الإعدادات > النماذج.",
     "noModelSelectedTitle": "لم يتم اختيار نموذج",
@@ -1046,7 +1046,7 @@
     "pasteFailedTitle": "فشل لصق النص",
     "pasteFailed": "تعذر لصق النص في التطبيق النشط.",
     "pasteBlockedElevatedTitle": "تعذر اللصق في تطبيقات المسؤول",
-    "pasteBlockedElevated": "التطبيق النشط يعمل بصلاحيات المسؤول، لذا لا يستطيع Local Voice اللصق فيه. يمكنك نسخ النص من السجل.",
+    "pasteBlockedElevated": "التطبيق النشط يعمل بصلاحيات المسؤول، لذا لا يستطيع Aedo اللصق فيه. يمكنك نسخ النص من السجل.",
     "postProcessFailedTitle": "لُصق بدون معالجة لاحقة",
     "postProcessFailed": "لم تكتمل المعالجة اللاحقة، لذا لُصق النص المنسوخ كما هو.",
     "filePostProcessFailedTitle": "نُسخ بدون معالجة لاحقة",
@@ -1089,11 +1089,11 @@
   },
   "appLanguage": {
     "title": "لغة التطبيق",
-    "description": "تغيير لغة واجهة Local Voice"
+    "description": "تغيير لغة واجهة Aedo"
   },
   "theme": {
     "title": "سمة التطبيق",
-    "description": "اختر ما إذا كان Local Voice يتبع مظهر النظام أو يبقى فاتحًا أو داكنًا",
+    "description": "اختر ما إذا كان Aedo يتبع مظهر النظام أو يبقى فاتحًا أو داكنًا",
     "options": {
       "system": "النظام",
       "light": "فاتح",
@@ -1174,8 +1174,8 @@
       "done": "Transcript",
       "failed": "Couldn't transcribe it",
       "modelNotReady": "Speech model isn't ready",
-      "tooLong": "Too long for a voice note. Drop it on Local Voice to transcribe it.",
-      "tooBig": "Too big to transcribe by itself. Drop it on Local Voice to transcribe it.",
+      "tooLong": "Too long for a voice note. Drop it on Aedo to transcribe it.",
+      "tooBig": "Too big to transcribe by itself. Drop it on Aedo to transcribe it.",
       "noSound": "This video has no sound",
       "noWords": "No words in this sticker",
       "noSpeech": "No one speaks",

@@ -148,7 +148,7 @@ fn find_best_match<'a>(
 ///
 /// # Returns
 /// The corrected text with custom words applied
-// Local Voice: unused in production; dictation corrects with `crate::vocabulary::correct`.
+// Aedo: unused in production; dictation corrects with `crate::vocabulary::correct`.
 #[allow(dead_code)]
 pub fn apply_custom_words(text: &str, custom_words: &[String], threshold: f64) -> String {
     if custom_words.is_empty() {

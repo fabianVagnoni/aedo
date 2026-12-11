@@ -1,12 +1,12 @@
 # Third-party notices
 
-Local Voice is a fork of [Handy](https://github.com/cjpais/Handy) by CJ Pais and is released under the
-same MIT license ([LICENSE](LICENSE)). This file lists what Local Voice ships in its installer and what it
+Aedo is a fork of [Handy](https://github.com/cjpais/Handy) by CJ Pais and is released under the
+same MIT license ([LICENSE](LICENSE)). This file lists what Aedo ships in its installer and what it
 downloads on first use, with each component's license. Pinned URLs, SHA-256 hashes and sizes are in the
 code (`src-tauri/src/tts/mod.rs`, `src-tauri/src/cleanup/mod.rs`, `src-tauri/src/catalog/catalog.json`)
 and in [docs/benchmarks/](docs/benchmarks/).
 
-| Component                   | License               | How Local Voice uses it                                                         |
+| Component                   | License               | How Aedo uses it                                                         |
 | --------------------------- | --------------------- | ------------------------------------------------------------------------------- |
 | Handy                       | MIT                   | the code this app is built from, in the installer                               |
 | tts-rs (from Parrot)        | MIT                   | vendored source, compiled into the app                                          |
@@ -72,13 +72,13 @@ Other Rust crates and npm packages that the app is built from are listed in `src
   <http://www.opensubtitles.org/>), the SUBTLEX word lists by Marc Brysbaert et al. (freely available
   data, <http://crr.ugent.be/programs-data/subtitle-frequencies>) and Twitter word counts. Only the
   words themselves, in rank order, are in the lists.
-- Local Voice uses the lists to tell common words from names and rare words when it spells a user's own
+- Aedo uses the lists to tell common words from names and rare words when it spells a user's own
   words right. `scripts/make_common_words.py` and `scripts/make_known_words.py` build them; they are plain text, so anyone can read or
   replace them. The lists are a derived work under the same license.
 
 ## Downloaded on first use
 
-None of these are in the installer. Local Voice downloads each from its publisher's fixed address, checks
+None of these are in the installer. Aedo downloads each from its publisher's fixed address, checks
 its pinned SHA-256 and keeps it in the user's app data folder (`%APPDATA%\com.localvoice.app`).
 
 ### Parakeet TDT 0.6B v3 (speech recognition)
@@ -86,7 +86,7 @@ its pinned SHA-256 and keeps it in the user's app data folder (`%APPDATA%\com.lo
 - Model: Parakeet TDT 0.6B v3 by NVIDIA (<https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3>)
 - License: Creative Commons Attribution 4.0 International (CC-BY-4.0,
   <https://creativecommons.org/licenses/by/4.0/>)
-- Local Voice downloads the Q8_0 GGUF conversion `parakeet-tdt-0.6b-v3-Q8_0.gguf` from
+- Aedo downloads the Q8_0 GGUF conversion `parakeet-tdt-0.6b-v3-Q8_0.gguf` from
   <https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf>. The conversion changes the file
   format and quantizes the weights to 8 bits; it is not NVIDIA's original file.
 - Other speech models the app offers in its model list are downloaded only if the user picks them; each
@@ -148,7 +148,7 @@ its pinned SHA-256 and keeps it in the user's app data folder (`%APPDATA%\com.lo
   (<https://github.com/microsoft/DirectXShaderCompiler>):
   - `dxcompiler.dll`: University of Illinois/NCSA Open Source License (LLVM-derived)
   - `dxil.dll`: Microsoft proprietary (the DXIL signing library), under Microsoft's own license
-    terms; downloaded from PyPI with the wheel, not redistributed by Local Voice
+    terms; downloaded from PyPI with the wheel, not redistributed by Aedo
 
 ### espeak-ng (phonemes for read aloud)
 
@@ -158,10 +158,10 @@ its pinned SHA-256 and keeps it in the user's app data folder (`%APPDATA%\com.lo
   (<https://www.gnu.org/licenses/gpl-3.0.html>; the MSI's own license page carries the full text)
 - Source code: <https://github.com/espeak-ng/espeak-ng>, tag `1.52.0`
   (<https://github.com/espeak-ng/espeak-ng/tree/1.52.0>)
-- Local Voice does not link espeak-ng and does not ship it. It downloads the official installer, checks
+- Aedo does not link espeak-ng and does not ship it. It downloads the official installer, checks
   its pinned SHA-256, unpacks it into the user's app data folder without installing it (`msiexec /a`),
   and runs `espeak-ng.exe` as a separate program that reads text on standard input and writes phonemes
-  on standard output. Local Voice's own code is not a derivative of espeak-ng and stays under the MIT
+  on standard output. Aedo's own code is not a derivative of espeak-ng and stays under the MIT
   license.
 
 ## MIT License

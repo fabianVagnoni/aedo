@@ -194,7 +194,7 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
       // Select first selectable filtered language on Enter
       handleLanguageSelect(first.value);
     } else if (event.key === "Escape") {
-      // Local Voice: this Esc is the list's, not the panel's.
+      // Aedo: this Esc is the list's, not the panel's.
       event.preventDefault();
       setIsOpen(false);
       setSearchQuery("");

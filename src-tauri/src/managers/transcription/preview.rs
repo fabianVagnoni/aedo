@@ -1,4 +1,4 @@
-//! Local Voice: live preview for a chunked decode (spec §5.3). A model that
+//! Aedo: live preview for a chunked decode (spec §5.3). A model that
 //! doesn't stream (Parakeet v3) shows each chunk's text once it is decoded,
 //! and, [`PREVIEW_INTERVAL`] after each decode, the audio after the last cut
 //! decoded again as tentative text. The final text never uses the preview.

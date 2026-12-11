@@ -1,6 +1,6 @@
 //! # tts-rs
 //!
-//! Kokoro-82M text-to-speech for Local Voice, vendored from Parrot's
+//! Kokoro-82M text-to-speech for Aedo, vendored from Parrot's
 //! `tts-rs` (MIT) and adapted: GPU inference through ONNX Runtime's WebGPU
 //! execution provider with a CPU fallback, an in-memory graph rewrite that
 //! keeps the whole model on the GPU, and espeak-ng processes kept ready so

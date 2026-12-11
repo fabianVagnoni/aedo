@@ -50,7 +50,7 @@
     "customModelDescription": "Պաշտոնապես չի աջակցվում",
     "migration": {
       "title": "Ձեր մոդելները թարմացման կարիք ունեն",
-      "description": "Local Voice-ն այժմ օգտագործում է ավելի նոր տեսակի մոդելներ։ Տառադարձումը շարունակելու համար ներբեռնեք նոր տարբերակը։ Հին տարբերակները կջնջվեն։",
+      "description": "Aedo-ն այժմ օգտագործում է ավելի նոր տեսակի մոդելներ։ Տառադարձումը շարունակելու համար ներբեռնեք նոր տարբերակը։ Հին տարբերակները կջնջվեն։",
       "replaces": "Փոխարինում է {{name}}-ին",
       "oldFormat": "Հին ձևաչափ",
       "failed": "Ներբեռնումը ձախողվեց",
@@ -87,11 +87,11 @@
     "permissions": {
       "microphone": {
         "name": "Խոսափող",
-        "why": "Որպեսզի Local Voice-ն կարողանա լսել ձեզ։ Ձայնը տեքստի է վերածվում հենց այս համակարգչում և երբեք չի վերբեռնվում։"
+        "why": "Որպեսզի Aedo-ն կարողանա լսել ձեզ։ Ձայնը տեքստի է վերածվում հենց այս համակարգչում և երբեք չի վերբեռնվում։"
       },
       "accessibility": {
         "name": "Մատչելիություն",
-        "why": "Որպեսզի ձեր դյուրանցումն աշխատի բոլոր հավելվածներում, և Local Voice-ն կարողանա տեքստը մուտքագրել այնտեղ, որտեղ կուրսորն է։"
+        "why": "Որպեսզի ձեր դյուրանցումն աշխատի բոլոր հավելվածներում, և Aedo-ն կարողանա տեքստը մուտքագրել այնտեղ, որտեղ կուրսորն է։"
       },
       "errors": {
         "checkFailed": "Չհաջողվեց ստուգել թույլտվությունները։ Խնդրում ենք կրկին փորձել։",
@@ -105,20 +105,20 @@
       "openSettings": "Բացել կարգավորումները",
       "allowed": "Թույլատրված է",
       "waiting": "Սպասում է",
-      "turnOnMac": "Միացրեք Local Voice-ն Համակարգի կարգավորումներում, ապա վերադարձեք այստեղ։",
+      "turnOnMac": "Միացրեք Aedo-ն Համակարգի կարգավորումներում, ապա վերադարձեք այստեղ։",
       "turnOnWindows": "Միացրեք խոսափողից օգտվելու թույլտվությունը Windows-ի Կարգավորումներում, ապա վերադարձեք այստեղ։",
       "welcomeBack": "Բարի վերադարձ։ Շարունակում ենք այնտեղից, որտեղ կանգ էիք առել։",
-      "relaunch": "Դրանից հետո դյուրանցումը չի՞ արձագանքում։ <relaunch>Վերագործարկեք Local Voice-ն</relaunch>, և կվերադառնաք հենց այստեղ։"
+      "relaunch": "Դրանից հետո դյուրանցումը չի՞ արձագանքում։ <relaunch>Վերագործարկեք Aedo-ն</relaunch>, և կվերադառնաք հենց այստեղ։"
     },
     "shell": {
       "back": "Հետ",
       "continue": "Շարունակել",
       "close": "Close",
-      "closeHint": "Local Voice keeps running in the tray, by the clock.",
-      "closeHintUnknown": "Local Voice keeps running.",
-      "closeHintMac": "Local Voice keeps running in the menu bar.",
-      "closeHintLinux": "Local Voice keeps running in the system tray.",
-      "closeHintNoTray": "Minimizes the window. Local Voice keeps running.",
+      "closeHint": "Aedo keeps running in the tray, by the clock.",
+      "closeHintUnknown": "Aedo keeps running.",
+      "closeHintMac": "Aedo keeps running in the menu bar.",
+      "closeHintLinux": "Aedo keeps running in the system tray.",
+      "closeHintNoTray": "Minimizes the window. Aedo keeps running.",
       "progress": "Քայլ {{step}}՝ {{count}}-ից"
     },
     "welcome": {
@@ -126,11 +126,11 @@
       "titleDictation": "Talk to type, in any app.",
       "subtitle": "Ընտրեք լեզուները, որոնցով թելադրելու եք",
       "languagesLabel": "Լեզուներ",
-      "noMatch": "«{{query}}»-ին համապատասխանող լեզու չկա։ Local Voice-ի մոդելներն ընդգրկում են մոտ 100 լեզու․ մյուսները Կարգավորումներում են։",
+      "noMatch": "«{{query}}»-ին համապատասխանող լեզու չկա։ Aedo-ի մոդելներն ընդգրկում են մոտ 100 լեզու․ մյուսները Կարգավորումներում են։",
       "appLanguage": "Հավելվածի լեզու",
       "menusIn": "Ընտրացանկերը՝ <b>{{language}}</b>",
       "chinese": {
-        "question": "Դուք խոսում եք {{languages}}։ Ո՞ր հիերոգլիֆներով պետք է գրի Local Voice-ն։",
+        "question": "Դուք խոսում եք {{languages}}։ Ո՞ր հիերոգլիֆներով պետք է գրի Aedo-ն։",
         "label": "Չինական հիերոգլիֆներ",
         "zh-Hans": "Պարզեցված",
         "zh-Hant": "Թայվան",
@@ -232,13 +232,13 @@
     },
     "done": {
       "title": "Ամեն ինչ պատրաստ է",
-      "subMac": "Local Voice-ն այժմ ձեր ընտրացանկի գոտում է։ Խոսելու համար ցանկացած հավելվածում սեղմած պահեք կամ սեղմեք <keys/>։",
-      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Local Voice icon by the clock.",
+      "subMac": "Aedo-ն այժմ ձեր ընտրացանկի գոտում է։ Խոսելու համար ցանկացած հավելվածում սեղմած պահեք կամ սեղմեք <keys/>։",
+      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Aedo icon by the clock.",
       "hint": "Սրանք կարող եք հետագայում փոխել Կարգավորումներում",
-      "atLogin": "Գործարկել Local Voice-ն մուտք գործելիս",
+      "atLogin": "Գործարկել Aedo-ն մուտք գործելիս",
       "finish": "Պատրաստ է",
       "panel": {
-        "name": "Local Voice",
+        "name": "Aedo",
         "ready": "Պատրաստ է",
         "languages": "Լեզուներ",
         "shortcut": "Դյուրանցում",
@@ -367,7 +367,7 @@
         "description": "Տեղադրելուց առաջ հեռացնում է մակաբույծ բառերը և ուղղում կետադրությունը տեղային մոդելով ձեր NVIDIA GPU-ի վրա։ Ոչինչ չի լքում ձեր համակարգիչը։"
       },
       "shortcut": {
-        "title": "Local Voice-ի դյուրանցումներ",
+        "title": "Aedo-ի դյուրանցումներ",
         "description": "Կարգավորեք ստեղնային դյուրանցումները՝ խոսքից տեքստ ձայնագրումը սկսելու համար",
         "loading": "Բեռնվում են դյուրանցումները…",
         "none": "Դյուրանցումներ սահմանված չեն",
@@ -420,7 +420,7 @@
       },
       "preferredLanguages": {
         "title": "Նախընտրելի լեզուներ",
-        "description": "Լեզուները, որոնցով խոսում եք։ Local Voice-ն դրանք օգտագործում է մոդելներ առաջարկելու համար։",
+        "description": "Լեզուները, որոնցով խոսում եք։ Aedo-ն դրանք օգտագործում է մոդելներ առաջարկելու համար։",
         "noMatch": "«{{query}}»-ին համապատասխանող լեզու չկա",
         "weak": "Դեռևս ոչ մի մոդել լավ չի ճանաչում {{languages}}։"
       },
@@ -454,7 +454,7 @@
       "voiceNotes": "Voice notes",
       "voiceNotesLabel": "Transcribe voice notes I save",
       "voiceNotesDescription": "When you download a voice note or a video from a messenger, its text appears in a card. Or point at a WhatsApp voice note, video or sticker, or an Instagram voice message, and press {{shortcut}}.",
-      "voiceNotesNoDownloads": "Local Voice can't find your Downloads folder.",
+      "voiceNotesNoDownloads": "Aedo can't find your Downloads folder.",
       "describeLabel": "Describe stickers and videos",
       "describeDescription": "A local model describes what is heard and seen. One download of 5.2 GB.",
       "describeServerToo": "and up to 65 MB for what it runs on",
@@ -489,17 +489,17 @@
         "fits": "Ձեր լեզուների համար",
         "untested": "Չփորձարկված"
       },
-      "untestedNote": "Local Voice-ի հետ չեն փորձարկվել։ Կարող են ավելի դանդաղ լինել կամ ավելի շատ սխալներ թույլ տալ։",
+      "untestedNote": "Aedo-ի հետ չեն փորձարկվել։ Կարող են ավելի դանդաղ լինել կամ ավելի շատ սխալներ թույլ տալ։",
       "untestedHidden_one": "Եվս {{count}} մոդել հարմարեցված չէ թելադրման համար։ Որոնեք՝ այն գտնելու համար։",
       "untestedHidden_other": "Եվս {{count}} մոդել հարմարեցված չէ թելադրման համար։ Որոնեք՝ դրանցից մեկը գտնելու համար։",
-      "emptyYours": "Մոդելներ դեռ չկան։ Ստորև ընտրեք մեկը՝ կներբեռնվի, և Local Voice-ն կօգտագործի այն։",
+      "emptyYours": "Մոդելներ դեռ չկան։ Ստորև ընտրեք մեկը՝ կներբեռնվի, և Aedo-ն կօգտագործի այն։",
       "showMore": "Ցույց տալ ևս {{count}}",
       "showFewer": "Ցույց տալ ավելի քիչ",
       "download": "Ներբեռնել և օգտագործել",
       "downloadingThenUse": "{{percent}}%՝ {{total}}-ից, ապա կանցնի դրան",
       "loading": "Բեռնվում է…",
       "deleteAsk": "Ջնջե՞լ {{name}}-ը։ Կազատվի {{size}}։",
-      "deleteAskActive": "Ջնջե՞լ {{name}}-ը։ Local Voice-ն չի կարողանա տառադարձել, մինչև մեկ այլ մոդել չընտրեք։",
+      "deleteAskActive": "Ջնջե՞լ {{name}}-ը։ Aedo-ն չի կարողանա տառադարձել, մինչև մեկ այլ մոդել չընտրեք։",
       "cancel": "Չեղարկել",
       "deleteModel": "Ջնջել {{name}}-ը",
       "cancelDownload": "Դադարեցնել {{name}}-ի ներբեռնումը",
@@ -513,14 +513,14 @@
         "marks": "«?» — դեռ չի չափվել։ «—» — չի հասկանում այդ լեզուն։"
       },
       "retiredNotice": {
-        "title": "Հին մոդելներն այլևս չեն աշխատում Local Voice-ի հետ",
+        "title": "Հին մոդելներն այլևս չեն աշխատում Aedo-ի հետ",
         "description": "Դրանք ձեր համակարգչում զբաղեցնում են {{size}}։",
         "delete": "Ջնջել մոդելները",
         "deleteFailed": "Որոշ հին մոդելներ չհաջողվեց ջնջել։ Մանրամասների համար ստուգեք մատյանը։"
       },
       "rescan": {
         "label": "Կրկին սկանավորել",
-        "tooltip": "Կրկին սկանավորել՝ Local Voice-ից դուրս մոդելների պանակում կամ Hugging Face-ի քեշում ավելացված մոդելները գտնելու համար"
+        "tooltip": "Կրկին սկանավորել՝ Aedo-ից դուրս մոդելների պանակում կամ Hugging Face-ի քեշում ավելացված մոդելները գտնելու համար"
       }
     },
     "languages": {
@@ -590,12 +590,12 @@
         "description": "Գործարկել համակարգային վահանակում՝ առանց պատուհանը բացելու։"
       },
       "autostart": {
-        "label": "Գործարկել Local Voice-ն մուտք գործելիս",
-        "description": "Ավտոմատ գործարկել Local Voice-ն համակարգիչ մուտք գործելիս։"
+        "label": "Գործարկել Aedo-ն մուտք գործելիս",
+        "description": "Ավտոմատ գործարկել Aedo-ն համակարգիչ մուտք գործելիս։"
       },
       "showTrayIcon": {
         "label": "Ցուցադրել համակարգային վահանակի պատկերակը",
-        "description": "Ցուցադրել Local Voice-ի պատկերակը համակարգային վահանակում։"
+        "description": "Ցուցադրել Aedo-ի պատկերակը համակարգային վահանակում։"
       },
       "overlay": {
         "style": {
@@ -832,7 +832,7 @@
       },
       "updateChecks": {
         "label": "Ստուգել թարմացումները",
-        "description": "Ավտոմատ ստուգել Local Voice-ի նոր տարբերակների առկայությունը",
+        "description": "Ավտոմատ ստուգել Aedo-ի նոր տարբերակների առկայությունը",
         "lockedDescription": "Անջատված է համակարգի կարգավորմամբ (HANDY_DISABLE_UPDATER)"
       },
       "whatsNewPreview": {
@@ -937,7 +937,7 @@
       },
       "keyboardDiagnostic": {
         "title": "Ստեղնաշարի ախտորոշում",
-        "description": "Ստուգում է՝ արդյոք ստեղնաշարի իրադարձությունները հասնում են Local Voice-ին։ Գրանցվում է միայն իրադարձությունների քանակը, և երբեք չի գրանցվում, թե որ ստեղներն եք սեղմում։",
+        "description": "Ստուգում է՝ արդյոք ստեղնաշարի իրադարձությունները հասնում են Aedo-ին։ Գրանցվում է միայն իրադարձությունների քանակը, և երբեք չի գրանցվում, թե որ ստեղներն եք սեղմում։",
         "run": "Գործարկել 10 վայրկյանանոց ախտորոշում",
         "running": "Լսում է… մի քանի անգամ սեղմեք ձեր դյուրանցումը (օր․՝ Option+Space)",
         "secureInputLabel": "Secure Input",
@@ -951,7 +951,7 @@
         "mouse": "Մկնիկ",
         "verdictBlocked": "Secure Input-ն արգելափակում է ստեղների իրադարձությունները — ստեղնային դյուրանցումները չեն կարող աշխատել, մինչև խնդիրը չլուծվի։",
         "verdictSuspicious": "Փոփոխիչ ստեղների իրադարձությունները հասել են, բայց ստեղների իրադարձություններ չկան — ինչ-որ բան արգելափակում է ստեղները, թեև Secure Input-ը հաղորդում է, որ անջատված է։ Խնդրում ենք հայտնել այս մասին GitHub-ում։",
-        "verdictOk": "Ստեղների իրադարձությունները բնականոն կերպով հասնում են Local Voice-ին։",
+        "verdictOk": "Ստեղների իրադարձությունները բնականոն կերպով հասնում են Aedo-ին։",
         "verdictNoEvents": "Ոչ մի իրադարձություն չի գրանցվել — թեստի ընթացքում ստեղներ սեղմե՞լ եք։",
         "failed": "Ախտորոշումը ձախողվեց՝ {{error}}"
       }
@@ -960,15 +960,15 @@
       "title": "Ծրագրի մասին",
       "version": {
         "title": "Տարբերակ",
-        "description": "Local Voice-ի ընթացիկ տարբերակը"
+        "description": "Aedo-ի ընթացիկ տարբերակը"
       },
       "whatsNewUpdates": {
         "label": "Ցուցադրել նորույթները",
-        "description": "Ցուցադրել թողարկման նշումները Local Voice-ի թարմացումից հետո"
+        "description": "Ցուցադրել թողարկման նշումները Aedo-ի թարմացումից հետո"
       },
       "appDataDirectory": {
         "title": "Հավելվածի տվյալների պանակ",
-        "description": "Վայրը, որտեղ Local Voice-ն պահում է իր տվյալները"
+        "description": "Վայրը, որտեղ Aedo-ն պահում է իր տվյալները"
       },
       "sourceCode": {
         "title": "Ելակետային կոդ",
@@ -977,12 +977,12 @@
       },
       "licenses": {
         "title": "Licenses",
-        "description": "Licenses of the open-source parts Local Voice uses",
+        "description": "Licenses of the open-source parts Aedo uses",
         "button": "View licenses"
       },
       "basedOn": {
         "title": "Based on Handy",
-        "description": "Local Voice is built on Handy, the open-source app by CJ Pais",
+        "description": "Aedo is built on Handy, the open-source app by CJ Pais",
         "button": "View Handy"
       },
       "acknowledgments": {
@@ -990,7 +990,7 @@
         "ggml": {
           "title": "ggml",
           "description": "Բարձր արտադրողականությամբ թենզորային գրադարան՝ սարքի վրա մեքենայական ուսուցման արտածման համար",
-          "details": "Local Voice-ի տեղային խոսքից տեքստ փոխակերպումը կառուցված է transcribe.cpp-ի և ggml-ի վրա։ Շնորհակալություն Գեորգի Գերգանովին և մշակման մասնակիցներին՝ հրաշալի աշխատանքի համար։"
+          "details": "Aedo-ի տեղային խոսքից տեքստ փոխակերպումը կառուցված է transcribe.cpp-ի և ggml-ի վրա։ Շնորհակալություն Գեորգի Գերգանովին և մշակման մասնակիցներին՝ հրաշալի աշխատանքի համար։"
         }
       }
     }
@@ -1011,7 +1011,7 @@
     "portableUpdateBrowseButton": "Բացել GitHub-ի թողարկումները"
   },
   "whatsNew": {
-    "title": "Նորույթներ Local Voice v{{version}}-ում"
+    "title": "Նորույթներ Aedo v{{version}}-ում"
   },
   "common": {
     "playbackPosition": "Նվագարկման դիրք",
@@ -1038,7 +1038,7 @@
     "microphoneSilentTitle": "Խոսափողը լուռ է",
     "microphoneSilent": "Ձեր խոսափողից միայն լռություն է ստացվել։ Ստուգեք, որ այն անձայնացված չէ, կամ Կարգավորումներում ընտրեք այլ խոսափող։",
     "recordingFailedTitle": "Ձայնագրումը չսկսվեց",
-    "modelLoadFailed": "Local Voice-ն չկարողացավ բեռնել այս մոդելը։ Կրկին փորձեք կամ ընտրեք այլ մոդել։",
+    "modelLoadFailed": "Aedo-ն չկարողացավ բեռնել այս մոդելը։ Կրկին փորձեք կամ ընտրեք այլ մոդել։",
     "modelLoadFailedTitle": "Մոդելը չբեռնվեց",
     "noModelSelected": "Ներբեռնեք կամ ընտրեք մոդել Կարգավորումներ > Մոդելներ բաժնում։",
     "noModelSelectedTitle": "Մոդել ընտրված չէ",
@@ -1046,7 +1046,7 @@
     "pasteFailedTitle": "Տեքստը չտեղադրվեց",
     "pasteFailed": "Տեքստը չհաջողվեց տեղադրել ակտիվ հավելվածում։",
     "pasteBlockedElevatedTitle": "Չի տեղադրվում ադմին հավելվածում",
-    "pasteBlockedElevated": "Ակտիվ հավելվածն աշխատում է ադմինիստրատորի իրավունքներով, ուստի Local Voice-ն չի կարող տեքստ տեղադրել դրանում։ Կարող եք պատճենել տառադարձումը Պատմությունից։",
+    "pasteBlockedElevated": "Ակտիվ հավելվածն աշխատում է ադմինիստրատորի իրավունքներով, ուստի Aedo-ն չի կարող տեքստ տեղադրել դրանում։ Կարող եք պատճենել տառադարձումը Պատմությունից։",
     "postProcessFailedTitle": "Տեղադրվեց առանց հետմշակման",
     "postProcessFailed": "Հետմշակումը չավարտվեց, ուստի տառադարձումը տեղադրվեց ինչպես կա։",
     "filePostProcessFailedTitle": "Տառադարձվեց առանց հետմշակման",
@@ -1089,11 +1089,11 @@
   },
   "appLanguage": {
     "title": "Հավելվածի լեզու",
-    "description": "Փոխել Local Voice-ի միջերեսի լեզուն"
+    "description": "Փոխել Aedo-ի միջերեսի լեզուն"
   },
   "theme": {
     "title": "Հավելվածի թեմա",
-    "description": "Ընտրեք՝ Local Voice-ն հետևի համակարգի թեմային, թե մնա բաց կամ մուգ",
+    "description": "Ընտրեք՝ Aedo-ն հետևի համակարգի թեմային, թե մնա բաց կամ մուգ",
     "options": {
       "system": "Համակարգային",
       "light": "Բաց",
@@ -1174,8 +1174,8 @@
       "done": "Transcript",
       "failed": "Couldn't transcribe it",
       "modelNotReady": "Speech model isn't ready",
-      "tooLong": "Too long for a voice note. Drop it on Local Voice to transcribe it.",
-      "tooBig": "Too big to transcribe by itself. Drop it on Local Voice to transcribe it.",
+      "tooLong": "Too long for a voice note. Drop it on Aedo to transcribe it.",
+      "tooBig": "Too big to transcribe by itself. Drop it on Aedo to transcribe it.",
       "noSound": "This video has no sound",
       "noWords": "No words in this sticker",
       "noSpeech": "No one speaks",

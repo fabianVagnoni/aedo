@@ -34,9 +34,9 @@ export const AdvancedSettings: React.FC = () => {
   return (
     <div className="max-w-3xl w-full mx-auto space-y-6">
       <SettingsGroup title={t("settings.advanced.groups.app")}>
-        {/* Local Voice: start at login is in General, under its onboarding
+        {/* Aedo: start at login is in General, under its onboarding
             name. */}
-        {/* Local Voice: on Windows the panel opens from the tray icon, so it
+        {/* Aedo: on Windows the panel opens from the tray icon, so it
             always shows. */}
         {!isWindows && (
           <ShowTrayIcon descriptionMode="tooltip" grouped={true} />
@@ -57,7 +57,7 @@ export const AdvancedSettings: React.FC = () => {
         <VoiceActivityDetection descriptionMode="tooltip" grouped={true} />
         <LongFormChunking descriptionMode="tooltip" grouped={true} />
         <FillerWordRemoval descriptionMode="tooltip" grouped={true} />
-        {/* Local Voice: custom words are edited on My words. */}
+        {/* Aedo: custom words are edited on My words. */}
         <AppendTrailingSpace descriptionMode="tooltip" grouped={true} />
       </SettingsGroup>
 

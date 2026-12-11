@@ -1,4 +1,4 @@
-# Builds Local Voice's MSIX package for the Microsoft Store from a release build.
+# Builds Aedo's MSIX package for the Microsoft Store from a release build.
 #
 #   build.ps1 -AppDir <cargo target>\release -Out <file>.msix
 #             [-Name ... -Publisher ... -PublisherDisplayName ...] [-StageOnly]
@@ -18,8 +18,8 @@ param(
     [Parameter(Mandatory)][string]$AppDir,
     [Parameter(Mandatory)][string]$Out,
     [string]$Name = "LocalVoice.Dev",
-    [string]$Publisher = "CN=Local Voice Dev",
-    [string]$PublisherDisplayName = "Local Voice",
+    [string]$Publisher = "CN=Aedo Dev",
+    [string]$PublisherDisplayName = "Aedo",
     [switch]$StageOnly
 )
 $ErrorActionPreference = "Stop"

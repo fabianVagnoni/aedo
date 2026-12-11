@@ -1,5 +1,5 @@
-# Builds what Local Voice ships on Windows: the NSIS installer, published on GitHub
-# Releases as LocalVoice-Setup.exe (the name the download page links to), and, with
+# Builds what Aedo ships on Windows: the NSIS installer, published on GitHub
+# Releases as Aedo-Setup.exe (the name the download page links to), and, with
 # -Msix, the Microsoft Store package. Needs what BUILD.md lists on PATH: bun, Rust,
 # CMake and the Vulkan SDK.
 #
@@ -37,13 +37,13 @@ try {
 
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$repo\src-tauri\target" }
 $release = "$target\release"
-# The download page links to releases/latest/download/LocalVoice-Setup.exe, so every
+# The download page links to releases/latest/download/Aedo-Setup.exe, so every
 # release carries the installer under this one name.
 $setup = Get-ChildItem "$release\bundle\nsis\*_x64-setup.exe" | Sort-Object LastWriteTime | Select-Object -Last 1
-Copy-Item $setup.FullName "$release\bundle\nsis\LocalVoice-Setup.exe" -Force
+Copy-Item $setup.FullName "$release\bundle\nsis\Aedo-Setup.exe" -Force
 if ($Msix) {
     $version = (Get-Content "$repo\src-tauri\tauri.conf.json" -Raw | ConvertFrom-Json).version
-    $msix = @{ AppDir = $release; Out = "$release\bundle\msix\Local Voice_${version}_x64.msix" }
+    $msix = @{ AppDir = $release; Out = "$release\bundle\msix\Aedo_${version}_x64.msix" }
     if ($MsixName) { $msix.Name = $MsixName }
     if ($MsixPublisher) { $msix.Publisher = $MsixPublisher }
     if ($MsixPublisherDisplayName) { $msix.PublisherDisplayName = $MsixPublisherDisplayName }

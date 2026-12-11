@@ -68,11 +68,11 @@ pub fn init_shortcuts(app: &AppHandle) {
 /// Written synchronously by start/stop, so it always holds the latest request.
 static CANCEL_REQUESTED: AtomicBool = AtomicBool::new(false);
 
-/// Local Voice: whether a read aloud wants the cancel shortcut (Esc stops
+/// Aedo: whether a read aloud wants the cancel shortcut (Esc stops
 /// it). The shortcut is registered while either this or a recording wants it.
 static CANCEL_FOR_READING: AtomicBool = AtomicBool::new(false);
 
-/// Local Voice: register the cancel shortcut while a read aloud plays, and
+/// Aedo: register the cancel shortcut while a read aloud plays, and
 /// unregister it after (unless a recording still wants it).
 pub fn set_cancel_for_reading(app: &AppHandle, wanted: bool) {
     CANCEL_FOR_READING.store(wanted, Ordering::SeqCst);
@@ -1181,7 +1181,7 @@ pub fn change_post_process_enabled_setting(app: AppHandle, enabled: bool) -> Res
         .get("transcribe_with_post_process")
         .cloned()
     {
-        // Local Voice: only while post-processing is local.
+        // Aedo: only while post-processing is local.
         if crate::cleanup::local_only::post_process_shortcut_allowed(&settings) {
             let _ = register_shortcut(&app, binding);
         } else {

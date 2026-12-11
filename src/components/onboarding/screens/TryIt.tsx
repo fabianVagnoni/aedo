@@ -260,7 +260,7 @@ export const TryIt: React.FC<TryItProps> = ({
         line: t("onboarding.try.bothDone"),
         sub: t("onboarding.try.bothDoneSub"),
       };
-    // Local Voice: before the model is on disk the shortcut can't type
+    // Aedo: before the model is on disk the shortcut can't type
     // yet, so the card says so and shows the download instead of the keys.
     // Stopped, the download's own line and Retry stand alone.
     if (waiting)

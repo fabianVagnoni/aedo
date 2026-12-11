@@ -1,4 +1,4 @@
-//! Local Voice: the main window is a small panel above the tray icon, as in
+//! Aedo: the main window is a small panel above the tray icon, as in
 //! Mullvad (spec §5.7). A left click on the icon toggles it; it hides when
 //! it loses focus and on Esc. During first run, and whenever there is no
 //! tray icon to open it from, it is a normal window instead (see

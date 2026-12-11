@@ -616,9 +616,9 @@ pub fn tray_tooltip() -> String {
 
 fn version_label() -> String {
     if cfg!(debug_assertions) {
-        format!("Local Voice v{} (Dev)", env!("CARGO_PKG_VERSION"))
+        format!("Aedo v{} (Dev)", env!("CARGO_PKG_VERSION"))
     } else {
-        format!("Local Voice v{}", env!("CARGO_PKG_VERSION"))
+        format!("Aedo v{}", env!("CARGO_PKG_VERSION"))
     }
 }
 
@@ -914,7 +914,7 @@ mod tests {
 
     #[test]
     fn tray_tooltip_names_the_app_local_voice() {
-        assert!(super::tray_tooltip().starts_with("Local Voice v"));
+        assert!(super::tray_tooltip().starts_with("Aedo v"));
     }
 
     #[test]

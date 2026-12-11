@@ -20,7 +20,7 @@ export const Legend: React.FC<{ tier: "accelerated" | "cpu" }> = ({ tier }) => {
     if (!open) return;
     const esc = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      // Local Voice: this Esc is the legend's, not the panel's.
+      // Aedo: this Esc is the legend's, not the panel's.
       e.preventDefault();
       setOpen(false);
     };

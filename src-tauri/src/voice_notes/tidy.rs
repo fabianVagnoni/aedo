@@ -884,7 +884,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let file = std::env::temp_dir().join(format!("local-voice-tidy-{tag}-{nanos}.txt"));
-        std::fs::write(&file, b"Local Voice tidy test: safe to delete.").unwrap();
+        std::fs::write(&file, b"Aedo tidy test: safe to delete.").unwrap();
         file
     }
 

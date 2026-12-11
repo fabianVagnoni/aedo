@@ -17,7 +17,7 @@
   position: relative;
   flex: none;
   min-height: 74px;
-  /* Local Voice: a one-line instruction sits in the middle, not on top of
+  /* Aedo: a one-line instruction sits in the middle, not on top of
      empty space. */
   display: flex;
   align-items: center;
@@ -68,7 +68,7 @@
   color: var(--color-text);
   text-wrap: pretty;
 }
-/* Local Voice: the model download, inside the card while it waits. */
+/* Aedo: the model download, inside the card while it waits. */
 .try-wait-progress {
   margin-top: 8px;
 }
@@ -79,7 +79,7 @@
   color: var(--color-ink-2);
   text-wrap: pretty;
 }
-/* Local Voice: alone in the card (a stopped download), no gap above it. */
+/* Aedo: alone in the card (a stopped download), no gap above it. */
 .try-say-sub:first-child {
   margin-top: 0;
 }
@@ -150,7 +150,7 @@
 .try-note:focus-within {
   border-color: var(--color-plum-pick);
 }
-/* Listening: the edge takes the recording pink. */
+/* Listening: the edge takes the recording terracotta. */
 .try-note[data-listening] {
   border-color: var(--color-logo-primary);
 }

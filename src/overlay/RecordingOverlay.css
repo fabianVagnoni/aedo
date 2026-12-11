@@ -5,7 +5,7 @@
   /* Near-opaque app surface (theme.css --color-background at 98%). Auto-flips
      light/dark with --color-background, so no dark-mode override is needed. */
   --s-surface: color-mix(in srgb, var(--color-background) 98%, transparent);
-  /* Accent = logo pink; flips automatically via --color-logo-primary. */
+  /* Accent = logo terracotta; flips automatically via --color-logo-primary. */
   --s-accent: var(--color-logo-primary);
   /* The rest come from theme.css, which already follows the theme setting. */
   --s-accent-soft: color-mix(
@@ -13,7 +13,7 @@
     var(--color-logo-primary) 20%,
     transparent
   );
-  /* Local Voice: the live signs (listening dot and bars, reading bars,
+  /* Aedo: the live signs (listening dot and bars, reading bars,
      spinner) in theme.css's --color-live, which reads on both surfaces. */
   --s-live: var(--color-live);
   --s-live-soft: color-mix(in srgb, var(--color-live) 30%, transparent);
@@ -48,7 +48,7 @@
 .ov-stage {
   position: fixed;
   inset: 0;
-  /* Local Voice: a pixel clear of the window's edge, so a window size rounded
+  /* Aedo: a pixel clear of the window's edge, so a window size rounded
      at 125% or 175% never shaves the card's border and rounded corners. */
   padding: 1px 0;
   display: flex;
@@ -180,7 +180,7 @@
 .scard.level-warning {
   --notice: var(--color-warning);
 }
-/* Local Voice: a read-aloud hint is a notice pill in the muted color. */
+/* Aedo: a read-aloud hint is a notice pill in the muted color. */
 .scard.chint {
   --notice: var(--s-muted);
 }
@@ -266,7 +266,7 @@
      justify-content:flex-end overflow bug that makes the top unscrollable. */
   margin: auto 0 0;
 }
-/* Local Voice: text that can still change is muted and slanted; text two
+/* Aedo: text that can still change is muted and slanted; text two
    decodes agree on stands upright. */
 .stext-cap .tentative {
   color: var(--s-muted);
@@ -445,7 +445,7 @@
   transform: scale(0.95);
 }
 
-/* Local Voice: reading aloud — three bars that rise and fall like speech */
+/* Aedo: reading aloud — three bars that rise and fall like speech */
 .sread {
   display: flex;
   align-items: center;

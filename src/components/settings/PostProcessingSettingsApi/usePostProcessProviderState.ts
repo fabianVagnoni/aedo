@@ -37,7 +37,7 @@ type PostProcessProviderState = {
 };
 
 const APPLE_PROVIDER_ID = "apple_intelligence";
-// Local Voice: only the built-in local provider is offered; the cloud ones
+// Aedo: only the built-in local provider is offered; the cloud ones
 // stay in settings but out of the UI, so transcripts stay on the machine.
 const LOCAL_PROVIDER_ID = "local_builtin";
 

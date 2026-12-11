@@ -50,7 +50,7 @@
     "customModelDescription": "आधिकारिक रूपमा समर्थित छैन",
     "migration": {
       "title": "तपाईंका मोडेलहरू अपडेट गर्नुपर्छ",
-      "description": "Local Voice ले अब नयाँ प्रकारको मोडेल प्रयोग गर्छ। ट्रान्सक्राइब गर्न जारी राख्न नयाँ संस्करण डाउनलोड गर्नुहोस्। पुराना संस्करणहरू हटाइनेछन्।",
+      "description": "Aedo ले अब नयाँ प्रकारको मोडेल प्रयोग गर्छ। ट्रान्सक्राइब गर्न जारी राख्न नयाँ संस्करण डाउनलोड गर्नुहोस्। पुराना संस्करणहरू हटाइनेछन्।",
       "replaces": "{{name}} को सट्टा",
       "oldFormat": "पुरानो ढाँचा",
       "failed": "डाउनलोड असफल भयो",
@@ -87,11 +87,11 @@
     "permissions": {
       "microphone": {
         "name": "माइक्रोफोन",
-        "why": "ताकि Local Voice ले तपाईंलाई सुन्न सकोस्। अडियो यही कम्प्युटरमा टेक्स्टमा बदलिन्छ र कहिल्यै अपलोड गरिँदैन।"
+        "why": "ताकि Aedo ले तपाईंलाई सुन्न सकोस्। अडियो यही कम्प्युटरमा टेक्स्टमा बदलिन्छ र कहिल्यै अपलोड गरिँदैन।"
       },
       "accessibility": {
         "name": "एक्सेसिबिलिटी",
-        "why": "ताकि तपाईंको सर्टकट हरेक एपमा चलोस्, र Local Voice ले कर्सर भएको ठाउँमा टेक्स्ट टाइप गर्न सकोस्।"
+        "why": "ताकि तपाईंको सर्टकट हरेक एपमा चलोस्, र Aedo ले कर्सर भएको ठाउँमा टेक्स्ट टाइप गर्न सकोस्।"
       },
       "errors": {
         "checkFailed": "अनुमतिहरू जाँच गर्न सकिएन। कृपया फेरि प्रयास गर्नुहोस्।",
@@ -105,20 +105,20 @@
       "openSettings": "सेटिङहरू खोल्नुहोस्",
       "allowed": "अनुमति दिइयो",
       "waiting": "प्रतीक्षामा",
-      "turnOnMac": "System Settings मा Local Voice अन गर्नुहोस्, अनि यहाँ फर्कनुहोस्।",
+      "turnOnMac": "System Settings मा Aedo अन गर्नुहोस्, अनि यहाँ फर्कनुहोस्।",
       "turnOnWindows": "Windows Settings मा माइक्रोफोन पहुँच अन गर्नुहोस्, अनि यहाँ फर्कनुहोस्।",
       "welcomeBack": "फेरि स्वागत छ। जहाँ छोड्नुभएको थियो, त्यहीँबाट सुरु गरौँ।",
-      "relaunch": "यसपछि सर्टकटले काम गरेन? <relaunch>Local Voice फेरि सुरु गर्नुहोस्</relaunch> र तपाईं ठ्याक्कै यहीँ फर्कनुहुनेछ।"
+      "relaunch": "यसपछि सर्टकटले काम गरेन? <relaunch>Aedo फेरि सुरु गर्नुहोस्</relaunch> र तपाईं ठ्याक्कै यहीँ फर्कनुहुनेछ।"
     },
     "shell": {
       "back": "पछाडि",
       "continue": "जारी राख्नुहोस्",
       "close": "Close",
-      "closeHint": "Local Voice keeps running in the tray, by the clock.",
-      "closeHintUnknown": "Local Voice keeps running.",
-      "closeHintMac": "Local Voice keeps running in the menu bar.",
-      "closeHintLinux": "Local Voice keeps running in the system tray.",
-      "closeHintNoTray": "Minimizes the window. Local Voice keeps running.",
+      "closeHint": "Aedo keeps running in the tray, by the clock.",
+      "closeHintUnknown": "Aedo keeps running.",
+      "closeHintMac": "Aedo keeps running in the menu bar.",
+      "closeHintLinux": "Aedo keeps running in the system tray.",
+      "closeHintNoTray": "Minimizes the window. Aedo keeps running.",
       "progress": "चरण {{step}} / {{count}}"
     },
     "welcome": {
@@ -126,11 +126,11 @@
       "titleDictation": "Talk to type, in any app.",
       "subtitle": "तपाईंले बोल्ने भाषाहरू छान्नुहोस्",
       "languagesLabel": "भाषाहरू",
-      "noMatch": "“{{query}}” सँग मिल्ने कुनै भाषा छैन। Local Voice का मोडेलहरूले करिब १०० भाषा समेट्छन्; थप भाषाहरू सेटिङमा छन्।",
+      "noMatch": "“{{query}}” सँग मिल्ने कुनै भाषा छैन। Aedo का मोडेलहरूले करिब १०० भाषा समेट्छन्; थप भाषाहरू सेटिङमा छन्।",
       "appLanguage": "एपको भाषा",
       "menusIn": "मेनुहरू <b>{{language}}</b> मा",
       "chinese": {
-        "question": "तपाईं {{languages}} बोल्नुहुन्छ। Local Voice ले कुन अक्षर लेखोस्?",
+        "question": "तपाईं {{languages}} बोल्नुहुन्छ। Aedo ले कुन अक्षर लेखोस्?",
         "label": "चिनियाँ अक्षर",
         "zh-Hans": "सरलीकृत",
         "zh-Hant": "ताइवान",
@@ -232,13 +232,13 @@
     },
     "done": {
       "title": "सबै तयार छ",
-      "subMac": "Local Voice अब तपाईंको मेनु बारमा छ। जुनसुकै एपमा बोल्न <keys/> थिचिराख्नुहोस् वा थिच्नुहोस्।",
-      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Local Voice icon by the clock.",
+      "subMac": "Aedo अब तपाईंको मेनु बारमा छ। जुनसुकै एपमा बोल्न <keys/> थिचिराख्नुहोस् वा थिच्नुहोस्।",
+      "subPanel": "Hold <keys/> and talk, or tap it to talk hands-free. This panel opens from the Aedo icon by the clock.",
       "hint": "यी कुरा पछि सेटिङमा परिवर्तन गर्न सकिन्छ",
-      "atLogin": "लग इन गर्दा Local Voice सुरु गर्नुहोस्",
+      "atLogin": "लग इन गर्दा Aedo सुरु गर्नुहोस्",
       "finish": "सम्पन्न",
       "panel": {
-        "name": "Local Voice",
+        "name": "Aedo",
         "ready": "तयार",
         "languages": "भाषाहरू",
         "shortcut": "सर्टकट",
@@ -367,7 +367,7 @@
         "description": "टाँस्नु अघि तपाईंको NVIDIA GPU मा स्थानीय मोडेलले फिलर शब्दहरू हटाउँछ र विराम चिह्न मिलाउँछ। केही पनि तपाईंको कम्प्युटर बाहिर जाँदैन।"
       },
       "shortcut": {
-        "title": "Local Voice सर्टकटहरू",
+        "title": "Aedo सर्टकटहरू",
         "description": "स्पिच-टु-टेक्स्ट रेकर्डिङ सुरु गर्न किबोर्ड सर्टकटहरू सेट अप गर्नुहोस्",
         "loading": "सर्टकटहरू लोड गरिँदैछन्...",
         "none": "कुनै सर्टकट सेट गरिएको छैन",
@@ -420,7 +420,7 @@
       },
       "preferredLanguages": {
         "title": "मनपर्ने भाषाहरू",
-        "description": "तपाईंले बोल्ने भाषाहरू। Local Voice ले यिनको आधारमा मोडेल सिफारिस गर्छ।",
+        "description": "तपाईंले बोल्ने भाषाहरू। Aedo ले यिनको आधारमा मोडेल सिफारिस गर्छ।",
         "noMatch": "“{{query}}” सँग मिल्ने कुनै भाषा छैन",
         "weak": "कुनै मोडेलले अहिलेसम्म {{languages}} राम्ररी चिन्दैन।"
       },
@@ -454,7 +454,7 @@
       "voiceNotes": "Voice notes",
       "voiceNotesLabel": "Transcribe voice notes I save",
       "voiceNotesDescription": "When you download a voice note or a video from a messenger, its text appears in a card. Or point at a WhatsApp voice note, video or sticker, or an Instagram voice message, and press {{shortcut}}.",
-      "voiceNotesNoDownloads": "Local Voice can't find your Downloads folder.",
+      "voiceNotesNoDownloads": "Aedo can't find your Downloads folder.",
       "describeLabel": "Describe stickers and videos",
       "describeDescription": "A local model describes what is heard and seen. One download of 5.2 GB.",
       "describeServerToo": "and up to 65 MB for what it runs on",
@@ -489,17 +489,17 @@
         "fits": "तपाईंका भाषाहरूका लागि",
         "untested": "परीक्षण नगरिएको"
       },
-      "untestedNote": "Local Voice मा परीक्षण गरिएको छैन। यिनी ढिलो हुन सक्छन् वा बढी गल्ती गर्न सक्छन्।",
+      "untestedNote": "Aedo मा परीक्षण गरिएको छैन। यिनी ढिलो हुन सक्छन् वा बढी गल्ती गर्न सक्छन्।",
       "untestedHidden_one": "थप {{count}} मोडेल डिक्टेसनका लागि ट्युन गरिएको छैन। भेट्न खोज्नुहोस्।",
       "untestedHidden_other": "थप {{count}} मोडेलहरू डिक्टेसनका लागि ट्युन गरिएका छैनन्। भेट्न खोज्नुहोस्।",
-      "emptyYours": "अहिलेसम्म कुनै मोडेल छैन। तल एउटा छान्नुहोस्: त्यो डाउनलोड हुन्छ, अनि Local Voice ले प्रयोग गर्छ।",
+      "emptyYours": "अहिलेसम्म कुनै मोडेल छैन। तल एउटा छान्नुहोस्: त्यो डाउनलोड हुन्छ, अनि Aedo ले प्रयोग गर्छ।",
       "showMore": "थप {{count}} देखाउनुहोस्",
       "showFewer": "कम देखाउनुहोस्",
       "download": "डाउनलोड गरी प्रयोग गर्नुहोस्",
       "downloadingThenUse": "{{total}} को {{percent}}%, त्यसपछि बदलिन्छ",
       "loading": "लोड गरिँदैछ…",
       "deleteAsk": "{{name}} मेटाउने? {{size}} खाली हुन्छ।",
-      "deleteAskActive": "{{name}} मेटाउने? अर्को मोडेल नछान्दासम्म Local Voice ले ट्रान्सक्राइब गर्न सक्दैन।",
+      "deleteAskActive": "{{name}} मेटाउने? अर्को मोडेल नछान्दासम्म Aedo ले ट्रान्सक्राइब गर्न सक्दैन।",
       "cancel": "रद्द गर्नुहोस्",
       "deleteModel": "{{name}} मेटाउनुहोस्",
       "cancelDownload": "{{name}} को डाउनलोड रोक्नुहोस्",
@@ -513,14 +513,14 @@
         "marks": "? अहिलेसम्म नापिएको छैन। — ले त्यो भाषा सुन्दैन।"
       },
       "retiredNotice": {
-        "title": "पुराना मोडेलहरूले अब Local Voice सँग काम गर्दैनन्",
+        "title": "पुराना मोडेलहरूले अब Aedo सँग काम गर्दैनन्",
         "description": "तिनीहरूले तपाईंको कम्प्युटरमा {{size}} ठाउँ ओगटेका छन्।",
         "delete": "मोडेलहरू मेटाउनुहोस्",
         "deleteFailed": "केही पुराना मोडेलहरू मेटाउन सकिएन। विवरणका लागि लग हेर्नुहोस्।"
       },
       "rescan": {
         "label": "फेरि स्क्यान गर्नुहोस्",
-        "tooltip": "Local Voice बाहिरबाट मोडेल फोल्डर वा Hugging Face क्यासमा थपिएका मोडेलहरू फेरि स्क्यान गर्नुहोस्"
+        "tooltip": "Aedo बाहिरबाट मोडेल फोल्डर वा Hugging Face क्यासमा थपिएका मोडेलहरू फेरि स्क्यान गर्नुहोस्"
       }
     },
     "languages": {
@@ -590,12 +590,12 @@
         "description": "विन्डो नखोली सिस्टम ट्रेमा सुरु गर्नुहोस्।"
       },
       "autostart": {
-        "label": "लग इन गर्दा Local Voice सुरु गर्नुहोस्",
-        "description": "कम्प्युटरमा लगइन गर्दा Local Voice स्वतः सुरु गर्नुहोस्।"
+        "label": "लग इन गर्दा Aedo सुरु गर्नुहोस्",
+        "description": "कम्प्युटरमा लगइन गर्दा Aedo स्वतः सुरु गर्नुहोस्।"
       },
       "showTrayIcon": {
         "label": "ट्रे आइकन देखाउनुहोस्",
-        "description": "सिस्टम ट्रेमा Local Voice आइकन देखाउनुहोस्।"
+        "description": "सिस्टम ट्रेमा Aedo आइकन देखाउनुहोस्।"
       },
       "overlay": {
         "style": {
@@ -832,7 +832,7 @@
       },
       "updateChecks": {
         "label": "अपडेटहरू जाँच गर्नुहोस्",
-        "description": "Local Voice को नयाँ संस्करण स्वतः जाँच गर्नुहोस्",
+        "description": "Aedo को नयाँ संस्करण स्वतः जाँच गर्नुहोस्",
         "lockedDescription": "प्रणाली कन्फिगरेसनद्वारा असक्षम पारिएको (HANDY_DISABLE_UPDATER)"
       },
       "whatsNewPreview": {
@@ -937,7 +937,7 @@
       },
       "keyboardDiagnostic": {
         "title": "किबोर्ड डायग्नोस्टिक",
-        "description": "किबोर्ड इभेन्टहरू Local Voice सम्म पुग्छन् कि पुग्दैनन् भनी जाँच्छ। इभेन्टको संख्या मात्र रेकर्ड हुन्छ — तपाईंले कुन कुञ्जी थिच्नुभयो भन्ने कहिल्यै होइन।",
+        "description": "किबोर्ड इभेन्टहरू Aedo सम्म पुग्छन् कि पुग्दैनन् भनी जाँच्छ। इभेन्टको संख्या मात्र रेकर्ड हुन्छ — तपाईंले कुन कुञ्जी थिच्नुभयो भन्ने कहिल्यै होइन।",
         "run": "१० सेकेन्डको डायग्नोस्टिक चलाउनुहोस्",
         "running": "सुनिरहेको छ… आफ्नो सर्टकट केही पटक थिच्नुहोस् (जस्तै Option+Space)",
         "secureInputLabel": "Secure Input",
@@ -951,7 +951,7 @@
         "mouse": "माउस",
         "verdictBlocked": "Secure Input ले कुञ्जी इभेन्टहरू रोकिरहेको छ — यो समाधान नभएसम्म सामान्य कुञ्जी भएका सर्टकटहरूले काम गर्न सक्दैनन्।",
         "verdictSuspicious": "मोडिफायर इभेन्टहरू आए तर कुञ्जी इभेन्ट आएनन् — Secure Input अक्षम देखिए पनि केहीले कुञ्जीहरू दबाइरहेको छ। कृपया यसको रिपोर्ट GitHub मा गर्नुहोस्।",
-        "verdictOk": "कुञ्जी इभेन्टहरू Local Voice सम्म सामान्य रूपमा पुगिरहेका छन्।",
+        "verdictOk": "कुञ्जी इभेन्टहरू Aedo सम्म सामान्य रूपमा पुगिरहेका छन्।",
         "verdictNoEvents": "कुनै इभेन्ट कैद भएन — के तपाईंले परीक्षणको क्रममा कुनै कुञ्जी थिच्नुभयो?",
         "failed": "डायग्नोस्टिक असफल: {{error}}"
       }
@@ -960,15 +960,15 @@
       "title": "बारेमा",
       "version": {
         "title": "संस्करण",
-        "description": "Local Voice को हालको संस्करण"
+        "description": "Aedo को हालको संस्करण"
       },
       "whatsNewUpdates": {
         "label": "नयाँ के छ देखाउनुहोस्",
-        "description": "Local Voice अपडेट भएपछि रिलिज नोटहरू देखाउनुहोस्"
+        "description": "Aedo अपडेट भएपछि रिलिज नोटहरू देखाउनुहोस्"
       },
       "appDataDirectory": {
         "title": "एप डेटा डाइरेक्टरी",
-        "description": "Local Voice ले आफ्नो डेटा भण्डारण गर्ने स्थान"
+        "description": "Aedo ले आफ्नो डेटा भण्डारण गर्ने स्थान"
       },
       "sourceCode": {
         "title": "स्रोत कोड",
@@ -977,12 +977,12 @@
       },
       "licenses": {
         "title": "Licenses",
-        "description": "Licenses of the open-source parts Local Voice uses",
+        "description": "Licenses of the open-source parts Aedo uses",
         "button": "View licenses"
       },
       "basedOn": {
         "title": "Based on Handy",
-        "description": "Local Voice is built on Handy, the open-source app by CJ Pais",
+        "description": "Aedo is built on Handy, the open-source app by CJ Pais",
         "button": "View Handy"
       },
       "acknowledgments": {
@@ -990,7 +990,7 @@
         "ggml": {
           "title": "ggml",
           "description": "अन-डिभाइस मेसिन लर्निङ अनुमानका लागि उच्च-प्रदर्शन टेन्सर लाइब्रेरी",
-          "details": "Local Voice को स्थानीय स्पिच-टु-टेक्स्ट transcribe.cpp र ggml मा आधारित छ। Georgi Gerganov र योगदानकर्ताहरूको उत्कृष्ट कामका लागि धन्यवाद।"
+          "details": "Aedo को स्थानीय स्पिच-टु-टेक्स्ट transcribe.cpp र ggml मा आधारित छ। Georgi Gerganov र योगदानकर्ताहरूको उत्कृष्ट कामका लागि धन्यवाद।"
         }
       }
     }
@@ -1011,7 +1011,7 @@
     "portableUpdateBrowseButton": "GitHub Releases खोल्नुहोस्"
   },
   "whatsNew": {
-    "title": "Local Voice v{{version}} मा नयाँ"
+    "title": "Aedo v{{version}} मा नयाँ"
   },
   "common": {
     "playbackPosition": "प्लेब्याकको स्थान",
@@ -1038,7 +1038,7 @@
     "microphoneSilentTitle": "माइक्रोफोन मौन छ",
     "microphoneSilent": "तपाईंको माइक्रोफोनले मौनता मात्र पठायो। यो म्युट छैन भनी जाँच गर्नुहोस्, वा सेटिङहरूमा अर्को माइक्रोफोन छान्नुहोस्।",
     "recordingFailedTitle": "रेकर्डिङ सुरु गर्न सकिएन",
-    "modelLoadFailed": "Local Voice ले यो मोडेल लोड गर्न सकेन। फेरि प्रयास गर्नुहोस् वा अर्को मोडेल छान्नुहोस्।",
+    "modelLoadFailed": "Aedo ले यो मोडेल लोड गर्न सकेन। फेरि प्रयास गर्नुहोस् वा अर्को मोडेल छान्नुहोस्।",
     "modelLoadFailedTitle": "मोडेल लोड गर्न सकिएन",
     "noModelSelected": "सेटिङहरू > मोडेलहरूमा गएर मोडेल डाउनलोड गर्नुहोस् वा छान्नुहोस्।",
     "noModelSelectedTitle": "कुनै मोडेल छानिएको छैन",
@@ -1046,7 +1046,7 @@
     "pasteFailedTitle": "टेक्स्ट पेस्ट गर्न सकिएन",
     "pasteFailed": "सक्रिय एपमा टेक्स्ट पेस्ट गर्न सकिएन।",
     "pasteBlockedElevatedTitle": "एडमिन एपमा पेस्ट गर्न सकिँदैन",
-    "pasteBlockedElevated": "सक्रिय एप प्रशासकको रूपमा चलिरहेको छ, त्यसैले Local Voice ले त्यसमा पेस्ट गर्न सक्दैन। तपाईं हिस्ट्रीबाट ट्रान्सक्रिप्ट कपी गर्न सक्नुहुन्छ।",
+    "pasteBlockedElevated": "सक्रिय एप प्रशासकको रूपमा चलिरहेको छ, त्यसैले Aedo ले त्यसमा पेस्ट गर्न सक्दैन। तपाईं हिस्ट्रीबाट ट्रान्सक्रिप्ट कपी गर्न सक्नुहुन्छ।",
     "postProcessFailedTitle": "पोस्ट प्रोसेस बिना पेस्ट गरियो",
     "postProcessFailed": "पोस्ट प्रोसेस पूरा भएन, त्यसैले ट्रान्सक्रिप्ट जस्तो थियो त्यस्तै पेस्ट गरियो।",
     "filePostProcessFailedTitle": "पोस्ट प्रोसेस बिना ट्रान्सक्राइब गरियो",
@@ -1089,11 +1089,11 @@
   },
   "appLanguage": {
     "title": "एपको भाषा",
-    "description": "Local Voice इन्टरफेसको भाषा परिवर्तन गर्नुहोस्"
+    "description": "Aedo इन्टरफेसको भाषा परिवर्तन गर्नुहोस्"
   },
   "theme": {
     "title": "अनुप्रयोगको थिम",
-    "description": "Local Voice ले तपाईंको सिस्टम थिम अनुसरण गर्ने वा उज्यालो वा अँध्यारो रहने छान्नुहोस्",
+    "description": "Aedo ले तपाईंको सिस्टम थिम अनुसरण गर्ने वा उज्यालो वा अँध्यारो रहने छान्नुहोस्",
     "options": {
       "system": "सिस्टम",
       "light": "उज्यालो",
@@ -1174,8 +1174,8 @@
       "done": "Transcript",
       "failed": "Couldn't transcribe it",
       "modelNotReady": "Speech model isn't ready",
-      "tooLong": "Too long for a voice note. Drop it on Local Voice to transcribe it.",
-      "tooBig": "Too big to transcribe by itself. Drop it on Local Voice to transcribe it.",
+      "tooLong": "Too long for a voice note. Drop it on Aedo to transcribe it.",
+      "tooBig": "Too big to transcribe by itself. Drop it on Aedo to transcribe it.",
       "noSound": "This video has no sound",
       "noWords": "No words in this sticker",
       "noSpeech": "No one speaks",

@@ -2,7 +2,7 @@
 //!
 //! hf-hub downloads to `HF_HOME`, which defaults to the shared
 //! `%USERPROFILE%\.cache\huggingface`. An uninstaller doesn't know about that folder,
-//! so a 705 MB model stayed on the disk after Local Voice was removed. At startup,
+//! so a 705 MB model stayed on the disk after Aedo was removed. At startup,
 //! before anything downloads, `HF_HOME` is set to `<app data>\huggingface`. That
 //! is what portable mode already does with its own folder.
 //!
