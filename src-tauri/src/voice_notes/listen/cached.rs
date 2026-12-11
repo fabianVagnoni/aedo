@@ -4,20 +4,28 @@
 //! its own, `f_` and a number, holding the bytes as they came. A voice message is an MP4 with
 //! one AAC track.
 //!
-//! - **Only files that appear after the press.** [`CacheWatch::start`] notes the names already
-//!   in every profile's cache just before the play button is pressed; a look considers only
-//!   names that weren't there. A message already played earlier, whose copy is older, is
-//!   listened to as before.
+//! - **Only recent files.** [`CacheWatch::start`] notes, just before the play button is
+//!   pressed, the names in every profile's cache last written more than [`RECENT`] earlier; a
+//!   look never considers those. Instagram fetches a voice message as soon as it is on screen,
+//!   so its copy is often written before the press. A message whose copy is older is listened
+//!   to as before.
 //! - **Only structure.** A new file is read only if its first bytes are an MP4's `ftyp`, and
 //!   then only its boxes are parsed ([`audio_length`]): one track, a sound track (`soun`) in
 //!   AAC (`mp4a`), its length, and whether every sample is already in the file. Nothing is
 //!   decoded here, and no name, URL or index of the cache is read.
 //! - **The one that fits.** It must be as long as the slider's maximum (within
 //!   [`LENGTH_SLACK`]), complete, and its size unchanged since the look before. With exactly
-//!   one such file its bytes are the message; with none, or more than one, the listen goes on.
-//! - **Limits.** Chrome keeps a body fetched in ranges as pieces of 1 MB in separate files, so
-//!   a message longer than about a megabyte is never complete in one file and is listened to
-//!   to the end, as before. So is a fragmented MP4 (no samples in its sample table), and a
+//!   one such copy its bytes are the message; with none, or two that differ, the listen goes
+//!   on. Copies with the same bytes are one (the same message, cached under two addresses).
+//! - **Pieces.** Chrome keeps a body fetched in ranges as pieces of [`PIECE`] (1 MiB) in
+//!   separate files, so a message over a megabyte (about two minutes) starts in a 1 MiB file
+//!   whose samples run past its end. Its sample table says how long the whole copy is, so the
+//!   rest is one new file of exactly the remainder, after up to one more new 1 MiB file: those
+//!   are joined in that order ([`MAX_PIECES`] at most, so the order can't be in doubt). Of
+//!   the other files only the size is read, and their bytes only when they complete the copy
+//!   exactly; if pieces that differ fit the same place, the listen goes on.
+//! - **Limits.** A message in more than [`MAX_PIECES`] pieces (about six minutes) is listened
+//!   to to the end, as before. So is a fragmented MP4 (no samples in its sample table), and a
 //!   profile in a `--user-data-dir` of its own.
 //!
 //! Logs: fixed reasons and counts only.
@@ -26,6 +34,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use log::info;
 
@@ -33,6 +42,12 @@ use log::info;
 pub(crate) const LENGTH_SLACK: f64 = 0.5;
 /// The biggest file read in full: a voice message's copy is far smaller.
 const MAX_FILE: u64 = 16 * 1024 * 1024;
+/// How long before the press a cache file may have been written and still be looked at.
+pub(crate) const RECENT: Duration = Duration::from_secs(30 * 60);
+/// The size of each piece of a body the browser keeps in pieces (Chrome's sparse entries).
+pub(crate) const PIECE: u64 = 1024 * 1024;
+/// The most pieces a copy is joined from: a first piece, one whole piece and the remainder.
+const MAX_PIECES: u64 = 3;
 
 /// An MP4's sound track as [`audio_length`] reads it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -41,6 +56,8 @@ pub(crate) struct Audio {
     pub length: f64,
     /// Every sample of the track lies inside the bytes read.
     pub complete: bool,
+    /// Where the last sample ends: the size of the whole copy when the samples come last.
+    pub end: u64,
 }
 
 /// Why bytes are not a voice message's copy.
@@ -169,6 +186,7 @@ pub(crate) fn audio_length(b: &[u8]) -> Result<Audio, NotAudio> {
     Ok(Audio {
         length: duration as f64 / f64::from(timescale),
         complete: end <= b.len() as u64,
+        end,
     })
 }
 
@@ -277,24 +295,48 @@ pub(crate) fn cache_dirs(exe: &Path, local_app_data: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-/// The `f_` files in `dir`, by name.
-fn body_files(dir: &Path) -> HashSet<OsString> {
+/// The `f_` files in `dir`, by name; with `older_than`, only those last written before it.
+fn body_files(dir: &Path, older_than: Option<SystemTime>) -> HashSet<OsString> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return HashSet::new();
     };
     entries
         .flatten()
+        .filter(|e| {
+            older_than.is_none_or(|cut| {
+                e.metadata()
+                    .and_then(|m| m.modified())
+                    .is_ok_and(|t| t < cut)
+            })
+        })
         .map(|e| e.file_name())
         .filter(|n| n.to_str().is_some_and(|n| n.starts_with("f_")))
         .collect()
 }
 
+/// One of `files` when all hold the same bytes (the first by name), else `None`.
+fn the_same(mut files: Vec<PathBuf>) -> Option<PathBuf> {
+    files.sort();
+    let first = files.first()?.clone();
+    if files.len() > 1 {
+        let bytes = std::fs::read(&first).ok()?;
+        for other in &files[1..] {
+            if std::fs::read(other).ok()? != bytes {
+                return None;
+            }
+        }
+    }
+    Some(first)
+}
+
 /// The browser's caches as they were just before the press, and what later looks learned.
 pub(crate) struct CacheWatch {
-    /// Each cache folder and the `f_` names it held before the press.
+    /// Each cache folder and the `f_` names in it written long before the press.
     before: Vec<(PathBuf, HashSet<OsString>)>,
     /// New files that are no voice message's copy, never read again.
     rejected: HashSet<PathBuf>,
+    /// The rejected files that aren't the start of an MP4: maybe a copy's later pieces.
+    tails: HashSet<PathBuf>,
     /// The size each candidate had at the last look.
     sizes: HashMap<PathBuf, u64>,
     /// Whether a look already said why it found nothing (logged once).
@@ -307,36 +349,39 @@ impl CacheWatch {
         if dirs.is_empty() {
             return None;
         }
+        let cut = SystemTime::now().checked_sub(RECENT);
         let before = dirs
             .into_iter()
             .map(|d| {
-                let names = body_files(&d);
+                let names = body_files(&d, cut);
                 (d, names)
             })
             .collect();
         Some(CacheWatch {
             before,
             rejected: HashSet::new(),
+            tails: HashSet::new(),
             sizes: HashMap::new(),
             told: false,
         })
     }
 
-    /// The copy of the message `length` seconds long, if exactly one new file is it, complete
-    /// and no longer growing.
+    /// The copy of the message `length` seconds long, if exactly one recent copy (or set of
+    /// pieces) is it, complete and no longer growing.
     pub(crate) fn look(&mut self, length: f64) -> Option<Vec<u8>> {
         let mut found: Vec<Vec<u8>> = Vec::new();
         let new: Vec<PathBuf> = self
             .before
             .iter()
             .flat_map(|(dir, before)| {
-                body_files(dir)
+                body_files(dir, None)
                     .into_iter()
                     .filter(|n| !before.contains(n))
                     .map(|n| dir.join(n))
                     .collect::<Vec<_>>()
             })
             .collect();
+        let mut heads = Vec::new();
         for file in new {
             if self.rejected.contains(&file) {
                 continue;
@@ -345,10 +390,23 @@ impl CacheWatch {
                 Read::Rejected => {
                     self.rejected.insert(file);
                 }
+                Read::Tail => {
+                    self.rejected.insert(file.clone());
+                    self.tails.insert(file);
+                }
                 Read::Growing => {}
                 Read::Copy(bytes) => found.push(bytes),
+                Read::Head { bytes, end } => heads.push((file, bytes, end)),
             }
         }
+        // After every new file is sorted, so each head sees all the tails.
+        for (head, bytes, end) in heads {
+            if let Some(whole) = self.join(&head, bytes, end, length) {
+                found.push(whole);
+            }
+        }
+        found.sort();
+        found.dedup();
         match found.len() {
             1 => found.pop(),
             0 => None,
@@ -372,7 +430,7 @@ impl CacheWatch {
             return Read::Growing;
         }
         if &head[4..8] != b"ftyp" {
-            return Read::Rejected;
+            return Read::Tail;
         }
         let size = f.metadata().map_or(u64::MAX, |m| m.len());
         if size > MAX_FILE {
@@ -392,6 +450,9 @@ impl CacheWatch {
                     Read::Growing
                 }
             }
+            Ok(Audio { end, .. }) if bytes.len() as u64 == PIECE && end > PIECE => {
+                Read::Head { bytes, end }
+            }
             Ok(_) | Err(NotAudio::NoMoovYet) => Read::Growing,
             Err(NotAudio::Fragmented) => {
                 if !self.told {
@@ -405,11 +466,77 @@ impl CacheWatch {
     }
 }
 
+impl CacheWatch {
+    /// The whole copy whose first piece is `head` (its `bytes`), `end` bytes long: the new
+    /// files in the same cache whose sizes are exactly the pieces still missing, when only one
+    /// set of files fits and it hasn't changed since the look before.
+    fn join(&mut self, head: &Path, bytes: Vec<u8>, end: u64, length: f64) -> Option<Vec<u8>> {
+        let pieces = end.div_ceil(PIECE);
+        if pieces > MAX_PIECES {
+            if !self.told {
+                self.told = true;
+                info!("voice notes: listen: the cached copy is in {pieces} pieces; listening on");
+            }
+            return None;
+        }
+        let last = end - (pieces - 1) * PIECE;
+        let dir = head.parent()?;
+        let sized: Vec<(&PathBuf, u64)> = self
+            .tails
+            .iter()
+            .filter(|t| t.parent() == Some(dir))
+            .filter_map(|t| Some((t, std::fs::metadata(t).ok()?.len())))
+            .collect();
+        let of = |size: u64| -> Vec<PathBuf> {
+            sized
+                .iter()
+                .filter(|(_, s)| *s == size)
+                .map(|(t, _)| (*t).clone())
+                .collect()
+        };
+        let order = match pieces {
+            2 => vec![the_same(of(last))?],
+            3 if last != PIECE => vec![the_same(of(PIECE))?, the_same(of(last))?],
+            _ => return None,
+        };
+        // Pieces only reach their size when whole; one more look makes sure none is rewritten.
+        let key = order.iter().fold(end, |k, p| k ^ hash(p));
+        if self.sizes.insert(head.to_path_buf(), key) != Some(key) {
+            return None;
+        }
+        let mut whole = bytes;
+        for piece in &order {
+            whole.extend(std::fs::read(piece).ok()?);
+        }
+        match audio_length(&whole) {
+            Ok(audio) if audio.complete && (audio.length - length).abs() <= LENGTH_SLACK => {
+                info!("voice notes: listen: the cached copy was in {pieces} pieces");
+                Some(whole)
+            }
+            _ => None,
+        }
+    }
+}
+
+fn hash(p: &Path) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    p.hash(&mut h);
+    h.finish()
+}
+
 /// What one new file is, at this look.
 enum Read {
     Rejected,
+    /// Not the start of an MP4: maybe a later piece of one.
+    Tail,
     Growing,
     Copy(Vec<u8>),
+    /// The first piece of a copy kept in pieces, `end` bytes long in all.
+    Head {
+        bytes: Vec<u8>,
+        end: u64,
+    },
 }
 
 #[cfg(test)]
@@ -542,13 +669,9 @@ pub(crate) mod tests {
     fn a_file_still_arriving_is_not_complete() {
         let bytes = Mp4::default().bytes();
         let cut = &bytes[..bytes.len() - 1];
-        assert_eq!(
-            audio_length(cut),
-            Ok(Audio {
-                length: 12.5,
-                complete: false
-            })
-        );
+        let audio = audio_length(cut).unwrap();
+        assert_eq!((audio.length, audio.complete), (12.5, false));
+        assert_eq!(audio.end, bytes.len() as u64);
         // moov at the end, not there yet.
         let late = Mp4 {
             moov_last: true,
@@ -658,15 +781,27 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// Writes `bytes` to `file` as if written `ago` before now.
+    fn write_old(file: &Path, bytes: &[u8], ago: Duration) {
+        std::fs::write(file, bytes).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(file)
+            .unwrap()
+            .set_modified(SystemTime::now() - ago)
+            .unwrap();
+    }
+
     #[test]
-    fn only_a_new_complete_copy_of_that_length_is_taken() {
+    fn only_a_recent_complete_copy_of_that_length_is_taken() {
         let root = temp("watch");
         let (exe, local, caches) = browser(&root);
         let message = Mp4::default().bytes();
-        // Played before the press: never taken.
-        std::fs::write(caches[0].join("f_000001"), &message).unwrap();
+        // Cached long before the press: never taken.
+        write_old(&caches[0].join("f_000001"), &message, RECENT * 2);
         std::fs::write(caches[0].join("data_1"), b"index").unwrap();
         let mut watch = CacheWatch::start(cache_dirs(&exe, &local)).unwrap();
+        assert_eq!(watch.look(12.5), None);
         assert_eq!(watch.look(12.5), None);
 
         // New files: a picture, a video, a message of another length, then ours arriving.
@@ -697,15 +832,151 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn two_copies_that_fit_are_none() {
+    fn a_copy_cached_just_before_the_press_is_taken() {
+        let root = temp("preloaded");
+        let (exe, local, caches) = browser(&root);
+        let message = Mp4::default().bytes();
+        // Instagram fetched it when it came on screen, a minute before the press.
+        write_old(
+            &caches[0].join("f_000001"),
+            &message,
+            Duration::from_secs(60),
+        );
+        let mut watch = CacheWatch::start(cache_dirs(&exe, &local)).unwrap();
+        assert_eq!(watch.look(12.5), None);
+        assert_eq!(watch.look(12.5), Some(message));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn two_copies_that_fit_are_one_if_the_same_else_none() {
         let root = temp("two");
         let (exe, local, caches) = browser(&root);
         let mut watch = CacheWatch::start(cache_dirs(&exe, &local)).unwrap();
         let message = Mp4::default().bytes();
+        // The same message cached under two addresses.
         std::fs::write(caches[0].join("f_00000a"), &message).unwrap();
         std::fs::write(caches[1].join("f_00000b"), &message).unwrap();
         assert_eq!(watch.look(12.5), None);
+        assert_eq!(watch.look(12.5), Some(message.clone()));
+        // Another message of the same length, in a watch of its own.
+        let root2 = temp("two-differ");
+        let (exe2, local2, caches2) = browser(&root2);
+        let mut watch = CacheWatch::start(cache_dirs(&exe2, &local2)).unwrap();
+        let other = Mp4 {
+            samples: vec![301; 540],
+            ..Mp4::default()
+        };
+        std::fs::write(caches2[0].join("f_00000a"), &message).unwrap();
+        std::fs::write(caches2[1].join("f_00000c"), other.bytes()).unwrap();
+        assert!(watch.look(12.5).is_none());
+        assert!(watch.look(12.5).is_none());
+        let _ = std::fs::remove_dir_all(&root2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_same_pieces_cached_twice_are_joined_once() {
+        let root = temp("twice");
+        let (exe, local, caches) = browser(&root);
+        let mut watch = CacheWatch::start(cache_dirs(&exe, &local)).unwrap();
+        let (message, pieces) = in_pieces(1500);
+        for (i, name) in ["f_000060", "f_000061", "f_000062", "f_000063"]
+            .iter()
+            .enumerate()
+        {
+            std::fs::write(caches[0].join(name), &pieces[i % 2]).unwrap();
+        }
         assert_eq!(watch.look(12.5), None);
+        assert_eq!(watch.look(12.5), Some(message));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A message of `samples` 1000-byte samples, cut into pieces as Chrome keeps it.
+    fn in_pieces(samples: usize) -> (Vec<u8>, Vec<Vec<u8>>) {
+        let message = Mp4 {
+            samples: vec![1000; samples],
+            ..Mp4::default()
+        }
+        .bytes();
+        let pieces = message.chunks(PIECE as usize).map(<[u8]>::to_vec).collect();
+        (message, pieces)
+    }
+
+    #[test]
+    fn a_copy_in_two_pieces_is_joined() {
+        let root = temp("two-pieces");
+        let (exe, local, caches) = browser(&root);
+        let mut watch = CacheWatch::start(cache_dirs(&exe, &local)).unwrap();
+        let (message, pieces) = in_pieces(1500);
+        assert_eq!(pieces.len(), 2);
+        // The pieces, among a picture and another 1 MiB piece of something else.
+        std::fs::write(caches[0].join("f_000010"), b"\xff\xd8\xff\xe0 jpeg").unwrap();
+        std::fs::write(caches[0].join("f_000011"), &pieces[0]).unwrap();
+        std::fs::write(caches[0].join("f_000012"), vec![7; PIECE as usize]).unwrap();
+        std::fs::write(caches[0].join("f_000013"), &pieces[1]).unwrap();
+        assert_eq!(watch.look(12.5), None);
+        assert_eq!(watch.look(12.5), Some(message));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_copy_in_three_pieces_waits_for_its_last() {
+        let root = temp("three-pieces");
+        let (exe, local, caches) = browser(&root);
+        let mut watch = CacheWatch::start(cache_dirs(&exe, &local)).unwrap();
+        let (message, pieces) = in_pieces(2600);
+        assert_eq!(pieces.len(), 3);
+        // Arrival order isn't name order.
+        std::fs::write(caches[0].join("f_000022"), &pieces[0]).unwrap();
+        std::fs::write(caches[0].join("f_000020"), &pieces[1]).unwrap();
+        let last = &pieces[2];
+        std::fs::write(caches[0].join("f_000021"), &last[..last.len() / 2]).unwrap();
+        assert_eq!(watch.look(12.5), None);
+        assert_eq!(watch.look(12.5), None);
+        std::fs::write(caches[0].join("f_000021"), last).unwrap();
+        assert_eq!(watch.look(12.5), None);
+        assert_eq!(watch.look(12.5), Some(message));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn pieces_that_could_go_together_two_ways_are_none() {
+        let root = temp("ambiguous");
+        let (exe, local, caches) = browser(&root);
+        let mut watch = CacheWatch::start(cache_dirs(&exe, &local)).unwrap();
+        let (_, pieces) = in_pieces(2600);
+        for (name, piece) in ["f_000030", "f_000031", "f_000032"].iter().zip(&pieces) {
+            std::fs::write(caches[0].join(name), piece).unwrap();
+        }
+        // Another 1 MiB piece: which one is the middle is in doubt.
+        std::fs::write(caches[0].join("f_000033"), vec![7; PIECE as usize]).unwrap();
+        for _ in 0..3 {
+            assert_eq!(watch.look(12.5), None);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn too_many_pieces_or_pieces_elsewhere_are_none() {
+        let root = temp("far");
+        let (exe, local, caches) = browser(&root);
+        let mut watch = CacheWatch::start(cache_dirs(&exe, &local)).unwrap();
+        // Four pieces: listened to as before.
+        let (_, pieces) = in_pieces(3200);
+        assert_eq!(pieces.len(), 4);
+        for (i, piece) in pieces.iter().enumerate() {
+            std::fs::write(caches[0].join(format!("f_00004{i}")), piece).unwrap();
+        }
+        // Two pieces split across two profiles' caches.
+        let (_, two) = in_pieces(1500);
+        let (_, other) = in_pieces(1400);
+        std::fs::write(caches[1].join("f_000050"), &other[0]).unwrap();
+        std::fs::write(caches[0].join("f_000051"), &other[1]).unwrap();
+        assert_ne!(two[1].len(), other[1].len());
+        for _ in 0..3 {
+            assert_eq!(watch.look(12.5), None);
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 
