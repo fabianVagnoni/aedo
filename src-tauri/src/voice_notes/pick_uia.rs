@@ -1,5 +1,5 @@
-//! The pick on the real UI Automation tree: which window is under the pointer (plain Win32,
-//! no UI Automation), and a worker thread, `voice-notes-uia`, that runs [`find_and_save`].
+//! The pick on the real UI Automation tree: which site's window is under the pointer (plain
+//! Win32, no UI Automation), and a worker thread, `voice-notes-uia`, that runs [`find_and_save`].
 //!
 //! UI Automation calls cross into the browser's process and block until it answers, so they
 //! run on one worker with COM initialized multithreaded and its own `IUIAutomation`, as in
@@ -8,36 +8,51 @@
 //! exits when its call returns, which UIA's own timeouts bound. Past [`ABANDON_AFTER`] the
 //! pick itself reads and invokes nothing (see [`find_and_save`]).
 //!
+//! A sticker or Instagram's player found by the pick is listened to on this same worker
+//! (`listen::worker`), with the elements the pick cached: they never leave this thread. The
+//! worker answers the pick once the listen's checks passed, before anything is turned down,
+//! and is then marked listening, not busy: the abandon never fires during a listen, and no
+//! pick is queued behind it.
+//!
 //! Elements come with their control type and rectangle cached. Only the button and menu item
-//! searches also fetch names, which the pick compares with known labels; the hit, the walks up
-//! to the row and the chat's document, and the row and slider searches use a cache request
-//! without the name, because a chat row's name is its message text. The only other thing read
-//! is a slider's value.
+//! searches, and the direct buttons of Instagram's player, also fetch names, which the pick
+//! compares with known labels; the hit, the walks up to the row, the chat's document and the
+//! player, the children walked on the way, and the row and slider searches use a cache request
+//! without the name, because a chat row's name is its message text and an Instagram bubble's
+//! is its message. The only other things read are a slider's value and range.
 
+use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use log::{info, warn};
+use tauri::AppHandle;
 use windows::Win32::Foundation::{POINT, RECT};
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationInvokePattern,
-    IUIAutomationTreeWalker, IUIAutomationValuePattern, TreeScope_Descendants,
+    IUIAutomationRangeValuePattern, IUIAutomationTogglePattern, IUIAutomationTreeWalker,
+    IUIAutomationValuePattern, TreeScope_Children, TreeScope_Descendants,
     UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_InvokePatternId,
-    UIA_NamePropertyId, UIA_ValuePatternId, UIA_PROPERTY_ID,
+    UIA_NamePropertyId, UIA_RangeValuePatternId, UIA_TogglePatternId, UIA_ValuePatternId,
+    UIA_PROPERTY_ID,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetAncestor, GetCursorPos, GetWindowRect, InternalGetWindowText, WindowFromPoint, GA_ROOT,
+    GetAncestor, GetCursorPos, GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText,
+    WindowFromPoint, GA_ROOT,
 };
 
+use super::card::Anchor;
+use super::files::{App, Kind};
+use super::listen::{self, ListenJob, Page};
 use super::pick::{
-    find_and_save, is_labelled, is_whatsapp, Miss, Picked, PressTimings, Saved, Stages, Tree,
-    ABANDON_AFTER,
+    find_and_save, is_labelled, listens_in, site_of, Found, Miss, Outcome, PressTimings, Site,
+    Stages, Target, Tree, ABANDON_AFTER, BUTTON,
 };
 use crate::vocabulary::capture::Rect;
 
@@ -47,11 +62,19 @@ const GRACE: Duration = Duration::from_millis(200);
 /// Longest window title read, in UTF-16 units.
 const MAX_TITLE: usize = 512;
 
-/// Where the pointer is and the WhatsApp window under it (physical px).
+/// Where the pointer is and the WhatsApp or Instagram window under it (physical px).
+#[derive(Clone, Copy)]
 pub(crate) struct Pointer {
     pub x: i32,
     pub y: i32,
     pub window: Rect,
+    pub site: Site,
+    /// Whether the app can listen to the window's browser ([`listens_in`]).
+    pub listens: bool,
+    /// The process that owns the root window: the sound to listen to is its sessions'.
+    pub pid: u32,
+    /// The root window's handle.
+    pub root: isize,
 }
 
 fn to_rect(r: RECT) -> Rect {
@@ -63,10 +86,11 @@ fn to_rect(r: RECT) -> Rect {
     }
 }
 
-/// The pointer, when it is over a WhatsApp window: WhatsApp's desktop app, or a browser whose
-/// title says WhatsApp. Plain Win32 queries; `InternalGetWindowText` sends no message, so a
-/// hung window can't block it. No UI Automation call.
-pub(crate) fn whatsapp_at_pointer() -> Option<Pointer> {
+/// The pointer, when it is over a window of one of our sites ([`site_of`]): WhatsApp's desktop
+/// app, a browser whose title says WhatsApp, or a Chromium browser whose title says Instagram.
+/// Plain Win32 queries; `InternalGetWindowText` sends no message, so a hung window can't block
+/// it. No UI Automation call.
+pub(crate) fn at_pointer() -> Option<Pointer> {
     // SAFETY: plain Win32 queries on handles they return; buffers outlive the calls.
     unsafe {
         let mut at = POINT::default();
@@ -83,32 +107,37 @@ pub(crate) fn whatsapp_at_pointer() -> Option<Pointer> {
         let mut buffer = [0u16; MAX_TITLE];
         let len = InternalGetWindowText(root, &mut buffer).max(0) as usize;
         let title = String::from_utf16_lossy(&buffer[..len.min(MAX_TITLE)]);
-        if !is_whatsapp(&exe, &title) {
-            return None;
-        }
+        let site = site_of(&exe, &title)?;
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(root, Some(&mut pid));
         let mut window = RECT::default();
         GetWindowRect(root, &mut window).ok()?;
         Some(Pointer {
             x: at.x,
             y: at.y,
             window: to_rect(window),
+            site,
+            listens: listens_in(&exe),
+            pid,
+            root: root.0 as isize,
         })
     }
 }
 
 struct Job {
-    x: i32,
-    y: i32,
+    pointer: Pointer,
     pressed: Instant,
+    /// For a listen: the app, to reach the module, the card and the settings.
+    app: AppHandle,
     /// Ms from the press until the worker took this job, plus one; 0 while it is still queued.
     /// Shared with the caller so an abandoned pick still says whether the worker ever started.
     taken: Arc<AtomicU64>,
     reply: SyncSender<Answer>,
 }
 
-/// What the worker answers: the note saved and when its Download was invoked, and the stages.
+/// What the worker answers: the note or video saved, or the listen it runs, and the stages.
 struct Answer {
-    result: Result<(Saved, SystemTime), Miss>,
+    result: Result<Found, Miss>,
     stages: Stages,
 }
 
@@ -129,23 +158,22 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Finds the voice note at (x, y) and saves it through WhatsApp's menu, for the press at
-/// `pressed` over `window`. Blocks until the worker answers, at most [`ABANDON_AFTER`] from
-/// the press (plus [`GRACE`]): call it off the shortcut's thread. The timings carry what the
-/// worker measured (`checks` and `window` are the caller's to fill in); on an abandon only the
-/// worker's start is known.
+/// Finds what is under `pointer` and saves it through WhatsApp's menu, or starts listening to
+/// it, for the press at `pressed`. Blocks until the worker answers, at most [`ABANDON_AFTER`]
+/// from the press (plus [`GRACE`]): call it off the shortcut's thread. A listen answers once its
+/// checks passed and goes on after. The timings carry what the worker measured (`checks` and
+/// `window` are the caller's to fill in); on an abandon only the worker's start is known.
 pub(crate) fn run_pick(
-    x: i32,
-    y: i32,
+    app: &AppHandle,
+    pointer: Pointer,
     pressed: Instant,
-    window: Rect,
-) -> (Result<Picked, Miss>, PressTimings) {
+) -> (Result<Found, Miss>, PressTimings) {
     let (reply, answer) = mpsc::sync_channel(1);
     let taken = Arc::new(AtomicU64::new(0));
     let job = Job {
-        x,
-        y,
+        pointer,
         pressed,
+        app: app.clone(),
         taken: Arc::clone(&taken),
         reply,
     };
@@ -160,15 +188,7 @@ pub(crate) fn run_pick(
     };
     let until = pressed + ABANDON_AFTER + GRACE;
     match answer.recv_timeout(until.saturating_duration_since(Instant::now())) {
-        Ok(Answer { result, stages }) => (
-            result.map(|(saved, invoked)| Picked {
-                length_secs: saved.length_secs,
-                bubble: saved.bubble,
-                window,
-                invoked,
-            }),
-            timings(stages),
-        ),
+        Ok(Answer { result, stages }) => (result, timings(stages)),
         Err(RecvTimeoutError::Timeout) => {
             warn!("voice notes: the pick's worker is stuck; abandoned");
             forget(generation);
@@ -191,8 +211,13 @@ pub(crate) fn warm() {
 }
 
 /// Queues `job` on an idle worker, starting one if needed: the worker's generation, or `None`
-/// when it can't run.
+/// when it can't run. A worker that is listening is neither busy nor abandoned: the pick is
+/// skipped.
 fn submit(job: Job, now: Instant) -> Option<u64> {
+    if listen::listening() {
+        info!("voice notes: pick skipped, a listen is running");
+        return None;
+    }
     let mut slot = lock(&WORKER);
     if let Some(since) = slot.as_ref().and_then(|worker| worker.busy_since) {
         if now.saturating_duration_since(since) < ABANDON_AFTER {
@@ -283,25 +308,40 @@ fn run(generation: u64, inbox: Receiver<Job>) {
                     u64::try_from(taken).map_or(u64::MAX, |ms| ms.saturating_add(1)),
                     Ordering::SeqCst,
                 );
-                let (result, stages) = catch_unwind(AssertUnwindSafe(|| {
+                let (reached, stages) = catch_unwind(AssertUnwindSafe(|| {
                     let (result, stages) = find_and_save(
                         &tree,
-                        job.x,
-                        job.y,
+                        job.pointer.x,
+                        job.pointer.y,
+                        job.pointer.site,
+                        job.pointer.listens,
                         job.pressed,
                         Instant::now,
                         thread::sleep,
                     );
                     // Stamped as soon as the Download invoke returned.
-                    (result.map(|saved| (saved, SystemTime::now())), stages)
+                    let reached = match result {
+                        Ok(Outcome::Saved { saved, kind }) => {
+                            Reached::Answer(Ok(Found::Saved(saved, kind, SystemTime::now())))
+                        }
+                        Ok(Outcome::Listen(target)) => Reached::Listen(target),
+                        Err(miss) => Reached::Answer(Err(miss)),
+                    };
+                    (reached, stages)
                 }))
                 .unwrap_or_else(|_| {
                     warn!("voice notes: the pick panicked");
-                    (Err(Miss::CouldNotSave), Stages::default())
+                    (Reached::Answer(Err(Miss::CouldNotSave)), Stages::default())
                 });
-                // Idle before the caller hears back, so its next pick finds the worker free.
-                finish(generation);
-                let _ = job.reply.send(Answer { result, stages });
+                match reached {
+                    Reached::Answer(result) => {
+                        // Idle before the caller hears back, so its next pick finds the worker
+                        // free.
+                        finish(generation);
+                        let _ = job.reply.send(Answer { result, stages });
+                    }
+                    Reached::Listen(target) => listen_here(&tree, generation, job, target, stages),
+                }
             }
             drop(tree);
         }
@@ -314,9 +354,155 @@ fn run(generation: u64, inbox: Receiver<Job>) {
     unsafe { CoUninitialize() };
 }
 
+/// What a pick reached on the worker: an answer for the caller, or something to listen to.
+enum Reached {
+    Answer(Result<Found, Miss>),
+    Listen(Target<IUIAutomationElement>),
+}
+
+/// Listens to the sticker or Instagram player the pick found, here on the worker that holds its
+/// elements. The pick hears back once the listen's checks passed (or at the end when they
+/// didn't), with the worker already idle and marked listening.
+fn listen_here(
+    tree: &UiaTree,
+    generation: u64,
+    job: Job,
+    target: Target<IUIAutomationElement>,
+    stages: Stages,
+) {
+    let (kind, app, bubble, area, page) = match target {
+        Target::Sticker(sticker) => (
+            Kind::Sticker,
+            App::WhatsApp,
+            sticker.bubble,
+            Some(sticker.area),
+            UiaPage {
+                tree,
+                button: sticker.sound,
+                slider: None,
+                picture: Some(sticker.picture),
+                pressed: Cell::new(false),
+            },
+        ),
+        Target::Player(player) => (
+            Kind::VoiceMessage,
+            App::Instagram,
+            player.bubble,
+            None,
+            UiaPage {
+                tree,
+                button: player.play,
+                slider: Some(player.slider),
+                picture: None,
+                pressed: Cell::new(false),
+            },
+        ),
+        // Never offered to listen: saved notes come back as `Outcome::Saved`.
+        Target::VoiceNote(_) | Target::Video(_) => {
+            finish(generation);
+            let _ = job.reply.send(Answer {
+                result: Err(Miss::NotANote),
+                stages,
+            });
+            return;
+        }
+    };
+    let card_id = super::next_card_id();
+    let pressed_at = SystemTime::now()
+        .checked_sub(job.pressed.elapsed())
+        .unwrap_or_else(SystemTime::now);
+    let listen_job = ListenJob {
+        kind,
+        app,
+        pid: job.pointer.pid,
+        root: job.pointer.root,
+        point: (job.pointer.x, job.pointer.y),
+        card_id,
+        anchor: Anchor::Bubble {
+            bubble,
+            window: job.pointer.window,
+        },
+        area,
+        since_ms: pressed_at
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX)),
+        describe_on: super::describe_on(&job.app),
+    };
+    let reply = job.reply;
+    listen::worker::run(&job.app, listen_job, &page, move || {
+        finish(generation);
+        reply
+            .send(Answer {
+                result: Ok(Found::Listening { card_id }),
+                stages,
+            })
+            .is_ok()
+    });
+}
+
+/// The listen's view of the page: the button it presses, Instagram's slider, and the sticker's
+/// picture, read afresh (not from the cache) to see whether it moved.
+struct UiaPage<'a> {
+    tree: &'a UiaTree,
+    button: IUIAutomationElement,
+    slider: Option<IUIAutomationElement>,
+    picture: Option<IUIAutomationElement>,
+    /// Whether the first press was made.
+    pressed: Cell<bool>,
+}
+
+/// After switching a toggle off before the first press, the pause before switching it on.
+const TOGGLE_RESET: Duration = Duration::from_millis(150);
+
+impl Page for UiaPage<'_> {
+    /// A click. The first press of a toggle that is already on (WhatsApp's sticker sound, left
+    /// on) switches it off first, so the press starts the sound instead of stopping it.
+    fn press(&self) -> bool {
+        if !self.pressed.replace(true) {
+            let on = self.tree.toggled_on(&self.button);
+            log::info!(
+                "voice notes: first press, toggle {}",
+                match on {
+                    Some(true) => "on",
+                    Some(false) => "off",
+                    None => "none",
+                }
+            );
+            if on == Some(true) {
+                let _ = self.tree.invoke(&self.button);
+                thread::sleep(TOGGLE_RESET);
+            }
+        }
+        self.tree.invoke(&self.button)
+    }
+
+    fn slider(&self) -> Option<(f64, f64)> {
+        self.tree.range(self.slider.as_ref()?)
+    }
+
+    fn area_now(&self) -> Option<Rect> {
+        // SAFETY: an element of this worker's tree, on its thread.
+        unsafe { self.picture.as_ref()?.CurrentBoundingRectangle() }
+            .ok()
+            .map(to_rect)
+    }
+}
+
+impl UiaTree {
+    /// Whether a toggle button is on; `None` for a button that isn't a toggle.
+    fn toggled_on(&self, e: &IUIAutomationElement) -> Option<bool> {
+        unsafe {
+            let pattern = e
+                .GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+                .ok()?;
+            Some(pattern.CurrentToggleState().ok()?.0 == 1)
+        }
+    }
+}
+
 /// The UI Automation tree as [`Tree`]. Elements carry their control type and rectangle in
-/// their cache, and buttons and menu items from [`Tree::find_all`] their name too. Lives on
-/// the worker thread that created it.
+/// their cache, and buttons and menu items from [`Tree::find_all`] and the buttons of
+/// [`Tree::child_buttons`] their name too. Lives on the worker thread that created it.
 struct UiaTree {
     automation: IUIAutomation,
     /// Control type and rectangle: the hit, the walk up, and every search but the labelled ones.
@@ -425,6 +611,41 @@ impl Tree for UiaTree {
         }
     }
 
+    fn children(&self, e: &IUIAutomationElement) -> Vec<IUIAutomationElement> {
+        unsafe {
+            let Ok(all) = self.automation.CreateTrueCondition() else {
+                return Vec::new();
+            };
+            // The plain request: a child's name, in Instagram, is its message.
+            let Ok(found) = e.FindAllBuildCache(TreeScope_Children, &all, &self.plain) else {
+                return Vec::new();
+            };
+            let count = found.Length().unwrap_or(0);
+            (0..count)
+                .filter_map(|i| found.GetElement(i).ok())
+                .collect()
+        }
+    }
+
+    fn child_buttons(&self, e: &IUIAutomationElement) -> Vec<IUIAutomationElement> {
+        unsafe {
+            let Ok(condition) = self
+                .automation
+                .CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(BUTTON))
+            else {
+                return Vec::new();
+            };
+            let Ok(found) = e.FindAllBuildCache(TreeScope_Children, &condition, &self.labelled)
+            else {
+                return Vec::new();
+            };
+            let count = found.Length().unwrap_or(0);
+            (0..count)
+                .filter_map(|i| found.GetElement(i).ok())
+                .collect()
+        }
+    }
+
     fn value(&self, e: &IUIAutomationElement) -> Option<String> {
         unsafe {
             let pattern = e
@@ -434,10 +655,25 @@ impl Tree for UiaTree {
         }
     }
 
+    fn range(&self, e: &IUIAutomationElement) -> Option<(f64, f64)> {
+        unsafe {
+            let pattern = e
+                .GetCurrentPatternAs::<IUIAutomationRangeValuePattern>(UIA_RangeValuePatternId)
+                .ok()?;
+            Some((pattern.CurrentValue().ok()?, pattern.CurrentMaximum().ok()?))
+        }
+    }
+
+    /// Invoke, or for a toggle button (WhatsApp's "Sonido del sticker" offers only Toggle, seen
+    /// on the device) one toggle: both are what a click does.
     fn invoke(&self, e: &IUIAutomationElement) -> bool {
         unsafe {
             e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
                 .and_then(|pattern| pattern.Invoke())
+                .or_else(|_| {
+                    e.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+                        .and_then(|pattern| pattern.Toggle())
+                })
                 .is_ok()
         }
     }

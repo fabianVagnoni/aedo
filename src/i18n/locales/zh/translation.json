@@ -453,8 +453,15 @@
       "voiceSpeedValue": "{{speed}}×",
       "voiceNotes": "Voice notes",
       "voiceNotesLabel": "Transcribe voice notes I save",
-      "voiceNotesDescription": "When you save a voice note to Downloads, its text appears in a card. Or point at a WhatsApp voice note and press {{shortcut}}.",
+      "voiceNotesDescription": "When you download a voice note or a video from a messenger, its text appears in a card. Or point at a WhatsApp voice note, video or sticker, or an Instagram voice message, and press {{shortcut}}.",
       "voiceNotesNoDownloads": "Local Voice can't find your Downloads folder.",
+      "describeLabel": "Describe stickers and videos",
+      "describeDescription": "A local model describes what is heard and seen. One download of 5.2 GB.",
+      "describeServerToo": "and up to 65 MB for what it runs on",
+      "describeDownloading": "Downloading the model, {{percent}}%",
+      "describeFailed": "Couldn't download the model.",
+      "describeRetry": "Try again",
+      "describeRemove": "Remove the model",
       "inheritedGeneral": "Dictation and sound",
       "inheritedAdvanced": "App and output",
       "myWords": "My words",
@@ -1102,10 +1109,15 @@
       "empty": "请先选择文本",
       "unsupported": "无法在此读取所选内容",
       "downloading": "语音仍在下载",
-      "pointAtVoiceNote": "Point at a voice note",
+      "nothingToTranscribe": "Nothing to transcribe here",
+      "openVideoFirst": "Open the video first",
+      "stickersInChrome": "Stickers work in Chrome or Edge",
       "couldNotSaveVoiceNote": "Couldn't save this note",
       "whatsappSlow": "WhatsApp was slow. Press again.",
-      "modelNotReady": "Speech model isn't ready"
+      "modelNotReady": "Speech model isn't ready",
+      "browserPlaying": "Your browser is playing sound",
+      "browserMuted": "Your browser is muted",
+      "couldNotPlay": "Couldn't play it"
     }
   },
   "secureInput": {
@@ -1128,16 +1140,32 @@
     "copyFailed": "Couldn't copy",
     "copyAria": "Copy text: {{note}}",
     "cancelAria": "Cancel: {{note}}",
+    "stop": "Stop",
+    "stopAria": "Stop: {{note}}",
     "noteWithLength": "{{app}}, {{length}}",
     "downloadTip": "To hide the browser's download popup: in Chrome, Settings → Downloads → turn off \"Show downloads when they're done\"; in Edge, Settings → Downloads → turn off \"Show downloads menu when a download starts\".",
     "gotIt": "Got it",
+    "quietBrowser": "Your browser is quiet while it listens",
+    "describing": "Describing…",
+    "couldNotDescribe": "Couldn't describe it",
     "app": {
       "whatsapp": "WhatsApp",
       "telegram": "Telegram",
       "signal": "Signal",
-      "unknown": "Voice note"
+      "instagram": "Instagram"
+    },
+    "kind": {
+      "voiceNote": "Voice note from {{app}}",
+      "voiceNote_unknown": "Voice note",
+      "video": "Video from {{app}}",
+      "video_unknown": "Video",
+      "sticker": "Sticker from {{app}}",
+      "sticker_unknown": "Sticker",
+      "voiceMessage": "Voice message from {{app}}",
+      "voiceMessage_unknown": "Voice message"
     },
     "state": {
+      "listening": "Listening…",
       "saving": "Saving…",
       "notSaved": "WhatsApp didn't save it to Downloads",
       "waiting": "Waiting…",
@@ -1145,7 +1173,12 @@
       "done": "Transcript",
       "failed": "Couldn't transcribe it",
       "modelNotReady": "Speech model isn't ready",
-      "tooLong": "Too long for a voice note. Drop it on Local Voice to transcribe it."
+      "tooLong": "Too long for a voice note. Drop it on Local Voice to transcribe it.",
+      "tooBig": "Too big to transcribe by itself. Drop it on Local Voice to transcribe it.",
+      "noSound": "This video has no sound",
+      "noWords": "No words in this sticker",
+      "noSpeech": "No one speaks",
+      "couldNotPlay": "Couldn't play it"
     }
   }
 }

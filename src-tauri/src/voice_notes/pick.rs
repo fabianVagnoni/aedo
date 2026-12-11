@@ -2,23 +2,37 @@
 //! "Download" menu item. Pure logic over the [`Tree`] trait and a clock: the real UI Automation
 //! tree is in `pick_uia`; the tests use a fake tree and a fake clock.
 //!
-//! The pick reads only control types, rectangles, a slider's value and the names of buttons and
-//! menu items it compares with known labels. It never reads message text: a chat row's name is
-//! its message, so [`Tree::name`] is only ever called on a [`LABELLED`] control type, and the
-//! real tree fetches no other element's name (see [`Tree`]).
+//! The pick reads only control types, rectangles, a slider's value or range and the names of
+//! buttons and menu items it compares with known labels. It never reads message text: a chat
+//! row's name is its message, so [`Tree::name`] is only ever called on a [`LABELLED`] control
+//! type, and the real tree fetches no other element's name (see [`Tree`]).
 //!
-//! Design: docs/superpowers/specs/2026-12-07-voice-notes-design.md §1 and §5.3.
+//! What is under the pointer ([`find_target`]) is one of four things: in WhatsApp a voice note,
+//! a sound sticker or a single video (an album and a photo are nothing to act on); in
+//! Instagram's chat the voice message's player. In Instagram every message bubble and chat is a
+//! `Button` named with its text, so there the pick reads button names only among the direct
+//! children of the element it has already identified by control types alone as the player
+//! ([`Tree::child_buttons`]), and never invokes anything: "Ver transcripción" is not in the
+//! label tables, so it can be neither found nor pressed.
+//!
+//! Design: docs/superpowers/specs/2026-12-07-voice-notes-design.md §1 and §5.3, and
+//! docs/superpowers/specs/2026-12-08-stickers-videos-design.md §5.3.
 
 use std::cell::Cell;
 use std::time::{Duration, Instant, SystemTime};
 
+use super::files::Kind;
 use crate::vocabulary::capture::Rect;
 
 /// UIA control type ids (`UIA_ButtonControlTypeId` and so on), here so the pure logic builds
 /// without the Windows SDK. A test pins them to the SDK.
 pub(crate) const BUTTON: i32 = 50000;
+pub(crate) const IMAGE: i32 = 50006;
 pub(crate) const MENU_ITEM: i32 = 50011;
 pub(crate) const SLIDER: i32 = 50015;
+/// Used by the tests' fixtures.
+#[cfg(test)]
+pub(crate) const GROUP: i32 = 50026;
 pub(crate) const DATA_ITEM: i32 = 50029;
 pub(crate) const DOCUMENT: i32 = 50030;
 
@@ -36,6 +50,18 @@ pub(crate) fn is_labelled(control_type: i32) -> bool {
 pub(crate) const OPTIONS_LABELS: [&str; 2] = ["Abrir opciones del mensaje", "Open message options"];
 /// Labels of the menu item that saves the voice note.
 pub(crate) const DOWNLOAD_LABELS: [&str; 2] = ["Descargar", "Download"];
+/// Labels of a sound sticker's sound button (WhatsApp). The English one is provisional until
+/// checked on the device.
+pub(crate) const STICKER_SOUND_LABELS: [&str; 2] = ["Sonido del sticker", "Sticker sound"];
+/// Labels of the play button of Instagram's voice message player. The English one is
+/// provisional until checked on the device.
+pub(crate) const PLAY_LABELS: [&str; 2] = ["Reproducir", "Play"];
+
+/// The least size, in px on each side, of the image a sticker or a photo or video thumbnail
+/// shows (WhatsApp's icons and avatars are smaller).
+const MIN_IMAGE: i32 = 100;
+/// How far up from the hit the walk goes to find Instagram's player.
+const MAX_PLAYER_PARENTS: usize = 4;
 
 /// From the press, how long finding the note may take.
 pub(crate) const FIND_BUDGET: Duration = Duration::from_millis(400);
@@ -54,19 +80,40 @@ const MAX_DOCUMENT_PARENTS: usize = 64;
 
 /// Browsers whose window title says whether WhatsApp Web is open.
 const BROWSERS: [&str; 4] = ["chrome.exe", "msedge.exe", "brave.exe", "firefox.exe"];
+/// Browsers whose audio the app can listen to (spec §5.5): Chromium's, one process per window.
+const LISTENING_BROWSERS: [&str; 3] = ["chrome.exe", "msedge.exe", "brave.exe"];
 const WHATSAPP_DESKTOP: &str = "WhatsApp.Root.exe";
 
-/// Whether the process `exe` (image name) with window `title` shows WhatsApp.
-pub(crate) fn is_whatsapp(exe: &str, title: &str) -> bool {
+/// Where the pointer is: the sites the shortcut works on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Site {
+    WhatsApp,
+    Instagram,
+}
+
+/// The site the process `exe` (image name) with window `title` shows, if it is one of ours:
+/// WhatsApp's desktop app or a browser whose title says WhatsApp, or a Chromium browser whose
+/// title says Instagram.
+pub(crate) fn site_of(exe: &str, title: &str) -> Option<Site> {
     if exe.eq_ignore_ascii_case(WHATSAPP_DESKTOP) {
-        return true;
+        return Some(Site::WhatsApp);
     }
-    BROWSERS.iter().any(|b| exe.eq_ignore_ascii_case(b))
-        && title.to_lowercase().contains("whatsapp")
+    let title = title.to_lowercase();
+    if BROWSERS.iter().any(|b| exe.eq_ignore_ascii_case(b)) && title.contains("whatsapp") {
+        return Some(Site::WhatsApp);
+    }
+    (listens_in(exe) && title.contains("instagram")).then_some(Site::Instagram)
+}
+
+/// Whether the app can listen to the sound of the process `exe` (image name).
+pub(crate) fn listens_in(exe: &str) -> bool {
+    LISTENING_BROWSERS
+        .iter()
+        .any(|b| exe.eq_ignore_ascii_case(b))
 }
 
 /// `m:ss` or `h:mm:ss` in seconds.
-fn parse_clock(text: &str) -> Option<u32> {
+pub(crate) fn parse_clock(text: &str) -> Option<u32> {
     let mut parts = Vec::with_capacity(3);
     for part in text.trim().split(':') {
         if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
@@ -93,23 +140,32 @@ pub(crate) fn parse_length(slider_value: &str) -> Option<u32> {
     parse_clock(length)
 }
 
-/// The accessibility tree as the search needs it. An element is a cheap handle; `at`, `parent`
-/// and `find_all` return elements with control type and rectangle already cached, and
-/// `find_all` for a [`LABELLED`] control type their name too. No other element's name is
-/// fetched: the element under the pointer, its ancestors and the rows and sliders searched
-/// carry none.
+/// The accessibility tree as the search needs it. An element is a cheap handle; `at`, `parent`,
+/// `find_all` and `children` return elements with control type and rectangle already cached,
+/// and `find_all` for a [`LABELLED`] control type and `child_buttons` their name too. No other
+/// element's name is fetched: the element under the pointer, its ancestors, the rows and
+/// sliders searched and the children walked carry none.
 pub(crate) trait Tree {
     type El: Clone;
     fn at(&self, x: i32, y: i32) -> Option<Self::El>;
     fn control_type(&self, e: &Self::El) -> Option<i32>;
-    /// The name of a button or menu item that `find_all` returned, to compare with known
-    /// labels. Called on nothing else; an implementation gives no name for any other control
-    /// type (the fake tree in the tests panics).
+    /// The name of a button or menu item that `find_all` or `child_buttons` returned, to
+    /// compare with known labels. Called on nothing else; an implementation gives no name for
+    /// any other control type (the fake tree in the tests panics).
     fn name(&self, e: &Self::El) -> Option<String>;
     fn rect(&self, e: &Self::El) -> Option<Rect>;
     fn parent(&self, e: &Self::El) -> Option<Self::El>;
     fn find_all(&self, root: &Self::El, control_type: i32) -> Vec<Self::El>;
+    /// The direct children of `e` with control type and rectangle cached, never their names:
+    /// at Instagram's walk height the siblings are message bubbles and chats named with their
+    /// text, and a request for names would copy that text into this process.
+    fn children(&self, e: &Self::El) -> Vec<Self::El>;
+    /// The direct `Button` children of `e` with their names cached. Called only on the element
+    /// already identified as Instagram's player.
+    fn child_buttons(&self, e: &Self::El) -> Vec<Self::El>;
     fn value(&self, e: &Self::El) -> Option<String>;
+    /// A slider's `RangeValue`: its value and its maximum.
+    fn range(&self, e: &Self::El) -> Option<(f64, f64)>;
     fn invoke(&self, e: &Self::El) -> bool;
 }
 
@@ -123,10 +179,43 @@ pub(crate) struct Note<E> {
     pub bubble: Rect,
 }
 
+/// A sound sticker found under the pointer, for the listen on the worker that found it.
+pub(crate) struct Sticker<E> {
+    /// The sticker's sound button.
+    pub sound: E,
+    /// The row's button that shows the sticker's picture: its rectangle is re-read while
+    /// listening, to keep only frames where the sticker hasn't moved.
+    pub picture: E,
+    /// The sticker's picture, where frames are taken from.
+    pub area: Rect,
+    pub bubble: Rect,
+}
+
+/// Instagram's voice message player found under the pointer, for the listen on the worker
+/// that found it.
+pub(crate) struct Player<E> {
+    pub play: E,
+    pub slider: E,
+    pub bubble: Rect,
+}
+
+/// What is under the pointer.
+pub(crate) enum Target<E> {
+    VoiceNote(Note<E>),
+    /// A single video: saved like a voice note.
+    Video(Note<E>),
+    Sticker(Sticker<E>),
+    Player(Player<E>),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Miss {
-    /// The pointer is not on a voice note.
+    /// The pointer is not on anything to transcribe.
     NotANote,
+    /// An album: its menu may download every item, so nothing is invoked.
+    Album,
+    /// A sticker in a browser the app can't listen to.
+    NoListen,
     /// The note was found but WhatsApp's Download item was not reached.
     CouldNotSave,
     /// The browser did not answer before [`ABANDON_AFTER`]: the pick was given up. Nothing is
@@ -199,8 +288,8 @@ fn ancestor<T: Tree>(t: &T, from: &T::El, want: i32) -> Option<T::El> {
     None
 }
 
-/// The voice note under (x, y), if there is one.
-pub(crate) fn find_note<T: Tree>(t: &T, x: i32, y: i32) -> Result<Note<T::El>, Miss> {
+/// The chat row under (x, y) and the chat's document.
+fn find_row<T: Tree>(t: &T, x: i32, y: i32) -> Result<(T::El, T::El), Miss> {
     let hit = t.at(x, y).ok_or(Miss::NotANote)?;
 
     // Walk up from the hit (step 0) to a row, or to the document when the hit missed the rows.
@@ -228,10 +317,10 @@ pub(crate) fn find_note<T: Tree>(t: &T, x: i32, y: i32) -> Result<Note<T::El>, M
         }
     }
 
-    let (row, document) = match (row, document) {
+    match (row, document) {
         (Some(row), _) => {
             let document = ancestor(t, &row, DOCUMENT).ok_or(Miss::NotANote)?;
-            (row, document)
+            Ok((row, document))
         }
         (None, Some(document)) => {
             // Hit-testing over a waveform often returns the document: take the row whose
@@ -247,33 +336,195 @@ pub(crate) fn find_note<T: Tree>(t: &T, x: i32, y: i32) -> Result<Note<T::El>, M
                 .min_by_key(|(a, _)| *a)
                 .map(|(_, r)| r)
                 .ok_or(Miss::NotANote)?;
-            (row, document)
+            Ok((row, document))
         }
-        (None, None) => return Err(Miss::NotANote),
+        (None, None) => Err(Miss::NotANote),
+    }
+}
+
+/// Where a card goes beside: the parent of `anchor` (the bubble), else the row, else `anchor`.
+fn bubble_of<T: Tree>(t: &T, anchor: &T::El, row: &T::El) -> Option<Rect> {
+    t.parent(anchor)
+        .and_then(|p| t.rect(&p))
+        .or_else(|| t.rect(row))
+        .or_else(|| t.rect(anchor))
+}
+
+/// The row as a voice note: it holds a slider whose value reads position/length.
+fn voice_note<T: Tree>(t: &T, row: &T::El, document: &T::El) -> Option<Note<T::El>> {
+    let (slider, length) = t.find_all(row, SLIDER).into_iter().find_map(|s| {
+        let length = parse_length(&t.value(&s)?)?;
+        Some((s, length))
+    })?;
+    Some(Note {
+        row: row.clone(),
+        document: document.clone(),
+        length_secs: Some(length),
+        bubble: bubble_of(t, &slider, row)?,
+    })
+}
+
+/// Whether `r` is an image big enough to be a sticker or a thumbnail.
+fn is_big(r: Rect) -> bool {
+    r.right - r.left >= MIN_IMAGE && r.bottom - r.top >= MIN_IMAGE
+}
+
+/// Whether `button` contains an image of at least [`MIN_IMAGE`] px on each side.
+fn holds_big_image<T: Tree>(t: &T, button: &T::El) -> bool {
+    // A button smaller than the image can't hold it: spare the search.
+    if t.rect(button).is_some_and(|r| !is_big(r)) {
+        return false;
+    }
+    t.find_all(button, IMAGE)
+        .iter()
+        .any(|image| t.rect(image).is_some_and(is_big))
+}
+
+/// The row as a sound sticker, a single video, an album or a photo, when it is not a voice note.
+fn media_row<T: Tree>(
+    t: &T,
+    row: &T::El,
+    document: &T::El,
+    exe_listens: bool,
+) -> Result<Target<T::El>, Miss> {
+    let buttons: Vec<(T::El, Option<String>)> = t
+        .find_all(row, BUTTON)
+        .into_iter()
+        .map(|b| {
+            let name = t.name(&b);
+            (b, name)
+        })
+        .collect();
+    let is_sound = |name: &Option<String>| {
+        name.as_deref()
+            .is_some_and(|n| STICKER_SOUND_LABELS.contains(&n))
+    };
+    let duration = |name: &Option<String>| name.as_deref().and_then(parse_clock);
+
+    // No big image in the row at all: no sticker's picture, no photo.
+    let any_big_image = || {
+        t.find_all(row, IMAGE)
+            .iter()
+            .any(|image| t.rect(image).is_some_and(is_big))
     };
 
-    // A voice note holds a slider whose value reads position/length.
-    let (slider, length) = t
-        .find_all(&row, SLIDER)
+    if let Some(sound) = buttons.iter().position(|(_, name)| is_sound(name)) {
+        if !exe_listens {
+            return Err(Miss::NoListen);
+        }
+        // The picture: the other button holding a big image, else (an animated sticker, drawn
+        // with no Image element) the other button that is itself big.
+        let others = || {
+            buttons
+                .iter()
+                .enumerate()
+                .filter(move |(i, _)| *i != sound)
+                .map(|(_, (b, _))| b)
+        };
+        let picture = others()
+            .find(|b| holds_big_image(t, b))
+            .or_else(|| others().find(|b| t.rect(b).is_some_and(is_big)))
+            .ok_or(Miss::NotANote)?;
+        let area = t.rect(picture).ok_or(Miss::NotANote)?;
+        let bubble = bubble_of(t, picture, row).ok_or(Miss::NotANote)?;
+        return Ok(Target::Sticker(Sticker {
+            sound: buttons[sound].0.clone(),
+            picture: picture.clone(),
+            area,
+            bubble,
+        }));
+    }
+
+    // Media buttons: each one with a duration for a name, and each other one with a big image.
+    let durations: Vec<(&T::El, u32)> = buttons
+        .iter()
+        .filter_map(|(b, name)| Some((b, duration(name)?)))
+        .collect();
+    let pictures = if any_big_image() {
+        buttons
+            .iter()
+            .filter(|(_, name)| duration(name).is_none())
+            .filter(|(b, _)| holds_big_image(t, b))
+            .count()
+    } else {
+        0
+    };
+    match (durations.len(), pictures) {
+        (1, 0) => {
+            let (button, length) = durations[0];
+            Ok(Target::Video(Note {
+                row: row.clone(),
+                document: document.clone(),
+                length_secs: Some(length),
+                bubble: bubble_of(t, button, row).ok_or(Miss::NotANote)?,
+            }))
+        }
+        (0, 0) | (0, 1) => Err(Miss::NotANote),
+        _ => Err(Miss::Album),
+    }
+}
+
+/// Instagram's voice message player under (x, y). From the hit, walk up at most
+/// [`MAX_PLAYER_PARENTS`] parents to the first element whose direct children include a slider
+/// and a button, judged by control types alone; that element is the player. Only its direct
+/// buttons have their names read, and one must be a play label.
+fn instagram_player<T: Tree>(t: &T, x: i32, y: i32) -> Result<Player<T::El>, Miss> {
+    let hit = t.at(x, y).ok_or(Miss::NotANote)?;
+    let mut at = hit;
+    let (player, slider) = 'walk: {
+        for step in 0..=MAX_PLAYER_PARENTS {
+            let kids = t.children(&at);
+            let slider = kids
+                .iter()
+                .find(|k| t.control_type(k) == Some(SLIDER))
+                .cloned();
+            let has_button = kids.iter().any(|k| t.control_type(k) == Some(BUTTON));
+            if let (Some(slider), true) = (slider, has_button) {
+                break 'walk (at, slider);
+            }
+            if step == MAX_PLAYER_PARENTS {
+                break;
+            }
+            at = t.parent(&at).ok_or(Miss::NotANote)?;
+        }
+        return Err(Miss::NotANote);
+    };
+
+    let play = t
+        .child_buttons(&player)
         .into_iter()
-        .find_map(|s| {
-            let length = parse_length(&t.value(&s)?)?;
-            Some((s, length))
-        })
+        .find(|b| named_in(t, b, &PLAY_LABELS))
         .ok_or(Miss::NotANote)?;
     let bubble = t
-        .parent(&slider)
-        .and_then(|p| t.rect(&p))
-        .or_else(|| t.rect(&row))
+        .rect(&player)
         .or_else(|| t.rect(&slider))
         .ok_or(Miss::NotANote)?;
-
-    Ok(Note {
-        row,
-        document,
-        length_secs: Some(length),
+    Ok(Player {
+        play,
+        slider,
         bubble,
     })
+}
+
+/// What is under (x, y) on `site`. `exe_listens` is whether the app can listen to the browser
+/// (see [`listens_in`]); a sound sticker in one it can't is [`Miss::NoListen`].
+pub(crate) fn find_target<T: Tree>(
+    t: &T,
+    x: i32,
+    y: i32,
+    site: Site,
+    exe_listens: bool,
+) -> Result<Target<T::El>, Miss> {
+    match site {
+        Site::WhatsApp => {
+            let (row, document) = find_row(t, x, y)?;
+            match voice_note(t, &row, &document) {
+                Some(note) => Ok(Target::VoiceNote(note)),
+                None => media_row(t, &row, &document, exe_listens),
+            }
+        }
+        Site::Instagram => instagram_player(t, x, y).map(Target::Player),
+    }
 }
 
 fn named_in<T: Tree>(t: &T, e: &T::El, labels: &[&str]) -> bool {
@@ -372,8 +623,25 @@ impl<T: Tree, C: Fn() -> Instant> Tree for Timed<'_, T, C> {
             Vec::new()
         }
     }
+    fn children(&self, e: &T::El) -> Vec<T::El> {
+        if self.open() {
+            self.tree.children(e)
+        } else {
+            Vec::new()
+        }
+    }
+    fn child_buttons(&self, e: &T::El) -> Vec<T::El> {
+        if self.open() {
+            self.tree.child_buttons(e)
+        } else {
+            Vec::new()
+        }
+    }
     fn value(&self, e: &T::El) -> Option<String> {
         self.open().then(|| self.tree.value(e)).flatten()
+    }
+    fn range(&self, e: &T::El) -> Option<(f64, f64)> {
+        self.open().then(|| self.tree.range(e)).flatten()
     }
     fn invoke(&self, e: &T::El) -> bool {
         if !self.open() || !self.tree.invoke(e) {
@@ -393,31 +661,54 @@ pub(crate) struct Saved {
     pub bubble: Rect,
 }
 
-/// What a pick hands the claim: the note's length, where its bubble and WhatsApp's window
-/// are (physical px), and when Download was invoked.
+/// What a pick that saved a file or found something to listen to hands back.
+pub(crate) enum Outcome<E> {
+    /// A voice note or a video, saved through WhatsApp's Download item.
+    Saved { saved: Saved, kind: Kind },
+    /// A sticker or Instagram's player: nothing is saved or invoked, the target and its
+    /// elements go to the worker that found them, which lives on the same thread.
+    Listen(Target<E>),
+}
+
+/// What the pick's worker answers: a voice note or a video saved (its kind, and when its
+/// Download was invoked), or a sticker or Instagram's player it now listens to as card item
+/// `card_id`. A listen opens no claim: it has no file to wait for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Found {
+    Saved(Saved, Kind, SystemTime),
+    Listening { card_id: u64 },
+}
+
+/// What a pick hands the claim: whether it saved a voice note or a video, its length, where
+/// its bubble and WhatsApp's window are (physical px), and when Download was invoked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Picked {
+    pub kind: Kind,
     pub length_secs: Option<u32>,
     pub bubble: Rect,
     pub window: Rect,
     pub invoked: SystemTime,
 }
 
-/// The whole pick for a press at `pressed`: finds the note under (x, y) within
-/// [`FIND_BUDGET`] (a tree with no note there is [`Miss::NotANote`]; one that ran out of the budget is
-/// [`Miss::Slow`]; nothing is invoked either way), then saves it, giving the
-/// menu [`MENU_BUDGET`] from the options invoke and looking every 50 ms. Past
+/// The whole pick for a press at `pressed`: finds what is under (x, y) within [`FIND_BUDGET`]
+/// (a tree with nothing to act on there is [`Miss::NotANote`], an album [`Miss::Album`]; one
+/// that ran out of the budget is [`Miss::Slow`]; nothing is invoked either way). A voice note
+/// or a video is then saved, giving the menu [`MENU_BUDGET`] from the options invoke and
+/// looking every 50 ms; a sticker or a player comes back unsaved as [`Outcome::Listen`]. Past
 /// [`ABANDON_AFTER`] the tree reads as empty and nothing more is invoked: a save that fails
 /// after that is [`Miss::Slow`], not [`Miss::CouldNotSave`]. `now` is the clock and `sleep`
 /// waits on it. The [`Stages`] come back with the result, whatever it is.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn find_and_save<T: Tree>(
     tree: &T,
     x: i32,
     y: i32,
+    site: Site,
+    exe_listens: bool,
     pressed: Instant,
     now: impl Fn() -> Instant,
     mut sleep: impl FnMut(Duration),
-) -> (Result<Saved, Miss>, Stages) {
+) -> (Result<Outcome<T::El>, Miss>, Stages) {
     let timed = Timed {
         tree,
         now,
@@ -427,10 +718,10 @@ pub(crate) fn find_and_save<T: Tree>(
     };
     let since_press = |at: Instant| at.saturating_duration_since(pressed).as_millis();
     let mut stages = Stages::default();
-    let found = find_note(&timed, x, y);
+    let found = find_target(&timed, x, y, site, exe_listens);
     stages.point = timed.pointed.get().map(since_press);
-    let note = match found {
-        Ok(note) => note,
+    let target = match found {
+        Ok(target) => target,
         // Past the find budget the tree reads as empty: "no note" is then the cutoff's
         // doing, not the chat's, so it must not tell the user to point elsewhere.
         Err(_) if !timed.open() => return (Err(Miss::Slow), stages),
@@ -441,6 +732,13 @@ pub(crate) fn find_and_save<T: Tree>(
         // The last read ran over: too late to act on it.
         return (Err(Miss::Slow), stages);
     }
+    let (note, kind) = match target {
+        Target::VoiceNote(note) => (note, Kind::VoiceNote),
+        Target::Video(note) => (note, Kind::Video),
+        listen @ (Target::Sticker(_) | Target::Player(_)) => {
+            return (Ok(Outcome::Listen(listen)), stages);
+        }
+    };
     timed.cutoff.set(pressed + ABANDON_AFTER);
     let menu_left = || {
         timed
@@ -469,7 +767,7 @@ pub(crate) fn find_and_save<T: Tree>(
                 length_secs: note.length_secs,
                 bubble: note.bubble,
             };
-            (Ok(saved), stages)
+            (Ok(Outcome::Saved { saved, kind }), stages)
         }
         // Cut off by the abandon time: the browser was slow, not missing a Download item.
         Err(_) if !timed.open() => (Err(Miss::Slow), stages),
@@ -490,6 +788,7 @@ mod tests {
         name: Option<String>,
         rect: Option<Rect>,
         value: Option<String>,
+        range: Option<(f64, f64)>,
         parent: Option<usize>,
         /// Only visible once the options button was invoked.
         in_menu: bool,
@@ -507,6 +806,10 @@ mod tests {
         menu_manual: Cell<bool>,
         /// Names whose invoke fails.
         failing: RefCell<Vec<String>>,
+        /// Every element whose name was fetched, by `name` or by a labelled call (`find_all`
+        /// for buttons and menu items, `child_buttons`): what the real tree would copy into
+        /// this process.
+        fetched: RefCell<Vec<usize>>,
     }
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> Rect {
@@ -527,6 +830,7 @@ mod tests {
                 invoked: RefCell::new(Vec::new()),
                 menu_manual: Cell::new(false),
                 failing: RefCell::new(Vec::new()),
+                fetched: RefCell::new(Vec::new()),
             }
         }
 
@@ -537,6 +841,7 @@ mod tests {
                 name: (!name.is_empty()).then(|| name.to_string()),
                 rect: None,
                 value: None,
+                range: None,
                 parent,
                 in_menu: false,
             });
@@ -551,6 +856,18 @@ mod tests {
         fn with_value(&self, i: usize, v: &str) -> usize {
             self.nodes.borrow_mut()[i].value = Some(v.to_string());
             i
+        }
+
+        fn with_range(&self, i: usize, value: f64, max: f64) -> usize {
+            self.nodes.borrow_mut()[i].range = Some((value, max));
+            i
+        }
+
+        fn fetched(&self) -> Vec<usize> {
+            let mut fetched = self.fetched.borrow().clone();
+            fetched.sort_unstable();
+            fetched.dedup();
+            fetched
         }
 
         fn menu_item(&self, name: &str, document: usize) {
@@ -582,6 +899,73 @@ mod tests {
             self.invoked.borrow().clone()
         }
 
+        /// A chat row with media: document > row > bubble > one button per entry, each with a
+        /// picture of the given size inside it, plus WhatsApp's options button and its menu.
+        /// Returns (document, row, bubble, the media buttons in order).
+        fn media_chat(
+            &self,
+            media: &[(&str, Option<(i32, i32)>)],
+        ) -> (usize, usize, usize, Vec<usize>) {
+            let doc = self.add(DOCUMENT, "WhatsApp", None);
+            let row = self.add(DATA_ITEM, ROW_NAME, Some(doc));
+            self.with_rect(row, rect(0, 100, 1000, 500));
+            let bubble = self.add(GROUP, "", Some(row));
+            self.with_rect(bubble, rect(40, 105, 700, 495));
+            let mut buttons = Vec::new();
+            for (name, picture) in media {
+                let button = self.add(BUTTON, name, Some(bubble));
+                match picture {
+                    Some((w, h)) => {
+                        self.with_rect(button, rect(50, 110, 50 + w, 110 + h));
+                        let image = self.add(IMAGE, "", Some(button));
+                        self.with_rect(image, rect(50, 110, 50 + w, 110 + h));
+                    }
+                    None => {
+                        self.with_rect(button, rect(60, 120, 100, 140));
+                    }
+                }
+                buttons.push(button);
+            }
+            let group = self.add(GROUP, "Acciones de mensajes", Some(row));
+            self.add(BUTTON, "Abrir opciones del mensaje", Some(group));
+            self.menu_item("Descargar", doc);
+            (doc, row, bubble, buttons)
+        }
+
+        fn name_of(&self, i: usize) -> String {
+            self.nodes.borrow()[i].name.clone().unwrap_or_default()
+        }
+
+        /// Instagram's chat, as far as the pick cares: a chat list whose rows and a
+        /// conversation whose messages are buttons named with their text, and among the
+        /// messages the player (`buttons` are its button children, in order) with its slider.
+        fn instagram_chat(&self, buttons: &[&str]) -> Instagram {
+            let root = self.add(GROUP, "", None);
+            let list = self.add(GROUP, "", Some(root));
+            let mut texts = Vec::new();
+            for text in ["Ana: la clave del wifi es 1234", "Beto: nos vemos mañana"] {
+                texts.push(self.add(BUTTON, text, Some(list)));
+            }
+            let conversation = self.add(GROUP, "", Some(root));
+            let messages = self.add(GROUP, "", Some(conversation));
+            texts.push(self.add(BUTTON, "Tú: mi número es 600 000 000", Some(messages)));
+            let player = self.add(GROUP, "", Some(messages));
+            self.with_rect(player, rect(300, 200, 600, 260));
+            let slider = self.add(SLIDER, "", Some(player));
+            self.with_range(slider, 3.0, 28.5);
+            let buttons = buttons
+                .iter()
+                .map(|b| self.add(BUTTON, b, Some(player)))
+                .collect();
+            texts.push(self.add(BUTTON, "Ana: ya llegué a casa", Some(messages)));
+            Instagram {
+                player,
+                slider,
+                buttons,
+                texts,
+            }
+        }
+
         /// A chat: document > row (DataItem) > bubble > slider "0:00/1:34", with a hover group
         /// holding the options button, and Download in the menu. Returns (document, row).
         fn voice_chat(&self, options: &str, download: &str) -> (usize, usize) {
@@ -597,7 +981,7 @@ mod tests {
             let doc = self.add(DOCUMENT, "WhatsApp", None);
             let row = self.add(DATA_ITEM, ROW_NAME, Some(doc));
             self.with_rect(row, rect(0, 100, 500, 200));
-            let bubble = self.add(50026, "", Some(row));
+            let bubble = self.add(GROUP, "", Some(row));
             self.with_rect(bubble, rect(50, 110, 300, 190));
             let slider = self.add(
                 SLIDER,
@@ -606,7 +990,7 @@ mod tests {
             );
             self.with_value(slider, "0:00/1:34");
             self.add(BUTTON, "Reproducir mensaje de voz", Some(bubble));
-            let group = self.add(50026, "Acciones de mensajes", Some(row));
+            let group = self.add(GROUP, "Acciones de mensajes", Some(row));
             self.add(BUTTON, "Responder al mensaje", Some(group));
             self.add(BUTTON, options, Some(group));
             for label in menu {
@@ -614,6 +998,16 @@ mod tests {
             }
             (doc, row)
         }
+    }
+
+    /// The parts of [`FakeTree::instagram_chat`].
+    struct Instagram {
+        player: usize,
+        slider: usize,
+        /// The player's button children, in order.
+        buttons: Vec<usize>,
+        /// Every message and chat button, named with its text.
+        texts: Vec<usize>,
     }
 
     impl Tree for FakeTree {
@@ -635,6 +1029,7 @@ mod tests {
                 "the pick read the name of a control of type {}, not a button or menu item",
                 node.control_type
             );
+            self.fetched.borrow_mut().push(*e);
             node.name.clone()
         }
         fn rect(&self, e: &usize) -> Option<Rect> {
@@ -645,14 +1040,40 @@ mod tests {
         }
         fn find_all(&self, root: &usize, control_type: i32) -> Vec<usize> {
             let count = self.nodes.borrow().len();
-            (0..count)
+            let found: Vec<usize> = (0..count)
                 .filter(|&i| {
                     let nodes = self.nodes.borrow();
                     let n = &nodes[i];
                     n.control_type == control_type && (!n.in_menu || self.menu_open.get())
                 })
                 .filter(|&i| self.is_under(i, *root))
+                .collect();
+            if is_labelled(control_type) {
+                self.fetched.borrow_mut().extend(&found);
+            }
+            found
+        }
+        /// Types and rectangles only: the real tree's plain request.
+        fn children(&self, e: &usize) -> Vec<usize> {
+            let count = self.nodes.borrow().len();
+            (0..count)
+                .filter(|&i| {
+                    let nodes = self.nodes.borrow();
+                    nodes[i].parent == Some(*e) && (!nodes[i].in_menu || self.menu_open.get())
+                })
                 .collect()
+        }
+        fn child_buttons(&self, e: &usize) -> Vec<usize> {
+            let buttons: Vec<usize> = self
+                .children(e)
+                .into_iter()
+                .filter(|&i| self.nodes.borrow()[i].control_type == BUTTON)
+                .collect();
+            self.fetched.borrow_mut().extend(&buttons);
+            buttons
+        }
+        fn range(&self, e: &usize) -> Option<(f64, f64)> {
+            self.nodes.borrow()[*e].range
         }
         fn value(&self, e: &usize) -> Option<String> {
             self.nodes.borrow()[*e].value.clone()
@@ -683,6 +1104,23 @@ mod tests {
         move || {
             calls += 1;
             calls < 20
+        }
+    }
+
+    /// The voice note under (x, y) on WhatsApp, as these tests ask for it: anything else the
+    /// pick finds there is not one.
+    fn find_note(t: &FakeTree, x: i32, y: i32) -> Result<Note<usize>, Miss> {
+        match find_target(t, x, y, Site::WhatsApp, true)? {
+            Target::VoiceNote(note) => Ok(note),
+            _ => Err(Miss::NotANote),
+        }
+    }
+
+    /// What a pick saved; a pick that offered to listen instead fails the test.
+    fn saved_of(outcome: Outcome<usize>) -> Saved {
+        match outcome {
+            Outcome::Saved { saved, .. } => saved,
+            Outcome::Listen(_) => panic!("the pick offered to listen"),
         }
     }
 
@@ -889,7 +1327,7 @@ mod tests {
         let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
         let mut at = row;
         for _ in 0..depth {
-            at = t.add(50026, "", Some(at));
+            at = t.add(GROUP, "", Some(at));
         }
         t.hit.set(Some(at));
         t
@@ -910,7 +1348,7 @@ mod tests {
         let doc = t.add(DOCUMENT, "", None);
         let mut at = doc;
         for _ in 0..panes {
-            at = t.add(50026, "", Some(at));
+            at = t.add(GROUP, "", Some(at));
         }
         let row = t.add(DATA_ITEM, ROW_NAME, Some(at));
         t.with_rect(row, rect(0, 100, 500, 200));
@@ -972,12 +1410,345 @@ mod tests {
     }
 
     #[test]
-    fn whatsapp_windows_are_recognised() {
-        assert!(is_whatsapp("chrome.exe", "(3) WhatsApp - Google Chrome"));
-        assert!(is_whatsapp("WhatsApp.Root.exe", "WhatsApp"));
-        assert!(is_whatsapp("MSEDGE.EXE", "whatsapp web"));
-        assert!(!is_whatsapp("Code.exe", "WhatsApp notes"));
-        assert!(!is_whatsapp("chrome.exe", "Gmail"));
+    fn sites_are_recognised() {
+        let site = |exe, title| site_of(exe, title);
+        assert_eq!(
+            site("chrome.exe", "(3) WhatsApp - Google Chrome"),
+            Some(Site::WhatsApp)
+        );
+        assert_eq!(site("WhatsApp.Root.exe", "WhatsApp"), Some(Site::WhatsApp));
+        assert_eq!(site("MSEDGE.EXE", "whatsapp web"), Some(Site::WhatsApp));
+        assert_eq!(
+            site("firefox.exe", "WhatsApp - Firefox"),
+            Some(Site::WhatsApp)
+        );
+        assert_eq!(site("Code.exe", "WhatsApp notes"), None);
+        assert_eq!(site("chrome.exe", "Gmail"), None);
+        assert_eq!(
+            site("chrome.exe", "Instagram • Mensajes - Google Chrome"),
+            Some(Site::Instagram)
+        );
+        assert_eq!(site("brave.exe", "instagram"), Some(Site::Instagram));
+        assert_eq!(site("msedge.exe", "Instagram"), Some(Site::Instagram));
+        assert_eq!(site("firefox.exe", "Instagram"), None);
+        assert_eq!(site("Code.exe", "Instagram"), None);
+    }
+
+    #[test]
+    fn only_chromium_browsers_are_listened_to() {
+        for exe in ["chrome.exe", "MSEDGE.EXE", "brave.exe"] {
+            assert!(listens_in(exe), "{exe}");
+        }
+        for exe in ["firefox.exe", "WhatsApp.Root.exe", "Code.exe"] {
+            assert!(!listens_in(exe), "{exe}");
+        }
+    }
+
+    const BIG: Option<(i32, i32)> = Some((300, 200));
+
+    fn target(t: &FakeTree, site: Site, exe_listens: bool) -> Result<Target<usize>, Miss> {
+        find_target(t, 100, 150, site, exe_listens)
+    }
+
+    #[test]
+    fn sticker_row_is_a_sticker_with_its_area() {
+        for sound in STICKER_SOUND_LABELS {
+            let t = FakeTree::new();
+            let (_, row, bubble, buttons) =
+                t.media_chat(&[(sound, None), ("Sticker de gato", Some((150, 150)))]);
+            t.hit.set(Some(row));
+            let Ok(Target::Sticker(sticker)) = target(&t, Site::WhatsApp, true) else {
+                panic!("not a sticker");
+            };
+            assert_eq!(sticker.sound, buttons[0]);
+            assert_eq!(sticker.picture, buttons[1]);
+            assert_eq!(sticker.area, rect(50, 110, 200, 260));
+            assert_eq!(sticker.bubble, t.rect(&bubble).unwrap());
+            assert!(t.invoked().is_empty());
+        }
+    }
+
+    #[test]
+    fn an_animated_sticker_without_an_image_is_a_sticker() {
+        // Seen on the device: an animated sticker's picture is a 286 px button with no Image.
+        let t = FakeTree::new();
+        let (_, row, bubble, buttons) = t.media_chat(&[("Sonido del sticker", None)]);
+        let picture = t.add(BUTTON, "Sticker sin etiquetas", Some(bubble));
+        t.with_rect(picture, rect(50, 110, 336, 396));
+        t.hit.set(Some(row));
+        let Ok(Target::Sticker(sticker)) = target(&t, Site::WhatsApp, true) else {
+            panic!("not a sticker");
+        };
+        assert_eq!(sticker.sound, buttons[0]);
+        assert_eq!(sticker.picture, picture);
+        assert_eq!(sticker.area, rect(50, 110, 336, 396));
+    }
+
+    #[test]
+    fn a_sticker_picture_under_a_hundred_pixels_is_no_sticker() {
+        for size in [(99, 150), (150, 99)] {
+            let t = FakeTree::new();
+            let (_, row, _, _) =
+                t.media_chat(&[("Sonido del sticker", None), ("Icono", Some(size))]);
+            t.hit.set(Some(row));
+            assert_eq!(target(&t, Site::WhatsApp, true).err(), Some(Miss::NotANote));
+        }
+    }
+
+    #[test]
+    fn sticker_in_firefox_is_no_listen() {
+        let t = FakeTree::new();
+        let (_, row, _, _) = t.media_chat(&[("Sonido del sticker", None), ("Sticker", BIG)]);
+        t.hit.set(Some(row));
+        assert_eq!(
+            target(&t, Site::WhatsApp, false).err(),
+            Some(Miss::NoListen)
+        );
+        assert!(t.invoked().is_empty());
+    }
+
+    #[test]
+    fn single_video_row_is_a_video_with_its_length() {
+        for (name, secs) in [("0:31", 31), ("1:02:03", 3723)] {
+            let t = FakeTree::new();
+            // An avatar's small picture in another button does not make an album.
+            let (doc, row, bubble, _) = t.media_chat(&[("Ana", Some((32, 32))), (name, BIG)]);
+            t.hit.set(Some(row));
+            let Ok(Target::Video(note)) = target(&t, Site::WhatsApp, true) else {
+                panic!("not a video");
+            };
+            assert_eq!((note.row, note.document), (row, doc));
+            assert_eq!(note.length_secs, Some(secs));
+            assert_eq!(note.bubble, t.rect(&bubble).unwrap());
+            assert!(t.invoked().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_video_is_saved_through_the_menu_and_a_sticker_is_not() {
+        let t = FakeTree::new();
+        let (_, row, _, _) = t.media_chat(&[("0:31", BIG)]);
+        t.hit.set(Some(row));
+        let clock = Clock::new();
+        let (result, _) = pick_outcome(&t, &clock, MENU_POLL);
+        let Ok(Outcome::Saved { saved, kind }) = result else {
+            panic!("not saved");
+        };
+        assert_eq!(kind, Kind::Video);
+        assert_eq!(saved.length_secs, Some(31));
+        assert_eq!(t.invoked(), vec!["Abrir opciones del mensaje", "Descargar"]);
+
+        // A voice note is saved as one.
+        let t = FakeTree::new();
+        let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
+        t.hit.set(Some(row));
+        let (result, _) = pick_outcome(&t, &Clock::new(), MENU_POLL);
+        assert!(matches!(
+            result,
+            Ok(Outcome::Saved {
+                kind: Kind::VoiceNote,
+                ..
+            })
+        ));
+
+        // A sticker comes back with its elements, nothing invoked.
+        let t = FakeTree::new();
+        let (_, row, _, buttons) = t.media_chat(&[("Sonido del sticker", None), ("Sticker", BIG)]);
+        t.hit.set(Some(row));
+        let (result, stages) = pick_outcome(&t, &Clock::new(), MENU_POLL);
+        let Ok(Outcome::Listen(Target::Sticker(sticker))) = result else {
+            panic!("not offered to listen");
+        };
+        assert_eq!(sticker.sound, buttons[0]);
+        assert_eq!(stages.found, Some(0));
+        assert_eq!(stages.download, None);
+        assert!(t.invoked().is_empty());
+    }
+
+    #[test]
+    fn album_row_is_an_album_and_nothing_is_invoked() {
+        let albums: [&[(&str, Option<(i32, i32)>)]; 3] = [
+            &[("0:31", BIG), ("0:12", BIG)],
+            &[("0:31", BIG), ("Foto", BIG)],
+            &[("Foto 1", BIG), ("Foto 2", BIG)],
+        ];
+        for media in albums {
+            let t = FakeTree::new();
+            let (_, row, _, _) = t.media_chat(media);
+            t.hit.set(Some(row));
+            assert_eq!(target(&t, Site::WhatsApp, true).err(), Some(Miss::Album));
+            let (result, _) = pick_outcome(&t, &Clock::new(), MENU_POLL);
+            assert_eq!(result.err(), Some(Miss::Album));
+            assert!(t.invoked().is_empty());
+        }
+    }
+
+    #[test]
+    fn photo_row_is_nothing() {
+        let t = FakeTree::new();
+        let (_, row, _, _) = t.media_chat(&[("Foto", BIG)]);
+        t.hit.set(Some(row));
+        assert_eq!(target(&t, Site::WhatsApp, true).err(), Some(Miss::NotANote));
+        assert!(t.invoked().is_empty());
+    }
+
+    #[test]
+    fn voice_note_still_found_first() {
+        let t = FakeTree::new();
+        let (_, row) = t.voice_chat("Abrir opciones del mensaje", "Descargar");
+        // The same row also holds buttons that would make it a sticker or a video.
+        t.add(BUTTON, "Sonido del sticker", Some(row));
+        t.add(BUTTON, "0:31", Some(row));
+        t.hit.set(Some(row));
+        let Ok(Target::VoiceNote(note)) = target(&t, Site::WhatsApp, false) else {
+            panic!("not a voice note");
+        };
+        assert_eq!(note.length_secs, Some(94));
+    }
+
+    fn player_of(t: &FakeTree) -> Player<usize> {
+        match target(t, Site::Instagram, true) {
+            Ok(Target::Player(player)) => player,
+            Ok(_) => panic!("not a player"),
+            Err(miss) => panic!("no player: {miss:?}"),
+        }
+    }
+
+    #[test]
+    fn instagram_player_is_found_from_the_slider() {
+        let t = FakeTree::new();
+        let chat = t.instagram_chat(&["Reproducir", "Ver transcripción"]);
+        t.hit.set(Some(chat.slider));
+        let player = player_of(&t);
+        assert_eq!(player.play, chat.buttons[0]);
+        assert_eq!(player.slider, chat.slider);
+        assert_eq!(player.bubble, rect(300, 200, 600, 260));
+        assert!(t.invoked().is_empty());
+    }
+
+    #[test]
+    fn instagram_player_is_found_from_the_play_button() {
+        for play in PLAY_LABELS {
+            let t = FakeTree::new();
+            let chat = t.instagram_chat(&[play]);
+            t.hit.set(Some(chat.buttons[0]));
+            assert_eq!(player_of(&t).play, chat.buttons[0]);
+        }
+    }
+
+    #[test]
+    fn instagram_player_found_inside_a_waveform_button() {
+        let t = FakeTree::new();
+        let chat = t.instagram_chat(&["Reproducir", "Forma de onda"]);
+        // The hit is a group inside the waveform button, two steps below the player.
+        let inner = t.add(GROUP, "", Some(chat.buttons[1]));
+        t.hit.set(Some(inner));
+        assert_eq!(player_of(&t).play, chat.buttons[0]);
+    }
+
+    #[test]
+    fn instagram_walk_stops_after_four_parents() {
+        for (depth, found) in [(4, true), (5, false)] {
+            let t = FakeTree::new();
+            let chat = t.instagram_chat(&["Reproducir"]);
+            let mut at = chat.player;
+            for _ in 0..depth {
+                at = t.add(GROUP, "", Some(at));
+            }
+            t.hit.set(Some(at));
+            let result = target(&t, Site::Instagram, true);
+            assert_eq!(result.is_ok(), found, "depth {depth}");
+            if !found {
+                assert_eq!(result.err(), Some(Miss::NotANote));
+            }
+        }
+    }
+
+    #[test]
+    fn instagram_reads_no_name_outside_the_player() {
+        let t = FakeTree::new();
+        let chat = t.instagram_chat(&["Reproducir", "Ver transcripción", "Forma de onda"]);
+        t.hit.set(Some(chat.slider));
+        let (result, _) = pick_outcome_on(&t, Site::Instagram);
+        assert!(matches!(result, Ok(Outcome::Listen(Target::Player(_)))));
+        // Only the player's direct buttons had their names fetched: not one of the message
+        // bubbles and chats around it, which sit beside it and beside its ancestors.
+        let mut buttons = chat.buttons.clone();
+        buttons.sort_unstable();
+        assert_eq!(t.fetched(), buttons);
+        assert!(chat.texts.iter().all(|m| !t.fetched().contains(m)));
+
+        // Pointing at a message names nothing at all.
+        let t = FakeTree::new();
+        let chat = t.instagram_chat(&["Reproducir"]);
+        t.hit.set(chat.texts.last().copied());
+        let (result, _) = pick_outcome_on(&t, Site::Instagram);
+        assert_eq!(result.err(), Some(Miss::NotANote));
+        assert!(t.fetched().is_empty());
+    }
+
+    fn pick_outcome_on(t: &FakeTree, site: Site) -> (Result<Outcome<usize>, Miss>, Stages) {
+        let clock = Clock::new();
+        find_and_save(
+            t,
+            100,
+            150,
+            site,
+            true,
+            clock.pressed,
+            || clock.now(),
+            clock.sleep_by(MENU_POLL),
+        )
+    }
+
+    #[test]
+    fn instagram_never_offers_ver_transcripcion() {
+        for label in ["Ver transcripción", "See transcription"] {
+            // Beside the play button: the play button is the target, nothing is invoked.
+            let t = FakeTree::new();
+            let chat = t.instagram_chat(&[label, "Reproducir"]);
+            t.hit.set(Some(chat.slider));
+            let (result, _) = pick_outcome_on(&t, Site::Instagram);
+            let Ok(Outcome::Listen(Target::Player(player))) = result else {
+                panic!("no player");
+            };
+            assert_eq!(t.name_of(player.play), "Reproducir");
+            assert!(t.invoked().is_empty());
+
+            // Alone: no play button, no target.
+            let t = FakeTree::new();
+            let chat = t.instagram_chat(&[label]);
+            t.hit.set(Some(chat.slider));
+            assert_eq!(
+                target(&t, Site::Instagram, true).err(),
+                Some(Miss::NotANote)
+            );
+            assert!(t.invoked().is_empty());
+        }
+    }
+
+    #[test]
+    fn instagram_player_without_a_range_is_still_found() {
+        let t = FakeTree::new();
+        let chat = t.instagram_chat(&["Play"]);
+        t.nodes.borrow_mut()[chat.slider].range = None;
+        t.hit.set(Some(chat.slider));
+        assert_eq!(player_of(&t).slider, chat.slider);
+        t.nodes.borrow_mut()[chat.slider].range = Some((0.0, 0.0));
+        assert_eq!(player_of(&t).slider, chat.slider);
+    }
+
+    #[test]
+    fn instagram_slider_without_a_button_is_no_player() {
+        let t = FakeTree::new();
+        let root = t.add(GROUP, "", None);
+        let slider = t.add(SLIDER, "", Some(root));
+        t.with_range(slider, 0.0, 10.0);
+        t.hit.set(Some(slider));
+        assert_eq!(
+            target(&t, Site::Instagram, true).err(),
+            Some(Miss::NotANote)
+        );
     }
 
     /// A clock that only moves when the test or a sleep moves it.
@@ -1018,10 +1789,21 @@ mod tests {
         clock: &Clock,
         sleep_by: Duration,
     ) -> (Result<Saved, Miss>, Stages) {
+        let (result, stages) = pick_outcome(t, clock, sleep_by);
+        (result.map(saved_of), stages)
+    }
+
+    fn pick_outcome(
+        t: &FakeTree,
+        clock: &Clock,
+        sleep_by: Duration,
+    ) -> (Result<Outcome<usize>, Miss>, Stages) {
         find_and_save(
             t,
             100,
             150,
+            Site::WhatsApp,
+            true,
             clock.pressed,
             || clock.now(),
             clock.sleep_by(sleep_by),
@@ -1120,9 +1902,21 @@ mod tests {
             self.clock.advance(self.per_read);
             self.inner.find_all(root, control_type)
         }
+        fn children(&self, e: &usize) -> Vec<usize> {
+            self.clock.advance(self.per_read);
+            self.inner.children(e)
+        }
+        fn child_buttons(&self, e: &usize) -> Vec<usize> {
+            self.clock.advance(self.per_read);
+            self.inner.child_buttons(e)
+        }
         fn value(&self, e: &usize) -> Option<String> {
             self.clock.advance(self.per_read);
             self.inner.value(e)
+        }
+        fn range(&self, e: &usize) -> Option<(f64, f64)> {
+            self.clock.advance(self.per_read);
+            self.inner.range(e)
         }
         fn invoke(&self, e: &usize) -> bool {
             self.clock.advance(self.per_read);
@@ -1140,11 +1934,14 @@ mod tests {
             &t,
             100,
             150,
+            Site::WhatsApp,
+            true,
             clock.pressed,
             || clock.now(),
             clock.sleep_by(MENU_POLL),
         )
         .0
+        .map(saved_of)
     }
 
     #[test]
@@ -1220,6 +2017,8 @@ mod tests {
             &t,
             100,
             150,
+            Site::WhatsApp,
+            true,
             clock.pressed,
             || clock.now(),
             |_| {
@@ -1228,7 +2027,7 @@ mod tests {
             },
         );
         // The browser did not answer in time: its own miss, not "could not save".
-        assert_eq!(result, Err(Miss::Slow));
+        assert_eq!(result.err(), Some(Miss::Slow));
         assert_eq!(t.invoked(), vec!["Abrir opciones del mensaje"]);
         // The note was found at once; the menu and the download never came.
         assert_eq!(stages.found, Some(0));
@@ -1261,6 +2060,8 @@ mod tests {
             &t,
             100,
             150,
+            Site::WhatsApp,
+            true,
             clock.pressed,
             || clock.now(),
             |_| {
@@ -1329,12 +2130,15 @@ mod tests {
     fn control_type_ids_match_the_sdk() {
         use windows::Win32::UI::Accessibility::{
             UIA_ButtonControlTypeId, UIA_DataItemControlTypeId, UIA_DocumentControlTypeId,
-            UIA_MenuItemControlTypeId, UIA_SliderControlTypeId,
+            UIA_GroupControlTypeId, UIA_ImageControlTypeId, UIA_MenuItemControlTypeId,
+            UIA_SliderControlTypeId,
         };
         assert_eq!(BUTTON, UIA_ButtonControlTypeId.0);
         assert_eq!(MENU_ITEM, UIA_MenuItemControlTypeId.0);
         assert_eq!(SLIDER, UIA_SliderControlTypeId.0);
         assert_eq!(DATA_ITEM, UIA_DataItemControlTypeId.0);
         assert_eq!(DOCUMENT, UIA_DocumentControlTypeId.0);
+        assert_eq!(IMAGE, UIA_ImageControlTypeId.0);
+        assert_eq!(GROUP, UIA_GroupControlTypeId.0);
     }
 }

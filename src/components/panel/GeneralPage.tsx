@@ -14,6 +14,7 @@ import { CleanupToggle } from "../settings/CleanupToggle";
 import { AutostartToggle } from "../settings/AutostartToggle";
 import { ScreenWordsToggle } from "../settings/ScreenWordsToggle";
 import { NavRow } from "./PanelPage";
+import { DescribeSetting } from "./DescribeSetting";
 
 /**
  * Whether Local Voice can find the Downloads folder (voice notes watch it).
@@ -142,6 +143,7 @@ export const GeneralPage: React.FC<{ onOpenMyWords: () => void }> = ({
             descriptionMode="inline"
             grouped
           />
+          <DescribeSetting />
         </SettingsGroup>
       )}
       <SettingsGroup title={t("settings.advanced.groups.app")}>

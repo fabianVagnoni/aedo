@@ -1,0 +1,6 @@
+# Pinned, hash-verified dependency for scripts/make_video_fixtures.py (Windows x64, CPython 3.13).
+# Regenerate: pip-compile --generate-hashes --annotation-style=line from imageio-ffmpeg==0.8.2 (no dependencies of its own);
+# the hash is that of the win_amd64 wheel, which bundles the ffmpeg.exe the script calls (pip hash on the downloaded wheel).
+# Install: pip install --require-hashes -r scripts/requirements-video-fixtures.txt
+imageio-ffmpeg==0.8.2 \
+    --hash=sha256:c5d528e1daa9c17c71d7a600c31e1a0983ca739a20dd014159b2b7431b0b1ea7

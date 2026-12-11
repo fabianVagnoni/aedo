@@ -9,13 +9,26 @@ import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { commands, events, type VoiceNote } from "@/bindings";
 import { syncLanguageFromSettings } from "@/i18n";
-import { formatLength, showsTip, stateKey } from "./voiceNote";
+import {
+  describeKey,
+  formatElapsed,
+  formatLength,
+  hasCopy,
+  kindKey,
+  noWordsKey,
+  showsNoWords,
+  showsTip,
+  stateKey,
+} from "./voiceNote";
 
 /** How long "Copied" (or "Couldn't copy") replaces Copy. */
 const COPY_FEEDBACK_MS = 1500;
 
 /** The card's 1px border, top and bottom: not part of the measured content. */
 const BORDERS = 2;
+
+/** How often a listening item's elapsed time is redrawn. */
+const ELAPSED_TICK_MS = 500;
 
 const quietButton =
   "shrink-0 cursor-pointer rounded-chip border border-line px-2 py-px text-label text-ink-2 transition-colors hover:bg-wash hover:text-text";
@@ -32,6 +45,7 @@ const VoiceNoteCard: React.FC = () => {
   const { t, i18n } = useTranslation();
   const [notes, setNotes] = useState<VoiceNote[]>([]);
   const [copied, setCopied] = useState<CopyResult | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const headerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const countRef = useRef(0);
@@ -66,6 +80,15 @@ const VoiceNoteCard: React.FC = () => {
       window.clearTimeout(copyTimerRef.current);
     };
   }, []);
+
+  // A listening item counts its time: the clock ticks only while one shows.
+  const listening = notes.some((note) => note.state.state === "listening");
+  useEffect(() => {
+    if (!listening) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), ELAPSED_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, [listening]);
 
   const measure = useCallback(() => {
     const header = headerRef.current;
@@ -120,9 +143,18 @@ const VoiceNoteCard: React.FC = () => {
   const copyLabel = (id: number) =>
     copied?.id === id ? copyResult(copied) : t("voiceNote.copy");
 
-  /** Which note a button acts on, for screen readers: its app and length. */
+  /** An item's header: its kind and app, "Video from WhatsApp". */
+  const header = (note: VoiceNote) =>
+    t(
+      kindKey(note.kind),
+      note.app === "unknown"
+        ? { context: "unknown" }
+        : { app: t(`voiceNote.app.${note.app}`) },
+    );
+
+  /** Which note a button acts on, for screen readers: its header and length. */
   const describe = (note: VoiceNote) => {
-    const app = t(`voiceNote.app.${note.app}`);
+    const app = header(note);
     return note.length_secs === null
       ? app
       : t("voiceNote.noteWithLength", {
@@ -133,6 +165,17 @@ const VoiceNoteCard: React.FC = () => {
 
   const action = (note: VoiceNote) => {
     switch (note.state.state) {
+      case "listening":
+        return (
+          <button
+            type="button"
+            className={quietButton}
+            aria-label={t("voiceNote.stopAria", { note: describe(note) })}
+            onClick={() => commands.voiceNoteStop(note.id)}
+          >
+            {t("voiceNote.stop")}
+          </button>
+        );
       case "waiting":
       case "transcribing":
         return (
@@ -146,6 +189,9 @@ const VoiceNoteCard: React.FC = () => {
           </button>
         );
       case "done":
+      case "no_sound":
+        // Nothing to copy without words or a description.
+        if (!hasCopy(note)) return null;
         return (
           <button
             type="button"
@@ -161,15 +207,41 @@ const VoiceNoteCard: React.FC = () => {
     }
   };
 
+  /** What a sticker or a video looks and sounds like, above its words. */
+  const description = (note: VoiceNote) =>
+    note.description?.trim() ? (
+      <p className="mt-1 cursor-text whitespace-pre-wrap break-words text-[14px] leading-5 italic text-text select-text">
+        {note.description}
+      </p>
+    ) : null;
+
+  /** "Describing…" or "Couldn't describe it", under the words. */
+  const describeLine = (note: VoiceNote) => {
+    const key = describeKey(note.describe);
+    return key ? (
+      <p className="mt-1 text-small leading-5 text-ink-2">{t(key)}</p>
+    ) : null;
+  };
+
   const body = (note: VoiceNote) => {
     const state = note.state;
     switch (state.state) {
       case "done":
         return (
           <>
-            <p className="mt-1 cursor-text whitespace-pre-wrap break-words text-[14px] leading-5 text-text select-text">
-              {note.text}
-            </p>
+            {description(note)}
+            {note.text?.trim() ? (
+              <p className="mt-1 cursor-text whitespace-pre-wrap break-words text-[14px] leading-5 text-text select-text">
+                {note.text}
+              </p>
+            ) : (
+              showsNoWords(note) && (
+                <p className="mt-1 text-small leading-5 text-ink-2">
+                  {t(noWordsKey(note.kind))}
+                </p>
+              )
+            )}
+            {describeLine(note)}
             {showsTip(note) && (
               <div className="mt-2">
                 <p className="text-small leading-5 text-ink-2">
@@ -206,6 +278,31 @@ const VoiceNoteCard: React.FC = () => {
               />
             </div>
           </div>
+        );
+      case "listening":
+        return (
+          <div className="mt-1">
+            <p className="flex items-center gap-1.5 text-small leading-5 text-ink-2">
+              <span>{t(stateKey(state.state))}</span>
+              <span className="tabular-nums">
+                {formatElapsed(state.since_ms, now)}
+              </span>
+            </p>
+            <p className="text-small leading-5 text-ink-2">
+              {t("voiceNote.quietBrowser")}
+            </p>
+          </div>
+        );
+      case "no_sound":
+        // Described from its frames, when descriptions are on.
+        return (
+          <>
+            {description(note)}
+            <p className="mt-1 text-small leading-5 text-text">
+              {t(stateKey(state.state))}
+            </p>
+            {describeLine(note)}
+          </>
         );
       case "saving":
       case "waiting":
@@ -249,9 +346,7 @@ const VoiceNoteCard: React.FC = () => {
             <li key={note.id} className="px-3 py-2.5">
               <div className="flex min-h-6 items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-1.5 text-label leading-5 text-ink-2">
-                  <span className="truncate">
-                    {t(`voiceNote.app.${note.app}`)}
-                  </span>
+                  <span className="truncate">{header(note)}</span>
                   {note.length_secs !== null && (
                     <>
                       <span

@@ -2490,6 +2490,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "arboard",
+ "base64 0.22.1",
  "chrono",
  "clap",
  "earshot",
@@ -2504,6 +2505,7 @@ dependencies = [
  "handy-recorder",
  "hf-hub",
  "hound",
+ "image",
  "isolang",
  "libc",
  "log",
@@ -2514,6 +2516,7 @@ dependencies = [
  "objc2-service-management",
  "once_cell",
  "opusic-sys",
+ "ort",
  "rdev",
  "regex",
  "reqwest 0.12.28",
@@ -2561,6 +2564,7 @@ dependencies = [
  "windows-core 0.61.2",
  "winreg 0.55.0",
  "zip",
+ "zune-jpeg",
 ]
 
 [[package]]

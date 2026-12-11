@@ -4,8 +4,15 @@
 //! when nothing happens: a folder is listed only when its last-write time changed, and only
 //! the few candidates it found are probed on each tick. All file system access goes through
 //! `Folder`, so the rules are tested with a fake folder and a clock passed in as arguments.
+//!
+//! Audio and video that no messenger names count only when a messenger's window was in front
+//! (spec §5.2). That window is read through `Front`, and only on a tick that listed a folder,
+//! before the new names are judged; the readings are kept 10 s as an app or nothing, never
+//! the window's title or program. A name found while no reading in the last 10 s was a
+//! messenger is ignored for good. Known limit: a browser download that takes more than 10 s
+//! from its partial name to its final name, with the messenger no longer in front, isn't taken.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -14,10 +21,19 @@ use std::time::{Duration, Instant, SystemTime};
 #[cfg(windows)]
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 
-use super::files::{app_of, is_mono_opus, wants, App, Wants, MAX_AUTO_BYTES};
+use super::files::{
+    app_of, is_mono_opus, kind_of, max_bytes, messenger_in_front, wants, App, Kind, Wants,
+};
 
 /// How long a candidate may take to finish being written before it is given up on.
 const CANDIDATE_TIMEOUT: Duration = Duration::from_secs(30);
+/// The same for a video, which is bigger and can take longer to arrive.
+const VIDEO_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long a reading of the foreground window counts for a name that appears.
+const FRONT_WINDOW: Duration = Duration::from_secs(10);
+/// The most of a window's title that is read.
+#[cfg(windows)]
+const MAX_TITLE: usize = 512;
 /// The folder Telegram Desktop saves into, inside Downloads.
 const TELEGRAM_FOLDER: &str = "Telegram Desktop";
 /// Enough to hold the Ogg page header and the Opus header.
@@ -135,12 +151,49 @@ impl Folder for DiskFolder {
     }
 }
 
-/// A saved voice note that has finished being written.
+/// The messenger in front of the screen, if any.
+pub(crate) trait Front {
+    fn messenger(&self) -> Option<App>;
+}
+
+/// The real foreground window: its program and title are matched in memory and dropped,
+/// never logged or kept.
+pub(crate) struct WindowFront;
+
+#[cfg(windows)]
+impl Front for WindowFront {
+    fn messenger(&self) -> Option<App> {
+        use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, InternalGetWindowText};
+        // SAFETY: plain Win32 queries on the handle they return; the buffer outlives the call.
+        // `InternalGetWindowText` sends no message, so a hung window can't block it.
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.is_invalid() {
+                return None;
+            }
+            let exe = crate::selection::windows_desktop::exe_name(hwnd)?;
+            let mut buffer = [0u16; MAX_TITLE];
+            let len = InternalGetWindowText(hwnd, &mut buffer).max(0) as usize;
+            let title = String::from_utf16_lossy(&buffer[..len.min(MAX_TITLE)]);
+            messenger_in_front(&exe, &title)
+        }
+    }
+}
+
+#[cfg(not(windows))]
+impl Front for WindowFront {
+    fn messenger(&self) -> Option<App> {
+        None
+    }
+}
+
+/// A saved file that has finished being written.
 #[derive(Clone, Debug)]
 pub(crate) struct Taken {
     pub path: PathBuf,
     pub size: u64,
     pub app: App,
+    pub kind: Kind,
     pub created: SystemTime,
     pub too_big: bool,
 }
@@ -175,16 +228,38 @@ impl Dir {
     }
 }
 
-/// A file that might be a voice note, waiting for its size to settle.
+/// A file that might be a voice note or a video, waiting for its size to settle.
 struct Candidate {
     path: PathBuf,
     app: App,
+    kind: Kind,
     wants: Wants,
     first_seen: Instant,
     last_size: Option<u64>,
 }
 
-/// Finds voice notes saved into Downloads (and Downloads/Telegram Desktop).
+/// Reads the foreground window at most once per tick, however many folders were listed.
+struct FrontOnce<'a> {
+    front: &'a dyn Front,
+    read: bool,
+}
+
+impl<'a> FrontOnce<'a> {
+    fn new(front: &'a dyn Front) -> Self {
+        FrontOnce { front, read: false }
+    }
+
+    /// The reading, the first time it is asked for; `None` after that.
+    fn read(&mut self) -> Option<Option<App>> {
+        if std::mem::replace(&mut self.read, true) {
+            None
+        } else {
+            Some(self.front.messenger())
+        }
+    }
+}
+
+/// Finds voice notes and videos saved into Downloads (and Downloads/Telegram Desktop).
 pub(crate) struct Watcher {
     dirs: [Dir; 2],
     candidates: Vec<Candidate>,
@@ -193,6 +268,8 @@ pub(crate) struct Watcher {
     taken: HashMap<PathBuf, (u64, SystemTime)>,
     /// Files created at or after this are kept out of the baseline (see [`Self::new_since`]).
     fresh_since: Option<SystemTime>,
+    /// What the foreground window was, each time a folder was listed, for the last 10 s.
+    readings: VecDeque<(Instant, Option<App>)>,
 }
 
 impl Watcher {
@@ -227,24 +304,33 @@ impl Watcher {
             candidates: Vec::new(),
             taken: HashMap::new(),
             fresh_since,
+            readings: VecDeque::new(),
         };
         let now = Instant::now();
         for i in 0..watcher.dirs.len() {
-            watcher.scan(i, folder, now);
+            watcher.scan(i, folder, None, now);
         }
         watcher.dirs[1].baseline = false;
         watcher
     }
 
     /// One poll. Returns the files that finished being written since the last one.
-    pub fn tick(&mut self, now: Instant, folder: &dyn Folder) -> Vec<Taken> {
+    ///
+    /// `front` is read only on a tick that listed a folder, once, before that tick's new
+    /// names are judged.
+    pub fn tick(&mut self, now: Instant, folder: &dyn Folder, front: &dyn Front) -> Vec<Taken> {
+        let mut front = FrontOnce::new(front);
         for i in 0..self.dirs.len() {
-            self.scan(i, folder, now);
+            self.scan(i, folder, Some(&mut front), now);
         }
         let mut out = Vec::new();
         let taken = &mut self.taken;
         self.candidates.retain_mut(|c| {
-            if now.saturating_duration_since(c.first_seen) > CANDIDATE_TIMEOUT {
+            let timeout = match c.kind {
+                Kind::Video => VIDEO_TIMEOUT,
+                _ => CANDIDATE_TIMEOUT,
+            };
+            if now.saturating_duration_since(c.first_seen) > timeout {
                 return false;
             }
             // A file that can't be looked at right now (a folder that went away, a lock)
@@ -273,8 +359,9 @@ impl Watcher {
                 path: c.path.clone(),
                 size: probe.size,
                 app: c.app,
+                kind: c.kind,
                 created: probe.created,
-                too_big: probe.size > MAX_AUTO_BYTES,
+                too_big: probe.size > max_bytes(c.kind),
             });
             false
         });
@@ -288,7 +375,7 @@ impl Watcher {
     ///
     /// A folder that is missing or can't be read is left as it was, so that when it is
     /// back, files it held before are not mistaken for new ones.
-    fn scan(&mut self, i: usize, folder: &dyn Folder, now: Instant) {
+    fn scan(&mut self, i: usize, folder: &dyn Folder, front: Option<&mut FrontOnce>, now: Instant) {
         let dir = &mut self.dirs[i];
         let Some(last_write) = folder.last_write(&dir.path) else {
             return;
@@ -303,6 +390,18 @@ impl Watcher {
         dir.listed_at = Some(SystemTime::now());
         let baseline = std::mem::take(&mut dir.baseline);
         let listed: HashSet<String> = names.into_iter().collect();
+        // A folder was listed: the window in front is read before its names are judged.
+        if let Some(reading) = front.and_then(|front| front.read()) {
+            self.readings.push_back((now, reading));
+        }
+        while self
+            .readings
+            .front()
+            .is_some_and(|(at, _)| now.saturating_duration_since(*at) > FRONT_WINDOW)
+        {
+            self.readings.pop_front();
+        }
+        let messenger = self.readings.iter().rev().find_map(|(_, app)| *app);
 
         let fresh_since = self.fresh_since;
         // Only voice-note names are probed, and only while taking the baseline.
@@ -313,11 +412,16 @@ impl Watcher {
         for name in &listed {
             let path = dir.path.join(name);
             let is_new = !dir.seen.contains(name);
-            if wants(name) == Wants::No || (is_new && baseline && !fresh(&path)) {
+            let wants = wants(name, dir.telegram);
+            // A baseline never takes a name that depends on the window in front: no reading
+            // was made when it appeared.
+            if wants == Wants::No
+                || (is_new && baseline && (wants == Wants::IfMessengerInFront || !fresh(&path)))
+            {
                 continue;
             }
             if is_new {
-                found.push((name.clone(), path));
+                found.push((name.clone(), path, wants));
             } else if let Some(&(size, created)) = self.taken.get(&path) {
                 // Handed out before and still there: it counts again only if it is another file.
                 if folder
@@ -325,17 +429,28 @@ impl Watcher {
                     .is_some_and(|p| (p.size, p.created) != (size, created))
                 {
                     self.taken.remove(&path);
-                    found.push((name.clone(), path));
+                    found.push((name.clone(), path, wants));
                 }
             }
         }
-        for (name, path) in found {
+        for (name, path, wants) in found {
             if self.candidates.iter().any(|c| c.path == path) {
                 continue;
             }
+            let app = if wants == Wants::IfMessengerInFront {
+                // The window that was in front is the messenger it came from; with none,
+                // the name is ignored for good (it is in `seen`).
+                match messenger {
+                    Some(app) => app,
+                    None => continue,
+                }
+            } else {
+                app_of(&name, dir.telegram)
+            };
             self.candidates.push(Candidate {
-                app: app_of(&name, dir.telegram),
-                wants: wants(&name),
+                app,
+                kind: kind_of(&name),
+                wants,
                 path,
                 first_seen: now,
                 last_size: None,
@@ -357,6 +472,7 @@ impl Watcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::voice_notes::files::{MAX_AUTO_BYTES, MAX_VIDEO_BYTES};
     use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
 
@@ -472,6 +588,27 @@ mod tests {
         }
     }
 
+    /// No messenger is ever in front.
+    struct NoFront;
+    impl Front for NoFront {
+        fn messenger(&self) -> Option<App> {
+            None
+        }
+    }
+
+    /// A window that tests change, and a count of how often it was read.
+    #[derive(Default)]
+    struct FakeFront {
+        app: Cell<Option<App>>,
+        reads: Cell<usize>,
+    }
+    impl Front for FakeFront {
+        fn messenger(&self) -> Option<App> {
+            self.reads.set(self.reads.get() + 1);
+            self.app.get()
+        }
+    }
+
     const NOTE: &str = "WhatsApp Ptt 2026-12-05 at 15.48.07.ogg";
 
     fn dl() -> PathBuf {
@@ -501,7 +638,7 @@ mod tests {
         // Even if the folders change (something else is added), old files stay old.
         fake.add(&dl(), "report.pdf", 10, vec![]);
         for k in 1..=5 {
-            assert!(w.tick(at(t0, k), &fake).is_empty());
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty());
         }
     }
 
@@ -514,16 +651,16 @@ mod tests {
         let since = fake.probe(&dl().join(NOTE)).unwrap().created;
         let mut w = Watcher::new_since(dl(), &fake, since);
         let t0 = Instant::now();
-        assert!(w.tick(at(t0, 1), &fake).is_empty());
-        let taken = w.tick(at(t0, 2), &fake);
+        assert!(w.tick(at(t0, 1), &fake, &NoFront).is_empty());
+        let taken = w.tick(at(t0, 2), &fake, &NoFront);
         assert_eq!(taken.len(), 1);
         assert_eq!(taken[0].path, dl().join(NOTE));
-        assert!(w.tick(at(t0, 3), &fake).is_empty());
+        assert!(w.tick(at(t0, 3), &fake, &NoFront).is_empty());
 
         // Without `since`, both are baseline.
         let mut w = Watcher::new(dl(), &fake);
         for k in 1..=3 {
-            assert!(w.tick(at(t0, k), &fake).is_empty());
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty());
         }
     }
 
@@ -531,28 +668,29 @@ mod tests {
     fn new_file_is_taken_once_when_stable() {
         let (fake, mut w, t0) = setup();
         fake.add(&dl(), NOTE, 500, fixture());
-        assert!(w.tick(at(t0, 1), &fake).is_empty());
-        let taken = w.tick(at(t0, 2), &fake);
+        assert!(w.tick(at(t0, 1), &fake, &NoFront).is_empty());
+        let taken = w.tick(at(t0, 2), &fake, &NoFront);
         assert_eq!(taken.len(), 1);
         assert_eq!(taken[0].path, dl().join(NOTE));
         assert_eq!(taken[0].size, 500);
         assert_eq!(taken[0].app, App::WhatsApp);
+        assert_eq!(taken[0].kind, Kind::VoiceNote);
         assert!(!taken[0].too_big);
         assert!(taken[0].created > SystemTime::UNIX_EPOCH);
-        assert!(w.tick(at(t0, 3), &fake).is_empty());
-        assert!(w.tick(at(t0, 4), &fake).is_empty());
+        assert!(w.tick(at(t0, 3), &fake, &NoFront).is_empty());
+        assert!(w.tick(at(t0, 4), &fake, &NoFront).is_empty());
     }
 
     #[test]
     fn renamed_partial_is_taken_once_when_stable() {
         let (fake, mut w, t0) = setup();
         fake.add(&dl(), "x.crdownload", 500, fixture());
-        assert!(w.tick(at(t0, 1), &fake).is_empty());
-        assert!(w.tick(at(t0, 2), &fake).is_empty());
+        assert!(w.tick(at(t0, 1), &fake, &NoFront).is_empty());
+        assert!(w.tick(at(t0, 2), &fake, &NoFront).is_empty());
         fake.rename(&dl(), "x.crdownload", NOTE);
-        assert!(w.tick(at(t0, 3), &fake).is_empty());
-        assert_eq!(w.tick(at(t0, 4), &fake).len(), 1);
-        assert!(w.tick(at(t0, 5), &fake).is_empty());
+        assert!(w.tick(at(t0, 3), &fake, &NoFront).is_empty());
+        assert_eq!(w.tick(at(t0, 4), &fake, &NoFront).len(), 1);
+        assert!(w.tick(at(t0, 5), &fake, &NoFront).is_empty());
     }
 
     #[test]
@@ -563,11 +701,11 @@ mod tests {
         // 31 s of ticks, a different size every time.
         for k in 1..=124 {
             fake.set_size(&path, 10 * k);
-            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty(), "tick {k}");
         }
         // Given up on: it does not come back once it stops growing.
         for k in 125..=130 {
-            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty(), "tick {k}");
         }
     }
 
@@ -575,12 +713,12 @@ mod tests {
     fn zero_byte_placeholder_is_rechecked() {
         let (fake, mut w, t0) = setup();
         fake.add(&dl(), NOTE, 0, fixture());
-        assert!(w.tick(at(t0, 1), &fake).is_empty());
-        assert!(w.tick(at(t0, 2), &fake).is_empty());
+        assert!(w.tick(at(t0, 1), &fake, &NoFront).is_empty());
+        assert!(w.tick(at(t0, 2), &fake, &NoFront).is_empty());
         // No change to the folder from here on: the candidate is rechecked on its own.
         fake.set_size(&dl().join(NOTE), 500);
-        assert!(w.tick(at(t0, 3), &fake).is_empty());
-        let taken = w.tick(at(t0, 4), &fake);
+        assert!(w.tick(at(t0, 3), &fake, &NoFront).is_empty());
+        let taken = w.tick(at(t0, 4), &fake, &NoFront);
         assert_eq!(taken.len(), 1);
         assert_eq!(taken[0].size, 500);
     }
@@ -594,7 +732,7 @@ mod tests {
         vorbis[p..p + 8].copy_from_slice(b"\x01vorbisX");
         fake.add(&dl(), "vorbis.ogg", 500, vorbis);
         for k in 1..=5 {
-            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty(), "tick {k}");
         }
     }
 
@@ -602,8 +740,8 @@ mod tests {
     fn messenger_audio_skips_the_header_check() {
         let (fake, mut w, t0) = setup();
         fake.add(&dl(), "WhatsApp Audio 2026.m4a", 500, vec![0; 64]);
-        assert!(w.tick(at(t0, 1), &fake).is_empty());
-        assert_eq!(w.tick(at(t0, 2), &fake).len(), 1);
+        assert!(w.tick(at(t0, 1), &fake, &NoFront).is_empty());
+        assert_eq!(w.tick(at(t0, 2), &fake, &NoFront).len(), 1);
     }
 
     #[test]
@@ -612,7 +750,7 @@ mod tests {
         fake.add(&dl(), "song.mp3", 500, fixture());
         fake.add(&dl(), "report.pdf", 500, fixture());
         for k in 1..=4 {
-            assert!(w.tick(at(t0, k), &fake).is_empty());
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty());
         }
     }
 
@@ -623,11 +761,11 @@ mod tests {
         let path = dl().join(NOTE);
         fake.change(&path, |p| p.cloud = true);
         for k in 1..=6 {
-            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty(), "tick {k}");
         }
         // Once it is a real file it counts.
         fake.change(&path, |p| p.cloud = false);
-        assert_eq!(w.tick(at(t0, 7), &fake).len(), 1);
+        assert_eq!(w.tick(at(t0, 7), &fake, &NoFront).len(), 1);
     }
 
     #[test]
@@ -637,11 +775,11 @@ mod tests {
         let path = dl().join(NOTE);
         fake.change(&path, |p| p.readable = false);
         for k in 1..=4 {
-            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty(), "tick {k}");
         }
         fake.change(&path, |p| p.readable = true);
-        assert_eq!(w.tick(at(t0, 5), &fake).len(), 1);
-        assert!(w.tick(at(t0, 6), &fake).is_empty());
+        assert_eq!(w.tick(at(t0, 5), &fake, &NoFront).len(), 1);
+        assert!(w.tick(at(t0, 6), &fake, &NoFront).is_empty());
     }
 
     #[test]
@@ -649,8 +787,8 @@ mod tests {
         let (fake, mut w, t0) = setup();
         fake.add(&dl(), NOTE, MAX_AUTO_BYTES + 1, fixture());
         fake.add(&dl(), "WhatsApp Audio at limit.m4a", MAX_AUTO_BYTES, vec![]);
-        assert!(w.tick(at(t0, 1), &fake).is_empty());
-        let taken = w.tick(at(t0, 2), &fake);
+        assert!(w.tick(at(t0, 1), &fake, &NoFront).is_empty());
+        let taken = w.tick(at(t0, 2), &fake, &NoFront);
         assert_eq!(taken.len(), 2);
         for t in taken {
             assert_eq!(t.too_big, t.size > MAX_AUTO_BYTES);
@@ -661,11 +799,11 @@ mod tests {
     #[test]
     fn telegram_folder_appearing_later_counts() {
         let (fake, mut w, t0) = setup();
-        assert!(w.tick(at(t0, 1), &fake).is_empty());
+        assert!(w.tick(at(t0, 1), &fake, &NoFront).is_empty());
         // The folder appears together with its first file.
         fake.add(&tg(), "audio_2026-12-05_15-48-07.ogg", 500, fixture());
-        assert!(w.tick(at(t0, 2), &fake).is_empty());
-        let taken = w.tick(at(t0, 3), &fake);
+        assert!(w.tick(at(t0, 2), &fake, &NoFront).is_empty());
+        let taken = w.tick(at(t0, 3), &fake, &NoFront);
         assert_eq!(taken.len(), 1);
         assert_eq!(taken[0].app, App::Telegram);
         assert_eq!(taken[0].path, tg().join("audio_2026-12-05_15-48-07.ogg"));
@@ -676,11 +814,11 @@ mod tests {
         let (fake, mut w, t0) = setup();
         fake.names_calls.set(0);
         for k in 1..=20 {
-            assert!(w.tick(at(t0, k), &fake).is_empty());
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty());
         }
         assert_eq!(fake.names_calls.get(), 0);
         fake.add(&dl(), "report.pdf", 10, vec![]);
-        w.tick(at(t0, 21), &fake);
+        w.tick(at(t0, 21), &fake, &NoFront);
         assert_eq!(fake.names_calls.get(), 1);
     }
 
@@ -688,11 +826,11 @@ mod tests {
     fn a_taken_file_is_not_taken_again_when_the_folder_changes() {
         let (fake, mut w, t0) = setup();
         fake.add(&dl(), NOTE, 500, fixture());
-        w.tick(at(t0, 1), &fake);
-        assert_eq!(w.tick(at(t0, 2), &fake).len(), 1);
+        w.tick(at(t0, 1), &fake, &NoFront);
+        assert_eq!(w.tick(at(t0, 2), &fake, &NoFront).len(), 1);
         fake.add(&dl(), "report.pdf", 10, vec![]);
         for k in 3..=6 {
-            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty(), "tick {k}");
         }
     }
 
@@ -700,28 +838,28 @@ mod tests {
     fn a_file_replaced_under_the_same_name_is_taken_again() {
         let (fake, mut w, t0) = setup();
         fake.add(&dl(), NOTE, 500, fixture());
-        w.tick(at(t0, 1), &fake);
-        assert_eq!(w.tick(at(t0, 2), &fake).len(), 1);
+        w.tick(at(t0, 1), &fake, &NoFront);
+        assert_eq!(w.tick(at(t0, 2), &fake, &NoFront).len(), 1);
         // Saved again before the folder was looked at: same name, other content.
         fake.add(&dl(), NOTE, 700, fixture());
-        assert!(w.tick(at(t0, 3), &fake).is_empty());
-        let taken = w.tick(at(t0, 4), &fake);
+        assert!(w.tick(at(t0, 3), &fake, &NoFront).is_empty());
+        let taken = w.tick(at(t0, 4), &fake, &NoFront);
         assert_eq!(taken.len(), 1);
         assert_eq!(taken[0].size, 700);
-        assert!(w.tick(at(t0, 5), &fake).is_empty());
+        assert!(w.tick(at(t0, 5), &fake, &NoFront).is_empty());
     }
 
     #[test]
     fn a_file_deleted_and_saved_again_is_taken_again() {
         let (fake, mut w, t0) = setup();
         fake.add(&dl(), NOTE, 500, fixture());
-        w.tick(at(t0, 1), &fake);
-        assert_eq!(w.tick(at(t0, 2), &fake).len(), 1);
+        w.tick(at(t0, 1), &fake, &NoFront);
+        assert_eq!(w.tick(at(t0, 2), &fake, &NoFront).len(), 1);
         fake.remove(&dl(), NOTE);
-        assert!(w.tick(at(t0, 3), &fake).is_empty());
+        assert!(w.tick(at(t0, 3), &fake, &NoFront).is_empty());
         fake.add(&dl(), NOTE, 500, fixture());
-        assert!(w.tick(at(t0, 4), &fake).is_empty());
-        assert_eq!(w.tick(at(t0, 5), &fake).len(), 1);
+        assert!(w.tick(at(t0, 4), &fake, &NoFront).is_empty());
+        assert_eq!(w.tick(at(t0, 5), &fake, &NoFront).len(), 1);
     }
 
     #[test]
@@ -732,8 +870,8 @@ mod tests {
         let mut w = Watcher::new(dl(), &fake);
         let t0 = Instant::now();
         fake.put(&dl(), NOTE, 500, fixture());
-        assert!(w.tick(at(t0, 1), &fake).is_empty());
-        assert_eq!(w.tick(at(t0, 2), &fake).len(), 1);
+        assert!(w.tick(at(t0, 1), &fake, &NoFront).is_empty());
+        assert_eq!(w.tick(at(t0, 2), &fake, &NoFront).len(), 1);
     }
 
     #[test]
@@ -745,7 +883,7 @@ mod tests {
         fake.names_calls.set(0);
         fake.put(&dl(), NOTE, 500, fixture());
         for k in 1..=4 {
-            assert!(w.tick(at(t0, k), &fake).is_empty());
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty());
         }
         assert_eq!(fake.names_calls.get(), 0);
     }
@@ -757,15 +895,15 @@ mod tests {
         let mut w = Watcher::new(dl(), &fake);
         let t0 = Instant::now();
         fake.add(&dl(), NOTE, 500, fixture());
-        w.tick(at(t0, 1), &fake);
-        assert_eq!(w.tick(at(t0, 2), &fake).len(), 1);
+        w.tick(at(t0, 1), &fake, &NoFront);
+        assert_eq!(w.tick(at(t0, 2), &fake, &NoFront).len(), 1);
         fake.rmdir(&dl());
         for k in 3..=5 {
-            assert!(w.tick(at(t0, k), &fake).is_empty());
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty());
         }
         fake.bump(&dl());
         for k in 6..=10 {
-            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty(), "tick {k}");
         }
     }
 
@@ -778,17 +916,17 @@ mod tests {
         fake.add(&dl(), NOTE, 500, fixture());
         fake.names_fail.set(true);
         fake.names_calls.set(0);
-        assert!(w.tick(at(t0, 1), &fake).is_empty());
-        assert!(w.tick(at(t0, 2), &fake).is_empty());
+        assert!(w.tick(at(t0, 1), &fake, &NoFront).is_empty());
+        assert!(w.tick(at(t0, 2), &fake, &NoFront).is_empty());
         // Tried again on the second tick: the change was not marked as handled.
         assert_eq!(fake.names_calls.get(), 2);
         fake.names_fail.set(false);
-        assert!(w.tick(at(t0, 3), &fake).is_empty());
-        let taken = w.tick(at(t0, 4), &fake);
+        assert!(w.tick(at(t0, 3), &fake, &NoFront).is_empty());
+        let taken = w.tick(at(t0, 4), &fake, &NoFront);
         assert_eq!(taken.len(), 1);
         assert_eq!(taken[0].path, dl().join(NOTE));
         for k in 5..=8 {
-            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty(), "tick {k}");
         }
     }
 
@@ -799,16 +937,16 @@ mod tests {
         fake.names_fail.set(true);
         let mut w = Watcher::new(dl(), &fake);
         let t0 = Instant::now();
-        assert!(w.tick(at(t0, 1), &fake).is_empty());
+        assert!(w.tick(at(t0, 1), &fake, &NoFront).is_empty());
         // The first listing that works only learns what was already there.
         fake.names_fail.set(false);
         for k in 2..=5 {
-            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty(), "tick {k}");
         }
         // From then on a new file counts.
         fake.add(&dl(), NOTE, 500, fixture());
-        assert!(w.tick(at(t0, 6), &fake).is_empty());
-        let taken = w.tick(at(t0, 7), &fake);
+        assert!(w.tick(at(t0, 6), &fake, &NoFront).is_empty());
+        let taken = w.tick(at(t0, 7), &fake, &NoFront);
         assert_eq!(taken.len(), 1);
         assert_eq!(taken[0].path, dl().join(NOTE));
     }
@@ -819,14 +957,14 @@ mod tests {
         fake.put(&dl(), "WhatsApp Ptt old.ogg", 500, fixture());
         let mut w = Watcher::new(dl(), &fake);
         let t0 = Instant::now();
-        assert!(w.tick(at(t0, 1), &fake).is_empty());
+        assert!(w.tick(at(t0, 1), &fake, &NoFront).is_empty());
         fake.mkdir(&dl());
         for k in 2..=5 {
-            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty(), "tick {k}");
         }
         fake.add(&dl(), NOTE, 500, fixture());
-        assert!(w.tick(at(t0, 6), &fake).is_empty());
-        assert_eq!(w.tick(at(t0, 7), &fake).len(), 1);
+        assert!(w.tick(at(t0, 6), &fake, &NoFront).is_empty());
+        assert_eq!(w.tick(at(t0, 7), &fake, &NoFront).len(), 1);
     }
 
     #[test]
@@ -836,10 +974,10 @@ mod tests {
         let mut w = Watcher::new(dl(), &fake);
         let t0 = Instant::now();
         fake.rmdir(&tg());
-        assert!(w.tick(at(t0, 1), &fake).is_empty());
+        assert!(w.tick(at(t0, 1), &fake, &NoFront).is_empty());
         fake.bump(&tg());
         for k in 2..=5 {
-            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty(), "tick {k}");
         }
     }
 
@@ -847,15 +985,15 @@ mod tests {
     fn a_change_to_the_modified_time_alone_is_not_a_new_file() {
         let (fake, mut w, t0) = setup();
         fake.add(&dl(), NOTE, 500, fixture());
-        w.tick(at(t0, 1), &fake);
-        assert_eq!(w.tick(at(t0, 2), &fake).len(), 1);
+        w.tick(at(t0, 1), &fake, &NoFront);
+        assert_eq!(w.tick(at(t0, 2), &fake, &NoFront).len(), 1);
         // Mark of the Web and the like rewrite the time, not the file.
         fake.change(&dl().join(NOTE), |p| {
             p.modified += Duration::from_secs(60);
         });
         fake.bump(&dl());
         for k in 3..=6 {
-            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty(), "tick {k}");
         }
     }
 
@@ -867,19 +1005,19 @@ mod tests {
         fake.change(&path, |p| p.in_use = true);
         // The writer pauses: the size stays the same for many polls.
         for k in 1..=40 {
-            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty(), "tick {k}");
         }
         // It writes more, pauses again, still open.
         fake.set_size(&path, 9_000);
         for k in 41..=80 {
-            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty(), "tick {k}");
         }
         fake.set_size(&path, 48_000);
         // Closed: taken once, at its final size.
         fake.change(&path, |p| p.in_use = false);
         let mut taken = Vec::new();
         for k in 81..=90 {
-            taken.extend(w.tick(at(t0, k), &fake));
+            taken.extend(w.tick(at(t0, k), &fake, &NoFront));
         }
         assert_eq!(taken.len(), 1);
         assert_eq!(taken[0].size, 48_000);
@@ -893,13 +1031,13 @@ mod tests {
         fake.change(&path, |p| p.in_use = true);
         // 60 s of polls, twice the timeout.
         for k in 1..=240 {
-            assert!(w.tick(at(t0, k), &fake).is_empty(), "tick {k}");
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty(), "tick {k}");
         }
         assert_eq!(w.candidates.len(), 1);
         fake.change(&path, |p| p.in_use = false);
         let mut taken = Vec::new();
         for k in 241..=250 {
-            taken.extend(w.tick(at(t0, k), &fake));
+            taken.extend(w.tick(at(t0, k), &fake, &NoFront));
         }
         assert_eq!(taken.len(), 1);
         assert_eq!(taken[0].size, 4_000);
@@ -909,11 +1047,201 @@ mod tests {
     fn a_file_that_cannot_be_probed_for_a_while_is_kept() {
         let (fake, mut w, t0) = setup();
         fake.add(&dl(), NOTE, 500, fixture());
-        assert!(w.tick(at(t0, 1), &fake).is_empty());
+        assert!(w.tick(at(t0, 1), &fake, &NoFront).is_empty());
         let entry = fake.files.borrow_mut().remove(&dl().join(NOTE)).unwrap();
-        assert!(w.tick(at(t0, 2), &fake).is_empty());
+        assert!(w.tick(at(t0, 2), &fake, &NoFront).is_empty());
         fake.files.borrow_mut().insert(dl().join(NOTE), entry);
-        assert_eq!(w.tick(at(t0, 3), &fake).len(), 1);
+        assert_eq!(w.tick(at(t0, 3), &fake, &NoFront).len(), 1);
+    }
+
+    // Videos, and names that count only with a messenger in front.
+
+    const VIDEO: &str = "WhatsApp Video 2026-12-08 at 10.00.00.mp4";
+
+    #[test]
+    fn messenger_named_video_is_taken_as_video() {
+        let (fake, mut w, t0) = setup();
+        fake.add(&dl(), VIDEO, 500, vec![0; 64]);
+        fake.add(&tg(), "holiday.mp4", 500, vec![0; 64]);
+        assert!(w.tick(at(t0, 1), &fake, &NoFront).is_empty());
+        let taken = w.tick(at(t0, 2), &fake, &NoFront);
+        assert_eq!(taken.len(), 2);
+        let by = |path: PathBuf| taken.iter().find(|t| t.path == path).unwrap();
+        let named = by(dl().join(VIDEO));
+        assert_eq!((named.kind, named.app), (Kind::Video, App::WhatsApp));
+        assert!(!named.too_big);
+        // Any video in Telegram's folder, whatever its name.
+        let in_folder = by(tg().join("holiday.mp4"));
+        assert_eq!(
+            (in_folder.kind, in_folder.app),
+            (Kind::Video, App::Telegram)
+        );
+    }
+
+    #[test]
+    fn unknown_name_counts_when_a_messenger_was_in_front() {
+        let (fake, mut w, t0) = setup();
+        let front = FakeFront::default();
+        front.app.set(Some(App::Telegram));
+        fake.add(&dl(), "Unconfirmed 1.crdownload", 500, vec![0; 64]);
+        assert!(w.tick(at(t0, 1), &fake, &front).is_empty());
+        // Three seconds on, something else is in front as the download ends.
+        front.app.set(None);
+        fake.rename(&dl(), "Unconfirmed 1.crdownload", "clip.mp4");
+        assert!(w.tick(at(t0, 13), &fake, &front).is_empty());
+        let taken = w.tick(at(t0, 14), &fake, &front);
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].app, App::Telegram);
+        assert_eq!(taken[0].kind, Kind::Video);
+    }
+
+    #[test]
+    fn audio_from_a_messenger_in_front_is_a_voice_note() {
+        let (fake, mut w, t0) = setup();
+        let front = FakeFront::default();
+        front.app.set(Some(App::WhatsApp));
+        fake.add(&dl(), "song.mp3", 500, vec![0; 64]);
+        assert!(w.tick(at(t0, 1), &fake, &front).is_empty());
+        let taken = w.tick(at(t0, 2), &fake, &front);
+        assert_eq!(taken.len(), 1);
+        assert_eq!(
+            (taken[0].kind, taken[0].app),
+            (Kind::VoiceNote, App::WhatsApp)
+        );
+    }
+
+    #[test]
+    fn unknown_name_without_a_messenger_is_ignored() {
+        let (fake, mut w, t0) = setup();
+        let front = FakeFront::default();
+        fake.add(&dl(), "clip.mp4", 500, vec![0; 64]);
+        fake.add(&dl(), "song.mp3", 500, vec![0; 64]);
+        for k in 1..=6 {
+            assert!(w.tick(at(t0, k), &fake, &front).is_empty(), "tick {k}");
+        }
+        // Ignored for good: not taken when a messenger comes to the front later.
+        front.app.set(Some(App::Signal));
+        fake.add(&dl(), "report.pdf", 10, vec![]);
+        for k in 7..=12 {
+            assert!(w.tick(at(t0, k), &fake, &front).is_empty(), "tick {k}");
+        }
+    }
+
+    #[test]
+    fn reading_older_than_ten_seconds_does_not_count() {
+        let (fake, mut w, t0) = setup();
+        let front = FakeFront::default();
+        front.app.set(Some(App::Telegram));
+        fake.add(&dl(), "Unconfirmed 1.crdownload", 500, vec![0; 64]);
+        assert!(w.tick(at(t0, 1), &fake, &front).is_empty());
+        // 11 s later, with the messenger gone from the front.
+        front.app.set(None);
+        fake.rename(&dl(), "Unconfirmed 1.crdownload", "clip.mp4");
+        for k in 45..=50 {
+            assert!(w.tick(at(t0, k), &fake, &front).is_empty(), "tick {k}");
+        }
+    }
+
+    #[test]
+    fn reading_just_inside_ten_seconds_counts() {
+        let (fake, mut w, t0) = setup();
+        let front = FakeFront::default();
+        front.app.set(Some(App::Signal));
+        fake.add(&dl(), "Unconfirmed 1.crdownload", 500, vec![0; 64]);
+        assert!(w.tick(at(t0, 1), &fake, &front).is_empty());
+        front.app.set(None);
+        fake.rename(&dl(), "Unconfirmed 1.crdownload", "clip.mp4");
+        assert!(w.tick(at(t0, 40), &fake, &front).is_empty());
+        let taken = w.tick(at(t0, 41), &fake, &front);
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].app, App::Signal);
+    }
+
+    #[test]
+    fn front_is_read_only_when_a_folder_changed() {
+        let (fake, mut w, t0) = setup();
+        let front = FakeFront::default();
+        for k in 1..=20 {
+            assert!(w.tick(at(t0, k), &fake, &front).is_empty());
+        }
+        assert_eq!(front.reads.get(), 0);
+        // Both folders change in the same tick: still one reading.
+        fake.add(&dl(), "report.pdf", 10, vec![]);
+        fake.add(&tg(), "notes.txt", 10, vec![]);
+        w.tick(at(t0, 21), &fake, &front);
+        assert_eq!(front.reads.get(), 1);
+        for k in 22..=30 {
+            w.tick(at(t0, k), &fake, &front);
+        }
+        assert_eq!(front.reads.get(), 1);
+    }
+
+    #[test]
+    fn a_claim_baseline_never_takes_a_name_that_needs_a_messenger() {
+        let fake = FakeFolder::default();
+        fake.add(&dl(), "old.mp4", 500, vec![0; 64]);
+        fake.add(&dl(), "clip.mp4", 500, vec![0; 64]);
+        fake.add(&dl(), VIDEO, 500, vec![0; 64]);
+        let since = fake.probe(&dl().join("clip.mp4")).unwrap().created;
+        let mut w = Watcher::new_since(dl(), &fake, since);
+        let t0 = Instant::now();
+        let front = FakeFront::default();
+        front.app.set(Some(App::WhatsApp));
+        assert!(w.tick(at(t0, 1), &fake, &front).is_empty());
+        let taken = w.tick(at(t0, 2), &fake, &front);
+        // Only the messenger-named video: its name needs no window.
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].path, dl().join(VIDEO));
+    }
+
+    #[test]
+    fn slow_video_is_taken_when_stable_after_sixty_seconds() {
+        let (fake, mut w, t0) = setup();
+        fake.add(&dl(), VIDEO, 10, vec![0; 64]);
+        let path = dl().join(VIDEO);
+        for k in 1..=240 {
+            fake.set_size(&path, 10 * k);
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty(), "tick {k}");
+        }
+        // The size held still for one poll: done. A voice note would have been given up on
+        // at 30 s.
+        let taken = w.tick(at(t0, 241), &fake, &NoFront);
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].size, 2_400);
+    }
+
+    #[test]
+    fn video_is_given_up_on_after_two_minutes() {
+        let (fake, mut w, t0) = setup();
+        fake.add(&dl(), VIDEO, 10, vec![0; 64]);
+        let path = dl().join(VIDEO);
+        for k in 1..=484 {
+            fake.set_size(&path, 10 * k);
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty(), "tick {k}");
+        }
+        for k in 485..=490 {
+            assert!(w.tick(at(t0, k), &fake, &NoFront).is_empty(), "tick {k}");
+        }
+        assert!(w.candidates.is_empty());
+    }
+
+    #[test]
+    fn video_over_128_mb_is_too_big() {
+        let (fake, mut w, t0) = setup();
+        fake.add(&dl(), VIDEO, MAX_VIDEO_BYTES + 1, vec![0; 64]);
+        fake.add(
+            &dl(),
+            "signal-2026-12-08-100000.mp4",
+            MAX_VIDEO_BYTES,
+            vec![],
+        );
+        assert!(w.tick(at(t0, 1), &fake, &NoFront).is_empty());
+        let taken = w.tick(at(t0, 2), &fake, &NoFront);
+        assert_eq!(taken.len(), 2);
+        for t in taken {
+            assert_eq!(t.too_big, t.size > MAX_VIDEO_BYTES);
+            assert_eq!(t.too_big, t.path.ends_with(VIDEO));
+        }
     }
 
     // The real file system.
@@ -950,7 +1278,7 @@ mod tests {
 
         let mut taken = Vec::new();
         for k in 1..=6 {
-            taken.extend(w.tick(at(t0, k), &DiskFolder));
+            taken.extend(w.tick(at(t0, k), &DiskFolder, &NoFront));
         }
         assert_eq!(taken.len(), 1);
         assert_eq!(taken[0].path, note);
@@ -988,7 +1316,7 @@ mod tests {
         let t0 = Instant::now();
         let start = Instant::now();
         for k in 1..=400 {
-            assert!(w.tick(at(t0, k), &DiskFolder).is_empty());
+            assert!(w.tick(at(t0, k), &DiskFolder, &NoFront).is_empty());
         }
         let elapsed = start.elapsed();
         println!("400 idle ticks over 5000 files: {elapsed:?}");

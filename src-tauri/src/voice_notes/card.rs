@@ -24,9 +24,9 @@ use log::{debug, warn};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
-use super::files::App;
+use super::files::{App, Kind};
 use super::outside::{CardRect, OutsideHook};
-use super::{has_text, lock, Msg, NoteState, VoiceNote, VoiceNotes};
+use super::{has_text, history_text, lock, DescribeState, Msg, NoteState, VoiceNote, VoiceNotes};
 use crate::vocabulary::capture::Rect;
 
 /// The card window's label.
@@ -471,10 +471,24 @@ pub(super) fn hide(app: &AppHandle) {
     });
 }
 
-fn send(app: &AppHandle, msg: Msg) {
+/// Tells the module thread `msg`.
+pub(crate) fn send(app: &AppHandle, msg: Msg) {
     if let Some(state) = app.try_state::<VoiceNotes>() {
         let _ = lock(&state.tx).send(msg);
     }
+}
+
+/// The card's window rectangle while it shows (physical px), for the frames of a sticker
+/// being listened to: a frame the card covers is not kept.
+pub(crate) fn card_rect(app: &AppHandle) -> Option<Rect> {
+    let card = app.try_state::<Card>()?;
+    let (left, top, right, bottom) = (*lock(&card.rect))?;
+    Some(Rect {
+        left,
+        top,
+        right,
+        bottom,
+    })
 }
 
 /// The page's content height in CSS px (logical px before the text scale).
@@ -493,8 +507,9 @@ pub fn voice_notes_card_height(app: AppHandle, height: f64) {
     });
 }
 
-/// Copies a note's text. Through Rust because the card never has focus. An ordinary copy:
-/// it shows in Win+V history like any copy the user makes.
+/// Copies what a note shows: its description, a blank line, then its words
+/// ([`copy_text`]). Through Rust because the card never has focus. An ordinary copy: it shows
+/// in Win+V history like any copy the user makes.
 #[tauri::command]
 #[specta::specta]
 pub async fn voice_note_copy(app: AppHandle, id: u64) -> Result<(), String> {
@@ -505,6 +520,16 @@ pub async fn voice_note_copy(app: AppHandle, id: u64) -> Result<(), String> {
         .map_err(|_| "The copy did not finish".to_string())?
 }
 
+/// What Copy copies: the description and the words as History holds them
+/// ([`history_text`]), or the words alone; `None` when the note has neither.
+fn copy_text(note: &VoiceNote) -> Option<String> {
+    let words = note.text.as_deref().unwrap_or_default();
+    match note.description.as_deref().filter(|d| has_text(d)) {
+        Some(description) => Some(history_text(description, words)),
+        None => has_text(words).then(|| words.to_string()),
+    }
+}
+
 fn copy(app: &AppHandle, id: u64) -> Result<(), String> {
     let text = app
         .try_state::<VoiceNotes>()
@@ -512,9 +537,8 @@ fn copy(app: &AppHandle, id: u64) -> Result<(), String> {
             lock(&state.notes)
                 .iter()
                 .find(|note| note.id == id)
-                .and_then(|note| note.text.clone())
+                .and_then(copy_text)
         })
-        .filter(|text| has_text(text))
         .ok_or_else(|| "The note has no text".to_string())?;
     let _clipboard = crate::selection::clipboard_lock();
     app.clipboard().write_text(text).map_err(|_| {
@@ -530,7 +554,22 @@ pub fn voice_note_cancel(app: AppHandle, id: u64) {
     send(&app, Msg::Cancel(id));
 }
 
-/// The card's ×: hides it, cancels its unfinished notes; finished ones stay in History.
+/// The card's Stop on a listening item: the listen stops, and what it heard is transcribed.
+#[tauri::command]
+#[specta::specta]
+pub fn voice_note_stop(app: AppHandle, id: u64) {
+    let listening = app.try_state::<VoiceNotes>().is_some_and(|state| {
+        lock(&state.notes)
+            .iter()
+            .any(|note| note.id == id && matches!(note.state, NoteState::Listening { .. }))
+    });
+    if listening {
+        super::listen::stop();
+    }
+}
+
+/// The card's ×: hides it, cancels its unfinished notes (a listen too); finished ones stay in
+/// History.
 #[tauri::command]
 #[specta::specta]
 pub fn voice_notes_close(app: AppHandle) {
@@ -556,29 +595,36 @@ pub fn voice_notes_demo(app: AppHandle) {
     send(&app, Msg::Demo);
 }
 
-/// One item per state, newest first, without ids: the module gives them. The done one carries
-/// the download popup tip, so it can be looked at too.
+/// One item per state and kind, newest first, without ids: the module gives them. The done
+/// voice note carries the download popup tip, so it can be looked at too; the last four show
+/// descriptions.
 pub(super) fn demo_notes() -> Vec<VoiceNote> {
-    let note = |app, length_secs, state: NoteState, text: Option<&str>| VoiceNote {
+    let note = |app, kind, length_secs, state: NoteState, text: Option<&str>| VoiceNote {
         id: 0,
         app,
+        kind,
         length_secs,
-        tip: state == NoteState::Done,
+        tip: kind == Kind::VoiceNote && state == NoteState::Done,
         state,
         text: text.map(str::to_string),
+        description: None,
+        describe: DescribeState::None,
     };
+    let (voice, video) = (Kind::VoiceNote, Kind::Video);
     vec![
-        note(App::WhatsApp, Some(94), NoteState::Saving, None),
-        note(App::WhatsApp, Some(12), NoteState::NotSaved, None),
-        note(App::Telegram, None, NoteState::Waiting, None),
+        note(App::WhatsApp, voice, Some(94), NoteState::Saving, None),
+        note(App::WhatsApp, voice, Some(12), NoteState::NotSaved, None),
+        note(App::Telegram, voice, None, NoteState::Waiting, None),
         note(
             App::WhatsApp,
+            voice,
             Some(3723),
             NoteState::Transcribing { percent: 40 },
             None,
         ),
         note(
             App::WhatsApp,
+            voice,
             Some(7),
             NoteState::Done,
             Some(
@@ -586,10 +632,126 @@ pub(super) fn demo_notes() -> Vec<VoiceNote> {
                  I'll bring the slides and the printed copies.",
             ),
         ),
-        note(App::Signal, None, NoteState::Failed, None),
-        note(App::Unknown, None, NoteState::ModelNotReady, None),
-        note(App::Telegram, None, NoteState::TooLong, None),
+        note(App::Signal, voice, None, NoteState::Failed, None),
+        note(App::Unknown, voice, None, NoteState::ModelNotReady, None),
+        note(App::Telegram, voice, None, NoteState::TooLong, None),
+        note(
+            App::WhatsApp,
+            video,
+            Some(48),
+            NoteState::Done,
+            Some("The meeting moved to Thursday, same room, same time."),
+        ),
+        note(App::Telegram, video, Some(21), NoteState::Done, Some("")),
+        note(App::WhatsApp, video, Some(9), NoteState::NoSound, None),
+        note(App::Telegram, video, None, NoteState::TooBig, None),
+        note(App::Unknown, video, None, NoteState::Failed, None),
+        note(
+            App::WhatsApp,
+            Kind::Sticker,
+            None,
+            NoteState::Listening {
+                since_ms: super::unix_ms().saturating_sub(4_000),
+            },
+            None,
+        ),
+        note(
+            App::WhatsApp,
+            Kind::Sticker,
+            None,
+            NoteState::Done,
+            Some("Happy birthday!"),
+        ),
+        note(
+            App::WhatsApp,
+            Kind::Sticker,
+            None,
+            NoteState::Done,
+            Some(""),
+        ),
+        note(
+            App::WhatsApp,
+            Kind::Sticker,
+            None,
+            NoteState::CouldNotPlay,
+            None,
+        ),
+        note(
+            App::Instagram,
+            Kind::VoiceMessage,
+            Some(15),
+            NoteState::Done,
+            Some("Call me when you get out, I have news."),
+        ),
+        note(
+            App::Instagram,
+            Kind::VoiceMessage,
+            Some(4),
+            NoteState::Done,
+            Some(""),
+        ),
+        note(
+            App::Instagram,
+            Kind::VoiceMessage,
+            None,
+            NoteState::CouldNotPlay,
+            None,
+        ),
+        described(
+            note(
+                App::WhatsApp,
+                Kind::Sticker,
+                None,
+                NoteState::Done,
+                Some(""),
+            ),
+            Some("A cartoon cat laughs out loud and rolls on the floor."),
+            DescribeState::None,
+        ),
+        described(
+            note(
+                App::WhatsApp,
+                video,
+                Some(48),
+                NoteState::Done,
+                Some("The meeting moved to Thursday, same room, same time."),
+            ),
+            Some(
+                "A woman says the meeting moved to Thursday. \
+                 She sits at a desk in an office.",
+            ),
+            DescribeState::None,
+        ),
+        described(
+            note(
+                App::WhatsApp,
+                Kind::Sticker,
+                None,
+                NoteState::Done,
+                Some("Happy birthday!"),
+            ),
+            None,
+            DescribeState::Describing,
+        ),
+        described(
+            note(
+                App::Telegram,
+                video,
+                Some(21),
+                NoteState::Done,
+                Some("See you there."),
+            ),
+            None,
+            DescribeState::Failed,
+        ),
     ]
+}
+
+/// A demo item with a description, or one on its way or failed.
+fn described(mut note: VoiceNote, description: Option<&str>, describe: DescribeState) -> VoiceNote {
+    note.description = description.map(str::to_string);
+    note.describe = describe;
+    note
 }
 
 #[cfg(test)]
@@ -802,5 +964,44 @@ mod tests {
         let anchor = bubble(rect(-2190, 400, -2000, 460), off);
         let card = card_bounds(&anchor, left_monitor, 1.0, 1.0, 120.0);
         assert_eq!(card, rect(-1920, 340, -1560, 460));
+    }
+
+    #[test]
+    fn copy_text_is_description_then_words() {
+        let note = |text: Option<&str>, description: Option<&str>| VoiceNote {
+            id: 1,
+            app: App::WhatsApp,
+            kind: Kind::Sticker,
+            length_secs: None,
+            state: NoteState::Done,
+            text: text.map(str::to_string),
+            description: description.map(str::to_string),
+            describe: DescribeState::None,
+            tip: false,
+        };
+        assert_eq!(
+            copy_text(&note(Some("Happy birthday!"), Some("A cat sings."))).as_deref(),
+            Some("A cat sings.\n\nHappy birthday!")
+        );
+        assert_eq!(
+            copy_text(&note(Some(""), Some("A cat sings."))).as_deref(),
+            Some("A cat sings.")
+        );
+        assert_eq!(
+            copy_text(&note(Some("Happy birthday!"), None)).as_deref(),
+            Some("Happy birthday!")
+        );
+        // Nothing to copy: no words and no description.
+        assert_eq!(copy_text(&note(Some(" "), None)), None);
+        assert_eq!(copy_text(&note(None, None)), None);
+        // What Copy copies is what History holds.
+        let both = note(Some("Happy birthday!"), Some("A cat sings."));
+        assert_eq!(
+            copy_text(&both),
+            Some(crate::voice_notes::history_text(
+                "A cat sings.",
+                "Happy birthday!"
+            ))
+        );
     }
 }

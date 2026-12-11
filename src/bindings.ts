@@ -478,6 +478,54 @@ async changeVoiceNotesEnabledSetting(enabled: boolean) : Promise<Result<null, st
 }
 },
 /**
+ * The "Describe stickers and videos" switch. On: saves, downloads what is missing and warms
+ * the server in the background. Off: saves and stops the server; the files stay.
+ */
+async changeDescribeEnabledSetting(enabled: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_describe_enabled_setting", { enabled }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * General's ask for the download: where it stands, and, with the setting on and something
+ * missing, starts it (or joins the one running). `describe-assets-progress` follows from there.
+ * With the setting off it only reports.
+ */
+async startDescribeDownload() : Promise<DescribeAssetsProgress> {
+    return await TAURI_INVOKE("start_describe_download");
+},
+/**
+ * Deletes the model files ([`MODEL_ASSETS`], not the server binary), after stopping the
+ * server that has them open. Refused while the setting is on (the files are in use or
+ * wanted) and while a download runs; the download's claim is held for the removal, so none
+ * starts meanwhile.
+ */
+async removeDescribeModels() : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("remove_describe_models") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Whether descriptions can run on this machine, so General shows the switch. The GPU test may
+ * run transcription's first device probe: off the command thread.
+ */
+async describeAvailable() : Promise<boolean> {
+    return await TAURI_INVOKE("describe_available");
+},
+/**
+ * Whether the 38 MB server binary (cleanup's) or the 27 MB ONNX Runtime (read aloud's) is still
+ * to download, so the setting's description says up to 65 MB more.
+ */
+async describeServerMissing() : Promise<boolean> {
+    return await TAURI_INVOKE("describe_server_missing");
+},
+/**
  * The card's items, newest first.
  */
 async voiceNotesList() : Promise<VoiceNote[]> {
@@ -497,8 +545,9 @@ async voiceNotesCardHeight(height: number) : Promise<void> {
     await TAURI_INVOKE("voice_notes_card_height", { height });
 },
 /**
- * Copies a note's text. Through Rust because the card never has focus. An ordinary copy:
- * it shows in Win+V history like any copy the user makes.
+ * Copies what a note shows: its description, a blank line, then its words
+ * ([`copy_text`]). Through Rust because the card never has focus. An ordinary copy: it shows
+ * in Win+V history like any copy the user makes.
  */
 async voiceNoteCopy(id: number) : Promise<Result<null, string>> {
     try {
@@ -515,7 +564,14 @@ async voiceNoteCancel(id: number) : Promise<void> {
     await TAURI_INVOKE("voice_note_cancel", { id });
 },
 /**
- * The card's ×: hides it, cancels its unfinished notes; finished ones stay in History.
+ * The card's Stop on a listening item: the listen stops, and what it heard is transcribed.
+ */
+async voiceNoteStop(id: number) : Promise<void> {
+    await TAURI_INVOKE("voice_note_stop", { id });
+},
+/**
+ * The card's ×: hides it, cancels its unfinished notes (a listen too); finished ones stay in
+ * History.
  */
 async voiceNotesClose() : Promise<void> {
     await TAURI_INVOKE("voice_notes_close");
@@ -1234,6 +1290,7 @@ async openLicenseNotices() : Promise<Result<null, string>> {
 
 
 export const events = __makeEvents__<{
+describeAssetsProgress: DescribeAssetsProgress,
 historyUpdatePayload: HistoryUpdatePayload,
 noticesChanged: NoticesChanged,
 readAloudStarted: ReadAloudStarted,
@@ -1245,6 +1302,7 @@ transcriptionJob: TranscriptionJob,
 voiceAssetsProgress: VoiceAssetsProgress,
 voiceNotesChanged: VoiceNotesChanged
 }>({
+describeAssetsProgress: "describe-assets-progress",
 historyUpdatePayload: "history-update-payload",
 noticesChanged: "notices-changed",
 readAloudStarted: "read-aloud-started",
@@ -1266,7 +1324,7 @@ voiceNotesChanged: "voice-notes-changed"
 /**
  * The messenger a voice note came from, as far as the file tells.
  */
-export type App = "whatsapp" | "telegram" | "signal" | "unknown"
+export type App = "whatsapp" | "telegram" | "signal" | "instagram" | "unknown"
 /**
  * The container-level `serde(default)` (backed by the `Default` impl below)
  * guarantees every field — including ones added in the future — falls back to
@@ -1320,7 +1378,12 @@ screen_words_enabled?: boolean;
 /**
  * Local Voice: transcribe voice notes saved into Downloads (voice_notes). On by default.
  */
-voice_notes_enabled?: boolean; model_unload_timeout?: ModelUnloadTimeout; word_correction_threshold?: number; history_limit?: number; recording_retention_period?: RecordingRetentionPeriod; paste_method?: PasteMethod; clipboard_handling?: ClipboardHandling; auto_submit?: boolean; auto_submit_key?: AutoSubmitKey; post_process_enabled?: boolean; post_process_provider_id?: string; post_process_providers?: PostProcessProvider[]; post_process_api_keys?: SecretMap; post_process_models?: Partial<{ [key in string]: string }>; post_process_prompts?: LLMPrompt[]; post_process_selected_prompt_id?: string | null; mute_while_recording?: boolean; append_trailing_space?: boolean; app_language?: string; theme?: Theme; experimental_enabled?: boolean; lazy_stream_close?: boolean; 
+voice_notes_enabled?: boolean; 
+/**
+ * Local Voice: a local model describes stickers and videos (voice_notes::describe). Off by
+ * default: it is a 5.2 GB download.
+ */
+describe_enabled?: boolean; model_unload_timeout?: ModelUnloadTimeout; word_correction_threshold?: number; history_limit?: number; recording_retention_period?: RecordingRetentionPeriod; paste_method?: PasteMethod; clipboard_handling?: ClipboardHandling; auto_submit?: boolean; auto_submit_key?: AutoSubmitKey; post_process_enabled?: boolean; post_process_provider_id?: string; post_process_providers?: PostProcessProvider[]; post_process_api_keys?: SecretMap; post_process_models?: Partial<{ [key in string]: string }>; post_process_prompts?: LLMPrompt[]; post_process_selected_prompt_id?: string | null; mute_while_recording?: boolean; append_trailing_space?: boolean; app_language?: string; theme?: Theme; experimental_enabled?: boolean; lazy_stream_close?: boolean; 
 /**
  * Experimental, macOS only: move a Bluetooth headset (AirPods) to this
  * Mac while recording, so its microphone does not return silence while
@@ -1410,6 +1473,26 @@ export type ChineseScript =
 "traditional_hk"
 export type ClipboardHandling = "dont_modify" | "copy_to_clipboard"
 export type CustomSounds = { start: boolean; stop: boolean }
+/**
+ * Where the download stands. Sent as the `describe-assets-progress` event while it runs and
+ * when it ends, and returned by [`start_describe_download`]. Sizes are in bytes. While
+ * `Missing`, `downloaded` is what of the model is on disk already (whole or partial files, a
+ * download turned off midway), which "Remove the model" deletes.
+ */
+export type DescribeAssetsProgress = { state: DescribeAssetsState; downloaded: number; total: number }
+export type DescribeAssetsState = 
+/**
+ * Something isn't downloaded and nothing is fetching it (the setting is off).
+ */
+"missing" | "downloading" | 
+/**
+ * All the assets are downloaded and verified.
+ */
+"ready" | "failed"
+/**
+ * Whether the description of an item is being written, or could not be.
+ */
+export type DescribeState = "none" | "describing" | "failed"
 export type GpuDeviceOption = { id: string; name: string; total_vram_mb: number }
 export type HistoryEntry = { id: number; file_name: string; timestamp: number; saved: boolean; title: string; transcription_text: string; post_processed_text: string | null; post_process_prompt: string | null; post_process_requested: boolean; 
 /**
@@ -1445,6 +1528,10 @@ export type KeyboardImplementation = "tauri" | "handy_keys" |
  * (e.g. from a Wayland compositor keybinding).
  */
 "none"
+/**
+ * What a saved file is, which sets its size cap and its neutral name.
+ */
+export type Kind = "voice_note" | "video" | "sticker" | "voice_message"
 export type LLMPrompt = { id: string; name: string; prompt: string }
 /**
  * When Handy's spoken-language detector picks the language for Auto.
@@ -1537,6 +1624,11 @@ export type ModelUnloadTimeout = "never" | "immediately" | "min_2" | "min_5" | "
  */
 export type NoteState = 
 /**
+ * The shortcut listens to a sticker or an Instagram voice message; the card counts from
+ * `since_ms`, Unix ms at the press.
+ */
+{ state: "listening"; since_ms: number } | 
+/**
  * A pick by the shortcut, before its file lands.
  */
 { state: "saving" } | 
@@ -1557,9 +1649,21 @@ export type NoteState =
  */
 { state: "model_not_ready" } | 
 /**
- * Over 32 MB: not transcribed by itself.
+ * A voice note over 32 MB: not transcribed by itself.
  */
-{ state: "too_long" }
+{ state: "too_long" } | 
+/**
+ * A video over 128 MB: not transcribed by itself.
+ */
+{ state: "too_big" } | 
+/**
+ * A video with no sound track, or only silence.
+ */
+{ state: "no_sound" } | 
+/**
+ * Listening to a sticker or an Instagram message did not play it.
+ */
+{ state: "could_not_play" }
 export type Notice = { code: NoticeCode; level: NoticeLevel; source: NoticeSource; 
 /**
  * What only Rust knows, such as a model name or a raw error.
@@ -1810,11 +1914,19 @@ export type VoiceNote = {
 /**
  * The card's id for the item (not a History id).
  */
-id: number; app: App; 
+id: number; app: App; kind: Kind; 
 /**
  * The note's length, when the shortcut read it from WhatsApp.
  */
-length_secs: number | null; state: NoteState; text: string | null; 
+length_secs: number | null; state: NoteState; 
+/**
+ * The words. `Done` with empty text means no words.
+ */
+text: string | null; 
+/**
+ * What a sticker or a video looks and sounds like, once described.
+ */
+description: string | null; describe: DescribeState; 
 /**
  * The one-time tip on turning off the browser's download popup shows under this note's
  * text, until Got it or ×.

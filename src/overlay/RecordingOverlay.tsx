@@ -33,10 +33,15 @@ type ReadAloudHint =
   | "empty"
   | "unsupported"
   | "downloading"
-  | "pointAtVoiceNote"
+  | "nothingToTranscribe"
+  | "openVideoFirst"
+  | "stickersInChrome"
   | "couldNotSaveVoiceNote"
   | "whatsappSlow"
-  | "modelNotReady";
+  | "modelNotReady"
+  | "browserPlaying"
+  | "browserMuted"
+  | "couldNotPlay";
 
 const isNoticeState = (state: OverlayState) =>
   state === "notice" || state === "live_notice";

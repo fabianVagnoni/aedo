@@ -6,7 +6,7 @@ use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::cell::Cell;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -63,6 +63,8 @@ struct Jobs {
     /// Entry ids of files waiting to be transcribed.
     files: VecDeque<i64>,
     running: Option<Running>,
+    /// Queued files for which no words is a result, not an error.
+    empty_ok: HashSet<i64>,
 }
 
 impl Jobs {
@@ -80,10 +82,16 @@ impl Jobs {
 
     /// Drops the entry from the queues; whether it was in one.
     fn unqueue(&mut self, entry_id: i64) -> bool {
+        self.empty_ok.remove(&entry_id);
         let before = self.retries.len() + self.files.len();
         self.retries.retain(|&id| id != entry_id);
         self.files.retain(|&id| id != entry_id);
         self.retries.len() + self.files.len() != before
+    }
+
+    /// Whether the entry's job may finish with no words; true only once.
+    fn take_empty_ok(&mut self, entry_id: i64) -> bool {
+        self.empty_ok.remove(&entry_id)
     }
 }
 
@@ -118,6 +126,16 @@ impl TranscriptionJobManager {
     /// Decodes `path` into a recording, then adds it to History and queues
     /// it. The recording exists first, so no entry is ever without audio.
     pub fn transcribe_file(&self, path: PathBuf) -> Result<HistoryEntry> {
+        self.transcribe_file_as(path, false)
+    }
+
+    /// As `transcribe_file`, but a recording with no words finishes with an
+    /// empty text instead of failing (a laugh, music).
+    pub fn transcribe_file_empty_ok(&self, path: PathBuf) -> Result<HistoryEntry> {
+        self.transcribe_file_as(path, true)
+    }
+
+    fn transcribe_file_as(&self, path: PathBuf, empty_ok: bool) -> Result<HistoryEntry> {
         // A malformed file may panic the decoder.
         let samples = catch_unwind(AssertUnwindSafe(|| decode_audio_file(&path))).unwrap_or_else(
             |payload| {
@@ -156,6 +174,9 @@ impl TranscriptionJobManager {
             }
         };
         info!("Queued file transcription for history entry {}", entry.id);
+        if empty_ok {
+            self.lock().empty_ok.insert(entry.id);
+        }
         self.queue(entry.id, false);
         Ok(entry)
     }
@@ -256,6 +277,7 @@ impl TranscriptionJobManager {
             let idle = {
                 let mut jobs = self.lock();
                 jobs.running = None;
+                jobs.empty_ok.remove(&entry_id);
                 self.sync_job_active(&jobs);
                 jobs.is_idle()
             };
@@ -320,7 +342,8 @@ impl TranscriptionJobManager {
             return Ok(JobEnd::Cancelled);
         };
         if text.is_empty() {
-            return Err(anyhow!("Recording contains no speech"));
+            let empty_ok = self.lock().take_empty_ok(entry.id);
+            return on_empty_text(empty_ok);
         }
         if cancelled.load(Ordering::Acquire) {
             return Ok(JobEnd::Cancelled);
@@ -353,6 +376,17 @@ impl TranscriptionJobManager {
 enum JobEnd {
     Finished { post_process_failed: bool },
     Cancelled,
+}
+
+/// No words is an error, unless the file was queued as one where it is a result.
+fn on_empty_text(empty_ok: bool) -> Result<JobEnd> {
+    if empty_ok {
+        Ok(JobEnd::Finished {
+            post_process_failed: false,
+        })
+    } else {
+        Err(anyhow!("Recording contains no speech"))
+    }
 }
 
 /// Best-effort cleanup; the caller is already reporting the failure.
@@ -402,5 +436,39 @@ impl ChunkControl for Control<'_> {
         }
         self.manager
             .emit(self.entry_id, TranscriptionJobStatus::Running { percent });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_ok_ids_are_taken_once() {
+        let mut jobs = Jobs::default();
+        jobs.empty_ok.insert(7);
+        assert!(jobs.take_empty_ok(7));
+        assert!(!jobs.take_empty_ok(7));
+        assert!(!jobs.take_empty_ok(8));
+    }
+
+    #[test]
+    fn cancel_forgets_empty_ok() {
+        let mut jobs = Jobs::default();
+        jobs.files.push_back(7);
+        jobs.empty_ok.insert(7);
+        assert!(jobs.unqueue(7));
+        assert!(!jobs.take_empty_ok(7));
+    }
+
+    #[test]
+    fn empty_text_is_an_error_unless_empty_ok() {
+        assert!(on_empty_text(false).is_err());
+        assert!(matches!(
+            on_empty_text(true),
+            Ok(JobEnd::Finished {
+                post_process_failed: false
+            })
+        ));
     }
 }

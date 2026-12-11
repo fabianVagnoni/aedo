@@ -105,6 +105,18 @@ hf-hub = { git = "https://github.com/cjpais/hf-hub", branch = "cancellable-downl
 ] }
 # Read aloud: Kokoro text-to-speech (vendored from Parrot, see THIRD_PARTY_NOTICES.md).
 tts-rs = { path = "crates/tts-rs", features = ["kokoro"] }
+# The sound tagger of descriptions (voice_notes::describe::tagger), on the ONNX Runtime
+# read-aloud downloads: tts-rs's own version and features, so nothing more is compiled.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = [
+  "std",
+  "load-dynamic",
+  "api-22",
+] }
+# PNG frames of a video for the voice notes' description (already in the tree through Tauri).
+image = { version = "0.25.9", default-features = false, features = ["png"] }
+# The description's sound and frames, sent to the local description server (already in the
+# tree through Tauri).
+base64 = "0.22"
 
 [target.'cfg(unix)'.dependencies]
 signal-hook = "0.3"
@@ -124,12 +136,15 @@ windows = { version = "0.61.3", features = [
   "ApplicationModel_DataTransfer",
   "Foundation_Collections",
   "System_UserProfile",
+  "Win32_Media_Audio",
   "Win32_Media_Audio_Endpoints",
+  "Win32_Media_MediaFoundation",
   "Win32_Security",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_DataExchange",
+  "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_JobObjects",
   "Win32_System_LibraryLoader",
   "Win32_System_Ole",
@@ -230,6 +245,9 @@ tao-macros = { git = "https://github.com/cjpais/tao", rev = "c3bee28c1d446d95f08
 
 [dev-dependencies]
 tempfile = "3"
+# The description benchmark reads its frames from JPG files (the app itself only writes PNG).
+# Already in the tree through `image`'s TIFF decoder; `image`'s own jpeg feature would add zune-jpeg 0.5.
+zune-jpeg = "0.4"
 # Test-only tokio features for the local socket servers exercising the
 # resumable HTTP downloader; normal builds keep the leaner feature set.
 tokio = { version = "1.43.0", features = ["macros", "net", "io-util", "sync", "time", "rt-multi-thread"] }

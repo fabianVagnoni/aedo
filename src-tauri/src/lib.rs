@@ -54,6 +54,8 @@ pub use utils::apply_handy_gdk_backend;
 pub use utils::env_flag_enabled;
 #[cfg(target_os = "linux")]
 pub use utils::{disable_gamescope_wsi_layer, gamescope_wsi_disabled_by_handy};
+// Local Voice: the volume guardian, run from `main` before Tauri.
+pub use voice_notes::{is_guardian_invocation, run_guardian};
 
 use env_filter::Builder as EnvFilterBuilder;
 use managers::audio::AudioRecordingManager;
@@ -762,11 +764,17 @@ pub fn run(cli_args: CliArgs) {
             vocabulary::list_learned_words,
             vocabulary::remove_learned_word,
             voice_notes::change_voice_notes_enabled_setting,
+            voice_notes::describe::download::change_describe_enabled_setting,
+            voice_notes::describe::download::start_describe_download,
+            voice_notes::describe::download::remove_describe_models,
+            voice_notes::describe::download::describe_available,
+            voice_notes::describe::download::describe_server_missing,
             voice_notes::voice_notes_list,
             voice_notes::voice_notes_downloads_found,
             voice_notes::card::voice_notes_card_height,
             voice_notes::card::voice_note_copy,
             voice_notes::card::voice_note_cancel,
+            voice_notes::card::voice_note_stop,
             voice_notes::card::voice_notes_close,
             voice_notes::card::voice_notes_tip_seen,
             voice_notes::card::voice_notes_demo,
@@ -871,6 +879,7 @@ pub fn run(cli_args: CliArgs) {
             tts::read_aloud::VoiceAssetsProgress,
             tts::read_aloud::ReadAloudStarted,
             voice_notes::VoiceNotesChanged,
+            voice_notes::describe::download::DescribeAssetsProgress,
         ]);
 
     #[cfg(debug_assertions)] // <- Only export on non-release builds
@@ -1281,10 +1290,12 @@ pub fn run(cli_args: CliArgs) {
             }
             show_main_window(app);
         }
-        // Local Voice: the cleanup llama-server and read-aloud worker are ours to stop.
+        // Local Voice: the cleanup llama-server and read-aloud worker are ours to stop,
+        // and a browser the voice notes turned down is put back.
         tauri::RunEvent::Exit => {
             cleanup::stop_on_exit(app);
             tts::stop_on_exit();
+            voice_notes::on_exit(app);
         }
         // No transcription teardown on exit: transcribe.cpp runs only in the
         // worker process, which exits by itself as soon as this process's end

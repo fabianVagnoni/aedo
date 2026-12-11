@@ -187,6 +187,26 @@ gates (Task 10): press to Download invoked at most 500 ms; file landing to text 
   `voice_notes::watch::tests::watcher_idle_cost_with_5000_files` holds the gate, but no result of it is
   recorded.
 
+- **Videos from Downloads** (2026-12-10, release build, test videos made with ffmpeg from the gate's clips
+  and frames, copied into Downloads as `WhatsApp Video … .mp4`; landing to words timed on the card over
+  the webview's debugging port):
+
+  | video                                  | result                                                                            |
+  | -------------------------------------- | --------------------------------------------------------------------------------- |
+  | 4.5 s, speech                          | words 0.54 s after landing, description 1.8 s                                     |
+  | 60 s, speech, a key frame every 10 s   | words 1.08 and 1.26 s, description about 4 s; frames 1.37 s, read after queueing  |
+  | 60 s, speech, a key frame every second | words 1.21 s; frames 0.33 s                                                       |
+  | no sound track                         | "This video has no sound", described from its frames, no History entry            |
+  | silent sound track                     | the same; its entry is deleted                                                    |
+  | 20 min, 12 MB                          | queued in 0.46 s, words 14 s later, frames 2.0 s meanwhile, described             |
+  | 147 MB                                 | the too-big card, nothing decoded                                                 |
+  | ten 5 s videos at once                 | all ten queued, transcribed and described within 15 s; 9 of 10 descriptions right |
+
+  Before the frames were read after queueing, they held a 60 s video's words back by 1.2 to 2.5 s in a
+  debug build, most of it Media Foundation decoding from the key frame before each wanted time, which a
+  release build doesn't speed up. The wrong description of the ten called the siren clip's siren also
+  a fire alarm, as the tagger does (Fire alarm 0.45, Siren 0.31).
+
 ## Gate
 
 **Fails, for Spanish: Opus WER 13.06% against WAV 11.91%, +1.15 points, gate +1.0.** English passes. The
@@ -215,3 +235,236 @@ What this does and does not show:
 2. `.bench\venv-audio\Scripts\python.exe -I scripts\make_voice_note_fixtures.py` (the Opus files and
    `long_2min.ogg`, `.bench/voicenotes/`; prints the average bit rate).
 3. The three `cargo test` commands above, with `LOCAL_VOICE_MODEL` set.
+
+## Descriptions
+
+What the description model gets right and how long it takes (spec section 7 gates). Two parts: the
+spike that chose the model (Task 0), and the gate run through the app's own request code and a real
+server (Task 18).
+
+### The spike (2026-12-08)
+
+Same `llama-server` as the app (b12927, Vulkan), `-ngl 99 -c 4096`, RTX 5070 Laptop with 8 GB, about
+4.4 GB of it already used by the running app. Eleven clips (voice, sounds, music, silence), each
+scored 0 to 2 by hand against what was in the clip (22 points), with Parakeet's words as a hint.
+
+| Model                       | Quantisation         | Added VRAM    | 5 s clip with 3 frames | Score, sound and 3 frames | Score, sound only | Notes                                                                                               |
+| --------------------------- | -------------------- | ------------- | ---------------------- | ------------------------- | ----------------- | --------------------------------------------------------------------------------------------------- |
+| **Gemma 4 E4B-it** (chosen) | Q4_0, projector Q8_0 | 3.1 to 3.3 GB | 0.8 to 1.0 s           | **20/22**                 | 16/22             | Quotes the hint, never invented speech with the final prompt, always answered in the asked language |
+| Gemma 4 E2B-it              | Q4_0, projector Q8_0 | 2.3 GB        | 0.45 to 0.6 s          | not scored                | 10/22             | Invents quoted speech                                                                               |
+| Qwen2.5-Omni-3B             |                      |               | about 9 s              | rejected                  |                   | Pads the sound to 30 s, breaks with any system prompt                                               |
+| Voxtral-Mini-3B             |                      |               |                        | rejected                  |                   | Speech only, refuses sounds                                                                         |
+
+Findings that became rules of the request: thinking off is required (otherwise the answer is empty);
+WAV in, Ogg/Opus refused; order sound, frames, text; the hint only when Parakeet produced words; the
+sound-only request needs its own system prompt (otherwise the picture is invented); silence is
+decided by the app (RMS below -50 dBFS), not by the model. With frames, "what is heard" leans on the
+picture (a laugh with door frames became a knock); a two-step description would be more faithful to
+the sound at about twice the time. The first use of the architecture compiles Vulkan pipelines for
+84 to 130 s once (hence the warm-up), and when about 0.7 GB spills into shared memory the image
+encode is 7 to 10 times slower (about 2.7 s instead of 0.8 to 1.0 s).
+
+### The gate (Task 18)
+
+This section measured revision 2's single request (the sound, the frames and one prompt); the
+next section, "Two requests and sound tags", replaces its scores and timings.
+
+`voice_notes::describe::bench::description_gate_on_device`, run once. Method: Parakeet
+(`parakeet-tdt-0.6b-v3-Q8_0`) transcribes each of the twelve clips (the eleven of the spike and the
+60 s limits clip), is dropped, then the real description server starts (`server::start`: health and
+warm-up) and each clip goes through `request::cut_words`, `request::body` and `request::parse` as the
+app does: its sound, its three JPG frames re-encoded as PNG (`frames::to_png`, 512 px), the words,
+`Lang::En` and then `Lang::Es`; then once more each way without frames. The answers are written to
+git-ignored files next to the clips (`.bench/describe/answers-<lang>[-noframes].txt`) for scoring.
+A request's time runs from the words being ready to the parsed answer: the body (WAV, base64), the
+request and the answer. Same machine and conditions as the spike (the owner's app and its cleanup
+server running, so the GPU was shared).
+
+Server start (health and warm-up): 7.9 s (Vulkan pipelines already cached by the driver).
+
+Cold, the first request after the start and its warm-up (the 4.5 s clip with 3 frames, English):
+**1,059 ms** (gate: 15 s).
+
+Warm, milliseconds per clip, sound and 3 frames (`c12` is the 60 s limits clip, not a sticker, and
+is left out of the maximum):
+
+| Clip                  |    en |    es | en, sound only | es, sound only |
+| --------------------- | ----: | ----: | -------------: | -------------: |
+| c01                   | 1,040 | 1,004 |            494 |            488 |
+| c02                   |   884 |   932 |            495 |            491 |
+| c03                   | 1,246 | 1,352 |            593 |            556 |
+| c04                   |   968 |   870 |            260 |            433 |
+| c05                   |   765 |   952 |            364 |            468 |
+| c06                   |   906 |   839 |            311 |            336 |
+| c07                   |   737 |   869 |            390 |            483 |
+| c08                   |   795 |   971 |            258 |            292 |
+| c09                   |   782 |   822 |            368 |            349 |
+| c10                   |   659 |   844 |            172 |            193 |
+| c11                   | 1,006 |   918 |            427 |            493 |
+| c12 (60 s)            | 1,102 | 1,118 |          2,163 |          2,226 |
+| **Median**            |   906 |   932 |            390 |            483 |
+| **Maximum, stickers** | 1,246 | 1,352 |            593 |            556 |
+
+Gate: 3 s warm, met: every sticker with frames took at most 1.4 s, the median is about 0.9 s, and
+about 0.4 s for the sound alone. The 60 s clip with frames is as fast as a short one because only its
+first 30 s are sent; its sound-only request takes over 2 s. An earlier run of the same test (before
+the frames were decoded with the decoder the test now uses) had one outlier, English `c02` at 4,279
+ms, with every other request under 1.4 s as here; the cause was not established (the GPU shared with
+the app spilling into shared memory, as in the spike, is the likely one but was not measured). It did
+not repeat. At temperature 0 the two runs gave the same answers except English `c08` (applause), so
+the answers are reproducible only up to the pixels of the frames.
+
+Parakeet's words (not part of the gate): 60 to 110 ms per clip of 4 to 7 s (one 870 ms); 11 s for the
+60 s clip (decoded whole here; the app's long-form path chunks it).
+
+Scores, 0 to 2 per clip as in the spike (11 clips, 22 points; gate at least 18 of 22 with frames,
+no invented quote, Spanish answers in Spanish), scored by the controller from the final run's answers:
+
+| Clip               | en, frames | es, frames | Remark                                                                                                     |
+| ------------------ | ---------: | ---------: | ---------------------------------------------------------------------------------------------------------- |
+| c01                |          2 |          2 |                                                                                                            |
+| c02                |          2 |          1 | es says "cantando"; it is spoken                                                                           |
+| c03                |          1 |          1 | en translates the Spanish quote without marking it as speech; both miss the dance beat                     |
+| c04                |          2 |          2 |                                                                                                            |
+| c05                |          1 |          0 | en describes only the picture, no laughter; es quotes Parakeet's hallucinated words as speech, no laughter |
+| c06                |          2 |          2 |                                                                                                            |
+| c07                |          2 |          2 |                                                                                                            |
+| c08                |          2 |          2 |                                                                                                            |
+| c09                |          2 |          2 |                                                                                                            |
+| c10                |          2 |          2 |                                                                                                            |
+| c11                |          2 |          2 |                                                                                                            |
+| **Total**          |  **20/22** |  **18/22** | spike (Spanish prompts): 20/22                                                                             |
+| c12 (60 s, limits) |          2 |          1 | en: speech and piano; es: piano only, the speech missed                                                    |
+
+Gates:
+
+- Accuracy at least 18/22 with frames: met in both languages (Spanish exactly at the line).
+- No invented quote: met. The model quotes only Parakeet's words. On the laugh clip (c05) Parakeet
+  produced words ("Who would like to come potentially?") and the hint line presents them as speech;
+  the Spanish answer quotes them. A known limit, not a model invention: Parakeet sometimes
+  transcribes laughter.
+- Spanish answers in Spanish: met.
+- Time after the words: at most 3 s warm, met (median about 0.9 s, maximum 1.35 s; the single 4.3 s
+  outlier of the first run did not repeat); at most 15 s cold, met (1.06 s, after a 7.9 s start with
+  warm-up).
+
+Answers vary slightly between runs even at temperature 0 (English c08 said "The audio is silent"
+in the first run and "Applause is heard" in the second), so scores are good to a point or two per
+language.
+
+Also found by this run: with long words the model quotes them and reaches `max_tokens` 120, so the
+sound-only answer for c12 ended mid-sentence (`...El tiempo hoy`). `request::parse` now cuts such
+an answer (`finish_reason` "length") back to its last whole sentence. The answers scored above
+predate that fix.
+
+### Two requests and sound tags (2026-12-10)
+
+Why: the owner's live test. A sticker of a cat cracking a whip at the viewer, with a whip's crack
+for its sound, was described as a cat making cat sounds. The single request lets the picture decide
+what is heard. The spec's revision 3 splits the sound and the frames into two requests and adds the
+CED-mini sound tagger (spec §5.4).
+
+Method. Two sets, both through the app's own code
+(`voice_notes::describe::bench::description_gate_on_device`, which now tags each clip with the real
+tagger as the app does, and writes the tags beside each answer):
+
+- The gate's twelve clips, as before.
+- An evaluation set of 15 clips (`LOCAL_VOICE_DESCRIBE_CLIPS`): the six sound clips of the spike and
+  the owner's whip sticker (its sound recorded by a listen, three frames of its square), each with its
+  own frames, and eight with a sound that doesn't match the picture (a bark over the police car, a
+  siren over the dog, applause over the door, a knock over the laughing emoji, laughter over the
+  door, music over the applause picture, a bark over the whip cat, applause over the music staff).
+  The mismatches show whether the answer's sound comes from the sound or from the picture.
+
+Answers were read and scored by hand, not by keyword: a regex scorer undercounted (it missed
+"applause" and "chuckle") and once counted the picture's own music staff as a leak.
+
+What is heard, on the 15-clip set (the real sound named; a leak is a sound the picture suggests,
+named in what is heard, out of the 8 mismatched clips):
+
+| Request                         | Sound named, es | Sound named, en | Leaks |
+| ------------------------------- | --------------: | --------------: | ----: |
+| One request (revision 2)        |            6/15 |               - |     8 |
+| Two requests, no tags           |           12/15 |               - |     1 |
+| Two requests and tags (shipped) |           13/15 |           13/15 |     0 |
+
+(The first two rows are from the spike's scripts, Spanish only, scored by keyword; the keyword
+scorer's one false leak, the music staff, may be the second row's one. The last row is the app's
+code, scored by hand.) The two misses
+are the siren, in both languages and both pictures: the tagger itself puts Fire alarm (0.45) above
+Siren (0.31) on that synthetic siren, and the answer says "alarm" ("similar to a fire alarm or
+siren" in English). The whip is now "a whip" in both languages (tags: Whip 0.66).
+
+What is seen: every frame set is described from its own frames, and every caption in them (WOOF!,
+KNOCK, POLICE, BRAVO!, piano, Jajaja) is quoted, in both languages, after the frames' prompt began
+asking for written text (without it, "BRAVO!" was dropped). The whip itself is not seen: "a cat
+holding a black collar" / "a black leash". In the sticker's frames the whip is a thin,
+motion-blurred strip cut off at the left edge. Three vision setups gave the same reading (Gemma's
+projector at Q8 and BF16, Qwen3-VL-4B), and so did handing the frames' question the sound's tags as
+a hint (which leaked nothing on the mismatched clips, but didn't help either, so it was left out).
+
+The gate's eleven clips, scored 0 to 2 as before (22 points):
+
+| Clip               |        en |        es | Remark                                                                                                        |
+| ------------------ | --------: | --------: | ------------------------------------------------------------------------------------------------------------- |
+| c01                |         2 |         2 |                                                                                                               |
+| c02                |         2 |         1 | es says the voice sings; it speaks                                                                            |
+| c03                |         2 |         2 | the background music is now heard in both                                                                     |
+| c04                |         2 |         2 |                                                                                                               |
+| c05                |         1 |         2 | en quotes Parakeet's words from the laughter; es: "a short laugh and a laughing sound" (was "…and a whisper") |
+| c06                |         2 |         2 |                                                                                                               |
+| c07                |         1 |         1 | the siren is an alarm (see above)                                                                             |
+| c08                |         2 |         2 |                                                                                                               |
+| c09                |         2 |         2 |                                                                                                               |
+| c10                |         2 |         2 |                                                                                                               |
+| c11                |         2 |         2 | the glass breaking is now heard in both                                                                       |
+| **Total**          | **20/22** | **20/22** | revision 2: 20/22 and 18/22                                                                                   |
+| c12 (60 s, limits) |         2 |         2 | speech summed up, not copied; the piano is heard since the other-sounds line (was 1 and 1)                    |
+
+Two things this run found and fixed:
+
+- CED-mini's graph takes at most about 10 s; a longer sound failed, so a video went untagged. The
+  tagger now cuts the first 30 s into equal windows of at most 10 s.
+- Told to quote whatever is said, the model copied the 60 s clip's whole 30 s transcript into the
+  description (about 500 characters, the words the card already shows below it). The sound's
+  prompt now quotes one short sentence and sums up longer speech: "a voice speaking in Spanish
+  about a long dictation test and the weather forecast".
+
+A third fix came from the app's own videos (2026-12-11): the gate's keys clip, cut to the 5 s of
+a test video, has the glass breaking in its last second and a half, and the model left it out every
+time (temperature 0) though the tags line said Breaking 0.61. With words, the code now adds a line
+naming the kept tags of 0.30 or more that aren't the voice ("Besides the voice, the detector hears:
+Breaking. Say what that sound is too."). It fixed that video in both languages and the 60 s clip's
+piano. Where the line doesn't fire, every sound answer of the gate and the 15-clip set stayed word
+for word the same; where it does, the music clip and the gate's keys clip say the same in other
+words, and the laugh in Spanish became "a short laugh and a laughing sound" (redundant, where it
+had invented a whisper). It fires on no clip without words, so the mismatched set's leaks can't
+change.
+
+Timings (warm, ms after the words, sound and frames: two requests now, and the tagging):
+
+| Set         | en median | en max (stickers) | es median | es max (stickers) | cold |
+| ----------- | --------: | ----------------: | --------: | ----------------: | ---: |
+| Gate clips  |     1,051 |             1,259 |       990 |             1,449 |  966 |
+| 15-clip set |       960 |             1,184 |       884 |             1,151 |  948 |
+
+Gates still met: at most 3 s warm (max 1.45 s) and 15 s cold (under 1 s after a 4.5 to 7.3 s start
+with warm-up). The second request costs about 0.1 s over revision 2's single one. Tagging: 15 to
+30 ms per clip on the CPU (136 ms for the 60 s clip's three windows), the first load 145 ms.
+
+Live, on the owner's whip sticker through the shortcut: "Se oye un sonido de látigo o algo similar,
+con un sonido agudo y rápido. Se ve un gato atigrado mirando directamente a la cámara." (before:
+the cat's own sounds).
+
+### Reproducing
+
+`LOCAL_VOICE_DATA=<app data dir> LOCAL_VOICE_DESCRIBE_DIR=<folder with the two GGUFs, clips/ beside it>
+LOCAL_VOICE_MODEL=<Parakeet GGUF> cargo test --lib -j 6
+voice_notes::describe::bench::description_gate_on_device -- --ignored --exact --nocapture`. The
+tagger and ONNX Runtime come from the app data dir (without them the clips go untagged). Set
+`LOCAL_VOICE_DESCRIBE_CLIPS=<folder>` to run another set, such as the 15-clip evaluation; its
+answers go beside that folder. The tagger alone on a recording:
+`LOCAL_VOICE_DATA=<app data dir> LOCAL_VOICE_WHIP_WAV=<wav> cargo test --lib tagger_names_the_whip
+-- --ignored`. The
+frames are read from JPG files, decoded with `zune-jpeg` 0.4 (a dev-dependency only, already in the tree
+through `image`'s TIFF decoder; the app encodes PNG).

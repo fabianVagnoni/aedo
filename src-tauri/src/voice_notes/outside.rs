@@ -8,14 +8,15 @@
 //! and resize), sends [`Msg::OutsidePress`] for a press off the card, and always calls the
 //! next hook, so the press still reaches what the user clicked. It never blocks: the
 //! rectangle is read with `try_lock`, and a press that finds it locked is let go. Whether the
-//! card closes is the module thread's call ([`closes_on_outside_press`]): it owns the items.
+//! card closes is the module thread's call ([`closes_on_outside_press`]): it owns the items. An
+//! item being listened to, transcribed or described keeps the card open (spec 2026-12-08 §5.7).
 //!
 //! Nothing here logs the press point.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::NoteState;
+use super::{DescribeState, NoteState, VoiceNote};
 
 #[cfg(windows)]
 pub(crate) use hook::OutsideHook;
@@ -35,19 +36,30 @@ pub(crate) fn is_outside(rect: (i32, i32, i32, i32), x: i32, y: i32) -> bool {
 /// can close it.
 pub(crate) const SETTLE: Duration = Duration::from_millis(250);
 
-/// Whether a note in `state` is finished: not Saving, Waiting or Transcribing.
+/// Whether a note in `state` is finished: not Listening, Saving, Waiting or Transcribing.
 pub(crate) fn is_finished(state: &NoteState) -> bool {
     !matches!(
         state,
-        NoteState::Saving | NoteState::Waiting | NoteState::Transcribing { .. }
+        NoteState::Listening { .. }
+            | NoteState::Saving
+            | NoteState::Waiting
+            | NoteState::Transcribing { .. }
     )
 }
 
-/// Whether an outside press closes the card holding items in `items`: only when it has
-/// items and none is unfinished (Saving, Waiting or Transcribing). A click back into the chat
-/// right after Win+Alt+V must not cancel the note being transcribed.
-pub(crate) fn closes_on_outside_press(items: &[NoteState]) -> bool {
-    !items.is_empty() && items.iter().all(is_finished)
+/// Whether an outside press closes the card holding `items`: only when it has items and none
+/// is unfinished (Listening, Saving, Waiting or Transcribing) or being described. A click back
+/// into the chat right after Win+Alt+V must not cancel the note being transcribed, nor drop the
+/// description on its way.
+pub(crate) fn closes_on_outside_press<'a>(items: impl IntoIterator<Item = &'a VoiceNote>) -> bool {
+    let mut any = false;
+    for note in items {
+        if !is_finished(&note.state) || note.describe == DescribeState::Describing {
+            return false;
+        }
+        any = true;
+    }
+    any
 }
 
 /// Whether an outside press handled at `now` counts, the card's items having last changed
@@ -301,6 +313,30 @@ impl OutsideHook {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::voice_notes::files::{App, Kind};
+
+    /// A sticker in `state`, its description in `describe`.
+    fn item(state: NoteState, describe: DescribeState) -> VoiceNote {
+        VoiceNote {
+            id: 1,
+            app: App::WhatsApp,
+            kind: Kind::Sticker,
+            length_secs: None,
+            state,
+            text: None,
+            description: None,
+            describe,
+            tip: false,
+        }
+    }
+
+    /// Items in `states`, none being described.
+    fn items(states: &[NoteState]) -> Vec<VoiceNote> {
+        states
+            .iter()
+            .map(|state| item(state.clone(), DescribeState::None))
+            .collect()
+    }
 
     /// Left, top, right, bottom.
     const CARD: (i32, i32, i32, i32) = (100, 200, 460, 320);
@@ -342,17 +378,20 @@ mod tests {
             NoteState::NotSaved,
             NoteState::ModelNotReady,
             NoteState::TooLong,
+            NoteState::TooBig,
+            NoteState::NoSound,
+            NoteState::CouldNotPlay,
         ];
-        assert!(closes_on_outside_press(&finished));
+        assert!(closes_on_outside_press(&items(&finished)));
         for unfinished in [
             NoteState::Saving,
             NoteState::Waiting,
             NoteState::Transcribing { percent: 40 },
         ] {
-            let mut items = finished.to_vec();
-            items.push(unfinished.clone());
-            assert!(!closes_on_outside_press(&items), "{unfinished:?}");
-            assert!(!closes_on_outside_press(&[unfinished]));
+            let mut states = finished.to_vec();
+            states.push(unfinished.clone());
+            assert!(!closes_on_outside_press(&items(&states)), "{unfinished:?}");
+            assert!(!closes_on_outside_press(&items(&[unfinished])));
         }
     }
 
@@ -377,7 +416,36 @@ mod tests {
     }
 
     #[test]
+    fn listening_items_ignore_outside_clicks() {
+        let listening = NoteState::Listening {
+            since_ms: 1_765_000_000_000,
+        };
+        assert!(!is_finished(&listening));
+        assert!(!closes_on_outside_press(&items(std::slice::from_ref(
+            &listening
+        ))));
+        assert!(!closes_on_outside_press(&items(&[
+            NoteState::Done,
+            listening
+        ])));
+    }
+
+    #[test]
+    fn describing_items_ignore_outside_clicks() {
+        let describing = item(NoteState::Done, DescribeState::Describing);
+        assert!(!closes_on_outside_press([&describing]));
+        // A video with no sound described from its frames: the same.
+        let silent = item(NoteState::NoSound, DescribeState::Describing);
+        assert!(!closes_on_outside_press([&silent]));
+        let done = item(NoteState::Done, DescribeState::None);
+        assert!(!closes_on_outside_press([&done, &describing]));
+        // Once described, or failed to be, the item is finished.
+        let failed = item(NoteState::Done, DescribeState::Failed);
+        assert!(closes_on_outside_press([&done, &failed]));
+    }
+
+    #[test]
     fn closes_on_outside_press_not_when_empty() {
-        assert!(!closes_on_outside_press(&[]));
+        assert!(!closes_on_outside_press(&Vec::new()));
     }
 }
