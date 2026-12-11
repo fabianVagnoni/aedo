@@ -351,11 +351,22 @@ footer {
   margin-top: 40px;
   font-size: 14px;
   color: var(--muted);
-  text-align: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 6px 20px;
 }
 footer > a,
 footer > span {
-  margin: 0 10px;
+  white-space: nowrap;
+}
+/* Handy's own wordmark, in its colours, where the footer credits it. */
+.handy img {
+  height: 20px;
+  width: auto;
+  vertical-align: -5px;
+  margin: 0 2px;
 }
 
 /* Privacy page. */
