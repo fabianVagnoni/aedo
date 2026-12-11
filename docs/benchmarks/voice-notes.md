@@ -236,6 +236,41 @@ What this does and does not show:
    `long_2min.ogg`, `.bench/voicenotes/`; prints the average bit rate).
 3. The three `cargo test` commands above, with `LOCAL_VOICE_MODEL` set.
 
+## Playback speed (2026-12-11)
+
+Question: an Instagram voice message is heard in real time, so a 5-minute message keeps the user
+waiting 5 minutes. If the browser played it faster, would Parakeet still hear it?
+
+- Method: `scripts/make_speed_fixtures.py` plays the same 309 clips faster the way Chrome does (WSOLA:
+  same pitch, shorter; 20 ms window, 30 ms search, as `media/filters/audio_renderer_algorithm.cc`),
+  into `.bench/speed/<speed>/`. `x2.0-back` is played at 2x and then stretched back to its own length
+  with the same algorithm before transcription. `voice_note_speed_on_device` transcribes each and
+  scores against the manifest, as in Accuracy. "Worse" counts clips with more word errors than at 1x.
+- Run: 2026-12-11, `voice_note_speed_on_device`, the environment above, with the app also running.
+
+| Speed    | English WER | worse clips | Spanish WER | worse clips |
+| -------- | ----------: | ----------: | ----------: | ----------: |
+| 1x       |      11.17% |           – |      11.91% |           – |
+| 1.25x    |      11.17% |          13 |      13.06% |          12 |
+| 1.5x     |      12.04% |          18 |      13.75% |          15 |
+| 1.75x    |      12.33% |          23 |      15.12% |          22 |
+| 2x       |      14.00% |          37 |      18.44% |          39 |
+| 2x, back |      12.18% |          16 |      13.17% |          13 |
+
+- **2x as heard costs a lot in Spanish:** 18.44% against 11.91%, 55% more word errors (English 25%
+  more). Stretching it back to its length before transcribing recovers most of it: +1.0 point English,
+  +1.3 Spanish, about what 1.25x costs Spanish as heard.
+- The clips are synthetic speech at a calm pace. Real voice messages are often faster, so these are
+  the best case: a fast speaker at 2x will lose more.
+- **Not usable on Instagram today.** Instagram's web player for received voice messages has no speed
+  control: its code (read 2026-12-11) has 0.5x/1x/1.5x/2x only in the Messenger player that previews
+  your own recording. The received message's player has play/pause and a slider only. The app never
+  injects code into a page, so this result waits for a player that offers a speed.
+
+Reproduce: `.bench\venv\Scripts\python.exe -I scripts\make_speed_fixtures.py` (numpy and scipy), then
+`cargo test --lib -j 6 -- --ignored --exact --nocapture voice_notes::bench::voice_note_speed_on_device`
+with `LOCAL_VOICE_MODEL` set.
+
 ## Descriptions
 
 What the description model gets right and how long it takes (spec section 7 gates). Two parts: the

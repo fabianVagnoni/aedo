@@ -24,10 +24,10 @@
 //! - **Put back** ([`PutBack`]). Pressed again when the item is still playing at a stop it
 //!   didn't reach by itself: the cap, Stop, ×, Win+Alt+V, a dictation, a device change or the
 //!   capture ending all leave it playing. A sticker is playing when sound came within
-//!   [`STILL_SOUNDING`]; an Instagram message, whose speech has gaps, when its slider moved
-//!   within [`STILL_SOUNDING`] short of its end (or, if the slider was never seen moving, when
-//!   sound came within [`SLIDER_STILL`]); one stopped by nothing heard when its slider moved
-//!   at all. A stop before the first sound keeps the volume down until 5 s from the press (the
+//!   [`STILL_SOUNDING`]; an Instagram message, whose speech has gaps, when short of its end
+//!   its slider or its sound moved within [`STILL_SOUNDING`] (a hidden window's slider stands
+//!   still while the message plays); one stopped by nothing heard when its slider moved at
+//!   all. An Instagram message that sounds on after the stop is pressed then. A stop before the first sound keeps the volume down until 5 s from the press (the
 //!   player may still be loading), and sound in that time is pressed again; sound well after
 //!   a press of ours means it started the item, which is pressed once more. The volume comes
 //!   back once the capture is quiet and a second has passed since our last press, or 10 s
@@ -251,7 +251,9 @@ impl Slider {
 
 /// Whether the item is still playing at `stopped`, so the button must be pressed again before
 /// the volume comes back. An Instagram message whose slider moved at all plays even when
-/// nothing reached the capture.
+/// nothing reached the capture. One short of its end plays if its slider or its sound moved
+/// within [`STILL_SOUNDING`]: a minimized or covered window's slider stands still while the
+/// message plays on.
 fn still_playing(
     kind: Kind,
     why: Why,
@@ -270,8 +272,12 @@ fn still_playing(
     }
     match (kind, slider.moved_at) {
         (Kind::Sticker, _) => within(last_heard, STILL_SOUNDING),
-        // Speech has gaps: the slider says whether the message still plays.
-        (_, Some(moved_at)) => !slider.at_end && within(Some(moved_at), STILL_SOUNDING),
+        // Speech has gaps, and a hidden window's slider stands still: either one moving says it
+        // still plays.
+        (_, Some(moved_at)) => {
+            !slider.at_end
+                && (within(Some(moved_at), STILL_SOUNDING) || within(last_heard, STILL_SOUNDING))
+        }
         (_, None) => within(last_heard, SLIDER_STILL),
     }
 }
@@ -489,6 +495,10 @@ where
         last_heard.map(since_press),
         playing,
     );
+    // A slider at its end is the one sure sign an Instagram message is over.
+    if plan.kind != Kind::Sticker && why != Why::Rule(Stop::Ended) {
+        back = back.pressed_if_it_plays_on();
+    }
     let mut told = false;
     loop {
         let now = clock.now();
@@ -1387,6 +1397,50 @@ mod tests {
             took >= Duration::from_millis(9_700) && took <= Duration::from_millis(10_500),
             "{took:?}"
         );
+    }
+
+    #[test]
+    fn a_hidden_window_does_not_end_the_message_early() {
+        // Chrome minimized at 2 s: the slider stands still from then, the message plays on
+        // until 20 s. The listen keeps it all and ends on the quiet after it, unpressed.
+        let w = World::instagram("ig-hidden", |t| (t.as_secs_f64().min(2.0), 60.0));
+        let end = w.run(
+            &w.hooks(None),
+            |t| loud_until(t, Duration::from_secs(20)),
+            None,
+        );
+        assert!(matches!(end, ListenEnd::Captured { .. }), "{end:?}");
+        assert_eq!(w.presses(), 1, "{:?}", lines(&w.log));
+        assert_eq!(w.mixer.volume(), ORIGINAL);
+        let took = w.clock.elapsed();
+        assert!(
+            took >= Duration::from_secs(22) && took <= Duration::from_secs(25),
+            "{took:?}"
+        );
+    }
+
+    #[test]
+    fn a_stop_while_a_hidden_window_sounds_is_pressed_before_the_volume_comes_back() {
+        // The slider stands still from 2 s (Chrome minimized) while the message sounds; Stop
+        // at 8 s. The sound says it plays: pressed again, and quiet after that press.
+        let mut w = World::instagram("ig-hidden-stop", |t| (t.as_secs_f64().min(2.0), 60.0));
+        w.answers = Some(|t, presses| {
+            if presses.get(1).is_some_and(|&p| t > p + ms(100)) {
+                QUIET_DBFS
+            } else {
+                LOUD
+            }
+        });
+        let hooks = w.hooks(Some((
+            REFUSAL_WINDOW + Duration::from_secs(8),
+            Interrupt::Stop,
+        )));
+        let end = w.run(&hooks, |_| QUIET_DBFS, None);
+        assert!(matches!(end, ListenEnd::Captured { .. }), "{end:?}");
+        let log = lines(&w.log);
+        assert_eq!(w.presses(), 2, "{log:?}");
+        assert!(last(&log, "pressed") < last(&log, &back_up()), "{log:?}");
+        assert_eq!(w.mixer.volume(), ORIGINAL);
     }
 
     #[test]

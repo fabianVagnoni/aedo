@@ -363,3 +363,70 @@ fn voice_note_silero_cuts_on_device() {
         median(&mut times)
     );
 }
+
+/// Which playback speed of an Instagram voice message Parakeet still hears well. Transcribes every
+/// clip at 1x (the WAV) and at each speed of `scripts/make_speed_fixtures.py` (the clip as Chrome
+/// plays it faster: same pitch, shorter), and prints the WER per language and speed. No gate: the
+/// result picks the speed (docs/benchmarks/voice-notes.md, "Playback speed").
+///
+/// Environment: as above, plus `LOCAL_VOICE_SPEED_DIR`, default `../.bench/speed`.
+#[test]
+#[ignore]
+fn voice_note_speed_on_device() {
+    const SPEEDS: [&str; 5] = ["x1.25", "x1.5", "x1.75", "x2.0", "x2.0-back"];
+    let speed_dir = std::env::var_os("LOCAL_VOICE_SPEED_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("../.bench/speed"));
+    let manifest = manifest();
+    let clips: Vec<_> = manifest
+        .clips
+        .iter()
+        .filter(|c| HALVES.contains(&c.half.as_str()) && LANGS.contains(&c.lang.as_str()))
+        .collect();
+    assert!(
+        !clips.is_empty(),
+        "no clips: check scripts/vocab_fixtures.json"
+    );
+
+    let model = load_model();
+    let mut session = model.session().expect("a session");
+    let clip_path = |id: &str| vocab_dir().join("clips").join(format!("{id}.wav"));
+    run(&mut session, &read_wav(&clip_path(&clips[0].id)), &[]);
+
+    // (lang, speed) -> (word errors, reference words, clips worse than at 1x)
+    let mut tallies: BTreeMap<(String, &str), (usize, usize, usize)> = BTreeMap::new();
+    let mut run_ms: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
+    for clip in &clips {
+        let one_x = run(&mut session, &read_wav(&clip_path(&clip.id)), &[]);
+        let (base, words) = word_errors(&clip.text, &one_x);
+        let t = tallies.entry((clip.lang.clone(), "x1.0")).or_default();
+        t.0 += base;
+        t.1 += words;
+        for speed in SPEEDS {
+            let path = speed_dir.join(speed).join(format!("{}.wav", clip.id));
+            let pcm = read_wav(&path);
+            let started = Instant::now();
+            let text = run(&mut session, &pcm, &[]);
+            run_ms.entry(speed).or_default().push(ms(started));
+            let (errors, _) = word_errors(&clip.text, &text);
+            let t = tallies.entry((clip.lang.clone(), speed)).or_default();
+            t.0 += errors;
+            t.1 += words;
+            t.2 += usize::from(errors > base);
+        }
+    }
+
+    println!(
+        "\n{:<5} {:<10} {:>7} {:>7} {:>7} {:>6}",
+        "lang", "speed", "words", "errors", "WER%", "worse"
+    );
+    for ((lang, speed), (errors, words, worse)) in &tallies {
+        println!(
+            "{lang:<5} {speed:<10} {words:>7} {errors:>7} {:>7.2} {worse:>6}",
+            100.0 * *errors as f64 / *words as f64
+        );
+    }
+    for (speed, times) in &mut run_ms {
+        println!("{speed}: transcribe p50 {:.0} ms", median(times));
+    }
+}
