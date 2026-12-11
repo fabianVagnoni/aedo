@@ -515,11 +515,59 @@ fn instagram_player<T: Tree>(t: &T, x: i32, y: i32) -> Result<Player<T::El>, Mis
         .rect(&player)
         .or_else(|| t.rect(&slider))
         .ok_or(Miss::NotANote)?;
+    // The card stays beside what the user pointed at, even when the quote's message is heard.
+    let (play, slider) = quoted_message(t, &player, &slider).unwrap_or((play, slider));
     Ok(Player {
         play,
         slider,
         bubble,
     })
+}
+
+/// How close two sliders' maximums are, in seconds, to be the same message's length.
+const SAME_LENGTH: f64 = 0.05;
+
+/// The message a quoted voice message stands for, as (its play button, its slider). A reply
+/// that quotes a voice message shows a small copy of its player with the play button alone,
+/// and pressing it plays nothing (seen live in Chrome, 2026-12-11), while the message's own
+/// player has more buttons. So when `player` has one button, the chat's other players are
+/// searched for the one of the same length with more than one button; with exactly one, that
+/// is the message. Otherwise `None`, and the pointed player is pressed as it is. Control types
+/// and lengths decide; only the found player's own buttons have their names read.
+fn quoted_message<T: Tree>(t: &T, player: &T::El, slider: &T::El) -> Option<(T::El, T::El)> {
+    let buttons = |p: &T::El| {
+        t.children(p)
+            .iter()
+            .filter(|k| t.control_type(k) == Some(BUTTON))
+            .count()
+    };
+    if buttons(player) != 1 {
+        return None;
+    }
+    let (_, length) = t.range(slider)?;
+    if length <= 0.0 {
+        return None;
+    }
+    let chat = ancestor(t, player, DOCUMENT)?;
+    let mut found = t
+        .find_all(&chat, SLIDER)
+        .into_iter()
+        .filter(|s| {
+            t.range(s)
+                .is_some_and(|(_, max)| (max - length).abs() <= SAME_LENGTH)
+        })
+        .filter_map(|s| Some((t.parent(&s)?, s)))
+        .filter(|(p, _)| buttons(p) > 1);
+    let (message, slider) = found.next()?;
+    if found.next().is_some() {
+        return None;
+    }
+    let play = t
+        .child_buttons(&message)
+        .into_iter()
+        .find(|b| named_in(t, b, &PLAY_LABELS))?;
+    log::info!("voice notes: a quoted voice message; listening to the message it quotes");
+    Some((play, slider))
 }
 
 /// What is under (x, y) on `site`. `exe_listens` is whether the app can listen to the browser
@@ -956,7 +1004,7 @@ mod tests {
         /// conversation whose messages are buttons named with their text, and among the
         /// messages the player (`buttons` are its button children, in order) with its slider.
         fn instagram_chat(&self, buttons: &[&str]) -> Instagram {
-            let root = self.add(GROUP, "", None);
+            let root = self.add(DOCUMENT, "Instagram", None);
             let list = self.add(GROUP, "", Some(root));
             let mut texts = Vec::new();
             for text in ["Ana: la clave del wifi es 1234", "Beto: nos vemos mañana"] {
@@ -975,11 +1023,32 @@ mod tests {
                 .collect();
             texts.push(self.add(BUTTON, "Ana: ya llegué a casa", Some(messages)));
             Instagram {
+                messages,
                 player,
                 slider,
                 buttons,
                 texts,
             }
+        }
+
+        /// Another player among `chat`'s messages: its slider at `max` seconds, its buttons
+        /// named `buttons`. Returns (player, slider, buttons).
+        fn another_player(
+            &self,
+            chat: &Instagram,
+            buttons: &[&str],
+            max: f64,
+            r: Rect,
+        ) -> (usize, usize, Vec<usize>) {
+            let player = self.add(GROUP, "", Some(chat.messages));
+            self.with_rect(player, r);
+            let slider = self.add(SLIDER, "", Some(player));
+            self.with_range(slider, 0.0, max);
+            let buttons = buttons
+                .iter()
+                .map(|b| self.add(BUTTON, b, Some(player)))
+                .collect();
+            (player, slider, buttons)
         }
 
         /// A chat: document > row (DataItem) > bubble > slider "0:00/1:34", with a hover group
@@ -1018,6 +1087,8 @@ mod tests {
 
     /// The parts of [`FakeTree::instagram_chat`].
     struct Instagram {
+        /// The conversation's message list, the player's parent.
+        messages: usize,
         player: usize,
         slider: usize,
         /// The player's button children, in order.
@@ -1791,6 +1862,74 @@ mod tests {
         assert_eq!(player_of(&t).slider, chat.slider);
         t.nodes.borrow_mut()[chat.slider].range = Some((0.0, 0.0));
         assert_eq!(player_of(&t).slider, chat.slider);
+    }
+
+    /// A reply quoting a voice message: the quote's player has the play button alone (pressing
+    /// it plays nothing), the message's own player has more buttons and the same length.
+    /// Returns (chat, the quote's player, the quote's slider).
+    fn quoted_chat(t: &FakeTree) -> (Instagram, usize, usize) {
+        let chat = t.instagram_chat(&["Reproducir", "Ver transcripción"]);
+        let (quote, slider, _) =
+            t.another_player(&chat, &["Reproducir"], 28.5, rect(700, 400, 900, 440));
+        (chat, quote, slider)
+    }
+
+    #[test]
+    fn instagram_quote_listens_to_its_message() {
+        let t = FakeTree::new();
+        let (chat, _, quote_slider) = quoted_chat(&t);
+        t.hit.set(Some(quote_slider));
+        let player = player_of(&t);
+        assert_eq!(player.play, chat.buttons[0]);
+        assert_eq!(player.slider, chat.slider);
+        // The card stays beside the quote, where the user pointed.
+        assert_eq!(player.bubble, rect(700, 400, 900, 440));
+        assert!(t.invoked().is_empty());
+        // Names read: the two players' own buttons, never a message.
+        assert!(chat.texts.iter().all(|m| !t.fetched().contains(m)));
+    }
+
+    #[test]
+    fn instagram_message_itself_is_not_redirected() {
+        let t = FakeTree::new();
+        let (chat, _, _) = quoted_chat(&t);
+        t.hit.set(Some(chat.slider));
+        let player = player_of(&t);
+        assert_eq!(player.play, chat.buttons[0]);
+        assert_eq!(player.bubble, rect(300, 200, 600, 260));
+    }
+
+    #[test]
+    fn instagram_quote_without_one_clear_message_is_pressed_as_before() {
+        // No player of the same length: the quote's own play button, as before.
+        let t = FakeTree::new();
+        let chat = t.instagram_chat(&["Reproducir", "Ver transcripción"]);
+        let (_, slider, buttons) =
+            t.another_player(&chat, &["Reproducir"], 41.0, rect(700, 400, 900, 440));
+        t.hit.set(Some(slider));
+        assert_eq!(player_of(&t).play, buttons[0]);
+
+        // Two players of that length: which one is quoted can't be told.
+        let t = FakeTree::new();
+        let (chat, _, quote_slider) = quoted_chat(&t);
+        t.another_player(
+            &chat,
+            &["Reproducir", "Ver transcripción"],
+            28.5,
+            rect(300, 600, 600, 660),
+        );
+        t.hit.set(Some(quote_slider));
+        let player = player_of(&t);
+        assert_ne!(player.play, chat.buttons[0]);
+        assert_eq!(player.slider, quote_slider);
+
+        // Another quote of the same message is no message to listen to either.
+        let t = FakeTree::new();
+        let chat = t.instagram_chat(&["Reproducir"]);
+        let (_, slider, buttons) =
+            t.another_player(&chat, &["Reproducir"], 28.5, rect(700, 400, 900, 440));
+        t.hit.set(Some(slider));
+        assert_eq!(player_of(&t).play, buttons[0]);
     }
 
     #[test]
