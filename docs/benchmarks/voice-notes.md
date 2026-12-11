@@ -176,7 +176,9 @@ gates (Task 10): press to Download invoked at most 500 ms; file landing to text 
   320 ms each instead of about 1 ms. It was seen in a debug build and once in the release build, where a
   15 s clip took 13 s and then 6 s. It was not reproduced on demand, and the app's priority (normal or
   below normal) made no difference on a quiet machine. It is in the shared transcription engine, not in
-  this feature, possibly contention with other processes for the GPU or CPU. It is a follow-up.
+  this feature. Found later (2026-12-11): the engine gave each session every core as CPU threads,
+  which wait for each other at every step, so a busy CPU stalled each step; a session on a GPU now gets
+  2 (see [stt.md](stt.md), "CPU threads").
 - **Live picks** (the owner, WhatsApp Web in Spanish, in Chrome and Edge, Win+Alt+V): each pick saved
   the note in 0.2 to 0.6 s (the first one measured, in a debug build, in 219 ms). The slowest presses
   are over the 500 ms gate. For short notes the text was on the card about 1 to 2 s after the press.

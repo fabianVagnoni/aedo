@@ -23,6 +23,14 @@
 //! warm-up on the shortest prefix it decodes prefixes of the first WAV, each once,
 //! in increasing order, again in a fixed shuffled order, and finally at lengths
 //! not seen before (offset by 37 ms). It prints one `vary` line per decode.
+//!
+//! `--each` also prints every timed run as it ends, to stderr:
+//! `run <file> <i> end_unix_ms=<ms> ms=<decode ms>`, so a run that is slow can be
+//! lined up with what else the machine was doing. `--gap-ms N` waits N ms before
+//! every timed run, the way the app sits idle between dictations. `--vocab <file>`
+//! decodes with the file's lines as the run's vocabulary (the boost the app gives
+//! My words and the words from the screen, at most 100 terms there). `--threads N`
+//! gives the session N CPU threads (0, the default, is the library's: every core).
 
 use anyhow::{anyhow, bail, Context, Result};
 use sha2::{Digest, Sha256};
@@ -38,6 +46,10 @@ struct Args {
     runs: usize,
     list_devices: bool,
     vary: bool,
+    each: bool,
+    gap_ms: u64,
+    vocab: Option<PathBuf>,
+    threads: i32,
     wavs: Vec<PathBuf>,
 }
 
@@ -49,6 +61,10 @@ fn parse_args() -> Result<Args> {
         runs: 5,
         list_devices: false,
         vary: false,
+        each: false,
+        gap_ms: 0,
+        vocab: None,
+        threads: 0,
         wavs: Vec::new(),
     };
     let mut it = std::env::args().skip(1);
@@ -61,10 +77,14 @@ fn parse_args() -> Result<Args> {
             "--runs" => args.runs = value("--runs")?.parse().context("--runs")?,
             "--list-devices" => args.list_devices = true,
             "--vary" => args.vary = true,
+            "--each" => args.each = true,
+            "--gap-ms" => args.gap_ms = value("--gap-ms")?.parse().context("--gap-ms")?,
+            "--vocab" => args.vocab = Some(value("--vocab")?.into()),
+            "--threads" => args.threads = value("--threads")?.parse().context("--threads")?,
             "-h" | "--help" => {
                 println!(
                     "bench_stt --model <path.gguf> [--sha256 <hex>] [--device auto|cpu|<key>] \
-                     [--runs N] <wav>...\nbench_stt ... --vary <wav>\nbench_stt --list-devices"
+                     [--runs N] [--each] [--gap-ms N] [--vocab <file>] [--threads N] <wav>...\nbench_stt ... --vary <wav>\nbench_stt --list-devices"
                 );
                 std::process::exit(0);
             }
@@ -326,7 +346,10 @@ fn main() -> Result<()> {
     )
     .map_err(|e| anyhow!("failed to load model: {e}"))?;
     let mut session = model
-        .session()
+        .session_with(&transcribe_cpp::SessionOptions {
+            n_threads: args.threads,
+            ..Default::default()
+        })
         .map_err(|e| anyhow!("failed to create session: {e}"))?;
     let bound = model
         .device()
@@ -342,7 +365,17 @@ fn main() -> Result<()> {
         load_start.elapsed().as_millis()
     );
 
-    let options = RunOptions::default();
+    let mut options = RunOptions::default();
+    if let Some(vocab) = &args.vocab {
+        let terms = std::fs::read_to_string(vocab).context("--vocab")?;
+        options.vocabulary = terms
+            .lines()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(String::from)
+            .collect();
+        eprintln!("vocabulary: {} terms", options.vocabulary.len());
+    }
     if args.vary {
         return vary(&mut session, &options, &args.wavs[0], &bound_name);
     }
@@ -358,13 +391,23 @@ fn main() -> Result<()> {
         }
         let mut times = Vec::with_capacity(args.runs);
         let mut text = String::new();
-        for _ in 0..args.runs {
+        for i in 0..args.runs {
+            if args.gap_ms > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(args.gap_ms));
+            }
             let start = Instant::now();
             let transcript = session
                 .run(&pcm, &options)
                 .map_err(|e| anyhow!("{}: run failed: {e}", wav.display()))?;
-            times.push(start.elapsed().as_secs_f64() * 1000.0);
+            let ms = start.elapsed().as_secs_f64() * 1000.0;
+            times.push(ms);
             text = transcript.text;
+            if args.each {
+                let end = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis());
+                eprintln!("run {} {i} end_unix_ms={end} ms={ms:.0}", wav.display());
+            }
         }
         let text = text.trim().to_string();
         let all = times

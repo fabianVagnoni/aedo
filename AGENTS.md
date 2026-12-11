@@ -26,6 +26,7 @@ This repository is **Local Voice**, a Windows-first fork of [Handy](https://gith
 - `src-tauri/src/managers/gpu_pick.rs` - the discrete GPU for speech-to-text under Auto, and the notice when dictation runs on the CPU
 - `src-tauri/src/managers/transcription/preview.rs` - live preview for models that don't stream
 - `src-tauri/src/engine_supervisor/warm_up.rs` - one throwaway decode after a model loads, so the first dictation is fast
+- `src-tauri/src/engine_supervisor/threads.rs` - few CPU threads for a speech session on a GPU, so a busy CPU doesn't slow every decode
 - `src/components/home/` - the panel's home page: setup status and downloads
 - `src-tauri/crates/tts-rs/` - the TTS engine crate (vendored Kokoro)
 
