@@ -16,6 +16,7 @@ pub mod engine_supervisor;
 mod helper_process;
 mod helpers;
 mod input;
+mod install;
 mod language_detection;
 mod languages;
 mod licenses;
@@ -700,6 +701,8 @@ pub fn run(cli_args: CliArgs) {
 
     // Detect portable mode before anything else
     portable::init();
+    // Then keep downloaded models in the app's own folder (install::model_home).
+    install::model_home::init();
 
     // Parse console logging directives from RUST_LOG, falling back to info-level logging
     // when the variable is unset
@@ -1197,10 +1200,15 @@ pub fn run(cli_args: CliArgs) {
                 tray::set_tray_visibility(&app_handle, false);
             }
 
-            // Local Voice: the panel opens by itself only at first run
-            // (unless --start-hidden); otherwise it waits for a tray click.
-            // But if permission onboarding is required, always show the window.
-            let should_hide = !panel::opens_at_start(settings.onboarding_completed)
+            // Local Voice: the panel opens by itself at first run or without a
+            // speech model (unless --start-hidden); otherwise it waits for a
+            // tray click. But if permission onboarding is required, always show the window.
+            let has_speech_model = app_handle
+                .state::<Arc<ModelManager>>()
+                .get_available_models()
+                .iter()
+                .any(|model| model.is_downloaded);
+            let should_hide = !panel::opens_at_start(settings.onboarding_completed, has_speech_model)
                 || cli_args.start_hidden;
             let should_force_show = should_force_show_permissions_window(&app_handle);
 

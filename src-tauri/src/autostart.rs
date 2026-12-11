@@ -26,6 +26,15 @@ pub fn apply_autostart(app: &AppHandle, enabled: bool) {
         return;
     }
 
+    // Local Voice from the Microsoft Store: Windows ignores the Run key for a package.
+    if crate::install::packaged::is_packaged() {
+        match crate::install::packaged::set_startup_task(enabled) {
+            Ok(state) => log::info!("Start at sign-in (enabled={enabled}): startup task {state}"),
+            Err(e) => log::warn!("Failed to set the startup task (enabled={enabled}): {e}"),
+        }
+        return;
+    }
+
     let manager = app.autolaunch();
     let result = if enabled {
         manager.enable()

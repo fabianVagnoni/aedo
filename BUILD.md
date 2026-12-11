@@ -111,6 +111,8 @@ bun run tauri build
 
 This compiles a release binary and builds the installer. Local Voice builds only the NSIS installer (`bundle.targets` in `src-tauri/tauri.conf.json`): `src-tauri/target/release/bundle/nsis/Local Voice_<version>_x64-setup.exe`. It installs per user (`installMode: currentUser`), so it needs no administrator rights, and it is not signed, so SmartScreen warns about it. The models, `llama-server`, ONNX Runtime and espeak-ng are not in it; the app downloads them on first use.
 
+**What ships** is built by `src-tauri/packaging/build-release.ps1` (PowerShell, from anywhere). It runs `bun run tauri build` with `HANDY_VC_REDIST_DIRS` pointing at Visual Studio's VC++ redistributable, so `msvcp140.dll` and `vcruntime140*.dll` sit next to `transcribe.dll` and the `ggml` backends that need them. A fresh Windows may not have that runtime. It copies the installer to `bundle/nsis/LocalVoice-Setup.exe`, the name the download page links to on GitHub Releases. With `-Msix` it also builds the Microsoft Store package from the same files: `bundle/msix/Local Voice_<version>_x64.msix`, through `packaging/msix/build.ps1` and the Windows SDK's `makeappx`. Pass Partner Center's Product identity with `-MsixName`, `-MsixPublisher` and `-MsixPublisherDisplayName` for the Store; without them the package is for testing on this PC.
+
 The release build links with LTO and one codegen unit, so it is slow. To keep the machine usable meanwhile, run it at low priority with fewer jobs:
 
 ```powershell

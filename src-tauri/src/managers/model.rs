@@ -313,15 +313,17 @@ pub struct DownloadProgress {
 }
 
 /// Return the active HF cache followed by the pre-v0.9.6 cache for portable
-/// upgrades. Downloads still use `Cache::from_env()` and therefore only write
-/// to the active portable cache.
+/// upgrades, or the shared cache models were in before `install::model_home`
+/// moved them. Downloads still use `Cache::from_env()` and therefore only write
+/// to the active cache.
 fn hf_caches() -> Vec<Cache> {
     let current = Cache::from_env();
     let mut caches = vec![current.clone()];
 
-    if crate::portable::is_portable() {
+    if crate::portable::is_portable() || crate::install::model_home::moved() {
         let legacy = crate::portable::previous_hf_home()
             .map(|home| Cache::new(home.join("hub")))
+            .filter(|cache| cache.path() != current.path())
             .unwrap_or_default();
         if legacy.path() != current.path() {
             caches.push(legacy);

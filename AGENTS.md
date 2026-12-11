@@ -22,6 +22,7 @@ This repository is **Local Voice**, a Windows-first fork of [Handy](https://gith
 - `src-tauri/src/clipboard_privacy.rs` - the dictation paste through the clipboard, out of clipboard history and cloud sync
 - `src-tauri/src/panel.rs` - the main window as a tray panel: placement over the tray icon, show and hide rules
 - `src-tauri/src/licenses.rs` - opens the license notices bundled with the app
+- `src-tauri/src/install/` - what an installed copy needs: models in the app's own folder, so uninstalling leaves nothing behind
 - `src/components/panel/` - the panel's pages, back navigation and Esc
 - `src-tauri/src/managers/gpu_pick.rs` - the discrete GPU for speech-to-text under Auto, and the notice when dictation runs on the CPU
 - `src-tauri/src/managers/transcription/preview.rs` - live preview for models that don't stream
