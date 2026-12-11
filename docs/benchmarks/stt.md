@@ -246,6 +246,45 @@ machine, through the app's real run options and its stream path.
   the optimization target; the two Spanish fixtures are a sanity check.
 - Decode only: audio capture, resampling, VAD, post-processing and paste are not measured.
 
+## CPU threads (the occasional slow decodes)
+
+Now and then a decode in the app took 10 to 60 times its usual time (a 15 s clip once took 13 s, then 6
+s; see [voice-notes.md](voice-notes.md)), and the 5-run passes above had slow runs nobody explained.
+On 2026-12-11 the causes that fit were measured one at a time with `bench_stt --each` (every run
+printed as it ends, with its time) on the RTX 5070, `en_long.wav` (24.6 s) and `es_med.wav` (8.6 s),
+while the app ran as usual beside it:
+
+| Tried                                                                                                    | Decode of `en_long`, median (worst)                  | Cause?  |
+| -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------- |
+| Idle                                                                                                     | 205 to 225 ms (about 300)                            | -       |
+| GPU memory filled: the description model, then a 4B model, loaded beside the app's (7.6 of 8 GB at most) | 224 and 229 ms (about 2 s once, while a model loads) | no      |
+| The description model on the same GPU reading 3,400-token prompts back to back, then generating          | 262 and 278 ms (540)                                 | no      |
+| A 100-term vocabulary (`--vocab`, the boost's cap in the app)                                            | 213 to 230 ms, against 220 to 287 without            | no      |
+| Windows power throttling (EcoQoS) switched on for the process                                            | 204 ms (255)                                         | no      |
+| A build at below-normal priority, 6 jobs                                                                 | 223 ms (317)                                         | barely  |
+| Every core busy with a normal-priority loop (16)                                                         | 634 ms (3351)                                        | **yes** |
+
+transcribe.cpp gives a session every logical core as CPU threads unless told otherwise (16 here). On a
+GPU only a few small operations of each decoding step run on the CPU, and the threads that share them
+wait for each other at every step, so one thread the system doesn't schedule holds up the whole step.
+`--threads N` (`SessionOptions::n_threads`), 20 runs each, idle and with every core busy:
+
+| CPU threads     | Idle, `en_long` / `es_med` | Every core busy, median (worst), `en_long` | `es_med`     |
+| --------------- | -------------------------- | ------------------------------------------ | ------------ |
+| every core (16) | 200 / 94 ms                | 819 (1127) ms                              | 384 (826) ms |
+| 8               | 199 / 94 ms                | 704 (1273) ms                              | 358 (775) ms |
+| 4               | 188 / 91 ms                | 373 (521) ms                               | 188 (290) ms |
+| 2               | 189 / 93 ms                | 282 (329) ms                               | 149 (153) ms |
+| 1               | 206 / 100 ms               | 300 (324) ms                               | 145 (150) ms |
+
+**Decision:** a session whose model is on a GPU gets 2 CPU threads
+(`engine_supervisor/threads.rs`); on the CPU it keeps the library's default, since there the threads
+do the decoding. Two threads cost nothing idle and keep a busy machine's decodes within about 1.5
+times their idle time, where every core gave 4 times with long tails. The app's own extremes (13 s)
+were not reproduced on demand; they happened while builds and other models kept the CPU busy, and
+this is the one cause the measurements found. Raising the worker's priority was not tried.
+Raw outputs: `.bench/vram/` on the measuring machine (not committed; they are run timings only).
+
 ## Live preview
 
 Task 5's preview for Parakeet v3 (`src-tauri/src/managers/transcription/preview.rs`), measured end to end

@@ -337,18 +337,20 @@ fn load(
         },
     )
     .map_err(|e| format!("Failed to load model: {e}"))?;
-    let session = model
-        .session()
-        .map_err(|e| format!("Failed to create session: {e}"))?;
     let bound = model.device().ok().map(|d| DeviceInfo::from_device(&d));
     let backend_name = model.backend();
+    let on_gpu = match &bound {
+        Some(device) => device.is_gpu(),
+        None => !backend_name.is_empty() && !backend_name.eq_ignore_ascii_case("cpu"),
+    };
+    // Local Voice: few CPU threads on a GPU, so a busy CPU doesn't stall every step.
+    let session = model
+        .session_with(&super::threads::session_options(on_gpu))
+        .map_err(|e| format!("Failed to create session: {e}"))?;
     let info = LoadedInfo {
         arch: model.arch(),
         variant: model.variant(),
-        on_gpu: match &bound {
-            Some(device) => device.is_gpu(),
-            None => !backend_name.is_empty() && !backend_name.eq_ignore_ascii_case("cpu"),
-        },
+        on_gpu,
         backend: backend_name,
         device: bound
             .as_ref()

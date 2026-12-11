@@ -25,6 +25,7 @@
 
 mod protocol;
 mod supervisor;
+mod threads;
 mod warm_up;
 mod worker;
 
