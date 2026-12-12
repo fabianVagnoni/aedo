@@ -594,6 +594,10 @@ mod tests {
         let fixtures: Vec<(&str, String)> = [
             ("en", include_str!("../../tests/fixtures/cleanup/en.jsonl")),
             ("es", include_str!("../../tests/fixtures/cleanup/es.jsonl")),
+            (
+                "mixed",
+                include_str!("../../tests/fixtures/cleanup/mixed.jsonl"),
+            ),
         ]
         .into_iter()
         .flat_map(|(lang, lines)| {
@@ -606,7 +610,13 @@ mod tests {
                 })
         })
         .collect();
-        assert_eq!(fixtures.len(), 30);
+        assert_eq!(fixtures.len(), 60);
+        // The guard's verdict on each benchmark output: the pipeline must
+        // reach the same one.
+        let expected_cleaned = fixtures
+            .iter()
+            .filter(|(_, raw)| super::accept_cleanup(raw, &bench_output(raw)))
+            .count();
 
         let mut times = Vec::new();
         let (mut cleaned, mut same) = (0, 0);
@@ -641,12 +651,14 @@ mod tests {
         }
         times.sort_unstable();
         println!(
-            "{} requests: p50 {} ms, p90 {} ms, max {} ms; round 1: {cleaned}/30 accepted by the guard, \
-             {same}/30 identical to the benchmark output",
+            "{} requests: p50 {} ms, p90 {} ms, max {} ms; round 1: {cleaned}/{} accepted by the guard \
+             (expected {expected_cleaned}), {same}/{} identical to the benchmark output",
             times.len(),
             times[times.len() / 2],
             times[times.len() * 9 / 10],
-            times[times.len() - 1]
+            times[times.len() - 1],
+            fixtures.len(),
+            fixtures.len()
         );
 
         // Transcripts near the length limit, one per language (written for
@@ -735,6 +747,9 @@ mod tests {
             }
         }
         engine.stop_for_exit();
-        assert_eq!(cleaned, 30, "every fixture cleaned");
+        assert_eq!(
+            cleaned, expected_cleaned,
+            "the guard's verdicts on the benchmark outputs"
+        );
     }
 }

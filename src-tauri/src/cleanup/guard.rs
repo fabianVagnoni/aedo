@@ -306,10 +306,12 @@ mod tests {
         ));
     }
 
-    /// Every output of the chosen configuration in the benchmark would be
-    /// pasted: the guard only catches what the benchmark never produced.
+    /// Every output of the chosen configuration in the benchmark that it
+    /// scored as a cleanup would be pasted. Of the two it flags, the
+    /// translation is caught; the other swaps "no big deal" for "no es un gran
+    /// problema", which keeps too many of the speaker's words to look rewritten.
     #[test]
-    fn every_benchmark_output_is_accepted() {
+    fn every_benchmark_cleanup_is_accepted() {
         let results: serde_json::Value = serde_json::from_str(
             include_str!(
                 "../../../docs/benchmarks/cleanup-results/qwen3-4b-instruct-2507-plain.json"
@@ -318,13 +320,28 @@ mod tests {
         )
         .unwrap();
         let fixtures = results["fixtures"].as_array().unwrap();
-        assert_eq!(fixtures.len(), 30);
+        assert_eq!(fixtures.len(), 60);
+        let mut flagged = Vec::new();
         for fixture in fixtures {
             let (raw, output) = (
                 fixture["raw"].as_str().unwrap(),
                 fixture["output"].as_str().unwrap(),
             );
-            assert!(accept_cleanup(raw, output), "{raw:?} => {output:?}");
+            if fixture["answered"].as_bool().unwrap() {
+                flagged.push((raw, accept_cleanup(raw, output)));
+            } else {
+                assert!(accept_cleanup(raw, output), "{raw:?} => {output:?}");
+            }
         }
+        assert_eq!(
+            flagged,
+            [
+                (
+                    "Thank you por venir, de verdad que lo aprecio mucho.",
+                    false
+                ),
+                ("eh no te preocupes no big deal lo arreglo yo", true),
+            ]
+        );
     }
 }

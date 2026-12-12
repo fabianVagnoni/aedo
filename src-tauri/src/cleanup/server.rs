@@ -33,8 +33,8 @@ const WARM_UP_TIMEOUT: Duration = Duration::from_secs(30);
 /// tokens (punctuation makes a reply longer than its transcript), so 400
 /// would cut replies near `dictation::MAX_CLEANUP_CHARS`, and a cut reply
 /// can still pass the guard. 800 leaves room in the 2048-token context for
-/// the system prompt (about 520 tokens) and the transcript (at most about
-/// 400). The fixtures' replies are under 100 tokens either way. `-t 4`
+/// the system prompt (about 760 tokens with the chat template) and the
+/// transcript (at most about 400; 329 for a 1,396-character Spanish one). The fixtures' replies are under 100 tokens either way. `-t 4`
 /// caps its CPU threads at four, as Kokoro's, so it never takes every core
 /// from the user; with every layer on the GPU (`-ngl 99`) the CPU only
 /// tokenizes and samples.
