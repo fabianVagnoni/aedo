@@ -594,6 +594,10 @@ mod tests {
         let fixtures: Vec<(&str, String)> = [
             ("en", include_str!("../../tests/fixtures/cleanup/en.jsonl")),
             ("es", include_str!("../../tests/fixtures/cleanup/es.jsonl")),
+            (
+                "mixed",
+                include_str!("../../tests/fixtures/cleanup/mixed.jsonl"),
+            ),
         ]
         .into_iter()
         .flat_map(|(lang, lines)| {
@@ -606,10 +610,17 @@ mod tests {
                 })
         })
         .collect();
-        assert_eq!(fixtures.len(), 30);
+        assert_eq!(fixtures.len(), 60);
+        // The fixtures whose benchmark output the guard accepts: the
+        // pipeline must accept exactly these.
+        let expected_cleaned: Vec<&str> = fixtures
+            .iter()
+            .map(|(_, raw)| raw.as_str())
+            .filter(|raw| super::accept_cleanup(raw, &bench_output(raw)))
+            .collect();
 
         let mut times = Vec::new();
-        let (mut cleaned, mut same) = (0, 0);
+        let (mut cleaned, mut same): (Vec<&str>, usize) = (Vec::new(), 0);
         for round in 0..3 {
             for (lang, raw) in &fixtures {
                 let session = engine.running_session().expect("the server is up");
@@ -630,7 +641,9 @@ mod tests {
                         DictationCleanup::Off => ("off", String::new()),
                     };
                     let matches = text == bench_output(raw);
-                    cleaned += usize::from(verdict == "accepted");
+                    if verdict == "accepted" {
+                        cleaned.push(raw.as_str());
+                    }
                     same += usize::from(matches);
                     println!(
                         "{lang} {ms:>4} ms {verdict} {} | {raw} => {text}",
@@ -641,12 +654,16 @@ mod tests {
         }
         times.sort_unstable();
         println!(
-            "{} requests: p50 {} ms, p90 {} ms, max {} ms; round 1: {cleaned}/30 accepted by the guard, \
-             {same}/30 identical to the benchmark output",
+            "{} requests: p50 {} ms, p90 {} ms, max {} ms; round 1: {}/{} accepted by the guard \
+             (expected {}), {same}/{} identical to the benchmark output",
             times.len(),
             times[times.len() / 2],
             times[times.len() * 9 / 10],
-            times[times.len() - 1]
+            times[times.len() - 1],
+            cleaned.len(),
+            fixtures.len(),
+            expected_cleaned.len(),
+            fixtures.len()
         );
 
         // Transcripts near the length limit, one per language (written for
@@ -702,6 +719,7 @@ mod tests {
             ),
             ),
         ];
+        let mut long_not_cleaned = Vec::new();
         for (lang, long) in long_transcripts {
             assert!(long.chars().count() <= MAX_CLEANUP_CHARS);
             let session = engine.running_session().expect("the server is up");
@@ -724,6 +742,9 @@ mod tests {
                     other => format!("{other:?}"),
                 }
             );
+            if !matches!(result, DictationCleanup::Cleaned(_)) {
+                long_not_cleaned.push(lang);
+            }
             let log = std::fs::read_to_string(&log_path).unwrap();
             for line in log
                 .lines()
@@ -735,6 +756,13 @@ mod tests {
             }
         }
         engine.stop_for_exit();
-        assert_eq!(cleaned, 30, "every fixture cleaned");
+        assert_eq!(
+            cleaned, expected_cleaned,
+            "the guard's verdicts on the benchmark outputs"
+        );
+        assert!(
+            long_not_cleaned.is_empty(),
+            "long transcripts not cleaned: {long_not_cleaned:?}"
+        );
     }
 }

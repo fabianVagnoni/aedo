@@ -6,7 +6,7 @@
   1. Downloads (once, SHA-256 verified) a pinned llama.cpp Vulkan release and the candidate
      GGUF models into a git-ignored folder (.bench by default).
   2. For each model: starts llama-server on the chosen Vulkan device, warms it up, then runs
-     every fixture in src-tauri/tests/fixtures/cleanup/{en,es}.jsonl through
+     every fixture in src-tauri/tests/fixtures/cleanup/{en,es,mixed}.jsonl through
      /v1/chat/completions -Rounds times (rounds are interleaved so the same text is never
      sent twice in a row), temperature 0, thinking disabled.
   3. Reports median/p90 latency (client side, request -> full response), faithfulness
@@ -219,7 +219,7 @@ Write-Host "Using device $Device ($($devLine.Trim()))"
 
 # ---------------------------------------------------------------- fixtures
 $Fixtures = @()
-foreach ($lang in 'en', 'es') {
+foreach ($lang in 'en', 'es', 'mixed') {
     $f = Join-Path $RepoRoot "src-tauri\tests\fixtures\cleanup\$lang.jsonl"
     foreach ($line in [IO.File]::ReadAllLines($f, [Text.Encoding]::UTF8)) {
         if (-not $line.Trim()) { continue }
