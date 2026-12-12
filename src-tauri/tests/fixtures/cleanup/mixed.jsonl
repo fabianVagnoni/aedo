@@ -1,0 +1,30 @@
+{"raw": "Vale, pues el review del código lo hacemos el jueves.", "expected": "Vale, pues el review del código lo hacemos el jueves."}
+{"raw": "eh el cliente pidió un refund y no sé cómo gestionarlo", "expected": "El cliente pidió un refund y no sé cómo gestionarlo."}
+{"raw": "Thank you por venir, de verdad que lo aprecio mucho.", "expected": "Thank you por venir, de verdad que lo aprecio mucho."}
+{"raw": "Hey, ¿te viene bien quedar el sábado por la tarde?", "expected": "Hey, ¿te viene bien quedar el sábado por la tarde?"}
+{"raw": "mi hermana se fue de road trip por california con unos amigos", "expected": "Mi hermana se fue de road trip por California con unos amigos."}
+{"raw": "Al final el workaround funcionó, pero hay que buscar una solución de verdad.", "expected": "Al final el workaround funcionó, pero hay que buscar una solución de verdad."}
+{"raw": "o sea el target de ventas es altísimo para este mes", "expected": "El target de ventas es altísimo para este mes."}
+{"raw": "Good morning, ¿alguien sabe dónde están las llaves de la oficina?", "expected": "Good morning, ¿alguien sabe dónde están las llaves de la oficina?"}
+{"raw": "creo que tenemos que hacer un rollback porque la versión nueva no funciona", "expected": "Creo que tenemos que hacer un rollback porque la versión nueva no funciona."}
+{"raw": "Mi compañero de piso es super random, nunca sé qué va a hacer.", "expected": "Mi compañero de piso es super random, nunca sé qué va a hacer."}
+{"raw": "este necesito que me hagas un favor y me mandes el invoice del mes pasado", "expected": "Necesito que me hagas un favor y me mandes el invoice del mes pasado."}
+{"raw": "Fair enough, lo dejamos para la semana que viene.", "expected": "Fair enough, lo dejamos para la semana que viene."}
+{"raw": "la startup donde trabaja mi primo acaba de cerrar una ronda de inversión", "expected": "La startup donde trabaja mi primo acaba de cerrar una ronda de inversión."}
+{"raw": "No sé, el vibe de la fiesta era un poco raro.", "expected": "No sé, el vibe de la fiesta era un poco raro."}
+{"raw": "qué te pareció el keynote de esta mañana", "expected": "¿Qué te pareció el keynote de esta mañana?"}
+{"raw": "Just in case, guarda una copia del archivo en tu ordenador.", "expected": "Just in case, guarda una copia del archivo en tu ordenador."}
+{"raw": "el feedback del equipo de diseño fue que el layout está demasiado cargado", "expected": "El feedback del equipo de diseño fue que el layout está demasiado cargado."}
+{"raw": "Me apunté a un bootcamp de programación que empieza en enero.", "expected": "Me apunté a un bootcamp de programación que empieza en enero."}
+{"raw": "eh no te preocupes no big deal lo arreglo yo", "expected": "No te preocupes, no big deal, lo arreglo yo."}
+{"raw": "Tenemos que mejorar el engagement de las redes sociales este trimestre.", "expected": "Tenemos que mejorar el engagement de las redes sociales este trimestre."}
+{"raw": "see you later nos vemos en la cena", "expected": "See you later, nos vemos en la cena."}
+{"raw": "El problema es que el endpoint devuelve un error cuando el usuario no tiene permisos.", "expected": "El problema es que el endpoint devuelve un error cuando el usuario no tiene permisos."}
+{"raw": "ayer vi un stand up de un cómico argentino y me reí muchísimo", "expected": "Ayer vi un stand up de un cómico argentino y me reí muchísimo."}
+{"raw": "Long story short, al final no fuimos a la playa.", "expected": "Long story short, al final no fuimos a la playa."}
+{"raw": "um quiero hacer un upgrade del plan pero no sé si merece la pena", "expected": "Quiero hacer un upgrade del plan, pero no sé si merece la pena."}
+{"raw": "I had dinner with Luis at a little tapas place near the plaza mayor", "expected": "I had dinner with Luis at a little tapas place near the Plaza Mayor."}
+{"raw": "We should ask Marta, she knows the best paella in town.", "expected": "We should ask Marta, she knows the best paella in town."}
+{"raw": "uh the meeting with the people from Sevilla got moved to mañana", "expected": "The meeting with the people from Sevilla got moved to mañana."}
+{"raw": "My grandma always says no hay mal que por bien no venga.", "expected": "My grandma always says no hay mal que por bien no venga."}
+{"raw": "um can you send me the presupuesto before the call", "expected": "Can you send me the presupuesto before the call?"}

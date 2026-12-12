@@ -24,12 +24,30 @@ const MIN_KEPT_WORDS: f64 = 0.5;
 /// Replies shorter than this skip the kept-words check: one changed word in a
 /// short reply ("ok" to "Okay.") is not a rewrite.
 const KEPT_MIN_WORDS: usize = 3;
+/// The same check from the speaker's side: the share of the transcript's
+/// distinct words (fillers aside) that the reply still has. A translation of
+/// a Spanish transcript with English words in it keeps those English words,
+/// so it passes [`MIN_KEPT_WORDS`] ("By the way, el meeting es a las tres"
+/// coming back as "By the way, the meeting is at three.": 5 of 8 words
+/// spoken), but it loses the speaker's Spanish (4 of 9 kept). Measured on
+/// 2026-12-12 with Qwen3-4B: its translations of code-switched dictations
+/// kept 7-50% of the speaker's words, real cleanups (the fixtures' expected
+/// outputs, the benchmark's and 84 replies to code-switched dictations) kept
+/// 75-100%.
+const MIN_SPOKEN_KEPT: f64 = 0.6;
+/// Transcripts with fewer distinct words than this skip that check ("okay
+/// vale" can become "Okay.").
+const SPOKEN_MIN_WORDS: usize = 3;
+/// Filler words the prompt deletes, which a cleanup may drop ("o sea" as its
+/// two words).
+const FILLERS: [&str; 6] = ["um", "uh", "eh", "este", "o", "sea"];
 
 /// Whether `cleaned` may be pasted in place of `raw`. Rejects an empty reply,
 /// one whose length is outside 0.6-1.4 of the transcript's (for transcripts of
 /// at least 20 characters), one that starts like an assistant's preface the
 /// speaker didn't say, one that adds a line break the transcript didn't have,
-/// and one that is mostly words the speaker didn't say (a translation).
+/// one that is mostly words the speaker didn't say, and one that dropped most
+/// of the words the speaker did say (both, translations).
 pub fn accept_cleanup(raw: &str, cleaned: &str) -> bool {
     let (raw, cleaned) = (raw.trim(), cleaned.trim());
     if cleaned.is_empty() {
@@ -51,6 +69,17 @@ pub fn accept_cleanup(raw: &str, cleaned: &str) -> bool {
     if reply.len() >= KEPT_MIN_WORDS {
         let kept = reply.iter().filter(|w| spoken.contains(*w)).count();
         if (kept as f64) < MIN_KEPT_WORDS * reply.len() as f64 {
+            return false;
+        }
+    }
+    let replied: std::collections::HashSet<&String> = reply.iter().collect();
+    let said: Vec<&String> = spoken
+        .iter()
+        .filter(|w| !FILLERS.contains(&w.as_str()))
+        .collect();
+    if said.len() >= SPOKEN_MIN_WORDS {
+        let kept = said.iter().filter(|w| replied.contains(*w)).count();
+        if (kept as f64) < MIN_SPOKEN_KEPT * said.len() as f64 {
             return false;
         }
     }
@@ -123,6 +152,77 @@ mod tests {
         ));
         // Short replies are not judged by it.
         assert!(accept_cleanup("ok", "Okay."));
+    }
+
+    /// Translations Qwen3-4B produced for code-switched Spanish (2026-12-12).
+    /// Their English words count as kept, so most of the reply is "spoken",
+    /// but most of what the speaker said is gone.
+    #[test]
+    fn a_translation_that_keeps_the_english_words_is_rejected() {
+        for (raw, cleaned) in [
+            (
+                "by the way el meeting es a las tres",
+                "By the way, the meeting is at three.",
+            ),
+            (
+                "okay so el plan es hacer el deploy del backend el lunes y el testing del frontend el martes",
+                "Okay, so the plan is to do the backend deploy on Monday and the frontend testing on Tuesday.",
+            ),
+            (
+                "the thing is que no tengo tiempo",
+                "The thing is that I don't have time.",
+            ),
+            ("okay perfect nos vemos mañana", "Okay, perfect. See you tomorrow."),
+            (
+                "Thank you por venir, de verdad que lo aprecio mucho.",
+                "Thank you for coming, I really appreciate it.",
+            ),
+        ] {
+            assert!(!accept_cleanup(raw, cleaned), "{cleaned}");
+        }
+    }
+
+    #[test]
+    fn mixed_language_cleanups_are_accepted() {
+        for (raw, cleaned) in [
+            (
+                "eh mira el deploy falló otra vez porque el pipeline no encontró las credenciales",
+                "Mira, el deploy falló otra vez porque el pipeline no encontró las credenciales.",
+            ),
+            ("sorry llego tarde", "Sorry, llego tarde."),
+            (
+                "o sea el target de ventas es altísimo para este mes",
+                "El target de ventas es altísimo para este mes.",
+            ),
+            (
+                "este necesito que me hagas un favor y me mandes el invoice",
+                "Necesito que me hagas un favor y me mandes el invoice.",
+            ),
+        ] {
+            assert!(accept_cleanup(raw, cleaned), "{cleaned}");
+        }
+        // Too few words to judge what was kept.
+        assert!(accept_cleanup("okay vale", "Okay."));
+    }
+
+    /// The expected output of every cleanup fixture is a cleanup the guard
+    /// must let through, in each language and mixed.
+    #[test]
+    fn every_fixture_expectation_is_accepted() {
+        for fixtures in [
+            include_str!("../../tests/fixtures/cleanup/en.jsonl"),
+            include_str!("../../tests/fixtures/cleanup/es.jsonl"),
+            include_str!("../../tests/fixtures/cleanup/mixed.jsonl"),
+        ] {
+            for line in fixtures.lines().filter(|l| !l.trim().is_empty()) {
+                let fixture: serde_json::Value = serde_json::from_str(line).unwrap();
+                let (raw, expected) = (
+                    fixture["raw"].as_str().unwrap(),
+                    fixture["expected"].as_str().unwrap(),
+                );
+                assert!(accept_cleanup(raw, expected), "{raw:?} => {expected:?}");
+            }
+        }
     }
 
     #[test]
