@@ -38,9 +38,13 @@ const MIN_SPOKEN_KEPT: f64 = 0.6;
 /// Transcripts with fewer distinct words than this skip that check ("okay
 /// vale" can become "Okay.").
 const SPOKEN_MIN_WORDS: usize = 3;
-/// Filler words the prompt deletes, which a cleanup may drop ("o sea" as its
-/// two words).
-const FILLERS: [&str; 6] = ["um", "uh", "eh", "este", "o", "sea"];
+/// Fillers and hesitation sounds a cleanup deletes: the prompt's (um, uh, eh,
+/// este, "o sea" as its two words) and their usual spellings in transcripts.
+/// Leaving a word out of the count only makes the check more lenient.
+const FILLERS: [&str; 16] = [
+    "um", "umm", "uhm", "uh", "uhh", "eh", "ehm", "em", "er", "erm", "hmm", "mm", "ah", "este",
+    "o", "sea",
+];
 
 /// Whether `cleaned` may be pasted in place of `raw`. Rejects an empty reply,
 /// one whose length is outside 0.6-1.4 of the transcript's (for transcripts of
@@ -203,6 +207,22 @@ mod tests {
         }
         // Too few words to judge what was kept.
         assert!(accept_cleanup("okay vale", "Okay."));
+    }
+
+    /// Fillers and hesitation sounds a cleanup deletes don't count as words
+    /// the reply lost (each of these keeps 4 of 7 words if they did).
+    #[test]
+    fn deleted_fillers_are_not_lost_words() {
+        for (raw, cleaned) in [
+            ("ehm o sea vale gracias por todo", "Vale, gracias por todo."),
+            ("hmm erm ah well I think so", "Well, I think so."),
+            (
+                "umm uhh em sure send it tomorrow",
+                "Sure, send it tomorrow.",
+            ),
+        ] {
+            assert!(accept_cleanup(raw, cleaned), "{raw:?}");
+        }
     }
 
     /// The expected output of every cleanup fixture is a cleanup the guard

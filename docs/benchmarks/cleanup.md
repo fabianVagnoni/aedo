@@ -263,9 +263,12 @@ the first prompt on the same fixtures,
 | Mixed (30)   | second |      0.044 |          24/30 |                2/30 |            2/30 |         1/30 |
 
 Median latency 180 ms with the first prompt and 196 ms with the second (p90 222 and 248 ms): the
-prompt grew from about 540 to about 760 tokens, cached by the warm-up. On the held-out set alone the
-first prompt translated 5 of 30 and the second 1 ("Thank you por venir..." came back as "Thank you
-for coming, I really appreciate it."). The second prompt's other flagged output swaps "no big deal"
+prompt grew from about 540 to about 760 tokens, cached by the warm-up. By the guard's measure the
+first prompt translated 6 of the 30 held-out dictations in this run and the second 1 ("Thank you por
+venir..." came back as "Thank you for coming, I really appreciate it."). In the development
+harness's run of the same set the first prompt translated 5: "Fair enough, lo dejamos para la semana
+que viene." was kept there and translated here. That is the one output that differed between the
+two servers' runs; the second prompt's 30 were identical in both. The second prompt's other flagged output swaps "no big deal"
 for "no es un gran problema": a single phrase, which the guard can't see. The on-device check
 (`cleanup_pipeline_on_device`) reproduced all 60 outputs through the app's request and guard.
 
@@ -283,7 +286,10 @@ are the speaker's" passes some translations. The guard now also requires 60% of 
 distinct words (fillers aside) to be in the reply, for transcripts of 3 distinct words or more. On
 180 hand-labelled replies (the development replies of the first prompt and both prompts' held-out
 replies), translations kept 7 to 50% of the speaker's words and real cleanups 75 to 100%, and the
-guard judged all 180 right.
+guard judged all 180 right. The held-out replies were part of that calibration, so for the guard they
+are not held out. Hesitation sounds the prompt deletes (um, uh, eh, ehm, hmm, ah and their usual
+spellings) and "o sea" don't count as lost words. A reply that keeps exactly 60% passes: "el meeting
+del sprint review" coming back as "The sprint review meeting." (3 of 5) would be pasted.
 
 ## Limitations
 
@@ -292,7 +298,11 @@ guard judged all 180 right.
 - A dictation that starts with an English phrase and goes on in Spanish is still translated now and
   then; the guard catches it, so it is pasted without cleanup. A single English phrase can still be
   swapped for a Spanish one ("no big deal").
-- The prompt was tuned on the same fixtures (see above); re-check with fresh transcripts before release.
-- Every configuration is deterministic at temperature 0, so the 3 rounds only measure latency variance,
+- The first prompt was tuned on the 30 English and Spanish fixtures (see above); the mixed-language
+  changes were tuned on a separate development set and checked once on the mixed fixtures.
+- The second prompt is about 220 tokens longer, so in the 2048-token context a long transcript and its
+  reply have less room: a 1,500-character English or Spanish dictation still fits, while one in a
+  denser script (such as Chinese from Whisper) is cut off sooner and pasted without cleanup.
+- Every configuration is deterministic at temperature 0 within a run, so the 3 rounds only measure latency variance,
   not output variance.
 - Spanish self-corrections ("no espera") remain the weakest area for every model.
