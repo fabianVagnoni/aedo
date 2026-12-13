@@ -1,8 +1,9 @@
 //! Cleanup in the main dictation shortcut. When a recording starts, the
 //! engine decides whether this dictation will be cleaned ([`should_clean`])
 //! and, if so, starts the server then, so a cold start overlaps the speech.
-//! When it stops, the transcript is sent with the benchmarked prompt, and the
-//! reply is pasted if [`accept_cleanup`] passes it. Anything else (no server
+//! When it stops, the transcript is sent with the benchmarked prompt, any
+//! stretch the reply changed gets the transcript's words back ([`repair`]),
+//! and the result is pasted if [`accept_cleanup`] passes it. Anything else (no server
 //! in time, a failed request, a rejected reply) pastes the transcript as it
 //! was and raises one `CleanupSkipped` warning: a dictation is never lost or
 //! held up for long. A server that failed to start isn't tried again for a
@@ -10,6 +11,7 @@
 
 use super::guard::accept_cleanup;
 use super::prompt::cleanup_system_prompt;
+use super::repair::repair;
 use super::{lock, CleanupEngine, CleanupError, CleanupSession};
 use crate::notices::{Notice, NoticeCode, NoticeSource};
 use crate::settings::{
@@ -215,8 +217,16 @@ pub(crate) async fn clean_with(
             }
             Prepared::Expected(Ok(session)) => session,
         };
-        match request(&session, raw, model).await {
-            Ok(cleaned) if accept_cleanup(raw, &cleaned) => DictationCleanup::Cleaned(cleaned),
+        match request(&session, raw, model)
+            .await
+            .map(|reply| repair(raw, &reply))
+        {
+            Ok((cleaned, restored)) if accept_cleanup(raw, &cleaned) => {
+                if restored > 0 {
+                    log::info!("Cleanup: put the transcript's words back in {restored} place(s)");
+                }
+                DictationCleanup::Cleaned(cleaned)
+            }
             Ok(_) => DictationCleanup::Skipped(
                 "the reply didn't look like a cleanup of the transcript".to_string(),
             ),
@@ -412,7 +422,7 @@ mod tests {
 
     #[test]
     fn a_reply_the_guard_rejects_is_skipped() {
-        let (url, server) = serve_once("Sure! Here is the cleaned text: So I think we should go.");
+        let (url, server) = serve_once("Go.");
         let result = run(
             expected(&url),
             "um so I think we should go",
@@ -420,6 +430,23 @@ mod tests {
         );
         server.join().unwrap();
         assert!(matches!(result, DictationCleanup::Skipped(_)), "{result:?}");
+    }
+
+    /// Words the speaker didn't say are dropped before the guard looks, so an
+    /// assistant's preface goes and the cleanup stays.
+    #[test]
+    fn a_preface_is_dropped_and_the_cleanup_kept() {
+        let (url, server) = serve_once("Sure! Here is the cleaned text: So I think we should go.");
+        let result = run(
+            expected(&url),
+            "um so I think we should go",
+            Duration::from_secs(5),
+        );
+        server.join().unwrap();
+        assert!(
+            matches!(&result, DictationCleanup::Cleaned(text) if text == "So I think we should go."),
+            "{result:?}"
+        );
     }
 
     /// Review focus: an unreachable engine never costs the dictation, and the
@@ -542,7 +569,7 @@ mod tests {
     /// On-device: the dictation path without the app around it. Starts the
     /// real server from verified assets (`start_with`, as `ensure_running`
     /// does), then sends each cleanup fixture through `clean_with` (request
-    /// with the benchmarked prompt, then the guard), three rounds, and
+    /// with the benchmarked prompt, the repair, then the guard), three rounds, and
     /// compares the outputs with the benchmark's. Run with
     /// `LOCAL_VOICE_DATA=<app data dir> LOCAL_VOICE_GPU=<transcription GPU name>
     ///  cargo test --lib cleanup_pipeline_on_device -- --ignored --nocapture`.
@@ -582,13 +609,14 @@ mod tests {
             .trim_start_matches('\u{feff}'),
         )
         .unwrap();
+        // What the app makes of the benchmark's output: repaired.
         let bench_output = |raw: &str| -> String {
             bench["fixtures"]
                 .as_array()
                 .unwrap()
                 .iter()
                 .find(|f| f["raw"] == raw)
-                .map(|f| f["output"].as_str().unwrap().to_string())
+                .map(|f| repair(raw, f["output"].as_str().unwrap()).0)
                 .unwrap()
         };
         let fixtures: Vec<(&str, String)> = [
