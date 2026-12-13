@@ -4,11 +4,11 @@ Problem: long voice messages (Instagram, WhatsApp) in Spanish came out of Parake
 translated into fluent English. Parakeet picks the language itself and has no way to be told one, so
 the app can't force Spanish.
 
-**Result: the drift comes from background noise on speech that mixes in English words, not from the
-8-bit build or from the cut points.** A plain spectral noise filter on file jobs, before the audio is
-cut into chunks (`src-tauri/src/denoise.rs`), roughly halves the drift and leaves clean audio as it was.
-On the real message that showed it, the English stretches go from 7 of 70 to 2 of 77. Heavy noise (12 dB)
-still drifts.
+**Result: the drift comes from background noise on speech that mixes in English words. It isn't the
+8-bit build; shorter chunks reduce it.** A plain spectral noise filter on file jobs, before the audio is
+cut into chunks (`src-tauri/src/denoise.rs`), roughly halves the drift and gives about the same
+transcripts on clean audio. On the real message that showed it, the English stretches go from 7 of 70
+to 2 of 77. Heavy noise (12 dB) still drifts.
 
 ## Method
 
@@ -36,7 +36,7 @@ still drifts.
 
 ### What makes it drift
 
-Mixed speech, 30 s cuts. The noise rows use 8 of the 12 tracks:
+Mixed speech, 30 s cuts. The rows of 24 chunks use 8 of the 12 tracks, those of 37 all 12:
 
 | Change to the audio       | Chunks in English | WER   |
 | ------------------------- | ----------------- | ----- |
@@ -68,25 +68,30 @@ Same audio, four set-ups. WER, and for the real message the 40-word windows in E
 | -------------------------- | ------------ | ----------- | ----------- | ------------------ | ------------- | ------------- | ----------- |
 | 30 s chunks (before)       | 7/70         | 47.1%       | 24.1%       | 16.1%              | 13.0%         | 12.7%         | 3.5%        |
 | 15 s chunks (20 s at most) | 0/76         | 24.7%       | 13.0%       | 13.9%              | 13.2%         | 11.6%         | 3.9%        |
-| filter, 30 s chunks        | 2/77         | 22.4%       | 9.9%        | 13.3%              | 13.0%         | 12.6%         | 3.4%        |
+| filter, 30 s chunks        | 2/77         | 22.4%       | 9.9%        | 13.3%              | 12.5%         | 12.6%         | 3.5%        |
 | filter, 15 s chunks        | 0/78         | 9.8%        | 6.2%        | 14.2%              | 13.2%         | 11.6%         | 3.9%        |
 
-The filter rows with 30 s chunks are the Rust filter run on whole files, as the app does. The 15 s row
-with the filter is the prototype filter run on each chunk; the prototype and the Rust filter agree to
-70 dB on every file here, and run end to end they differ by at most a point of WER. Heavy noise
+The filter row with 30 s chunks is the app's filter run on whole files, as a file job does. The 15 s
+row with the filter is the SciPy prototype run on each chunk. The app's filter reproduces the
+prototype (a test pins it to the prototype's output) except on digital silence: the clean tracks'
+pauses are exact zeros, which the app leaves out of the noise estimate and the prototype counts as
+noise, turning itself off (the prototype gives 13.0% and 3.4% there). On every file without exact
+zeros the two agree to 70 dB. Heavy noise
 (phone band and brown noise at 12 dB) stays at about 91% under the filter, and 57% with 15 s chunks.
 
 The filter is spectral subtraction: 512-sample Hann frames every 128 samples, each frequency's noise
 taken as the 10th percentile of its magnitude over the clip, each bin scaled by
 `max(1 - 1.5 × noise / magnitude, 0.1)`. It's mild: white noise in the pauses of a test tone goes down
-about 4.7 dB. Clean audio gives the same words.
+about 4.7 dB. It is scale-free, so a clean recording's own noise floor is turned down by as much; the
+transcripts stay about the same.
 
 ## Decision
 
 - **The filter goes in, for file jobs only** (`run_job` in `transcription_jobs.rs`): voice notes,
-  Instagram messages, videos and dropped files. It costs nothing on clean audio and fixes most of the
-  drift at the noise real messages have. Dictation is left as it is: the microphone is close, and
-  nothing drifted there.
+  Instagram messages, videos and dropped files, and their retries. It costs about nothing on clean
+  audio and fixes most of the drift at the noise real messages have. Dictation, and "transcribe again"
+  on a dictation, are left as they are: the microphone is close, and nothing drifted there. It runs
+  whatever the speech model, though only Parakeet was measured.
 - **15 s chunks stay out for now.** They help the drift as much again, but they make clean Spanish a
   little worse (13.0% to 13.2%, mixed 3.5% to 3.9%), and they change dictation too, since the chunker
   is shared. If messages still drift with the filter, this is the next lever.
@@ -97,4 +102,5 @@ about 4.7 dB. Clean audio gives the same words.
   change over time, and a percentile estimate follows them less well.
 - One real message showed the drift; its three copies aren't independent.
 - The language test counts function words, so a short chunk with few of them reads as mixed.
+- The filter's time wasn't measured in the app yet; it logs it (`Turned down the noise in`).
 - The measuring scripts were one-off and aren't kept; the method above is enough to rebuild them.
