@@ -322,9 +322,14 @@ fixtures' expected outputs ("No te preocupes, no big deal, lo arreglo yo."), and
 guard had accepted ("la reviso" for "lo reviso", a changed word the guard's whole-transcript check
 can't see because "la" was spoken elsewhere). None of the 60 expected outputs is changed. The
 on-device check cleaned all 60 fixtures, identical to the repaired benchmark outputs, at the same
-latency (p50 183 ms). Known roughness: a comma the transcript had right before a put-back stretch can
-be lost ("la, miren," as "la miren,"), and a Spanish question put back after an English reply keeps
-no opening "¿" unless the reply had one.
+latency (p50 183 ms). An independent review then found edge cases the 352 replies don't contain,
+now handled and tested: dropped words put back first in a sentence take its capital ("so The
+meeting" was "So the meeting"), a word the reply only moved is not a translation, longer stutters
+("I I I") stay dropped, and a question or exclamation that belonged to dropped words doesn't stay.
+Known roughness: a comma the transcript had right before a put-back stretch can be lost ("la, miren,"
+as "la miren,"), and a Spanish question put back after an English reply keeps no opening "¿" unless
+the reply had one. A reply that answers the transcript instead of cleaning it now comes back as
+nearly the transcript, so it is pasted without a notice.
 
 ## Limitations
 

@@ -6,13 +6,16 @@
 //! so the reply is aligned with the transcript word by word and only the
 //! stretches the model changed get the transcript's words back.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use super::guard::{explained_words, folded_words, FILLERS};
 
-/// Hesitation sounds, dropped from a stretch put back (the start of
-/// [`FILLERS`]: the rest, "este", "o" and "sea", are also real words).
-const HESITATIONS: &[&str] = FILLERS.split_at(13).0;
+/// Hesitation sounds, left out of a stretch put back ([`FILLERS`] without
+/// "este", "o" and "sea", which are also real words).
+const HESITATIONS: [&str; 13] = [
+    "um", "umm", "uhm", "uh", "uhh", "eh", "ehm", "em", "er", "erm", "hmm", "mm", "ah",
+];
 /// Marks a word may end with.
 const END_MARKS: [char; 7] = ['.', ',', ';', ':', '!', '?', '…'];
 /// Marks that end a sentence, so the next word starts with a capital.
@@ -25,6 +28,7 @@ const OPENERS: [char; 2] = ['¿', '¡'];
 #[derive(Debug, PartialEq)]
 enum Hunk {
     Same {
+        raw: usize,
         reply: usize,
     },
     Changed {
@@ -36,20 +40,37 @@ enum Hunk {
 /// `reply` with the transcript's words back wherever it has a word the
 /// stretch of `raw` it replaced doesn't explain (by the guard's rules: the
 /// same word, a spelling, two words joined or split), and the count of
-/// stretches put back. When something is put back, words the reply dropped
-/// come back too unless they were fillers or a repetition. A reply with
-/// nothing to put back is returned as it is.
+/// stretches put back. A word the reply only moved counts as explained. When
+/// something is put back, words the reply dropped come back too unless they
+/// were fillers, a repetition or moved. A reply with nothing to put back, or
+/// with a line break (the guard judges those), is returned as it is.
 pub fn repair(raw: &str, reply: &str) -> (String, usize) {
+    if reply.contains(['\n', '\r']) {
+        return (reply.to_string(), 0);
+    }
     let raw_words: Vec<&str> = raw.split_whitespace().collect();
     let reply_words: Vec<&str> = reply.split_whitespace().collect();
     let raw_keys: Vec<String> = raw_words.iter().map(|w| key(w)).collect();
     let reply_keys: Vec<String> = reply_words.iter().map(|w| key(w)).collect();
     let hunks = align(&raw_keys, &reply_keys);
+    // Words only one side has: a word the reply moved is in both sets.
+    let (mut dropped, mut added) = (HashSet::new(), HashSet::new());
+    for hunk in &hunks {
+        if let Hunk::Changed { raw: r, reply: c } = hunk {
+            dropped.extend(raw_keys[r.clone()].iter().map(String::as_str));
+            added.extend(reply_keys[c.clone()].iter().map(String::as_str));
+        }
+    }
+    let moved = |keys: &[String], other: &HashSet<&str>| {
+        keys.iter()
+            .all(|k| k.is_empty() || other.contains(k.as_str()))
+    };
     let translated: Vec<bool> = hunks
         .iter()
         .map(|hunk| match hunk {
             Hunk::Changed { raw: r, reply: c } if !c.is_empty() => {
                 !explains(&raw_words[r.clone()], &reply_words[c.clone()])
+                    && !(r.is_empty() && moved(&reply_keys[c.clone()], &dropped))
             }
             _ => false,
         })
@@ -58,29 +79,38 @@ pub fn repair(raw: &str, reply: &str) -> (String, usize) {
         return (reply.to_string(), 0);
     }
     let mut out: Vec<String> = Vec::new();
-    let mut restored = 0;
+    let (mut restored, mut lowercase_next) = (0, false);
     for (hunk, translated) in hunks.iter().zip(translated) {
         let (r, c) = match hunk {
-            Hunk::Same { reply: j } => {
-                out.push(reply_words[*j].to_string());
+            Hunk::Same { raw: i, reply: j } => {
+                let mut word = reply_words[*j].to_string();
+                if std::mem::take(&mut lowercase_next) && starts_lowercase(raw_words[*i]) {
+                    word = lowercased(&word);
+                }
+                out.push(word);
                 continue;
             }
             Hunk::Changed { raw: r, reply: c } => (r.clone(), c.clone()),
         };
         let replied = &reply_words[c.clone()];
-        if !translated && (!c.is_empty() || a_cleanup_may_drop(&raw_keys, r.clone())) {
+        let may_drop =
+            || a_cleanup_may_drop(&raw_keys, r.clone()) || moved(&raw_keys[r.clone()], &added);
+        if !translated && (!c.is_empty() || may_drop()) {
+            lowercase_next = false;
             out.extend(replied.iter().map(|w| w.to_string()));
             continue;
         }
         restored += 1;
-        put_back(&mut out, &raw_words, r, replied);
+        lowercase_next = put_back(&mut out, &raw_words, r, replied);
     }
     (out.join(" "), restored)
 }
 
 /// Appends the transcript's `raw[r]` in place of `replied`, carrying over
-/// the reply's opening mark, capital and closing mark.
-fn put_back(out: &mut Vec<String>, raw: &[&str], r: Range<usize>, replied: &[&str]) {
+/// the reply's opening mark, capital and closing mark. Returns whether the
+/// next word should lose the capital it had as the first of a sentence (when
+/// words the reply dropped come back before it).
+fn put_back(out: &mut Vec<String>, raw: &[&str], r: Range<usize>, replied: &[&str]) -> bool {
     let closing = replied
         .last()
         .and_then(|w| w.chars().last())
@@ -91,43 +121,66 @@ fn put_back(out: &mut Vec<String>, raw: &[&str], r: Range<usize>, replied: &[&st
         .map(|w| w.to_string())
         .collect();
     if span.is_empty() {
-        if let (Some(mark), Some(last)) = (closing, out.last_mut()) {
-            if !last.ends_with(END_MARKS) {
-                last.push(mark);
-            }
+        // The question or exclamation was the dropped words'.
+        let mark = closing.map(|m| if matches!(m, '?' | '!') { '.' } else { m });
+        if let (Some(mark), Some(last)) = (mark, out.last_mut()) {
+            close_with(last, mark);
         }
-        return;
+        return false;
     }
-    // Words the reply dropped at the end of a sentence go before its mark.
-    if replied.is_empty() && r.start > 0 {
+    // Words the reply dropped at the end of the text go before its last mark.
+    if replied.is_empty() && r.end == raw.len() && r.start > 0 {
         if let Some(last) = out.last_mut() {
             let mark = last.chars().last().filter(|c| END_MARKS.contains(c));
             if let Some(mark) = mark.filter(|m| !raw[r.start - 1].ends_with(*m)) {
                 last.pop();
-                if !span[span.len() - 1].ends_with(END_MARKS) {
-                    span.last_mut().unwrap().push(mark);
+                close_with(span.last_mut().unwrap(), mark);
+            }
+        }
+    }
+    let sentence_start = out.last().is_none_or(|w| w.ends_with(SENTENCE_ENDS));
+    let mut lowercase_next = false;
+    match replied.first() {
+        Some(first) => {
+            if let Some(opener) = first.chars().next().filter(|c| OPENERS.contains(c)) {
+                if !span[0].starts_with(OPENERS) {
+                    span[0].insert(0, opener);
                 }
             }
-        }
-    }
-    if let Some(first) = replied.first() {
-        if let Some(opener) = first.chars().next().filter(|c| OPENERS.contains(c)) {
-            if !span[0].starts_with(OPENERS) {
-                span[0].insert(0, opener);
+            let capital = first.chars().find(|c| c.is_alphabetic());
+            if sentence_start && capital.is_some_and(char::is_uppercase) {
+                span[0] = capitalized(&span[0]);
             }
         }
-        let sentence_start = out.last().is_none_or(|w| w.ends_with(SENTENCE_ENDS));
-        let capital = first.chars().find(|c| c.is_alphabetic());
-        if sentence_start && capital.is_some_and(char::is_uppercase) {
+        // Dropped words that come back first in a sentence take its capital.
+        None if sentence_start => {
             span[0] = capitalized(&span[0]);
+            lowercase_next = true;
         }
+        None => {}
     }
     if let Some(mark) = closing {
-        if !span[span.len() - 1].ends_with(END_MARKS) {
-            span.last_mut().unwrap().push(mark);
-        }
+        close_with(span.last_mut().unwrap(), mark);
     }
     out.extend(span);
+    lowercase_next
+}
+
+/// Ends `word` with `mark`: added if it has no mark, replacing a weaker one
+/// (a comma, semicolon or colon before a sentence end, a period before "?"
+/// or "!").
+fn close_with(word: &mut String, mark: char) {
+    match word.chars().last() {
+        Some(last) if END_MARKS.contains(&last) => {
+            let weaker = (!SENTENCE_ENDS.contains(&last) && SENTENCE_ENDS.contains(&mark))
+                || (last == '.' && matches!(mark, '?' | '!'));
+            if weaker {
+                word.pop();
+                word.push(mark);
+            }
+        }
+        _ => word.push(mark),
+    }
 }
 
 /// Whether the reply's words are explained by the transcript's words they
@@ -139,8 +192,8 @@ fn explains(raw: &[&str], replied: &[&str]) -> bool {
         .all(|said| said)
 }
 
-/// A deletion the prompt allows: fillers, or words repeated right before or
-/// after them.
+/// A deletion the prompt allows: fillers, or a word or phrase repeated any
+/// number of times right before or after the copy that was kept.
 fn a_cleanup_may_drop(keys: &[String], r: Range<usize>) -> bool {
     let dropped = &keys[r.clone()];
     if dropped
@@ -149,9 +202,34 @@ fn a_cleanup_may_drop(keys: &[String], r: Range<usize>) -> bool {
     {
         return true;
     }
-    let n = r.len();
-    keys.get(r.end..r.end + n) == Some(dropped)
-        || (r.start >= n && &keys[r.start - n..r.start] == dropped)
+    (1..=dropped.len())
+        .filter(|k| dropped.len().is_multiple_of(*k))
+        .any(|k| {
+            let unit = &dropped[..k];
+            dropped.chunks(k).all(|c| c == unit)
+                && (keys.get(r.end..r.end + k) == Some(unit)
+                    || (r.start >= k && &keys[r.start - k..r.start] == unit))
+        })
+}
+
+/// Whether the first letter of `word` is lowercase.
+fn starts_lowercase(word: &str) -> bool {
+    word.chars()
+        .find(|c| c.is_alphabetic())
+        .is_some_and(char::is_lowercase)
+}
+
+/// `word` with its first letter lowercase.
+fn lowercased(word: &str) -> String {
+    match word.char_indices().find(|(_, c)| c.is_alphabetic()) {
+        Some((i, c)) => format!(
+            "{}{}{}",
+            &word[..i],
+            c.to_lowercase(),
+            &word[i + c.len_utf8()..]
+        ),
+        None => word.to_string(),
+    }
 }
 
 /// A word as the alignment compares it: its folded letters and digits.
@@ -196,7 +274,7 @@ fn align(raw: &[String], reply: &[String]) -> Vec<Hunk> {
                     reply: from.1..j,
                 });
             }
-            hunks.push(Hunk::Same { reply: j });
+            hunks.push(Hunk::Same { raw: i, reply: j });
             i += 1;
             j += 1;
             from = (i, j);
@@ -320,6 +398,56 @@ mod tests {
                 "We should call the client tomorrow."
             ),
             "We should call the client mañana."
+        );
+    }
+
+    /// Review of the first version: words put back first in a sentence take
+    /// its capital, a moved word is not a translation, longer stutters stay
+    /// dropped, and the reply's sentence end wins over a comma.
+    #[test]
+    fn put_back_words_read_right() {
+        for (raw, reply, expected) in [
+            (
+                "so um the meeting es mañana",
+                "The meeting is tomorrow.",
+                "So the meeting es mañana.",
+            ),
+            (
+                "y bueno el meeting es mañana by the way",
+                "Bueno, la reunión es mañana, por cierto.",
+                "Y bueno, el meeting es mañana, by the way.",
+            ),
+            ("I I I think que sí", "I think that yes.", "I think que sí."),
+            (
+                "llámame mañana",
+                "Llámame mañana, ¿vale?",
+                "Llámame mañana.",
+            ),
+            (
+                "nos vemos mañana pues hablamos luego by the way",
+                "Nos vemos mañana. Hablamos luego, por cierto.",
+                "Nos vemos mañana. Pues hablamos luego, by the way.",
+            ),
+        ] {
+            assert_eq!(repaired(raw, reply), expected, "{raw}");
+        }
+    }
+
+    #[test]
+    fn a_moved_word_is_left_as_it_is() {
+        let reply = "Tengo una call mañana.";
+        assert_eq!(
+            repair("mañana tengo una call", reply),
+            (reply.to_string(), 0)
+        );
+    }
+
+    #[test]
+    fn a_reply_with_a_line_break_is_left_to_the_guard() {
+        let reply = "Bueno, por el modo,\nmañana tengo una call.";
+        assert_eq!(
+            repair("bueno by the way mañana tengo una call", reply),
+            (reply.to_string(), 0)
         );
     }
 
