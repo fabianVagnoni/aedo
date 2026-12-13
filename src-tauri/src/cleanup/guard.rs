@@ -2,6 +2,10 @@
 //! look like a cleanup of the transcript (an answer, a preface, a summary, a
 //! runaway) is dropped, and the transcript is pasted as it was.
 
+use std::collections::HashSet;
+
+use crate::vocabulary::terms::{fold, is_common};
+
 /// Raw transcripts shorter than this skip the length check: a few words can
 /// legitimately shrink a lot ("um uh okay" becomes "Okay.").
 const RATIO_MIN_RAW_CHARS: usize = 20;
@@ -46,12 +50,29 @@ const FILLERS: [&str; 16] = [
     "o", "sea",
 ];
 
+/// Words a cleanup may write for a spoken one, besides changes of accent,
+/// case and apostrophe and words joined or split.
+const VARIANTS: [(&str, &str); 4] = [
+    ("ok", "okay"),
+    ("okay", "ok"),
+    ("okey", "okay"),
+    ("okey", "ok"),
+];
+/// Apostrophes, removed inside a word: ASCII, typographic, the modifier
+/// letter, the acute accent and the backtick some keyboards give.
+const APOSTROPHES: [char; 6] = ['\'', '\u{2019}', '\u{2018}', '\u{2BC}', '\u{B4}', '`'];
+/// A misheard word the reply spells as the word it sounds like ("manajer" as
+/// "manager") is at most this many letters away, and no further than half of
+/// the longer word.
+const MAX_SPELLING_EDITS: usize = 2;
+
 /// Whether `cleaned` may be pasted in place of `raw`. Rejects an empty reply,
 /// one whose length is outside 0.6-1.4 of the transcript's (for transcripts of
 /// at least 20 characters), one that starts like an assistant's preface the
 /// speaker didn't say, one that adds a line break the transcript didn't have,
-/// one that is mostly words the speaker didn't say, and one that dropped most
-/// of the words the speaker did say (both, translations).
+/// one that is mostly words the speaker didn't say, one that dropped most of
+/// the words the speaker did say (both, translations), and one with any word
+/// the speaker didn't say (see [`only_spoken_words`]).
 pub fn accept_cleanup(raw: &str, cleaned: &str) -> bool {
     let (raw, cleaned) = (raw.trim(), cleaned.trim());
     if cleaned.is_empty() {
@@ -68,7 +89,7 @@ pub fn accept_cleanup(raw: &str, cleaned: &str) -> bool {
     if line_break(cleaned) && !line_break(raw) {
         return false;
     }
-    let spoken: std::collections::HashSet<String> = words(raw).collect();
+    let spoken: HashSet<String> = words(raw).collect();
     let reply: Vec<String> = words(cleaned).collect();
     if reply.len() >= KEPT_MIN_WORDS {
         let kept = reply.iter().filter(|w| spoken.contains(*w)).count();
@@ -76,7 +97,7 @@ pub fn accept_cleanup(raw: &str, cleaned: &str) -> bool {
             return false;
         }
     }
-    let replied: std::collections::HashSet<&String> = reply.iter().collect();
+    let replied: HashSet<&String> = reply.iter().collect();
     let said: Vec<&String> = spoken
         .iter()
         .filter(|w| !FILLERS.contains(&w.as_str()))
@@ -87,12 +108,95 @@ pub fn accept_cleanup(raw: &str, cleaned: &str) -> bool {
             return false;
         }
     }
+    if !only_spoken_words(raw, cleaned) {
+        return false;
+    }
     match words(cleaned).next() {
         Some(first) if PREAMBLES.contains(&first.as_str()) => {
             words(raw).take(PREAMBLE_RAW_WORDS).any(|w| w == first)
         }
         _ => true,
     }
+}
+
+/// Whether every word of `cleaned` is one the speaker said. The prompt only
+/// lets a cleanup delete words and fix punctuation, capitals and accents, but
+/// the model sometimes swaps one phrase for a translation ("no big deal" for
+/// "no es un gran problema", "call" for "llamado") or finishes a fragment from
+/// its examples ("create a bash" as "Create a bash script."), and the other
+/// checks let a single phrase through. A reply word counts as said when it is a
+/// spoken word, two spoken words written as one ("front end" as "frontend"),
+/// half of a spoken word written as two ("email" as "e-mail"), one of
+/// [`VARIANTS`], or the spelling of a spoken word that is not a common English
+/// or Spanish word, has no digit, and that the reply dropped: a misheard word
+/// written as the word it sounds like ("chalenje" as "challenge"). A real word
+/// changed into another ("creo" into "cree") or a number changed ("quince" into
+/// "15", "3pm" into "4pm") changes what was said.
+/// Measured on 2026-12-13 on 352 Qwen3-4B replies: it rejects every translation
+/// and swap among them and none of the 125 replies labelled as good cleanups or
+/// the 60 fixtures' expected outputs.
+fn only_spoken_words(raw: &str, cleaned: &str) -> bool {
+    let said = folded_words(raw);
+    let reply = folded_words(cleaned);
+    let spoken: HashSet<&str> = said.iter().map(String::as_str).collect();
+    let replied: HashSet<&str> = reply.iter().map(String::as_str).collect();
+    let joined: Vec<(String, bool)> = said
+        .windows(2)
+        .map(|pair| {
+            let rare = !is_common(&pair[0]) || !is_common(&pair[1]);
+            (format!("{}{}", pair[0], pair[1]), rare)
+        })
+        .collect();
+    let misheard: Vec<&str> = spoken
+        .iter()
+        .copied()
+        .filter(|w| !is_common(w))
+        .chain(
+            joined
+                .iter()
+                .filter(|(_, rare)| *rare)
+                .map(|(j, _)| j.as_str()),
+        )
+        .filter(|w| !replied.contains(w) && !w.chars().any(|c| c.is_numeric()))
+        .collect();
+    let split = |i: usize| {
+        let pair = |a: &String, b: &String| spoken.contains(format!("{a}{b}").as_str());
+        (i > 0 && pair(&reply[i - 1], &reply[i]))
+            || (i + 1 < reply.len() && pair(&reply[i], &reply[i + 1]))
+    };
+    reply.iter().enumerate().all(|(i, w)| {
+        spoken.contains(w.as_str())
+            || split(i)
+            || joined.iter().any(|(j, _)| j == w)
+            || VARIANTS
+                .iter()
+                .any(|(said, written)| written == w && spoken.contains(said))
+            || misheard.iter().any(|m| spelling_of(w, m))
+    })
+}
+
+/// Whether `written` is close enough to `heard` to be its spelling.
+fn spelling_of(written: &str, heard: &str) -> bool {
+    let edits = strsim::levenshtein(written, heard);
+    let longest = written.chars().count().max(heard.chars().count());
+    edits <= MAX_SPELLING_EDITS && 2 * edits <= longest
+}
+
+/// Each word's letters and digits, lowercase and without accents, with the
+/// [`APOSTROPHES`] inside it removed ("Don't" is "dont", "¿Está?" is "esta").
+/// Other marks split it ("front-end" is "front" and "end"). Folding comes
+/// first, so an accent written as a separate mark doesn't split a word.
+fn folded_words(text: &str) -> Vec<String> {
+    fold(text)
+        .split_whitespace()
+        .flat_map(|word| {
+            let word: String = word.chars().filter(|c| !APOSTROPHES.contains(c)).collect();
+            word.split(|c: char| !c.is_alphanumeric())
+                .filter(|part| !part.is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 /// Each word's leading letters, lowercase ("¡Claro!" is "claro", "Here's"
@@ -305,7 +409,110 @@ mod tests {
     #[test]
     fn short_transcripts_skip_the_length_check() {
         assert!(accept_cleanup("um uh okay", "Okay."));
-        assert!(accept_cleanup("yes", "Yes, absolutely."));
+        assert!(accept_cleanup("yes", "Yes!"));
+    }
+
+    /// Replies Qwen3-4B gave to code-switched dictations (2026-12-12/13): one
+    /// phrase of the speaker's swapped for a translation. They keep enough of
+    /// the speaker's words to pass the other checks.
+    #[test]
+    fn a_swapped_phrase_is_rejected() {
+        for (raw, cleaned) in [
+            (
+                "eh no te preocupes no big deal lo arreglo yo",
+                "No te preocupes, no es un gran problema, lo arreglo yo.",
+            ),
+            (
+                "hoy no puedo porque tengo un call con el cliente a las cinco",
+                "Hoy no puedo porque tengo un llamado con el cliente a las cinco.",
+            ),
+            (
+                "eso es literally lo que te dije ayer",
+                "Eso es literalmente lo que te dije ayer.",
+            ),
+            (
+                "bueno by the way mañana no puedo ir",
+                "Bueno, por el modo, mañana no puedo ir.",
+            ),
+            (
+                "Fue un chalenje bastante grande, pero al final lo sacamos adelante.",
+                "Fue un reto bastante grande, pero al final lo sacamos adelante.",
+            ),
+        ] {
+            assert!(!accept_cleanup(raw, cleaned), "{cleaned}");
+        }
+    }
+
+    /// A word changed into another real word changes what was said, even a
+    /// close one, and so do digits for a spoken number.
+    #[test]
+    fn a_changed_word_is_rejected() {
+        for (raw, cleaned) in [
+            (
+                "creo que el dashboard ya está listo",
+                "Cree que el dashboard ya está listo.",
+            ),
+            (
+                "has hecho el deploy del backend",
+                "Ha hecho el deploy del backend.",
+            ),
+            (
+                "el manager dijo que es el quince de diciembre",
+                "El manager dijo que es el 15 de diciembre.",
+            ),
+            ("nos vemos a las 3pm", "Nos vemos a las 4pm."),
+            ("usa la v2 del modelo", "Usa la v3 del modelo."),
+        ] {
+            assert!(!accept_cleanup(raw, cleaned), "{cleaned}");
+        }
+    }
+
+    /// Fragments the model completed from its prompt's examples.
+    #[test]
+    fn a_completed_fragment_is_rejected() {
+        for (raw, cleaned) in [
+            ("create a bash", "Create a bash script."),
+            ("explain how a hash", "Explain how a hash map works."),
+            ("yes", "Yes, absolutely."),
+        ] {
+            assert!(!accept_cleanup(raw, cleaned), "{cleaned}");
+        }
+    }
+
+    /// Spelling may change: accents, case, apostrophes, hyphens, "ok", and a
+    /// misheard word that isn't a real one spelled as the word it sounds like.
+    #[test]
+    fn spelling_fixes_are_accepted() {
+        for (raw, cleaned) in [
+            ("ok", "Okay."),
+            ("okay vamos", "Ok, vamos."),
+            ("okey vamos", "Ok, vamos."),
+            ("send me an email", "Send me an e-mail."),
+            ("vamos aver que pasa", "Vamos a ver que pasa."),
+            ("i don\u{2019}t know", "I don\u{B4}t know."),
+            ("la canción nueva", "La cancio\u{301}n nueva."),
+            (
+                "el deploy esta listo para mañana",
+                "El deploy está listo para mañana.",
+            ),
+            ("the front end is ready", "The frontend is ready."),
+            ("i dont know", "I don't know."),
+            ("the front-end is ready", "The front end is ready."),
+            (
+                "El manajer dijo que el de Adeline es el quince de diciembre.",
+                "El manager dijo que el de Adeline es el quince de diciembre.",
+            ),
+            (
+                "Fue un chalenje bastante grande, pero al final lo sacamos adelante.",
+                "Fue un challenge bastante grande, pero al final lo sacamos adelante.",
+            ),
+            (
+                "Estoy un poco burnet out con tanto trabajo, la verdad.",
+                "Estoy un poco burnout con tanto trabajo, la verdad.",
+            ),
+        ] {
+            assert!(accept_cleanup(raw, cleaned), "{cleaned}");
+        }
     }
 
     #[test]
@@ -327,9 +534,8 @@ mod tests {
     }
 
     /// Every output of the chosen configuration in the benchmark that it
-    /// scored as a cleanup would be pasted. Of the two it flags, the
-    /// translation is caught; the other swaps "no big deal" for "no es un gran
-    /// problema", which keeps too many of the speaker's words to look rewritten.
+    /// scored as a cleanup would be pasted, and both it flags are caught: a
+    /// translation, and "no big deal" swapped for "no es un gran problema".
     #[test]
     fn every_benchmark_cleanup_is_accepted() {
         let results: serde_json::Value = serde_json::from_str(
@@ -360,7 +566,7 @@ mod tests {
                     "Thank you por venir, de verdad que lo aprecio mucho.",
                     false
                 ),
-                ("eh no te preocupes no big deal lo arreglo yo", true),
+                ("eh no te preocupes no big deal lo arreglo yo", false),
             ]
         );
     }
