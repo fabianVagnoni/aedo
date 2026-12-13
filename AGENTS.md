@@ -28,6 +28,7 @@ This repository is **Aedo**, a Windows-first fork of [Handy](https://github.com/
 - `src-tauri/src/managers/transcription/preview.rs` - live preview for models that don't stream
 - `src-tauri/src/engine_supervisor/warm_up.rs` - one throwaway decode after a model loads, so the first dictation is fast
 - `src-tauri/src/engine_supervisor/threads.rs` - few CPU threads for a speech session on a GPU, so a busy CPU doesn't slow every decode
+- `src-tauri/src/denoise.rs` - steady background noise turned down before a file or voice message is transcribed, so Parakeet keeps to the language spoken
 - `src/components/home/` - the panel's home page: setup status and downloads
 - `src-tauri/crates/tts-rs/` - the TTS engine crate (vendored Kokoro)
 

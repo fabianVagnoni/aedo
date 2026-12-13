@@ -12,6 +12,7 @@ pub mod cli;
 mod clipboard;
 mod clipboard_privacy;
 mod commands;
+mod denoise;
 pub mod engine_supervisor;
 mod helper_process;
 mod helpers;

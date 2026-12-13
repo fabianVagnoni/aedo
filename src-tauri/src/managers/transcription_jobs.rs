@@ -330,6 +330,12 @@ impl TranscriptionJobManager {
         if samples.is_empty() {
             return Err(anyhow!("Recording has no audio samples"));
         }
+        // Aedo: a file's steady noise turned down, so Parakeet keeps to the language spoken.
+        // A dictation's retry is decoded as its first pass was.
+        let samples = match &entry.source_name {
+            Some(_) => crate::denoise::denoise(samples),
+            None => samples,
+        };
 
         let control = Control {
             manager: self,
