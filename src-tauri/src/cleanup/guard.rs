@@ -45,7 +45,7 @@ const SPOKEN_MIN_WORDS: usize = 3;
 /// Fillers and hesitation sounds a cleanup deletes: the prompt's (um, uh, eh,
 /// este, "o sea" as its two words) and their usual spellings in transcripts.
 /// Leaving a word out of the count only makes the check more lenient.
-const FILLERS: [&str; 16] = [
+pub(super) const FILLERS: [&str; 16] = [
     "um", "umm", "uhm", "uh", "uhh", "eh", "ehm", "em", "er", "erm", "hmm", "mm", "ah", "este",
     "o", "sea",
 ];
@@ -136,8 +136,14 @@ pub fn accept_cleanup(raw: &str, cleaned: &str) -> bool {
 /// and swap among them and none of the 125 replies labelled as good cleanups or
 /// the 60 fixtures' expected outputs.
 fn only_spoken_words(raw: &str, cleaned: &str) -> bool {
-    let said = folded_words(raw);
-    let reply = folded_words(cleaned);
+    explained_words(&folded_words(raw), &folded_words(cleaned))
+        .into_iter()
+        .all(|said| said)
+}
+
+/// For each word of `reply` (as [`folded_words`] gives them), whether
+/// [`only_spoken_words`] counts it as one of `said`.
+pub(super) fn explained_words(said: &[String], reply: &[String]) -> Vec<bool> {
     let spoken: HashSet<&str> = said.iter().map(String::as_str).collect();
     let replied: HashSet<&str> = reply.iter().map(String::as_str).collect();
     let joined: Vec<(String, bool)> = said
@@ -164,15 +170,19 @@ fn only_spoken_words(raw: &str, cleaned: &str) -> bool {
         (i > 0 && pair(&reply[i - 1], &reply[i]))
             || (i + 1 < reply.len() && pair(&reply[i], &reply[i + 1]))
     };
-    reply.iter().enumerate().all(|(i, w)| {
-        spoken.contains(w.as_str())
-            || split(i)
-            || joined.iter().any(|(j, _)| j == w)
-            || VARIANTS
-                .iter()
-                .any(|(said, written)| written == w && spoken.contains(said))
-            || misheard.iter().any(|m| spelling_of(w, m))
-    })
+    reply
+        .iter()
+        .enumerate()
+        .map(|(i, w)| {
+            spoken.contains(w.as_str())
+                || split(i)
+                || joined.iter().any(|(j, _)| j == w)
+                || VARIANTS
+                    .iter()
+                    .any(|(said, written)| written == w && spoken.contains(said))
+                || misheard.iter().any(|m| spelling_of(w, m))
+        })
+        .collect()
 }
 
 /// Whether `written` is close enough to `heard` to be its spelling.
@@ -186,7 +196,7 @@ fn spelling_of(written: &str, heard: &str) -> bool {
 /// [`APOSTROPHES`] inside it removed ("Don't" is "dont", "¿Está?" is "esta").
 /// Other marks split it ("front-end" is "front" and "end"). Folding comes
 /// first, so an accent written as a separate mark doesn't split a word.
-fn folded_words(text: &str) -> Vec<String> {
+pub(super) fn folded_words(text: &str) -> Vec<String> {
     fold(text)
         .split_whitespace()
         .flat_map(|word| {

@@ -13,6 +13,7 @@ pub mod download;
 pub mod guard;
 pub mod local_only;
 pub mod prompt;
+pub mod repair;
 pub mod server;
 
 use crate::assets::{self, ensure_with_retry, Asset, AssetState};
