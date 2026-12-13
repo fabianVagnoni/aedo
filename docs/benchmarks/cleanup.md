@@ -310,13 +310,29 @@ outputs and none of the benchmark's other outputs. Misheard words corrected into
 ("mating" into "meeting") are rejected too, and the transcript is pasted with that word as heard.
 The on-device check accepted 58 of 60 fixtures, the 2 flagged ones rejected, at the same latency.
 
+**Repair instead of rejection.** In the owner's first dictations with 0.2.2 the model swapped "by the
+way" for "por el modo" every time, so the guard pasted the transcript and the cleanup was lost; on
+the development set 16 of 150 replies (11%) were rejected this way. The app now repairs the reply
+before the guard: it aligns the reply with the transcript word by word and puts the transcript's
+words back only in the stretches the model changed, keeping the cleanup's punctuation and deletions
+elsewhere ([architecture](../architecture.md#cleanup-in-dictation)). On the 352 replies it changes
+87 and leaves the other 265 exactly as they were; each of the 79 distinct repairs was read, and the
+guard accepts every repaired text. The two flagged benchmark outputs come back exactly as their
+fixtures' expected outputs ("No te preocupes, no big deal, lo arreglo yo."), and so does one the
+guard had accepted ("la reviso" for "lo reviso", a changed word the guard's whole-transcript check
+can't see because "la" was spoken elsewhere). None of the 60 expected outputs is changed. The
+on-device check cleaned all 60 fixtures, identical to the repaired benchmark outputs, at the same
+latency (p50 183 ms). Known roughness: a comma the transcript had right before a put-back stretch can
+be lost ("la, miren," as "la miren,"), and a Spanish question put back after an English reply keeps
+no opening "¿" unless the reply had one.
+
 ## Limitations
 
 - 60 hand-written fixtures (30 of them mixed-language), one machine, one GPU; fillers are mostly the
   ones named in the prompt.
 - A dictation that starts with an English phrase and goes on in Spanish is still translated now and
-  then; the guard catches it, so it is pasted without cleanup. So is a dictation where one phrase
-  was swapped for a translation ("no big deal"): the guard rejects it, at the cost of the cleanup.
+  then, and one phrase is sometimes swapped for a translation ("no big deal"); the repair puts the
+  speaker's words back in those stretches, so the cleanup is kept elsewhere.
 - The first prompt was tuned on the 30 English and Spanish fixtures (see above); the mixed-language
   changes were tuned on a separate development set and checked once on the mixed fixtures.
 - The second prompt is about 220 tokens longer, so in the 2048-token context a long transcript and its
