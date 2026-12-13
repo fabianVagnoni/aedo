@@ -297,10 +297,11 @@ del sprint review" coming back as "The sprint review meeting." (3 of 5) would be
 use of 0.2.1, "by the way" as "por el modo". The prompt only lets a cleanup delete words and fix
 punctuation, capitals and accents, so the guard now rejects a reply with any word the speaker
 didn't say. Allowed: changes of case, accent and apostrophe, two spoken words written as one
-("front end" as "frontend"), "ok" as "okay", and a misheard word that isn't a common English or
-Spanish word spelled as the word it sounds like, at most 2 letters and half the word away
+("front end" as "frontend") or one as two ("email" as "e-mail"), "ok" as "okay", and a misheard
+word that isn't a common English or Spanish word and has no digit, spelled as the word it sounds
+like, at most 2 letters and half the word away
 ("manajer" as "manager", "chalenje" as "challenge"). A real word changed into another ("creo" into
-"cree", "has" into "ha") or a spoken number into digits ("quince" into "15") is rejected. On the 352
+"cree", "has" into "ha") or a number changed ("quince" into "15", "3pm" into "4pm") is rejected. On the 352
 distinct Qwen3-4B replies collected for this work it rejects 85: every translation (42 of the 180
 labelled), the 13 replies labelled as good cleanups that swap one phrase (above) or change a word,
 and fragments completed from the prompt's examples ("create a bash" as "Create a bash script.").

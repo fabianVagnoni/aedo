@@ -51,8 +51,16 @@ const FILLERS: [&str; 16] = [
 ];
 
 /// Words a cleanup may write for a spoken one, besides changes of accent,
-/// case, apostrophe or hyphen.
-const VARIANTS: [(&str, &str); 3] = [("ok", "okay"), ("okay", "ok"), ("okey", "okay")];
+/// case and apostrophe and words joined or split.
+const VARIANTS: [(&str, &str); 4] = [
+    ("ok", "okay"),
+    ("okay", "ok"),
+    ("okey", "okay"),
+    ("okey", "ok"),
+];
+/// Apostrophes, removed inside a word: ASCII, typographic, the modifier
+/// letter, the acute accent and the backtick some keyboards give.
+const APOSTROPHES: [char; 6] = ['\'', '\u{2019}', '\u{2018}', '\u{2BC}', '\u{B4}', '`'];
 /// A misheard word the reply spells as the word it sounds like ("manajer" as
 /// "manager") is at most this many letters away, and no further than half of
 /// the longer word.
@@ -118,10 +126,12 @@ pub fn accept_cleanup(raw: &str, cleaned: &str) -> bool {
 /// its examples ("create a bash" as "Create a bash script."), and the other
 /// checks let a single phrase through. A reply word counts as said when it is a
 /// spoken word, two spoken words written as one ("front end" as "frontend"),
-/// one of [`VARIANTS`], or the spelling of a spoken word that is not a common
-/// English or Spanish word and that the reply dropped: a misheard word written
-/// as the word it sounds like ("chalenje" as "challenge"). A real word changed
-/// into another ("creo" into "cree", "quince" into "15") changes what was said.
+/// half of a spoken word written as two ("email" as "e-mail"), one of
+/// [`VARIANTS`], or the spelling of a spoken word that is not a common English
+/// or Spanish word, has no digit, and that the reply dropped: a misheard word
+/// written as the word it sounds like ("chalenje" as "challenge"). A real word
+/// changed into another ("creo" into "cree") or a number changed ("quince" into
+/// "15", "3pm" into "4pm") changes what was said.
 /// Measured on 2026-12-13 on 352 Qwen3-4B replies: it rejects every translation
 /// and swap among them and none of the 125 replies labelled as good cleanups or
 /// the 60 fixtures' expected outputs.
@@ -140,17 +150,23 @@ fn only_spoken_words(raw: &str, cleaned: &str) -> bool {
     let misheard: Vec<&str> = spoken
         .iter()
         .copied()
-        .filter(|w| !w.chars().all(|c| c.is_ascii_digit()) && !is_common(w))
+        .filter(|w| !is_common(w))
         .chain(
             joined
                 .iter()
                 .filter(|(_, rare)| *rare)
                 .map(|(j, _)| j.as_str()),
         )
-        .filter(|w| !replied.contains(w))
+        .filter(|w| !replied.contains(w) && !w.chars().any(|c| c.is_numeric()))
         .collect();
-    reply.iter().all(|w| {
+    let split = |i: usize| {
+        let pair = |a: &String, b: &String| spoken.contains(format!("{a}{b}").as_str());
+        (i > 0 && pair(&reply[i - 1], &reply[i]))
+            || (i + 1 < reply.len() && pair(&reply[i], &reply[i + 1]))
+    };
+    reply.iter().enumerate().all(|(i, w)| {
         spoken.contains(w.as_str())
+            || split(i)
             || joined.iter().any(|(j, _)| j == w)
             || VARIANTS
                 .iter()
@@ -167,18 +183,17 @@ fn spelling_of(written: &str, heard: &str) -> bool {
 }
 
 /// Each word's letters and digits, lowercase and without accents, with the
-/// apostrophes inside it removed ("Don't" is "dont", "¿Está?" is "esta").
-/// Other marks split it ("front-end" is "front" and "end").
+/// [`APOSTROPHES`] inside it removed ("Don't" is "dont", "¿Está?" is "esta").
+/// Other marks split it ("front-end" is "front" and "end"). Folding comes
+/// first, so an accent written as a separate mark doesn't split a word.
 fn folded_words(text: &str) -> Vec<String> {
-    text.split_whitespace()
+    fold(text)
+        .split_whitespace()
         .flat_map(|word| {
-            let word: String = word
-                .chars()
-                .filter(|c| !matches!(c, '\'' | '\u{2019}'))
-                .collect();
+            let word: String = word.chars().filter(|c| !APOSTROPHES.contains(c)).collect();
             word.split(|c: char| !c.is_alphanumeric())
                 .filter(|part| !part.is_empty())
-                .map(fold)
+                .map(str::to_owned)
                 .collect::<Vec<_>>()
         })
         .collect()
@@ -445,6 +460,8 @@ mod tests {
                 "el manager dijo que es el quince de diciembre",
                 "El manager dijo que es el 15 de diciembre.",
             ),
+            ("nos vemos a las 3pm", "Nos vemos a las 4pm."),
+            ("usa la v2 del modelo", "Usa la v3 del modelo."),
         ] {
             assert!(!accept_cleanup(raw, cleaned), "{cleaned}");
         }
@@ -469,6 +486,11 @@ mod tests {
         for (raw, cleaned) in [
             ("ok", "Okay."),
             ("okay vamos", "Ok, vamos."),
+            ("okey vamos", "Ok, vamos."),
+            ("send me an email", "Send me an e-mail."),
+            ("vamos aver que pasa", "Vamos a ver que pasa."),
+            ("i don\u{2019}t know", "I don\u{B4}t know."),
+            ("la canción nueva", "La cancio\u{301}n nueva."),
             (
                 "el deploy esta listo para mañana",
                 "El deploy está listo para mañana.",
