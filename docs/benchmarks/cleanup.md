@@ -269,7 +269,8 @@ venir..." came back as "Thank you for coming, I really appreciate it."). In the 
 harness's run of the same set the first prompt translated 5: "Fair enough, lo dejamos para la semana
 que viene." was kept there and translated here. That is the one output that differed between the
 two servers' runs; the second prompt's 30 were identical in both. The second prompt's other flagged output swaps "no big deal"
-for "no es un gran problema": a single phrase, which the guard can't see. The on-device check
+for "no es un gran problema": a single phrase, which the guard's word-count checks can't see; its
+new-word check (below) catches it. The on-device check
 (`cleanup_pipeline_on_device`) reproduced all 60 outputs through the app's request and guard.
 
 **Regression: question marks on unpunctuated input.** The two English strict misses are formatting:
@@ -291,13 +292,30 @@ are not held out. Hesitation sounds the prompt deletes (um, uh, eh, ehm, hmm, ah
 spellings) and "o sea" don't count as lost words. A reply that keeps exactly 60% passes: "el meeting
 del sprint review" coming back as "The sprint review meeting." (3 of 5) would be pasted.
 
+**Guard: words the speaker didn't say.** Word counts can't see one phrase swapped: "no big deal" as
+"no es un gran problema", "call" as "llamado", "literally" as "literalmente", or, in the owner's own
+use of 0.2.1, "by the way" as "por el modo". The prompt only lets a cleanup delete words and fix
+punctuation, capitals and accents, so the guard now rejects a reply with any word the speaker
+didn't say. Allowed: changes of case, accent and apostrophe, two spoken words written as one
+("front end" as "frontend"), "ok" as "okay", and a misheard word that isn't a common English or
+Spanish word spelled as the word it sounds like, at most 2 letters and half the word away
+("manajer" as "manager", "chalenje" as "challenge"). A real word changed into another ("creo" into
+"cree", "has" into "ha") or a spoken number into digits ("quince" into "15") is rejected. On the 352
+distinct Qwen3-4B replies collected for this work it rejects 85: every translation (42 of the 180
+labelled), the 13 replies labelled as good cleanups that swap one phrase (above) or change a word,
+and fragments completed from the prompt's examples ("create a bash" as "Create a bash script.").
+It rejects none of the other 125 good cleanups among the 180, none of the 60 fixtures' expected
+outputs and none of the benchmark's other outputs. Misheard words corrected into common words
+("mating" into "meeting") are rejected too, and the transcript is pasted with that word as heard.
+The on-device check accepted 58 of 60 fixtures, the 2 flagged ones rejected, at the same latency.
+
 ## Limitations
 
 - 60 hand-written fixtures (30 of them mixed-language), one machine, one GPU; fillers are mostly the
   ones named in the prompt.
 - A dictation that starts with an English phrase and goes on in Spanish is still translated now and
-  then; the guard catches it, so it is pasted without cleanup. A single English phrase can still be
-  swapped for a Spanish one ("no big deal").
+  then; the guard catches it, so it is pasted without cleanup. So is a dictation where one phrase
+  was swapped for a translation ("no big deal"): the guard rejects it, at the cost of the cleanup.
 - The first prompt was tuned on the 30 English and Spanish fixtures (see above); the mixed-language
   changes were tuned on a separate development set and checked once on the mixed fixtures.
 - The second prompt is about 220 tokens longer, so in the 2048-token context a long transcript and its
