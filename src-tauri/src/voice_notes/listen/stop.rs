@@ -52,8 +52,8 @@ pub(crate) const NOTHING_HEARD: Duration = Duration::from_secs(5);
 pub(crate) const STICKER_CAP: Duration = Duration::from_secs(30);
 /// The longest an Instagram message is listened to.
 pub(crate) const INSTAGRAM_CAP: Duration = Duration::from_secs(600);
-/// How close to its maximum the slider's value must be for the message to be over, in the
-/// slider's own unit (seconds).
+/// How close to its maximum the slider's value must be for the message to be over, in seconds
+/// of listening: the slider's own seconds at 1x, twice as many at 2x ([`Rules::set_speed`]).
 pub(crate) const SLIDER_END_SLACK: f64 = 0.3;
 /// How long the slider may stand still, after sound was heard, before the message is paused.
 pub(crate) const SLIDER_STILL: Duration = Duration::from_secs(2);
@@ -119,8 +119,11 @@ pub(crate) struct Rules {
     last_reading: Option<(f64, Option<f64>)>,
     /// The maximum the slider was seen moving on after sound was heard: the message's length.
     length: Option<f64>,
-    /// What is left of the message at the stop, in seconds: 0 once another message plays.
+    /// What is left of the message at the stop, in seconds of listening: 0 once another
+    /// message plays.
     left: f64,
+    /// How fast the player plays: slider seconds per second ([`Rules::set_speed`]).
+    speed: f64,
 }
 
 impl Rules {
@@ -136,6 +139,16 @@ impl Rules {
             last_reading: None,
             length: None,
             left: 0.0,
+            speed: 1.0,
+        }
+    }
+
+    /// The player now plays at `speed` (2.0 is twice as fast): the end's slack and what is left
+    /// at the stop count in time listened, not in the slider's seconds. A speed that isn't
+    /// positive and finite is ignored.
+    pub(crate) fn set_speed(&mut self, speed: f64) {
+        if speed.is_finite() && speed > 0.0 {
+            self.speed = speed;
         }
     }
 
@@ -205,8 +218,8 @@ impl Rules {
                     .is_some_and(|length| (length - max).abs() <= SAME_LENGTH)
         };
         if let (Some(max), true) = (max, self.heard()) {
-            if ours(max) && max - value <= SLIDER_END_SLACK + SLIDER_EPSILON {
-                self.left = (max - value).max(0.0) + END_MARGIN;
+            if ours(max) && max - value <= (SLIDER_END_SLACK + SLIDER_EPSILON) * self.speed {
+                self.left = (max - value).max(0.0) / self.speed + END_MARGIN;
                 return Some(Stop::Ended);
             }
         }
@@ -694,6 +707,39 @@ mod tests {
         assert_eq!(rules.slider(ms(400), 6.1, Some(6.6)), None);
         assert_eq!(rules.slider(ms(900), 6.6, Some(6.6)), Some(Stop::Ended));
         assert!(rules.left().abs_diff(ms(100)) < ms(1));
+    }
+
+    #[test]
+    fn at_2x_the_slack_and_what_is_left_are_in_listening_time() {
+        let mut rules = Rules::new(Kind::VoiceMessage).plays_on();
+        rules.set_speed(2.0);
+        assert_eq!(rules.window(ms(200), LOUD), None);
+        assert_eq!(rules.slider(ms(300), 0.2, Some(10.0)), None);
+        assert_eq!(rules.slider(ms(400), 0.4, Some(10.0)), None);
+        // 0.7 s of slider left is 0.35 s of listening: not yet.
+        assert_eq!(rules.slider(ms(4_850), 9.3, Some(10.0)), None);
+        // 0.5 s of slider is 0.25 s of listening: the end, the stop 0.25 + 0.1 s later.
+        assert_eq!(rules.slider(ms(4_950), 9.5, Some(10.0)), Some(Stop::Ended));
+        let left = rules.left();
+        assert!(left.abs_diff(ms(350)) < ms(1), "{left:?}");
+        // Never more than the slack and the margin, whatever the speed.
+        let mut rules = Rules::new(Kind::VoiceMessage).plays_on();
+        rules.set_speed(2.0);
+        assert_eq!(rules.window(ms(200), LOUD), None);
+        assert_eq!(rules.slider(ms(300), 0.2, Some(10.0)), None);
+        assert_eq!(rules.slider(ms(400), 0.4, Some(10.0)), None);
+        assert_eq!(rules.slider(ms(4_900), 9.4, Some(10.0)), Some(Stop::Ended));
+        assert!(rules.left() <= MAX_LEFT);
+        // A speed that makes no sense is 1.
+        let mut rules = Rules::new(Kind::VoiceMessage).plays_on();
+        rules.set_speed(0.0);
+        rules.set_speed(f64::NAN);
+        assert_eq!(rules.window(ms(200), LOUD), None);
+        assert_eq!(rules.slider(ms(300), 0.2, Some(10.0)), None);
+        assert_eq!(rules.slider(ms(400), 0.3, Some(10.0)), None);
+        assert_eq!(rules.slider(ms(9_800), 9.6, Some(10.0)), None);
+        assert_eq!(rules.slider(ms(9_900), 9.7, Some(10.0)), Some(Stop::Ended));
+        assert!(rules.left().abs_diff(ms(400)) < ms(1));
     }
 
     #[test]
