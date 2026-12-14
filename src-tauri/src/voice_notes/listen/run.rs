@@ -53,11 +53,12 @@ use std::time::{Duration, Instant};
 
 use log::{debug, info, warn};
 
-use super::capture::CaptureError;
+use super::capture::{CaptureError, WINDOW as CAPTURE_WINDOW};
 use super::stop::{
     PutBack, Rules, Step, Stop, PUT_BACK_SILENCE, SILENCE_DBFS, SLIDER_END_SLACK, SLIDER_STILL,
     WINDOW,
 };
+use super::stretch::to_own_speed;
 use super::ListenEnd;
 use crate::vocabulary::capture::Rect;
 use crate::voice_notes::files::Kind;
@@ -148,6 +149,12 @@ pub(crate) trait Page {
     /// Leaves the page as it was, before the volume comes back: Telegram's player bar is
     /// closed if it still shows.
     fn finish(&self) {}
+    /// Plays the item faster (Telegram: 2x, through its player's speed menu): the speed it
+    /// played at before and the one it plays at now, or `None` when it can't. Asked once, at
+    /// the first slider reading of a player that plays on ([`Plan::plays_on`]).
+    fn speed_up(&self) -> Option<(f64, f64)> {
+        None
+    }
 }
 
 /// A stop asked for from outside the rules.
@@ -470,6 +477,10 @@ where
     // The message's length, the slider's maximum, and its copy once the cache has it.
     let mut length = None;
     let mut copy = None;
+    // The capture's windows so far, and where each speed starts in it (samples).
+    let mut windows = 0usize;
+    let mut speeds: Vec<(usize, f64)> = Vec::new();
+    let mut asked_speed = !plan.plays_on;
     let why = if !page.press() {
         Why::NotPressed
     } else {
@@ -478,6 +489,7 @@ where
             let now = clock.now();
             let at = now.saturating_duration_since(pressed);
             let mut levels = drain(&mut recording, now, &mut last_heard, &mut ended);
+            windows += levels.len();
             if ended {
                 break Why::StreamEnded;
             }
@@ -495,6 +507,13 @@ where
                     slider.read(now, value, max);
                     if let Some(stop) = rules.slider(at, value, max) {
                         break Why::Rule(stop);
+                    }
+                    if !asked_speed {
+                        asked_speed = true;
+                        if let Some((was, now)) = page.speed_up() {
+                            speeds = vec![(0, was), (windows * CAPTURE_WINDOW, now)];
+                            rules.set_speed(now);
+                        }
                     }
                 }
             }
@@ -595,6 +614,17 @@ where
                 .into_iter()
                 .filter_map(|(bgra, width, height)| to_png(&bgra, width, height))
                 .collect();
+            let samples = if speeds.iter().all(|&(_, speed)| speed == 1.0) {
+                samples
+            } else {
+                let started = Instant::now();
+                let back = to_own_speed(&samples, &speeds);
+                info!(
+                    "voice notes: listen: played faster, back to its own speed in {} ms",
+                    started.elapsed().as_millis()
+                );
+                back
+            };
             ListenEnd::Captured { samples, frames }
         }
     }
@@ -723,6 +753,8 @@ mod tests {
         /// The stream ends once the clock reaches this, from the capture's start.
         ends_at: Option<Duration>,
         log: Log,
+        /// The windows it gave, once finished.
+        windows: Arc<Mutex<usize>>,
     }
 
     impl Recording for FakeRecording<'_> {
@@ -761,6 +793,7 @@ mod tests {
 
         fn finish(self) -> Vec<f32> {
             push(&self.log, "capture stopped");
+            *self.windows.lock().unwrap() = self.emitted as usize;
             vec![0.25; self.emitted as usize * 320]
         }
     }
@@ -774,6 +807,8 @@ mod tests {
         /// Telegram's page: the stop closes the player bar (logged "closed", and counted with
         /// the presses for a player that answers them), and the end closes it too.
         telegram: bool,
+        /// What a speed-up answers: the speed before and after.
+        speed: Option<(f64, f64)>,
     }
 
     impl Page for FakePage<'_> {
@@ -796,6 +831,11 @@ mod tests {
             if self.telegram {
                 push(&self.log, "finished");
             }
+        }
+
+        fn speed_up(&self) -> Option<(f64, f64)> {
+            push(&self.log, "sped up");
+            self.speed
         }
 
         fn slider(&self) -> Option<(f64, f64)> {
@@ -890,6 +930,10 @@ mod tests {
         stream_ends_at: Option<Duration>,
         /// A player that answers the presses, if any.
         answers: Option<Answers>,
+        /// What the page's speed-up answers.
+        speed: Option<(f64, f64)>,
+        /// The windows the capture gave, once finished.
+        windows: Arc<Mutex<usize>>,
         pressed_at: Presses,
         _dir: tempfile::TempDir,
     }
@@ -924,6 +968,8 @@ mod tests {
             slider: None,
             stream_ends_at: None,
             answers: None,
+            speed: None,
+            windows: Arc::default(),
             pressed_at: Presses::default(),
             _dir: dir,
         }
@@ -977,6 +1023,7 @@ mod tests {
                 log: Arc::clone(&self.log),
                 answers: self.answers,
                 pressed_at: Arc::clone(&self.pressed_at),
+                windows: Arc::clone(&self.windows),
             }
         }
 
@@ -987,6 +1034,7 @@ mod tests {
                 pressed_at: Arc::clone(&self.pressed_at),
                 slider: self.slider,
                 telegram: self.plan.plays_on,
+                speed: self.speed,
             }
         }
 
@@ -1529,6 +1577,103 @@ mod tests {
         } else {
             QUIET_DBFS
         }
+    }
+
+    /// A 6.6 s message Telegram plays at 2x from the first slider reading: pressed at 200 ms,
+    /// over at 3.5 s; the next message at 3.6 s, until the bar is closed.
+    fn telegram_at_2x_then_next(t: Duration) -> (f64, f64) {
+        let t = t.as_secs_f64();
+        if t < 3.6 {
+            ((2.0 * (t - 0.2)).clamp(0.0, 6.6), 6.6)
+        } else {
+            (2.0 * (t - 3.6), 12.0)
+        }
+    }
+
+    fn telegram_at_2x_sound(t: Duration, presses: &[Duration]) -> f32 {
+        let s = t.as_secs_f64();
+        let closed = presses
+            .get(1)
+            .is_some_and(|close| t > *close + Duration::from_millis(100));
+        if (0.3..3.5).contains(&s) || (s >= 3.6 && !closed) {
+            LOUD
+        } else {
+            QUIET_DBFS
+        }
+    }
+
+    /// The samples a Telegram world's listen captured.
+    fn captured(end: ListenEnd) -> Vec<f32> {
+        match end {
+            ListenEnd::Captured { samples, .. } => samples,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn telegram_plays_at_2x_and_the_capture_comes_back_to_its_own_speed() {
+        let mut w = World::telegram("tg-2x", Kind::VoiceMessage, telegram_at_2x_then_next);
+        w.answers = Some(telegram_at_2x_sound);
+        w.speed = Some((1.0, 2.0));
+        let samples = captured(w.run(&w.hooks(None), |_| QUIET_DBFS, None));
+        let log = lines(&w.log);
+        // Sped up once, after the press, before anything was closed.
+        assert_eq!(log.iter().filter(|l| *l == "sped up").count(), 1, "{log:?}");
+        assert!(first(&log, "pressed") < first(&log, "sped up"));
+        assert!(first(&log, "sped up") < first(&log, "closed"));
+        // The stop rules knew the speed: the close comes after the message's last sound at
+        // 3.5 s, by the time the next message starts at 3.6 s. (Taking the slider's seconds
+        // for listening time, it would come 0.1 s into the next message.)
+        let presses = w.pressed_at.lock().unwrap().clone();
+        let close = presses[1].saturating_duration_since(w.clock.start);
+        assert!(
+            close >= Duration::from_millis(3_500) && close <= Duration::from_millis(3_620),
+            "{close:?}"
+        );
+        // What came after the speed-up is twice as long; what came before it, the one window
+        // of the first tick (the speed-up comes at that tick's slider reading), is as it was.
+        let raw = *w.windows.lock().unwrap() * 320;
+        let before = 320;
+        assert_eq!(samples.len(), before + 2 * (raw - before), "{raw}");
+        assert_eq!(w.mixer.volume(), ORIGINAL);
+    }
+
+    #[test]
+    fn a_page_that_cannot_speed_up_is_asked_once_and_heard_as_it_played() {
+        let mut w = World::telegram("tg-2x-no", Kind::VoiceMessage, |t| {
+            ((t.as_secs_f64() - 0.2).clamp(0.0, 3.0), 3.0)
+        });
+        w.answers = Some(|t, presses: &[Duration]| {
+            let closed = presses.get(1).is_some_and(|close| t > *close);
+            if t > Duration::from_millis(300) && t < Duration::from_millis(3_200) && !closed {
+                LOUD
+            } else {
+                QUIET_DBFS
+            }
+        });
+        let samples = captured(w.run(&w.hooks(None), |_| QUIET_DBFS, None));
+        assert_eq!(lines(&w.log).iter().filter(|l| *l == "sped up").count(), 1);
+        assert_eq!(samples.len(), *w.windows.lock().unwrap() * 320);
+    }
+
+    #[test]
+    fn only_telegram_is_sped_up() {
+        let mut w = World::instagram("ig-no-speed", |t| (t.as_secs_f64().min(4.0), 4.0));
+        w.speed = Some((1.0, 2.0));
+        let end = w.run(
+            &w.hooks(None),
+            |t| {
+                if t < Duration::from_secs(4) {
+                    LOUD
+                } else {
+                    QUIET_DBFS
+                }
+            },
+            None,
+        );
+        let samples = captured(end);
+        assert!(!lines(&w.log).iter().any(|l| l == "sped up"));
+        assert!(samples.len() < 6 * 16_000);
     }
 
     #[test]

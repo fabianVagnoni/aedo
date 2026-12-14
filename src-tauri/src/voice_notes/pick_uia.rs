@@ -37,12 +37,13 @@ use windows::Win32::Foundation::{POINT, RECT};
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationInvokePattern,
-    IUIAutomationRangeValuePattern, IUIAutomationTogglePattern, IUIAutomationTreeWalker,
+    IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement,
+    IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern, IUIAutomationRangeValuePattern,
+    IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationTreeWalker,
     IUIAutomationValuePattern, TreeScope_Children, TreeScope_Descendants,
     UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId,
-    UIA_InvokePatternId, UIA_NamePropertyId, UIA_RangeValuePatternId, UIA_TogglePatternId,
-    UIA_ValuePatternId, UIA_PROPERTY_ID,
+    UIA_ExpandCollapsePatternId, UIA_InvokePatternId, UIA_NamePropertyId, UIA_RangeValuePatternId,
+    UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ValuePatternId, UIA_PROPERTY_ID,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetAncestor, GetCursorPos, GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText,
@@ -53,8 +54,9 @@ use super::card::Anchor;
 use super::files::{App, Kind};
 use super::listen::{self, ListenJob, Page};
 use super::pick::{
-    find_and_save, is_labelled, listens_in, site_of, telegram_close, telegram_slider, Found, Miss,
-    Outcome, PressTimings, Site, Stages, Target, TelegramItem, Tree, ABANDON_AFTER, BUTTON,
+    find_and_save, is_labelled, listens_in, site_of, telegram_close, telegram_slider,
+    telegram_speed_button, telegram_speed_items, telegram_speed_of, Found, Miss, Outcome,
+    PressTimings, Site, Stages, Target, TelegramItem, Tree, ABANDON_AFTER, BUTTON, TELEGRAM_SPEEDS,
 };
 use crate::vocabulary::capture::Rect;
 
@@ -429,6 +431,7 @@ fn listen_telegram(
         slider: RefCell::new(None),
         seen: Cell::new(false),
         picture: item.area.is_some(),
+        owner_speed: Cell::new(None),
     };
     run_listen(
         generation,
@@ -548,7 +551,17 @@ struct TelegramPage<'a> {
     seen: Cell<bool>,
     /// A round's frames come from the element pressed, its canvas.
     picture: bool,
+    /// The speed the owner had, as an index into [`TELEGRAM_SPEEDS`], while the listen's own
+    /// speed is set: put back before the bar closes.
+    owner_speed: Cell<Option<usize>>,
 }
+
+/// The speed a Telegram listen plays at: 2x, the last of [`TELEGRAM_SPEEDS`].
+const FAST: usize = 3;
+/// How long the speed menu, or the speed button's change, may take to show.
+const SPEED_SHOWS: Duration = Duration::from_millis(400);
+/// How often it is looked for meanwhile.
+const SPEED_POLL: Duration = Duration::from_millis(20);
 
 impl TelegramPage<'_> {
     /// The bar's slider: the one kept, else found afresh.
@@ -566,12 +579,59 @@ impl TelegramPage<'_> {
         found
     }
 
-    /// Closes the bar, if it shows.
+    /// Closes the bar, if it shows, after putting the owner's speed back.
     fn close(&self) -> bool {
         let Some(slider) = self.bar_slider() else {
+            if self.owner_speed.take().is_some() {
+                warn!("voice notes: listen: Telegram's bar went first; its speed stays at 2x");
+            }
             return false;
         };
+        self.put_speed_back(&slider);
         telegram_close(self.tree, &slider).is_some_and(|close| self.tree.invoke(&close))
+    }
+
+    /// The speed menu's items, with the menu opened from the bar's speed button; `None` (and
+    /// the menu closed) when it doesn't show in [`SPEED_SHOWS`].
+    fn speed_menu(&self, button: &IUIAutomationElement) -> Option<Vec<IUIAutomationElement>> {
+        if !self.tree.expand(button, true) {
+            return None;
+        }
+        let started = Instant::now();
+        loop {
+            if let Some(items) = telegram_speed_items(self.tree, &self.document) {
+                return Some(items);
+            }
+            if started.elapsed() >= SPEED_SHOWS {
+                self.tree.expand(button, false);
+                return None;
+            }
+            thread::sleep(SPEED_POLL);
+        }
+    }
+
+    /// Selects the speed `index` in the menu, through the bar holding `slider`.
+    fn select_speed(&self, slider: &IUIAutomationElement, index: usize) -> bool {
+        let Some(button) = telegram_speed_button(self.tree, slider) else {
+            return false;
+        };
+        self.speed_menu(&button)
+            .is_some_and(|items| self.tree.invoke(&items[index]))
+    }
+
+    fn put_speed_back(&self, slider: &IUIAutomationElement) {
+        let Some(index) = self.owner_speed.take() else {
+            return;
+        };
+        let started = Instant::now();
+        if self.select_speed(slider, index) {
+            info!(
+                "voice notes: listen: Telegram's speed put back in {} ms",
+                started.elapsed().as_millis()
+            );
+        } else {
+            warn!("voice notes: listen: Telegram's speed could not be put back; it stays at 2x");
+        }
     }
 }
 
@@ -605,9 +665,88 @@ impl Page for TelegramPage<'_> {
             info!("voice notes: listen: Telegram's player bar was never found");
         }
     }
+
+    /// Sets 2x through the bar's speed menu, remembering the owner's speed to put it back.
+    /// From 1x the change is checked (the button's class gains `active`); from 0.5x or 1.5x it
+    /// can't be, and is trusted. Nothing changes when the menu or its selection can't be read.
+    fn speed_up(&self) -> Option<(f64, f64)> {
+        let started = Instant::now();
+        let slider = self.bar_slider()?;
+        let button = telegram_speed_button(self.tree, &slider)?;
+        let items = self.speed_menu(&button)?;
+        let selected: Vec<_> = items.iter().map(|i| self.tree.selected(i)).collect();
+        let Some(owner) = telegram_speed_of(&selected) else {
+            self.tree.expand(&button, false);
+            warn!("voice notes: listen: Telegram's speed can't be read; playing as it is");
+            return None;
+        };
+        let was = TELEGRAM_SPEEDS[owner];
+        if owner == FAST {
+            self.tree.expand(&button, false);
+            return Some((was, was));
+        }
+        if !self.tree.invoke(&items[FAST]) {
+            self.tree.expand(&button, false);
+            return None;
+        }
+        // From now on the owner's speed is put back, whatever happens.
+        self.owner_speed.set(Some(owner));
+        if was == 1.0 && !self.tree.class_now_has(&button, "active", SPEED_SHOWS) {
+            warn!("voice notes: listen: Telegram didn't take 2x; playing as it is");
+            return Some((1.0, 1.0));
+        }
+        info!(
+            "voice notes: listen: Telegram plays at 2x (was {was}x), set in {} ms",
+            started.elapsed().as_millis()
+        );
+        Some((was, TELEGRAM_SPEEDS[FAST]))
+    }
 }
 
 impl UiaTree {
+    /// Expands (or collapses) a menu button.
+    fn expand(&self, e: &IUIAutomationElement, open: bool) -> bool {
+        unsafe {
+            e.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)
+                .and_then(|pattern| {
+                    if open {
+                        pattern.Expand()
+                    } else {
+                        pattern.Collapse()
+                    }
+                })
+                .is_ok()
+        }
+    }
+
+    /// Whether an item is selected; `None` when it can't be read.
+    fn selected(&self, e: &IUIAutomationElement) -> Option<bool> {
+        unsafe {
+            let pattern = e
+                .GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
+                    UIA_SelectionItemPatternId,
+                )
+                .ok()?;
+            Some(pattern.CurrentIsSelected().ok()?.as_bool())
+        }
+    }
+
+    /// Whether `e`'s class, read afresh, holds `token` within `wait`.
+    fn class_now_has(&self, e: &IUIAutomationElement, token: &str, wait: Duration) -> bool {
+        let started = Instant::now();
+        loop {
+            // SAFETY: an element of this worker's tree, on its thread.
+            let class = unsafe { e.CurrentClassName() }.map(|c| c.to_string());
+            if class.is_ok_and(|c| c.split_ascii_whitespace().any(|t| t == token)) {
+                return true;
+            }
+            if started.elapsed() >= wait {
+                return false;
+            }
+            thread::sleep(SPEED_POLL);
+        }
+    }
+
     /// Whether a toggle button is on; `None` for a button that isn't a toggle.
     fn toggled_on(&self, e: &IUIAutomationElement) -> Option<bool> {
         unsafe {

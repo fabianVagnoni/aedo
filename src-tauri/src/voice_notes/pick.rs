@@ -31,7 +31,9 @@ use crate::vocabulary::capture::Rect;
 /// without the Windows SDK. A test pins them to the SDK.
 pub(crate) const BUTTON: i32 = 50000;
 pub(crate) const IMAGE: i32 = 50006;
+pub(crate) const MENU: i32 = 50009;
 pub(crate) const MENU_ITEM: i32 = 50011;
+pub(crate) const RADIO_BUTTON: i32 = 50013;
 pub(crate) const SLIDER: i32 = 50015;
 /// Used by the tests' fixtures.
 #[cfg(test)]
@@ -627,7 +629,15 @@ mod telegram {
     pub const PROGRESS: &str = "pinned-audio-progress";
     /// The bar's Close button: it stops whatever plays and hides the bar.
     pub const CLOSE: &str = "pinned-audio-close";
+    /// The bar's playback speed button, the bar's only menu button: it opens the speed menu.
+    pub const SPEED_BUTTON: &str = "btn-menu-toggle";
+    /// The speed menu, once open: a `Menu` under the document.
+    pub const SPEED_MENU: &str = "playback-rate-menu";
 }
+
+/// Telegram's playback speeds, in the order of its speed menu's items (`PLAYBACK_RATES` in
+/// tweb's `playbackRateButton.ts`, and the order seen on the device).
+pub(crate) const TELEGRAM_SPEEDS: [f64; 4] = [0.5, 1.0, 1.5, 2.0];
 
 /// How far up from the slider the walk goes to find Telegram's player bar.
 const MAX_PLAYER_BAR_PARENTS: usize = 3;
@@ -717,6 +727,45 @@ pub(crate) fn telegram_slider<T: Tree>(t: &T, document: &T::El) -> Option<T::El>
 pub(crate) fn telegram_close<T: Tree>(t: &T, slider: &T::El) -> Option<T::El> {
     let bar = player_bar(t, slider)?;
     descendant_with(t, &bar, telegram::CLOSE)
+}
+
+/// The speed button of the player bar that holds `slider`.
+pub(crate) fn telegram_speed_button<T: Tree>(t: &T, slider: &T::El) -> Option<T::El> {
+    let bar = player_bar(t, slider)?;
+    t.descendants(&bar)
+        .into_iter()
+        .find(|d| t.control_type(d) == Some(BUTTON) && has_class(t, d, telegram::SPEED_BUTTON))
+}
+
+/// The open speed menu's items under `document`, in [`TELEGRAM_SPEEDS`] order: the
+/// `RadioButton` children of the one `Menu` of class `playback-rate-menu`, and only when there
+/// are as many as speeds (any other menu is not trusted).
+pub(crate) fn telegram_speed_items<T: Tree>(t: &T, document: &T::El) -> Option<Vec<T::El>> {
+    let mut menus = t
+        .find_all(document, MENU)
+        .into_iter()
+        .filter(|m| has_class(t, m, telegram::SPEED_MENU));
+    let menu = menus.next()?;
+    if menus.next().is_some() {
+        return None;
+    }
+    let items: Vec<_> = t
+        .children(&menu)
+        .into_iter()
+        .filter(|i| t.control_type(i) == Some(RADIO_BUTTON))
+        .collect();
+    (items.len() == TELEGRAM_SPEEDS.len()).then_some(items)
+}
+
+/// Which speed the menu shows selected, as an index into [`TELEGRAM_SPEEDS`], from each item's
+/// selection state: exactly one selected, every state read, and one per speed; else unknown.
+pub(crate) fn telegram_speed_of(selected: &[Option<bool>]) -> Option<usize> {
+    if selected.len() != TELEGRAM_SPEEDS.len() || selected.iter().any(Option::is_none) {
+        return None;
+    }
+    let mut on = (0..selected.len()).filter(|&i| selected[i] == Some(true));
+    let first = on.next()?;
+    on.next().is_none().then_some(first)
 }
 
 /// What is under (x, y) on `site`. `exe_listens` is whether the app can listen to the browser
@@ -1765,6 +1814,69 @@ mod tests {
         assert_eq!(t.range(&slider), Some((0.62, 6.61)));
         assert_eq!(telegram_close(&t, &slider), Some(close));
         assert!(t.fetched().is_empty(), "a name was read");
+    }
+
+    /// Telegram's open speed menu as the probe saw it: a `Menu` under the document whose four
+    /// `RadioButton` items are 0.5x, 1x, 1.5x and 2x. Returns the items.
+    fn telegram_speed_menu(t: &FakeTree, doc: usize) -> Vec<usize> {
+        t.classed(GROUP, "", "btn-menu-overlay", doc);
+        let menu = t.classed(
+            MENU,
+            "",
+            "btn-menu bottom-left playback-rate-menu active",
+            doc,
+        );
+        ["0.5x", "1x", "1.5x", "2x"]
+            .iter()
+            .map(|label| t.classed(RADIO_BUTTON, label, "btn-menu-item rp-overflow", menu))
+            .collect()
+    }
+
+    #[test]
+    fn telegram_speed_button_and_menu_items() {
+        let t = FakeTree::new();
+        let tg = t.telegram_chat();
+        let (bar, slider, _) = t.telegram_player_bar(tg.doc, 0.62, 6.61);
+        let button = t
+            .children(&bar)
+            .into_iter()
+            .find(|b| t.class_name(b).as_deref() == Some("btn-icon btn-menu-toggle"))
+            .unwrap();
+        assert_eq!(telegram_speed_button(&t, &slider), Some(button));
+        // Closed, no items; open, its four in order.
+        assert_eq!(telegram_speed_items(&t, &tg.doc), None);
+        let items = telegram_speed_menu(&t, tg.doc);
+        assert_eq!(telegram_speed_items(&t, &tg.doc), Some(items.clone()));
+        assert!(t.fetched().is_empty(), "a name was read");
+
+        // Another menu (a message's own) is not the speed menu.
+        let t = FakeTree::new();
+        let tg = t.telegram_chat();
+        let menu = t.classed(MENU, "", "btn-menu contextmenu", tg.doc);
+        for _ in 0..4 {
+            t.classed(RADIO_BUTTON, "", "btn-menu-item", menu);
+        }
+        assert_eq!(telegram_speed_items(&t, &tg.doc), None);
+        // A speed menu with other than four items is not trusted.
+        let t = FakeTree::new();
+        let tg = t.telegram_chat();
+        let items = telegram_speed_menu(&t, tg.doc);
+        let menu = t.parent(&items[0]).unwrap();
+        t.classed(RADIO_BUTTON, "", "btn-menu-item", menu);
+        assert_eq!(telegram_speed_items(&t, &tg.doc), None);
+    }
+
+    #[test]
+    fn telegram_speed_is_the_one_selected_item() {
+        let (y, n) = (Some(true), Some(false));
+        assert_eq!(telegram_speed_of(&[n, y, n, n]), Some(1));
+        assert_eq!(telegram_speed_of(&[n, n, n, y]), Some(3));
+        assert_eq!(TELEGRAM_SPEEDS[3], 2.0);
+        // None, two, or an unreadable item: unknown, so nothing is changed.
+        assert_eq!(telegram_speed_of(&[n, n, n, n]), None);
+        assert_eq!(telegram_speed_of(&[y, n, n, y]), None);
+        assert_eq!(telegram_speed_of(&[n, y, None, n]), None);
+        assert_eq!(telegram_speed_of(&[n, y, n]), None);
     }
 
     /// A `wait` that grants more time about 20 times, then says the budget is gone: a
