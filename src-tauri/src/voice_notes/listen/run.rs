@@ -54,6 +54,7 @@ use std::time::{Duration, Instant};
 use log::{debug, info, warn};
 
 use super::capture::{CaptureError, WINDOW as CAPTURE_WINDOW};
+use super::heard::Heard;
 use super::stop::{
     PutBack, Rules, Step, Stop, PUT_BACK_SILENCE, SILENCE_DBFS, SLIDER_END_SLACK, SLIDER_STILL,
     WINDOW,
@@ -191,8 +192,9 @@ pub(crate) trait Hooks {
     /// A frame of `area_then` when the sticker is in plain view ([`crate::voice_notes::frames::keep`]).
     fn frame(&self, area_then: Rect, area_now: Option<Rect>) -> Option<Frame>;
     /// The browser's own copy of the Instagram message, `length` seconds long, once it is whole
-    /// in its cache (`cached::CacheWatch`, started by [`Hooks::listening`]): an MP4's bytes.
-    fn cached(&self, length: f64) -> Option<Vec<u8>>;
+    /// in its cache (`cached::CacheWatch`, started by [`Hooks::listening`]): an MP4's bytes. A
+    /// copy cached long before the press must match what was `heard`.
+    fn cached(&self, length: f64, heard: &Heard) -> Option<Vec<u8>>;
 }
 
 /// What to listen to.
@@ -480,6 +482,10 @@ where
     // The capture's windows so far, and where each speed starts in it (samples).
     let mut windows = 0usize;
     let mut speeds: Vec<(usize, f64)> = Vec::new();
+    // Every window's level, and the latest moving slider reading with the window it came at:
+    // what an older cached copy is checked against.
+    let mut heard_levels: Vec<f32> = Vec::new();
+    let mut anchor: Option<(usize, f64)> = None;
     let mut asked_speed = !plan.plays_on;
     let why = if !page.press() {
         Why::NotPressed
@@ -490,6 +496,7 @@ where
             let at = now.saturating_duration_since(pressed);
             let mut levels = drain(&mut recording, now, &mut last_heard, &mut ended);
             windows += levels.len();
+            heard_levels.extend_from_slice(&levels);
             if ended {
                 break Why::StreamEnded;
             }
@@ -504,6 +511,9 @@ where
                 if let Some((value, max)) = page.slider() {
                     let max = Some(max).filter(|max| max.is_finite() && *max > 0.0);
                     length = max.or(length);
+                    if slider.value.is_some_and(|last| last != value) {
+                        anchor = Some((windows, value));
+                    }
                     slider.read(now, value, max);
                     if let Some(stop) = rules.slider(at, value, max) {
                         break Why::Rule(stop);
@@ -520,7 +530,11 @@ where
             // Only once sound came: the copy that appears is then surely the message playing.
             if let (Some(length), true) = (length, rules.heard() && now >= next_cache) {
                 next_cache = now + CACHE_EVERY;
-                if let Some(mp4) = hooks.cached(length) {
+                let heard = Heard {
+                    levels: &heard_levels,
+                    at: anchor,
+                };
+                if let Some(mp4) = hooks.cached(length, &heard) {
                     copy = Some(mp4);
                     break Why::Cached;
                 }
@@ -910,7 +924,7 @@ mod tests {
             None
         }
 
-        fn cached(&self, length: f64) -> Option<Vec<u8>> {
+        fn cached(&self, length: f64, _heard: &Heard) -> Option<Vec<u8>> {
             let now = self.clock.elapsed();
             self.asked.borrow_mut().push((now, length));
             (now >= self.cached_at?).then(|| COPY.to_vec())

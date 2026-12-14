@@ -30,6 +30,7 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
 
 use super::cached::{cache_dirs, CacheWatch};
+use super::heard::Heard;
 use super::run::{self, Frame, Hooks, Interrupt, OnCreated, Page, Plan, SystemClock, Volume};
 use super::{requested, ListenEnd, ListenJob, Live, Owner};
 use crate::vocabulary::capture::Rect;
@@ -182,8 +183,8 @@ impl<F: FnOnce() -> bool> Hooks for WorkerHooks<'_, F> {
             .then_some(Interrupt::BrowserGone)
     }
 
-    fn cached(&self, length: f64) -> Option<Vec<u8>> {
-        let copy = self.cache.borrow_mut().as_mut()?.look(length);
+    fn cached(&self, length: f64, heard: &Heard) -> Option<Vec<u8>> {
+        let copy = self.cache.borrow_mut().as_mut()?.look(length, heard);
         if copy.is_some() {
             info!("voice notes: listen: the browser's copy of the message is whole");
         }
