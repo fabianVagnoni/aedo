@@ -23,6 +23,7 @@ mod cached;
 mod capture;
 mod run;
 mod stop;
+pub(crate) mod stretch;
 #[cfg(windows)]
 pub(crate) mod worker;
 
