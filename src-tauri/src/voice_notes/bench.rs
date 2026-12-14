@@ -374,6 +374,8 @@ fn voice_note_silero_cuts_on_device() {
 #[ignore]
 fn voice_note_speed_on_device() {
     const SPEEDS: [&str; 5] = ["x1.25", "x1.5", "x1.75", "x2.0", "x2.0-back"];
+    // The app's own stretch (`listen::stretch`) on the 2x clips, against the script's `x2.0-back`.
+    const APP_BACK: &str = "x2.0-app-back";
     let speed_dir = std::env::var_os("LOCAL_VOICE_SPEED_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("../.bench/speed"));
@@ -414,6 +416,16 @@ fn voice_note_speed_on_device() {
             t.1 += words;
             t.2 += usize::from(errors > base);
         }
+        let fast = read_wav(&speed_dir.join("x2.0").join(format!("{}.wav", clip.id)));
+        let started = Instant::now();
+        let back = crate::voice_notes::listen::stretch::to_own_speed(&fast, &[(0, 2.0)]);
+        run_ms.entry("stretch back").or_default().push(ms(started));
+        let text = run(&mut session, &back, &[]);
+        let (errors, _) = word_errors(&clip.text, &text);
+        let t = tallies.entry((clip.lang.clone(), APP_BACK)).or_default();
+        t.0 += errors;
+        t.1 += words;
+        t.2 += usize::from(errors > base);
     }
 
     println!(
@@ -427,6 +439,6 @@ fn voice_note_speed_on_device() {
         );
     }
     for (speed, times) in &mut run_ms {
-        println!("{speed}: transcribe p50 {:.0} ms", median(times));
+        println!("{speed}: p50 {:.1} ms", median(times));
     }
 }

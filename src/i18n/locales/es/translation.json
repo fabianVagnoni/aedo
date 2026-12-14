@@ -453,7 +453,7 @@
       "voiceSpeedValue": "{{speed}}×",
       "voiceNotes": "Notas de voz",
       "voiceNotesLabel": "Transcribir las notas de voz que guardo",
-      "voiceNotesDescription": "Cuando descargas una nota de voz o un vídeo de un mensajero, su texto aparece en una tarjeta. O apunta a una nota de voz, un vídeo o un sticker de WhatsApp, o a un mensaje de voz de Instagram, y pulsa {{shortcut}}.",
+      "voiceNotesDescription": "Cuando descargas una nota de voz o un vídeo de un mensajero, su texto aparece en una tarjeta. O apunta a una nota de voz, un vídeo o un sticker de WhatsApp, a un mensaje de voz de Instagram, o a un mensaje de voz o un videomensaje de Telegram, y pulsa {{shortcut}}.",
       "voiceNotesNoDownloads": "Aedo no encuentra tu carpeta Descargas.",
       "describeLabel": "Describir stickers y vídeos",
       "describeDescription": "Un modelo local describe lo que se oye y se ve. Una descarga de 5,2 GB.",

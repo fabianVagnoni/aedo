@@ -453,7 +453,7 @@
       "voiceSpeedValue": "{{speed}}×",
       "voiceNotes": "Voice notes",
       "voiceNotesLabel": "Transcribe voice notes I save",
-      "voiceNotesDescription": "When you download a voice note or a video from a messenger, its text appears in a card. Or point at a WhatsApp voice note, video or sticker, or an Instagram voice message, and press {{shortcut}}.",
+      "voiceNotesDescription": "When you download a voice note or a video from a messenger, its text appears in a card. Or point at a WhatsApp voice note, video or sticker, an Instagram voice message, or a Telegram voice message or round video, and press {{shortcut}}.",
       "voiceNotesNoDownloads": "Aedo can't find your Downloads folder.",
       "describeLabel": "Describe stickers and videos",
       "describeDescription": "A local model describes what is heard and seen. One download of 5.2 GB.",

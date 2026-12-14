@@ -12,8 +12,9 @@
 //!   panic, which restores too).
 //! - The module hears [`Msg::Listening`] when the card should show the item, and always one
 //!   [`Msg::Listened`] at the end.
-//! - For an Instagram message the browser's caches are noted as the card shows it, just before
-//!   the press, so the copy the press brings can be told apart (`cached`).
+//! - For an Instagram message (never Telegram's) the browser's caches are noted as the card
+//!   shows it, just before the press, so the copy the press brings can be told apart
+//!   (`cached`).
 //!
 //! [`listening`]: super::listening
 //! [`Owner`]: super::Owner
@@ -29,10 +30,11 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
 
 use super::cached::{cache_dirs, CacheWatch};
+use super::heard::Heard;
 use super::run::{self, Frame, Hooks, Interrupt, OnCreated, Page, Plan, SystemClock, Volume};
 use super::{requested, ListenEnd, ListenJob, Live, Owner};
 use crate::vocabulary::capture::Rect;
-use crate::voice_notes::files::Kind;
+use crate::voice_notes::files::App;
 use crate::voice_notes::volume::{self, SessionWatch, WasapiMixer};
 use crate::voice_notes::{card, frames, Msg};
 
@@ -62,8 +64,12 @@ pub(crate) fn run(app: &AppHandle, job: ListenJob, page: &impl Page, reply: impl
     if let Some(reply) = reply.take() {
         reply();
     }
+    let frames = match &ended {
+        ListenEnd::Captured { frames, .. } => frames.len(),
+        _ => 0,
+    };
     info!(
-        "voice notes: listen over ({}), {} ms",
+        "voice notes: listen over ({}), {} ms, {frames} frames",
         ended.reason(),
         started.elapsed().as_millis()
     );
@@ -92,6 +98,7 @@ fn listen<F: FnOnce() -> bool>(
         exe,
         area: job.area,
         describe_on: job.describe_on,
+        plays_on: job.app == App::Telegram,
     };
     static MIXER: WasapiMixer = WasapiMixer;
     let volume = Volume {
@@ -142,7 +149,8 @@ impl<F: FnOnce() -> bool> Hooks for WorkerHooks<'_, F> {
 
     fn listening(&self) {
         let job = self.job;
-        if job.kind == Kind::VoiceMessage {
+        // Instagram only: Telegram fetches its media into its own store, never this cache.
+        if job.app == App::Instagram {
             let local = std::env::var_os("LOCALAPPDATA").unwrap_or_default();
             let watch = CacheWatch::start(cache_dirs(Path::new(&self.exe), Path::new(&local)));
             if watch.is_none() {
@@ -175,8 +183,8 @@ impl<F: FnOnce() -> bool> Hooks for WorkerHooks<'_, F> {
             .then_some(Interrupt::BrowserGone)
     }
 
-    fn cached(&self, length: f64) -> Option<Vec<u8>> {
-        let copy = self.cache.borrow_mut().as_mut()?.look(length);
+    fn cached(&self, length: f64, heard: &Heard) -> Option<Vec<u8>> {
+        let copy = self.cache.borrow_mut().as_mut()?.look(length, heard);
         if copy.is_some() {
             info!("voice notes: listen: the browser's copy of the message is whole");
         }

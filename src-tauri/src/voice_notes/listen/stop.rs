@@ -13,6 +13,11 @@
 //!   heard for [`PAUSE_QUIET`]. The slider alone is not enough: Chrome stops updating it while
 //!   its window is minimized or covered, and the message plays on. Before the first sound
 //!   neither counts: the slider may still show the maximum of a message played earlier.
+//! - **A player that plays on** (Telegram, [`Rules::plays_on`]) starts the chat's next message
+//!   when one ends. So once sound was heard and the slider was seen moving on one maximum (the
+//!   message's length), a reading with another maximum, or a value more than [`JUMP_BACK`]
+//!   back, means the next message plays: [`Stop::Ended`] too, with nothing left to wait for
+//!   ([`Rules::left`]).
 //! - **Nothing heard** within [`NOTHING_HEARD`] of the press ends either kind, as does the cap
 //!   ([`STICKER_CAP`], [`INSTAGRAM_CAP`]).
 //! - **Putting things back** ([`PutBack`]): an item still playing at the stop is pressed
@@ -24,7 +29,9 @@
 //!   restored once the capture has been silent for 100 ms, the grace is over and
 //!   [`PRESS_SETTLE`] has passed since our last press, or [`QUIET_CAP`] after the stop. An
 //!   Instagram message keeps the volume down [`PRESS_SETTLE`] after the stop at the least, and
-//!   sound later than [`PRESS_TAIL`] after the stop means it plays on: it is pressed.
+//!   sound later than [`PRESS_TAIL`] after the stop means it plays on: it is pressed. A press
+//!   may also be planned for a later time ([`PutBack::pressed_at`]): Telegram's player bar is
+//!   closed when the message's last words have played.
 //!
 //! Times are measured from the press and given at the end of the window or reading they
 //! describe.
@@ -45,8 +52,8 @@ pub(crate) const NOTHING_HEARD: Duration = Duration::from_secs(5);
 pub(crate) const STICKER_CAP: Duration = Duration::from_secs(30);
 /// The longest an Instagram message is listened to.
 pub(crate) const INSTAGRAM_CAP: Duration = Duration::from_secs(600);
-/// How close to its maximum the slider's value must be for the message to be over, in the
-/// slider's own unit (seconds).
+/// How close to its maximum the slider's value must be for the message to be over, in seconds
+/// of listening: the slider's own seconds at 1x, twice as many at 2x ([`Rules::set_speed`]).
 pub(crate) const SLIDER_END_SLACK: f64 = 0.3;
 /// How long the slider may stand still, after sound was heard, before the message is paused.
 pub(crate) const SLIDER_STILL: Duration = Duration::from_secs(2);
@@ -70,6 +77,17 @@ pub(crate) const PRESS_SETTLE: Duration = Duration::from_secs(1);
 pub(crate) const MAX_PUT_BACK_PRESSES: u8 = 2;
 /// Slack for comparing slider values that are sums of floats (0.3 is not exact).
 const SLIDER_EPSILON: f64 = 1e-9;
+/// Two maximums this close, in seconds, are the same message's length.
+const SAME_LENGTH: f64 = 0.05;
+/// A slider value this far back, in seconds, is another message starting, not a seek.
+pub(crate) const JUMP_BACK: f64 = 1.0;
+/// Sound still on its way when a message ends, in seconds: what the browser's output and the
+/// capture hold. A slider's value only lags the sound (Chrome updates it about every 250 ms),
+/// so what it shows left is never less than what is left.
+pub(crate) const END_MARGIN: f64 = 0.1;
+/// The longest the end of a message is waited for after its slider came within
+/// [`SLIDER_END_SLACK`] of its end.
+pub(crate) const MAX_LEFT: Duration = Duration::from_millis(400);
 
 /// Why a listen is over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,18 +113,57 @@ pub(crate) struct Rules {
     last_heard: Option<Duration>,
     /// The slider's last value, and when it last changed (or was first read).
     slider: Option<(f64, Duration)>,
+    /// The player starts the next message when one ends ([`Rules::plays_on`]).
+    plays_on: bool,
+    /// The slider's last reading, value and maximum.
+    last_reading: Option<(f64, Option<f64>)>,
+    /// The maximum the slider was seen moving on after sound was heard: the message's length.
+    length: Option<f64>,
+    /// What is left of the message at the stop, in seconds of listening: 0 once another
+    /// message plays.
+    left: f64,
+    /// How fast the player plays: slider seconds per second ([`Rules::set_speed`]).
+    speed: f64,
 }
 
 impl Rules {
-    /// Rules for [`Kind::Sticker`] or [`Kind::VoiceMessage`] (Instagram); any other kind is
-    /// treated as an Instagram message without a silence rule.
+    /// Rules for [`Kind::Sticker`] or a message with a slider ([`Kind::VoiceMessage`], or a
+    /// Telegram round's [`Kind::Video`]): any kind but a sticker has no silence rule.
     pub(crate) fn new(kind: Kind) -> Self {
         Self {
             kind,
             first_heard: None,
             last_heard: None,
             slider: None,
+            plays_on: false,
+            last_reading: None,
+            length: None,
+            left: 0.0,
+            speed: 1.0,
         }
+    }
+
+    /// The player now plays at `speed` (2.0 is twice as fast): the end's slack and what is left
+    /// at the stop count in time listened, not in the slider's seconds. A speed that isn't
+    /// positive and finite is ignored.
+    pub(crate) fn set_speed(&mut self, speed: f64) {
+        if speed.is_finite() && speed > 0.0 {
+            self.speed = speed;
+        }
+    }
+
+    /// For a player that starts the next message when one ends (Telegram): a reading that
+    /// shows another message ends the listen.
+    pub(crate) fn plays_on(mut self) -> Self {
+        self.plays_on = true;
+        self
+    }
+
+    /// How long after the stop the message itself still sounds, by its slider: what was left
+    /// of it at the last reading, plus [`END_MARGIN`], at most [`MAX_LEFT`].
+    /// Zero when the stop came from another message playing, or with no reading.
+    pub(crate) fn left(&self) -> Duration {
+        Duration::from_secs_f64(self.left).min(MAX_LEFT)
     }
 
     /// One level window, `at` since the press, `rms_dbfs` its level.
@@ -135,10 +192,34 @@ impl Rules {
         if self.kind == Kind::Sticker {
             return None;
         }
+        let last = self.last_reading.replace((value, max));
+        if self.plays_on && self.heard() {
+            if let Some(length) = self.length {
+                let other = max.is_none_or(|max| (max - length).abs() > SAME_LENGTH);
+                let back = last.is_some_and(|(last, _)| last - value > JUMP_BACK);
+                if other || back {
+                    self.left = 0.0;
+                    return Some(Stop::Ended);
+                }
+            } else if let (Some((last, Some(last_max))), Some(max)) = (last, max) {
+                if (max - last_max).abs() <= SAME_LENGTH && value > last {
+                    self.length = Some(max);
+                }
+            }
+        }
         // Before any sound the slider may still show the old maximum of a message that was
-        // played before; only nothing-heard ends a listen that never hears anything.
+        // played before; only nothing-heard ends a listen that never hears anything. A player
+        // that plays on keeps its bar between messages, so there the end counts only on the
+        // length the slider was seen moving on.
+        let ours = |max: f64| {
+            !self.plays_on
+                || self
+                    .length
+                    .is_some_and(|length| (length - max).abs() <= SAME_LENGTH)
+        };
         if let (Some(max), true) = (max, self.heard()) {
-            if max - value <= SLIDER_END_SLACK + SLIDER_EPSILON {
+            if ours(max) && max - value <= (SLIDER_END_SLACK + SLIDER_EPSILON) * self.speed {
+                self.left = (max - value).max(0.0) / self.speed + END_MARGIN;
                 return Some(Stop::Ended);
             }
         }
@@ -198,6 +279,8 @@ pub(crate) struct PutBack {
     /// Nothing had been heard at the stop: sound now means the item started late.
     late_start: bool,
     last_heard: Option<Duration>,
+    /// A press planned for this time ([`PutBack::pressed_at`]).
+    press_at: Option<Duration>,
     /// Sound later than [`PRESS_TAIL`] after the stop, before any press of ours, means the
     /// item plays on (see [`PutBack::pressed_if_it_plays_on`]).
     plays_on: bool,
@@ -226,6 +309,7 @@ impl PutBack {
             },
             late_start,
             last_heard,
+            press_at: None,
             plays_on: false,
             press_now: pressed && playing,
             last_press: None,
@@ -240,6 +324,15 @@ impl PutBack {
     pub(crate) fn pressed_if_it_plays_on(mut self) -> Self {
         self.plays_on = true;
         self.hold_until = self.hold_until.max(self.stopped + PRESS_SETTLE);
+        self
+    }
+
+    /// A press planned for `at` (not before the stop), with the volume kept down until it was
+    /// made: Telegram's player bar is closed once the message's last words have played.
+    pub(crate) fn pressed_at(mut self, at: Duration) -> Self {
+        let at = at.max(self.stopped);
+        self.press_at = Some(at);
+        self.hold_until = self.hold_until.max(at);
         self
     }
 
@@ -270,7 +363,11 @@ impl PutBack {
         if now.saturating_sub(self.stopped) >= QUIET_CAP {
             return Step::Restore;
         }
-        if std::mem::take(&mut self.press_now) {
+        let planned = self.press_at.is_some_and(|at| now >= at);
+        if planned {
+            self.press_at = None;
+        }
+        if std::mem::take(&mut self.press_now) || planned {
             self.presses += 1;
             self.last_press = Some(now);
             return Step::Press;
@@ -515,6 +612,166 @@ mod tests {
             assert_eq!(feed(&mut rules, &mut now, secs(1), LOUD), None);
             assert_eq!(feed(&mut rules, &mut now, secs(3), QUIET), None);
         }
+    }
+
+    #[test]
+    fn the_longest_wait_for_the_end_is_the_slack_and_the_margin() {
+        let most = Duration::from_secs_f64(SLIDER_END_SLACK + END_MARGIN);
+        assert!(MAX_LEFT.abs_diff(most) < ms(1), "{MAX_LEFT:?}");
+    }
+
+    #[test]
+    fn telegram_ends_when_the_next_message_plays() {
+        // A 6.6 s round: heard from 0.2 s, its slider moving, then Telegram starts the next
+        // message (a 12 s one) before the slider came near its end.
+        let mut rules = Rules::new(Kind::Video).plays_on();
+        assert_eq!(rules.window(ms(200), LOUD), None);
+        assert_eq!(rules.slider(ms(300), 0.1, Some(6.6)), None);
+        assert_eq!(rules.slider(ms(400), 0.2, Some(6.6)), None);
+        assert_eq!(rules.slider(ms(6_000), 5.8, Some(6.6)), None);
+        assert_eq!(rules.slider(ms(6_100), 0.0, Some(12.0)), Some(Stop::Ended));
+        // Nothing of ours is left: the bar is closed at once.
+        assert_eq!(rules.left(), Duration::ZERO);
+    }
+
+    #[test]
+    fn telegram_ends_on_a_jump_back_or_a_slider_with_no_length() {
+        // Two messages of the same length: only the value going back tells them apart.
+        let mut rules = Rules::new(Kind::VoiceMessage).plays_on();
+        assert_eq!(rules.window(ms(200), LOUD), None);
+        assert_eq!(rules.slider(ms(300), 0.1, Some(8.0)), None);
+        assert_eq!(rules.slider(ms(400), 0.2, Some(8.0)), None);
+        assert_eq!(rules.slider(ms(7_000), 6.9, Some(8.0)), None);
+        assert_eq!(rules.slider(ms(7_100), 0.0, Some(8.0)), Some(Stop::Ended));
+        // The next message still loading shows no length yet.
+        let mut rules = Rules::new(Kind::VoiceMessage).plays_on();
+        assert_eq!(rules.window(ms(200), LOUD), None);
+        assert_eq!(rules.slider(ms(300), 0.1, Some(8.0)), None);
+        assert_eq!(rules.slider(ms(400), 0.2, Some(8.0)), None);
+        assert_eq!(rules.slider(ms(500), 0.0, None), Some(Stop::Ended));
+    }
+
+    #[test]
+    fn telegram_does_not_take_the_bar_it_found_for_another_message() {
+        // Before the press the bar showed another message, paused at 3 s of 20 s. The slider
+        // switches to ours as its sound starts: that is not a next message.
+        let mut rules = Rules::new(Kind::Video).plays_on();
+        assert_eq!(rules.slider(ms(100), 3.0, Some(20.0)), None);
+        assert_eq!(rules.window(ms(200), LOUD), None);
+        assert_eq!(rules.slider(ms(200), 3.0, Some(20.0)), None);
+        assert_eq!(rules.slider(ms(300), 0.0, Some(6.6)), None);
+        assert_eq!(rules.slider(ms(400), 0.1, Some(6.6)), None);
+        assert_eq!(rules.slider(ms(500), 0.2, Some(6.6)), None);
+        // Then the next message: the length seen moving was ours.
+        assert_eq!(rules.slider(ms(7_000), 0.0, Some(30.0)), Some(Stop::Ended));
+    }
+
+    #[test]
+    fn telegram_bar_left_at_another_message_end_does_not_end_ours() {
+        // The bar still shows a message played to its end before; ours starts sounding before
+        // the bar switches to it.
+        let mut rules = Rules::new(Kind::VoiceMessage).plays_on();
+        assert_eq!(rules.window(ms(200), LOUD), None);
+        assert_eq!(rules.slider(ms(200), 20.0, Some(20.0)), None);
+        assert_eq!(rules.slider(ms(300), 0.0, Some(4.0)), None);
+        assert_eq!(rules.slider(ms(400), 0.1, Some(4.0)), None);
+        assert_eq!(rules.slider(ms(4_200), 3.9, Some(4.0)), Some(Stop::Ended));
+    }
+
+    #[test]
+    fn telegram_small_steps_back_and_seeks_forward_are_the_same_message() {
+        let mut rules = Rules::new(Kind::VoiceMessage).plays_on();
+        assert_eq!(rules.window(ms(200), LOUD), None);
+        assert_eq!(rules.slider(ms(300), 0.1, Some(60.0)), None);
+        assert_eq!(rules.slider(ms(400), 0.2, Some(60.0)), None);
+        // A value a little back (a reading of a reading), a seek forward, a length within
+        // 0.05 s (the length refined as it loads).
+        assert_eq!(rules.slider(ms(500), 0.0, Some(60.0)), None);
+        assert_eq!(rules.slider(ms(600), 30.0, Some(60.0)), None);
+        assert_eq!(rules.slider(ms(700), 30.1, Some(60.04)), None);
+    }
+
+    #[test]
+    fn telegram_end_leaves_what_the_slider_shows_plus_the_margin() {
+        let mut rules = Rules::new(Kind::Video).plays_on();
+        assert_eq!(rules.window(ms(200), LOUD), None);
+        assert_eq!(rules.slider(ms(300), 0.1, Some(6.6)), None);
+        assert_eq!(rules.slider(ms(400), 0.2, Some(6.6)), None);
+        assert_eq!(rules.slider(ms(6_400), 6.4, Some(6.6)), Some(Stop::Ended));
+        let left = rules.left();
+        assert!(left.abs_diff(ms(300)) < ms(1), "{left:?}");
+        // At the very end, the margin alone.
+        let mut rules = Rules::new(Kind::Video).plays_on();
+        assert_eq!(rules.window(ms(200), LOUD), None);
+        assert_eq!(rules.slider(ms(300), 6.0, Some(6.6)), None);
+        assert_eq!(rules.slider(ms(400), 6.1, Some(6.6)), None);
+        assert_eq!(rules.slider(ms(900), 6.6, Some(6.6)), Some(Stop::Ended));
+        assert!(rules.left().abs_diff(ms(100)) < ms(1));
+    }
+
+    #[test]
+    fn at_2x_the_slack_and_what_is_left_are_in_listening_time() {
+        let mut rules = Rules::new(Kind::VoiceMessage).plays_on();
+        rules.set_speed(2.0);
+        assert_eq!(rules.window(ms(200), LOUD), None);
+        assert_eq!(rules.slider(ms(300), 0.2, Some(10.0)), None);
+        assert_eq!(rules.slider(ms(400), 0.4, Some(10.0)), None);
+        // 0.7 s of slider left is 0.35 s of listening: not yet.
+        assert_eq!(rules.slider(ms(4_850), 9.3, Some(10.0)), None);
+        // 0.5 s of slider is 0.25 s of listening: the end, the stop 0.25 + 0.1 s later.
+        assert_eq!(rules.slider(ms(4_950), 9.5, Some(10.0)), Some(Stop::Ended));
+        let left = rules.left();
+        assert!(left.abs_diff(ms(350)) < ms(1), "{left:?}");
+        // Never more than the slack and the margin, whatever the speed.
+        let mut rules = Rules::new(Kind::VoiceMessage).plays_on();
+        rules.set_speed(2.0);
+        assert_eq!(rules.window(ms(200), LOUD), None);
+        assert_eq!(rules.slider(ms(300), 0.2, Some(10.0)), None);
+        assert_eq!(rules.slider(ms(400), 0.4, Some(10.0)), None);
+        assert_eq!(rules.slider(ms(4_900), 9.4, Some(10.0)), Some(Stop::Ended));
+        assert!(rules.left() <= MAX_LEFT);
+        // A speed that makes no sense is 1.
+        let mut rules = Rules::new(Kind::VoiceMessage).plays_on();
+        rules.set_speed(0.0);
+        rules.set_speed(f64::NAN);
+        assert_eq!(rules.window(ms(200), LOUD), None);
+        assert_eq!(rules.slider(ms(300), 0.2, Some(10.0)), None);
+        assert_eq!(rules.slider(ms(400), 0.3, Some(10.0)), None);
+        assert_eq!(rules.slider(ms(9_800), 9.6, Some(10.0)), None);
+        assert_eq!(rules.slider(ms(9_900), 9.7, Some(10.0)), Some(Stop::Ended));
+        assert!(rules.left().abs_diff(ms(400)) < ms(1));
+    }
+
+    #[test]
+    fn telegram_next_message_rule_needs_sound_and_instagram_has_none() {
+        // Before any sound, slider changes are the bar catching up: nothing ends.
+        let mut rules = Rules::new(Kind::Video).plays_on();
+        assert_eq!(rules.slider(ms(100), 0.1, Some(6.6)), None);
+        assert_eq!(rules.slider(ms(200), 0.2, Some(6.6)), None);
+        assert_eq!(rules.slider(ms(300), 0.0, Some(12.0)), None);
+        // Instagram's player doesn't play on: another length is just a reading.
+        let mut rules = Rules::new(Kind::VoiceMessage);
+        assert_eq!(rules.window(ms(200), LOUD), None);
+        assert_eq!(rules.slider(ms(300), 0.1, Some(6.6)), None);
+        assert_eq!(rules.slider(ms(400), 0.2, Some(6.6)), None);
+        assert_eq!(rules.slider(ms(500), 0.0, Some(12.0)), None);
+    }
+
+    #[test]
+    fn a_planned_press_waits_for_its_time_and_holds_the_volume() {
+        // Telegram ended on its slider at 6.4 s with 0.3 s left: the bar is closed at 6.7 s,
+        // and the volume comes back a second after that, once quiet.
+        let mut back = PutBack::new(ms(6_400), true, Some(ms(6_400)), false).pressed_at(ms(6_700));
+        let (presses, restored) = put_back_run(&mut back, ms(6_400), secs(20), |t| t <= ms(6_700));
+        assert_eq!(presses, vec![ms(6_700)]);
+        assert_eq!(restored, Some(ms(7_700)));
+        // A press planned before the stop is made at the stop.
+        let mut back = PutBack::new(secs(3), true, Some(secs(3)), false).pressed_at(secs(1));
+        assert_eq!(back.next(secs(3)), Step::Press);
+        // Without one, an item that ended by itself is never pressed.
+        let mut back = PutBack::new(secs(3), true, Some(secs(3)), false);
+        let (presses, _) = put_back_run(&mut back, secs(3), secs(20), |_| false);
+        assert!(presses.is_empty());
     }
 
     #[test]

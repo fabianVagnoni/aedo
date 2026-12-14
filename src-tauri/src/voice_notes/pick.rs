@@ -7,16 +7,19 @@
 //! row's name is its message, so [`Tree::name`] is only ever called on a [`LABELLED`] control
 //! type, and the real tree fetches no other element's name (see [`Tree`]).
 //!
-//! What is under the pointer ([`find_target`]) is one of four things: in WhatsApp a voice note,
+//! What is under the pointer ([`find_target`]) is one of five things: in WhatsApp a voice note,
 //! a sound sticker or a single video (an album and a photo are nothing to act on); in
-//! Instagram's chat the voice message's player. In Instagram every message bubble and chat is a
-//! `Button` named with its text, so there the pick reads button names only among the direct
-//! children of the element it has already identified by control types alone as the player
-//! ([`Tree::child_buttons`]), and never invokes anything: "Ver transcripción" is not in the
-//! label tables, so it can be neither found nor pressed.
+//! Instagram's chat the voice message's player; in Telegram Web a round video or a voice
+//! message. In Instagram every message bubble and chat is a `Button` named with its text, so
+//! there the pick reads button names only among the direct children of the element it has
+//! already identified by control types alone as the player ([`Tree::child_buttons`]), and
+//! never invokes anything: "Ver transcripción" is not in the label tables, so it can be neither
+//! found nor pressed. In Telegram the pick reads no name at all, only class names (the page's
+//! code), and Telegram's "Transcribe audio" is never a target.
 //!
-//! Design: docs/superpowers/specs/2026-12-07-voice-notes-design.md §1 and §5.3, and
-//! docs/superpowers/specs/2026-12-08-stickers-videos-design.md §5.3.
+//! Design: docs/superpowers/specs/2026-12-07-voice-notes-design.md §1 and §5.3,
+//! docs/superpowers/specs/2026-12-08-stickers-videos-design.md §5.3, and
+//! docs/superpowers/specs/2026-12-14-telegram-web-design.md.
 
 use std::cell::Cell;
 use std::time::{Duration, Instant, SystemTime};
@@ -28,7 +31,9 @@ use crate::vocabulary::capture::Rect;
 /// without the Windows SDK. A test pins them to the SDK.
 pub(crate) const BUTTON: i32 = 50000;
 pub(crate) const IMAGE: i32 = 50006;
+pub(crate) const MENU: i32 = 50009;
 pub(crate) const MENU_ITEM: i32 = 50011;
+pub(crate) const RADIO_BUTTON: i32 = 50013;
 pub(crate) const SLIDER: i32 = 50015;
 /// Used by the tests' fixtures.
 #[cfg(test)]
@@ -92,11 +97,12 @@ const WHATSAPP_DESKTOP: &str = "WhatsApp.Root.exe";
 pub(crate) enum Site {
     WhatsApp,
     Instagram,
+    Telegram,
 }
 
 /// The site the process `exe` (image name) with window `title` shows, if it is one of ours:
 /// WhatsApp's desktop app or a browser whose title says WhatsApp, or a Chromium browser whose
-/// title says Instagram.
+/// title says Instagram or Telegram.
 pub(crate) fn site_of(exe: &str, title: &str) -> Option<Site> {
     if exe.eq_ignore_ascii_case(WHATSAPP_DESKTOP) {
         return Some(Site::WhatsApp);
@@ -105,7 +111,14 @@ pub(crate) fn site_of(exe: &str, title: &str) -> Option<Site> {
     if BROWSERS.iter().any(|b| exe.eq_ignore_ascii_case(b)) && title.contains("whatsapp") {
         return Some(Site::WhatsApp);
     }
-    (listens_in(exe) && title.contains("instagram")).then_some(Site::Instagram)
+    if !listens_in(exe) {
+        return None;
+    }
+    if title.contains("instagram") {
+        Some(Site::Instagram)
+    } else {
+        title.contains("telegram").then_some(Site::Telegram)
+    }
 }
 
 /// Whether the app can listen to the sound of the process `exe` (image name).
@@ -167,6 +180,13 @@ pub(crate) trait Tree {
     /// already identified as Instagram's player.
     fn child_buttons(&self, e: &Self::El) -> Vec<Self::El>;
     fn value(&self, e: &Self::El) -> Option<String>;
+    /// The element's class name, cached with its control type and rectangle. On a web page it
+    /// is the HTML `class` attribute: the site's code, never what a user wrote. Only Telegram's
+    /// pick reads it.
+    fn class_name(&self, e: &Self::El) -> Option<String>;
+    /// Every element under `e`, with control type, rectangle and class name cached, never
+    /// their names. Called only on a Telegram message bubble and the player bar.
+    fn descendants(&self, e: &Self::El) -> Vec<Self::El>;
     /// A slider's `RangeValue`: its value and its maximum.
     fn range(&self, e: &Self::El) -> Option<(f64, f64)>;
     fn invoke(&self, e: &Self::El) -> bool;
@@ -202,6 +222,23 @@ pub(crate) struct Player<E> {
     pub bubble: Rect,
 }
 
+/// A Telegram Web round video or voice message found under the pointer, for the listen on the
+/// worker that found it. Its player bar only appears once it plays, so the listen finds the
+/// bar's slider and Close button under `document` then ([`telegram_slider`],
+/// [`telegram_close`]).
+pub(crate) struct TelegramItem<E> {
+    /// What plays it: the round's canvas, or the voice message's play toggle.
+    pub press: E,
+    /// The chat's document: the player bar appears under it.
+    pub document: E,
+    /// [`Kind::Video`] for a round video, [`Kind::VoiceMessage`] for a voice message.
+    pub kind: Kind,
+    /// The message bubble, where the card goes beside.
+    pub bubble: Rect,
+    /// A round video's picture, where frames are taken from; `None` for a voice message.
+    pub area: Option<Rect>,
+}
+
 /// What is under the pointer.
 pub(crate) enum Target<E> {
     VoiceNote(Note<E>),
@@ -209,6 +246,7 @@ pub(crate) enum Target<E> {
     Video(Note<E>),
     Sticker(Sticker<E>),
     Player(Player<E>),
+    Telegram(TelegramItem<E>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -570,6 +608,166 @@ fn quoted_message<T: Tree>(t: &T, player: &T::El, slider: &T::El) -> Option<(T::
     Some((play, slider))
 }
 
+/// Telegram Web's class names the pick relies on (Telegram Web K, read on the device
+/// 2026-12-14). Classes, not labels: Telegram translates its labels, and reading no
+/// name at all keeps every message's text out of this process.
+mod telegram {
+    /// A message's bubble.
+    pub const BUBBLE: &str = "bubble";
+    /// On a bubble: a round video message.
+    pub const ROUND: &str = "round";
+    /// The round's picture, which plays it when pressed.
+    pub const ROUND_CANVAS: &str = "video-round-canvas";
+    /// On a bubble: a voice message. (Its `audio-element`, classed `audio is-voice` in tweb's
+    /// source, is not in the tree: its parts are the bubble's own children.)
+    pub const VOICE: &str = "voice-message";
+    /// The voice message's play toggle.
+    pub const TOGGLE: &str = "audio-toggle";
+    /// The player bar Telegram shows at the top of the chat while a message plays.
+    pub const PLAYER: &str = "pinned-audio";
+    /// The bar's progress line, the parent of its slider.
+    pub const PROGRESS: &str = "pinned-audio-progress";
+    /// The bar's Close button: it stops whatever plays and hides the bar.
+    pub const CLOSE: &str = "pinned-audio-close";
+    /// The bar's playback speed button, the bar's only menu button: it opens the speed menu.
+    pub const SPEED_BUTTON: &str = "btn-menu-toggle";
+    /// The speed menu, once open: a `Menu` under the document.
+    pub const SPEED_MENU: &str = "playback-rate-menu";
+}
+
+/// Telegram's playback speeds, in the order of its speed menu's items (`PLAYBACK_RATES` in
+/// tweb's `playbackRateButton.ts`, and the order seen on the device).
+pub(crate) const TELEGRAM_SPEEDS: [f64; 4] = [0.5, 1.0, 1.5, 2.0];
+
+/// How far up from the slider the walk goes to find Telegram's player bar.
+const MAX_PLAYER_BAR_PARENTS: usize = 3;
+
+/// Whether `e`'s class name holds `token` as a whole word.
+fn has_class<T: Tree>(t: &T, e: &T::El, token: &str) -> bool {
+    t.class_name(e)
+        .is_some_and(|class| class.split_ascii_whitespace().any(|c| c == token))
+}
+
+/// The first of `e`'s descendants whose class holds `token`.
+fn descendant_with<T: Tree>(t: &T, e: &T::El, token: &str) -> Option<T::El> {
+    t.descendants(e)
+        .into_iter()
+        .find(|d| has_class(t, d, token))
+}
+
+/// Telegram Web's round video or voice message under (x, y): from the hit, walk up at most
+/// [`MAX_PARENTS`] parents to the message's bubble (class `bubble`). A bubble of class `round`
+/// plays through its canvas; one of class `voice-message` through its play toggle. Nothing else in
+/// the bubble is a target, so Telegram's "Transcribe audio" button can't be pressed. Control
+/// types, rectangles and class names only: no name is read.
+fn telegram_item<T: Tree>(t: &T, x: i32, y: i32) -> Result<TelegramItem<T::El>, Miss> {
+    let mut at = t.at(x, y).ok_or(Miss::NotANote)?;
+    let bubble = 'walk: {
+        for step in 0..=MAX_PARENTS {
+            if has_class(t, &at, telegram::BUBBLE) {
+                break 'walk at;
+            }
+            if step == MAX_PARENTS || t.control_type(&at) == Some(DOCUMENT) {
+                break;
+            }
+            at = t.parent(&at).ok_or(Miss::NotANote)?;
+        }
+        return Err(Miss::NotANote);
+    };
+    let document = ancestor(t, &bubble, DOCUMENT).ok_or(Miss::NotANote)?;
+    let bubble_rect = t.rect(&bubble).ok_or(Miss::NotANote)?;
+    if has_class(t, &bubble, telegram::ROUND) {
+        let canvas = descendant_with(t, &bubble, telegram::ROUND_CANVAS).ok_or(Miss::NotANote)?;
+        let area = t.rect(&canvas);
+        return Ok(TelegramItem {
+            press: canvas,
+            document,
+            kind: Kind::Video,
+            bubble: bubble_rect,
+            area,
+        });
+    }
+    if !has_class(t, &bubble, telegram::VOICE) {
+        return Err(Miss::NotANote);
+    }
+    let toggle = descendant_with(t, &bubble, telegram::TOGGLE).ok_or(Miss::NotANote)?;
+    Ok(TelegramItem {
+        press: toggle,
+        document,
+        kind: Kind::VoiceMessage,
+        bubble: bubble_rect,
+        area: None,
+    })
+}
+
+/// Telegram's player bar around `e`: its nearest ancestor of class `pinned-audio`, within
+/// [`MAX_PLAYER_BAR_PARENTS`].
+fn player_bar<T: Tree>(t: &T, e: &T::El) -> Option<T::El> {
+    let mut at = e.clone();
+    for _ in 0..MAX_PLAYER_BAR_PARENTS {
+        at = t.parent(&at)?;
+        if has_class(t, &at, telegram::PLAYER) {
+            return Some(at);
+        }
+    }
+    None
+}
+
+/// The slider of Telegram's player bar under `document`, once a message plays: the `Slider`
+/// whose parent is the bar's progress line. Its range is the position and the length, in
+/// seconds.
+pub(crate) fn telegram_slider<T: Tree>(t: &T, document: &T::El) -> Option<T::El> {
+    t.find_all(document, SLIDER).into_iter().find(|s| {
+        t.parent(s)
+            .is_some_and(|p| has_class(t, &p, telegram::PROGRESS))
+    })
+}
+
+/// The Close button of the player bar that holds `slider`.
+pub(crate) fn telegram_close<T: Tree>(t: &T, slider: &T::El) -> Option<T::El> {
+    let bar = player_bar(t, slider)?;
+    descendant_with(t, &bar, telegram::CLOSE)
+}
+
+/// The speed button of the player bar that holds `slider`.
+pub(crate) fn telegram_speed_button<T: Tree>(t: &T, slider: &T::El) -> Option<T::El> {
+    let bar = player_bar(t, slider)?;
+    t.descendants(&bar)
+        .into_iter()
+        .find(|d| t.control_type(d) == Some(BUTTON) && has_class(t, d, telegram::SPEED_BUTTON))
+}
+
+/// The open speed menu's items under `document`, in [`TELEGRAM_SPEEDS`] order: the
+/// `RadioButton` children of the one `Menu` of class `playback-rate-menu`, and only when there
+/// are as many as speeds (any other menu is not trusted).
+pub(crate) fn telegram_speed_items<T: Tree>(t: &T, document: &T::El) -> Option<Vec<T::El>> {
+    let mut menus = t
+        .find_all(document, MENU)
+        .into_iter()
+        .filter(|m| has_class(t, m, telegram::SPEED_MENU));
+    let menu = menus.next()?;
+    if menus.next().is_some() {
+        return None;
+    }
+    let items: Vec<_> = t
+        .children(&menu)
+        .into_iter()
+        .filter(|i| t.control_type(i) == Some(RADIO_BUTTON))
+        .collect();
+    (items.len() == TELEGRAM_SPEEDS.len()).then_some(items)
+}
+
+/// Which speed the menu shows selected, as an index into [`TELEGRAM_SPEEDS`], from each item's
+/// selection state: exactly one selected, every state read, and one per speed; else unknown.
+pub(crate) fn telegram_speed_of(selected: &[Option<bool>]) -> Option<usize> {
+    if selected.len() != TELEGRAM_SPEEDS.len() || selected.iter().any(Option::is_none) {
+        return None;
+    }
+    let mut on = (0..selected.len()).filter(|&i| selected[i] == Some(true));
+    let first = on.next()?;
+    on.next().is_none().then_some(first)
+}
+
 /// What is under (x, y) on `site`. `exe_listens` is whether the app can listen to the browser
 /// (see [`listens_in`]); a sound sticker in one it can't is [`Miss::NoListen`].
 pub(crate) fn find_target<T: Tree>(
@@ -588,6 +786,7 @@ pub(crate) fn find_target<T: Tree>(
             }
         }
         Site::Instagram => instagram_player(t, x, y).map(Target::Player),
+        Site::Telegram => telegram_item(t, x, y).map(Target::Telegram),
     }
 }
 
@@ -704,6 +903,16 @@ impl<T: Tree, C: Fn() -> Instant> Tree for Timed<'_, T, C> {
     fn value(&self, e: &T::El) -> Option<String> {
         self.open().then(|| self.tree.value(e)).flatten()
     }
+    fn class_name(&self, e: &T::El) -> Option<String> {
+        self.open().then(|| self.tree.class_name(e)).flatten()
+    }
+    fn descendants(&self, e: &T::El) -> Vec<T::El> {
+        if self.open() {
+            self.tree.descendants(e)
+        } else {
+            Vec::new()
+        }
+    }
     fn range(&self, e: &T::El) -> Option<(f64, f64)> {
         self.open().then(|| self.tree.range(e)).flatten()
     }
@@ -799,7 +1008,7 @@ pub(crate) fn find_and_save<T: Tree>(
     let (note, kind) = match target {
         Target::VoiceNote(note) => (note, Kind::VoiceNote),
         Target::Video(note) => (note, Kind::Video),
-        listen @ (Target::Sticker(_) | Target::Player(_)) => {
+        listen @ (Target::Sticker(_) | Target::Player(_) | Target::Telegram(_)) => {
             return (Ok(Outcome::Listen(listen)), stages);
         }
     };
@@ -856,6 +1065,8 @@ mod tests {
         parent: Option<usize>,
         /// Only visible once the options button was invoked.
         in_menu: bool,
+        /// The HTML class, as Chrome gives it.
+        class: Option<String>,
     }
 
     /// A tree of nodes by index. Invoking an options button opens "the menu": nodes flagged
@@ -908,8 +1119,20 @@ mod tests {
                 range: None,
                 parent,
                 in_menu: false,
+                class: None,
             });
             nodes.len() - 1
+        }
+
+        fn with_class(&self, i: usize, class: &str) -> usize {
+            self.nodes.borrow_mut()[i].class = Some(class.to_string());
+            i
+        }
+
+        /// A node of `control_type` named `name`, of class `class`, under `parent`.
+        fn classed(&self, control_type: i32, name: &str, class: &str, parent: usize) -> usize {
+            let i = self.add(control_type, name, Some(parent));
+            self.with_class(i, class)
         }
 
         fn with_rect(&self, i: usize, r: Rect) -> usize {
@@ -1165,6 +1388,17 @@ mod tests {
         fn value(&self, e: &usize) -> Option<String> {
             self.nodes.borrow()[*e].value.clone()
         }
+        fn class_name(&self, e: &usize) -> Option<String> {
+            self.nodes.borrow()[*e].class.clone()
+        }
+        /// Types, rectangles and classes only, as `children`.
+        fn descendants(&self, e: &usize) -> Vec<usize> {
+            let count = self.nodes.borrow().len();
+            (0..count)
+                .filter(|&i| self.is_under(i, *e))
+                .filter(|&i| !self.nodes.borrow()[i].in_menu || self.menu_open.get())
+                .collect()
+        }
         fn invoke(&self, e: &usize) -> bool {
             let (control_type, name) = {
                 let nodes = self.nodes.borrow();
@@ -1182,6 +1416,467 @@ mod tests {
             }
             true
         }
+    }
+
+    /// What Telegram Web names a text message's text: what the user wrote.
+    const TG_TEXT: &str = "Ana: la clave del wifi es 1234";
+
+    /// The parts of [`FakeTree::telegram_chat`].
+    struct Telegram {
+        doc: usize,
+        chat: usize,
+        text: usize,
+        round: usize,
+        round_canvas: usize,
+        round_time: usize,
+        round_transcribe: usize,
+        voice: usize,
+        voice_toggle: usize,
+        voice_icon: usize,
+        voice_waveform: usize,
+        voice_length: usize,
+        voice_transcribe: usize,
+        voice_transcript: usize,
+        photo: usize,
+        photo_button: usize,
+        sticker: usize,
+    }
+
+    impl FakeTree {
+        /// Telegram Web K's chat as the probe saw it (2026-12-14): the document, the chat list
+        /// with a chat named with its last message, and the messages, each a `Group` of class
+        /// `bubble`: a text, a round video, a voice message, a photo and a sticker. Every text
+        /// and label carries a name, so a pick that read one would fetch it.
+        fn telegram_chat(&self) -> Telegram {
+            let doc = self.add(DOCUMENT, "Telegram Web", None);
+            self.with_rect(doc, rect(0, 0, 1700, 1000));
+            let list = self.classed(GROUP, "", "chatlist-container sidebar", doc);
+            self.classed(50005, TG_TEXT, "row chatlist-chat", list);
+            let chat = self.classed(GROUP, "", "bubbles has-groups", doc);
+
+            let text = self.classed(GROUP, "", "bubble is-in can-have-tail", chat);
+            self.with_rect(text, rect(700, 100, 1400, 150));
+            self.classed(50020, TG_TEXT, "", text);
+
+            let round = self.classed(
+                GROUP,
+                "",
+                "bubble hide-name round is-message-empty just-media is-in with-beside-button",
+                chat,
+            );
+            self.with_rect(round, rect(700, 200, 1400, 480));
+            let media = self.classed(
+                BUTTON,
+                "Open media",
+                "attachment media-container no-background",
+                round,
+            );
+            self.with_rect(media, rect(740, 200, 1020, 480));
+            let round_canvas = self.classed(IMAGE, "", "video-round-canvas", media);
+            self.with_rect(round_canvas, rect(740, 200, 1020, 480));
+            self.classed(IMAGE, "", "progress-ring", media);
+            let time = self.classed(GROUP, "", "time-inner", round);
+            let round_time = self.classed(50020, "03:46", "", time);
+            let round_transcribe = self.classed(
+                BUTTON,
+                "Transcribe audio",
+                "bubble-beside-button bubble-beside-button--transcribe with-hover",
+                round,
+            );
+
+            // A voice message as the probe saw it: Telegram's own `audio-element` is not in
+            // the tree, so its parts are the bubble's direct children.
+            let voice = self.classed(
+                GROUP,
+                "",
+                "bubble voice-message min-content is-single-document hide-name is-out \
+                 can-have-tail is-group-first is-group-last is-sent",
+                chat,
+            );
+            self.with_rect(voice, rect(700, 500, 1400, 560));
+            let voice_transcribe =
+                self.classed(GROUP, "Transcribe audio", "audio-to-text-button", voice);
+            let voice_waveform = self.classed(IMAGE, "", "audio-waveform-bars", voice);
+            self.classed(IMAGE, "", "audio-waveform-bars", voice);
+            let voice_length = self.classed(50020, "0:16", "", voice);
+            let voice_toggle =
+                self.classed(GROUP, "Play", "audio-toggle row-media row-media-big", voice);
+            let voice_icon = self.classed(IMAGE, "", "audio-animated-icon", voice_toggle);
+            let voice_time = self.classed(GROUP, "", "time-inner", voice);
+            self.classed(50020, "09:56", "", voice_time);
+            let voice_transcript =
+                self.classed(GROUP, "", "audio-transcribed-text is-error", voice);
+            self.classed(50020, TG_TEXT, "", voice_transcript);
+
+            let photo = self.classed(
+                GROUP,
+                "",
+                "bubble hide-name photo has-plain-media-tail is-in",
+                chat,
+            );
+            self.with_rect(photo, rect(700, 600, 1400, 900));
+            let photo_button = self.classed(
+                BUTTON,
+                "Open media",
+                "attachment media-container no-background",
+                photo,
+            );
+
+            let sticker = self.classed(GROUP, "", "bubble sticker just-media is-in", chat);
+            self.with_rect(sticker, rect(700, 920, 1400, 990));
+            self.classed(
+                BUTTON,
+                "Open media",
+                "attachment media-sticker-wrapper",
+                sticker,
+            );
+
+            Telegram {
+                doc,
+                chat,
+                text,
+                round,
+                round_canvas,
+                round_time,
+                round_transcribe,
+                voice,
+                voice_toggle,
+                voice_icon,
+                voice_waveform,
+                voice_length,
+                voice_transcribe,
+                voice_transcript,
+                photo,
+                photo_button,
+                sticker,
+            }
+        }
+
+        /// Telegram's player bar at the top of the chat, as it shows once a message plays.
+        /// Returns (the bar, its slider, its Close button).
+        fn telegram_player_bar(&self, doc: usize, value: f64, max: f64) -> (usize, usize, usize) {
+            let bar = self.classed(GROUP, "", "pinned-container pinned-audio is-visible", doc);
+            self.classed(BUTTON, "Previous media", "btn-icon", bar);
+            self.classed(BUTTON, "Pause", "btn-icon pinned-audio-ico", bar);
+            self.classed(BUTTON, "Next media", "btn-icon", bar);
+            let content = self.classed(GROUP, "", "pinned-container-content", bar);
+            self.classed(50020, "Ana", "", content);
+            self.classed(BUTTON, "Playback speed", "btn-icon btn-menu-toggle", bar);
+            let close = self.classed(
+                BUTTON,
+                "Close",
+                "btn-icon close pinned-container-close pinned-audio-close",
+                bar,
+            );
+            let progress = self.classed(
+                GROUP,
+                "",
+                "progress-line use-transform pinned-audio-progress",
+                bar,
+            );
+            let slider = self.classed(SLIDER, "Playback position", "progress-line__seek", progress);
+            self.with_range(slider, value, max);
+            (bar, slider, close)
+        }
+    }
+
+    /// The Telegram item under the hit; anything else fails the test.
+    fn telegram_found(t: &FakeTree) -> TelegramItem<usize> {
+        match find_target(t, 0, 0, Site::Telegram, true) {
+            Ok(Target::Telegram(item)) => item,
+            Ok(_) => panic!("not a Telegram item"),
+            Err(miss) => panic!("nothing found: {miss:?}"),
+        }
+    }
+
+    fn telegram_miss(t: &FakeTree) -> Miss {
+        match find_target(t, 0, 0, Site::Telegram, true) {
+            Ok(_) => panic!("found something"),
+            Err(miss) => miss,
+        }
+    }
+
+    #[test]
+    fn telegram_is_a_chromium_browser_titled_telegram() {
+        assert_eq!(site_of("chrome.exe", "Telegram Web"), Some(Site::Telegram));
+        assert_eq!(
+            site_of("msedge.exe", "(3) Telegram Web"),
+            Some(Site::Telegram)
+        );
+        assert_eq!(site_of("Brave.exe", "telegram web"), Some(Site::Telegram));
+        // The app can't listen to Firefox, and Telegram's own app has no web tree.
+        assert_eq!(site_of("firefox.exe", "Telegram Web"), None);
+        assert_eq!(site_of("Telegram.exe", "Telegram"), None);
+        assert_eq!(site_of("chrome.exe", "Google"), None);
+        // The other sites keep their place.
+        assert_eq!(site_of("chrome.exe", "WhatsApp"), Some(Site::WhatsApp));
+        assert_eq!(site_of("chrome.exe", "Instagram"), Some(Site::Instagram));
+    }
+
+    #[test]
+    fn telegram_round_is_found_from_its_picture() {
+        let t = FakeTree::new();
+        let tg = t.telegram_chat();
+        t.hit.set(Some(tg.round_canvas));
+        let item = telegram_found(&t);
+        assert_eq!(item.press, tg.round_canvas);
+        assert_eq!(item.kind, Kind::Video);
+        assert_eq!(item.document, tg.doc);
+        assert_eq!(item.bubble, rect(700, 200, 1400, 480));
+        assert_eq!(item.area, Some(rect(740, 200, 1020, 480)));
+        assert!(t.fetched().is_empty(), "a name was read");
+        assert!(t.invoked().is_empty());
+    }
+
+    #[test]
+    fn telegram_round_is_found_from_anywhere_in_its_bubble() {
+        for hit in ["time", "transcribe", "bubble"] {
+            let t = FakeTree::new();
+            let tg = t.telegram_chat();
+            t.hit.set(Some(match hit {
+                "time" => tg.round_time,
+                "transcribe" => tg.round_transcribe,
+                _ => tg.round,
+            }));
+            let item = telegram_found(&t);
+            // Never Telegram's "Transcribe audio", even when the pointer is on it.
+            assert_eq!(item.press, tg.round_canvas, "from {hit}");
+            assert_eq!(item.kind, Kind::Video);
+            assert!(t.fetched().is_empty(), "a name was read from {hit}");
+        }
+    }
+
+    #[test]
+    fn telegram_voice_message_plays_through_its_toggle() {
+        for hit in [
+            "waveform",
+            "toggle",
+            "icon",
+            "length",
+            "transcribe",
+            "transcript",
+            "bubble",
+        ] {
+            let t = FakeTree::new();
+            let tg = t.telegram_chat();
+            t.hit.set(Some(match hit {
+                "waveform" => tg.voice_waveform,
+                "toggle" => tg.voice_toggle,
+                "icon" => tg.voice_icon,
+                "length" => tg.voice_length,
+                "transcribe" => tg.voice_transcribe,
+                "transcript" => tg.voice_transcript,
+                _ => tg.voice,
+            }));
+            let item = telegram_found(&t);
+            assert_eq!(item.press, tg.voice_toggle, "from {hit}");
+            assert_eq!(item.kind, Kind::VoiceMessage);
+            assert_eq!(item.bubble, rect(700, 500, 1400, 560));
+            assert_eq!(item.area, None);
+            assert!(t.fetched().is_empty(), "a name was read from {hit}");
+        }
+    }
+
+    #[test]
+    fn telegram_round_with_an_audio_toggle_is_still_the_round() {
+        let t = FakeTree::new();
+        let tg = t.telegram_chat();
+        t.classed(GROUP, "", "audio-toggle", tg.round);
+        t.hit.set(Some(tg.round_canvas));
+        let item = telegram_found(&t);
+        assert_eq!(item.press, tg.round_canvas);
+        assert_eq!(item.kind, Kind::Video);
+    }
+
+    #[test]
+    fn telegram_text_photo_and_sticker_are_nothing_to_transcribe() {
+        for hit in [
+            "text",
+            "photo",
+            "photo button",
+            "sticker",
+            "chat",
+            "document",
+        ] {
+            let t = FakeTree::new();
+            let tg = t.telegram_chat();
+            t.hit.set(Some(match hit {
+                "text" => tg.text,
+                "photo" => tg.photo,
+                "photo button" => tg.photo_button,
+                "sticker" => tg.sticker,
+                "chat" => tg.chat,
+                _ => tg.doc,
+            }));
+            assert_eq!(telegram_miss(&t), Miss::NotANote, "on {hit}");
+            assert!(t.fetched().is_empty(), "a name was read on {hit}");
+            assert!(t.invoked().is_empty());
+        }
+    }
+
+    #[test]
+    fn telegram_without_class_names_finds_nothing() {
+        // Telegram Web A, or a tree that gives no classes: nothing is guessed.
+        let t = FakeTree::new();
+        let doc = t.add(DOCUMENT, "Telegram Web", None);
+        let bubble = t.add(GROUP, "", Some(doc));
+        t.with_rect(bubble, rect(0, 0, 10, 10));
+        let button = t.add(BUTTON, "Open media", Some(bubble));
+        t.add(IMAGE, "", Some(button));
+        t.hit.set(Some(button));
+        assert_eq!(telegram_miss(&t), Miss::NotANote);
+        assert!(t.fetched().is_empty());
+    }
+
+    #[test]
+    fn telegram_round_without_its_canvas_or_voice_without_toggle_is_nothing() {
+        let t = FakeTree::new();
+        let doc = t.add(DOCUMENT, "Telegram Web", None);
+        let round = t.classed(GROUP, "", "bubble round", doc);
+        t.with_rect(round, rect(0, 0, 10, 10));
+        let media = t.classed(BUTTON, "Open media", "attachment media-container", round);
+        t.hit.set(Some(media));
+        assert_eq!(telegram_miss(&t), Miss::NotANote);
+
+        let voice = t.classed(GROUP, "", "bubble voice-message", doc);
+        t.with_rect(voice, rect(0, 20, 10, 30));
+        let waveform = t.classed(IMAGE, "", "audio-waveform-bars", voice);
+        t.hit.set(Some(waveform));
+        assert_eq!(telegram_miss(&t), Miss::NotANote);
+
+        // A toggle in a bubble that isn't a voice message (a music file) is not one either.
+        let music = t.classed(GROUP, "", "bubble is-single-document", doc);
+        t.with_rect(music, rect(0, 40, 10, 50));
+        let toggle = t.classed(GROUP, "", "audio-toggle", music);
+        t.hit.set(Some(toggle));
+        assert_eq!(telegram_miss(&t), Miss::NotANote);
+    }
+
+    #[test]
+    fn telegram_class_tokens_match_whole_words() {
+        let t = FakeTree::new();
+        let doc = t.add(DOCUMENT, "Telegram Web", None);
+        // "bubbles" and "bubble-beside-button" are not "bubble"; "rounded" is not "round".
+        let chat = t.classed(GROUP, "", "bubbles", doc);
+        let wrapper = t.classed(GROUP, "", "bubble-beside-button rounded", chat);
+        t.with_rect(wrapper, rect(0, 0, 10, 10));
+        let canvas = t.classed(IMAGE, "", "video-round-canvas", wrapper);
+        t.hit.set(Some(canvas));
+        assert_eq!(telegram_miss(&t), Miss::NotANote);
+    }
+
+    #[test]
+    fn telegram_walk_up_is_bounded() {
+        let t = FakeTree::new();
+        let doc = t.add(DOCUMENT, "Telegram Web", None);
+        let bubble = t.classed(GROUP, "", "bubble round", doc);
+        t.with_rect(bubble, rect(0, 0, 10, 10));
+        t.classed(IMAGE, "", "video-round-canvas", bubble);
+        let mut at = bubble;
+        for _ in 0..=MAX_PARENTS {
+            at = t.add(GROUP, "", Some(at));
+        }
+        t.hit.set(Some(at));
+        assert_eq!(telegram_miss(&t), Miss::NotANote);
+    }
+
+    #[test]
+    fn telegram_pick_listens_and_invokes_nothing() {
+        let t = FakeTree::new();
+        let tg = t.telegram_chat();
+        t.hit.set(Some(tg.round_canvas));
+        let start = Instant::now();
+        let (result, stages) =
+            find_and_save(&t, 0, 0, Site::Telegram, true, start, || start, |_| {});
+        match result {
+            Ok(Outcome::Listen(Target::Telegram(item))) => assert_eq!(item.press, tg.round_canvas),
+            Ok(_) => panic!("not a Telegram listen"),
+            Err(miss) => panic!("missed: {miss:?}"),
+        }
+        assert!(stages.found.is_some());
+        assert!(t.invoked().is_empty());
+        assert!(t.fetched().is_empty());
+    }
+
+    #[test]
+    fn telegram_player_bar_slider_and_close() {
+        let t = FakeTree::new();
+        let tg = t.telegram_chat();
+        // Before anything plays there is no bar, and the chat's other sliders are not its own.
+        let viewer = t.classed(GROUP, "", "media-viewer-controls", tg.doc);
+        let other = t.classed(SLIDER, "", "progress-line__seek", viewer);
+        t.with_range(other, 1.0, 9.0);
+        assert_eq!(telegram_slider(&t, &tg.doc), None);
+        assert_eq!(telegram_close(&t, &other), None);
+
+        let (_, slider, close) = t.telegram_player_bar(tg.doc, 0.62, 6.61);
+        assert_eq!(telegram_slider(&t, &tg.doc), Some(slider));
+        assert_eq!(t.range(&slider), Some((0.62, 6.61)));
+        assert_eq!(telegram_close(&t, &slider), Some(close));
+        assert!(t.fetched().is_empty(), "a name was read");
+    }
+
+    /// Telegram's open speed menu as the probe saw it: a `Menu` under the document whose four
+    /// `RadioButton` items are 0.5x, 1x, 1.5x and 2x. Returns the items.
+    fn telegram_speed_menu(t: &FakeTree, doc: usize) -> Vec<usize> {
+        t.classed(GROUP, "", "btn-menu-overlay", doc);
+        let menu = t.classed(
+            MENU,
+            "",
+            "btn-menu bottom-left playback-rate-menu active",
+            doc,
+        );
+        ["0.5x", "1x", "1.5x", "2x"]
+            .iter()
+            .map(|label| t.classed(RADIO_BUTTON, label, "btn-menu-item rp-overflow", menu))
+            .collect()
+    }
+
+    #[test]
+    fn telegram_speed_button_and_menu_items() {
+        let t = FakeTree::new();
+        let tg = t.telegram_chat();
+        let (bar, slider, _) = t.telegram_player_bar(tg.doc, 0.62, 6.61);
+        let button = t
+            .children(&bar)
+            .into_iter()
+            .find(|b| t.class_name(b).as_deref() == Some("btn-icon btn-menu-toggle"))
+            .unwrap();
+        assert_eq!(telegram_speed_button(&t, &slider), Some(button));
+        // Closed, no items; open, its four in order.
+        assert_eq!(telegram_speed_items(&t, &tg.doc), None);
+        let items = telegram_speed_menu(&t, tg.doc);
+        assert_eq!(telegram_speed_items(&t, &tg.doc), Some(items.clone()));
+        assert!(t.fetched().is_empty(), "a name was read");
+
+        // Another menu (a message's own) is not the speed menu.
+        let t = FakeTree::new();
+        let tg = t.telegram_chat();
+        let menu = t.classed(MENU, "", "btn-menu contextmenu", tg.doc);
+        for _ in 0..4 {
+            t.classed(RADIO_BUTTON, "", "btn-menu-item", menu);
+        }
+        assert_eq!(telegram_speed_items(&t, &tg.doc), None);
+        // A speed menu with other than four items is not trusted.
+        let t = FakeTree::new();
+        let tg = t.telegram_chat();
+        let items = telegram_speed_menu(&t, tg.doc);
+        let menu = t.parent(&items[0]).unwrap();
+        t.classed(RADIO_BUTTON, "", "btn-menu-item", menu);
+        assert_eq!(telegram_speed_items(&t, &tg.doc), None);
+    }
+
+    #[test]
+    fn telegram_speed_is_the_one_selected_item() {
+        let (y, n) = (Some(true), Some(false));
+        assert_eq!(telegram_speed_of(&[n, y, n, n]), Some(1));
+        assert_eq!(telegram_speed_of(&[n, n, n, y]), Some(3));
+        assert_eq!(TELEGRAM_SPEEDS[3], 2.0);
+        // None, two, or an unreadable item: unknown, so nothing is changed.
+        assert_eq!(telegram_speed_of(&[n, n, n, n]), None);
+        assert_eq!(telegram_speed_of(&[y, n, n, y]), None);
+        assert_eq!(telegram_speed_of(&[n, y, None, n]), None);
+        assert_eq!(telegram_speed_of(&[n, y, n]), None);
     }
 
     /// A `wait` that grants more time about 20 times, then says the budget is gone: a
@@ -2107,6 +2802,14 @@ mod tests {
         fn value(&self, e: &usize) -> Option<String> {
             self.clock.advance(self.per_read);
             self.inner.value(e)
+        }
+        fn class_name(&self, e: &usize) -> Option<String> {
+            self.clock.advance(self.per_read);
+            self.inner.class_name(e)
+        }
+        fn descendants(&self, e: &usize) -> Vec<usize> {
+            self.clock.advance(self.per_read);
+            self.inner.descendants(e)
         }
         fn range(&self, e: &usize) -> Option<(f64, f64)> {
             self.clock.advance(self.per_read);
