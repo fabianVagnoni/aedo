@@ -1,6 +1,7 @@
-//! The listen: what Win+Alt+V does on a WhatsApp sound sticker or an Instagram voice message,
-//! which can't be saved as a file. The browser plays it, quietly, while the app captures that
-//! one program's audio (spec 2026-12-08-stickers-videos-design.md §5.5).
+//! The listen: what Win+Alt+V does on a WhatsApp sound sticker, an Instagram voice message or
+//! a Telegram Web voice message or round video, which can't be saved as a file. The browser
+//! plays it, quietly, while the app captures that one program's audio (spec
+//! 2026-12-08-stickers-videos-design.md §5.5, and 2026-12-14-telegram-web-design.md).
 //!
 //! - [`capture`]: process loopback on the browser's main process and its direct children,
 //!   16 kHz mono 32-bit float, multiplied by [`capture::GAIN`] to undo the turned-down session
@@ -137,7 +138,7 @@ impl ListenEnd {
 
 /// A listen the pick's worker runs, with the elements it found (they stay on that worker).
 pub(crate) struct ListenJob {
-    /// [`Kind::Sticker`] or [`Kind::VoiceMessage`].
+    /// [`Kind::Sticker`] or [`Kind::VoiceMessage`], or [`Kind::Video`] for a Telegram round.
     pub kind: Kind,
     pub app: App,
     /// The browser's main process, which owns the window under the pointer.
@@ -150,7 +151,7 @@ pub(crate) struct ListenJob {
     pub card_id: u64,
     /// Where the card goes.
     pub anchor: Anchor,
-    /// The sticker's picture; `None` for Instagram.
+    /// The sticker's or the Telegram round's picture; `None` for a voice message.
     pub area: Option<Rect>,
     /// Unix ms at the press: the card counts from it.
     pub since_ms: u64,

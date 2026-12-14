@@ -19,9 +19,10 @@
 //! - `voice-notes-pick` runs one press of Win+Alt+V ([`on_press`]): the pick on its UI
 //!   Automation worker (`pick_uia`), then the hint, or [`Msg::Picked`]. The module thread then
 //!   holds a [`claim::Claim`] that waits for the file WhatsApp saves: 10 s for a voice note,
-//!   60 s for a video. A sound sticker or an Instagram voice message is listened to on that
-//!   worker instead ([`listen`]): [`Msg::Listening`] shows its item, [`Msg::Listened`] brings
-//!   the capture, written as a WAV under a neutral name in the copy folder and fed like a file.
+//!   60 s for a video. A sound sticker, an Instagram voice message or a Telegram Web voice
+//!   message or round video is listened to on that worker instead ([`listen`]):
+//!   [`Msg::Listening`] shows its item, [`Msg::Listened`] brings the capture, written as a WAV
+//!   under a neutral name in the copy folder and fed like a file.
 //!   Win+Alt+V during a listen stops it.
 //! - `voice-notes-describe` writes the descriptions of stickers and videos one at a time, after
 //!   their words ([`describe`]). The module sends an item there once its job is done (or, for a
@@ -222,7 +223,8 @@ pub(crate) enum Msg {
     Demo,
     /// The shortcut saved a voice note or a video: open its claim.
     Picked(Picked),
-    /// The shortcut is listening to a sticker or an Instagram voice message: its item shows.
+    /// The shortcut is listening to a sticker, or an Instagram or Telegram message: its item
+    /// shows.
     Listening {
         card_id: u64,
         kind: Kind,
@@ -372,9 +374,9 @@ fn hint_for(miss: Miss) -> &'static str {
 
 /// A press of Win+Alt+V (spec §5.3). During a listen it stops the listen and does nothing
 /// else. Ignored during a dictation, a read aloud, a pick or a claim; without a ready speech
-/// model it only says so. Otherwise, if the pointer is over
-/// WhatsApp or Instagram (plain Win32, no UI Automation anywhere else), the pick runs on a thread of its
-/// own and this returns at once. Logs ms from the press and fixed outcomes only, and one debug
+/// model it only says so. Otherwise, if the pointer is over WhatsApp, Instagram or Telegram
+/// Web (plain Win32, no UI Automation anywhere else), the pick runs on a thread of its own and
+/// this returns at once. Logs ms from the press and fixed outcomes only, and one debug
 /// line of stage timings per press that got past the busy checks.
 pub(crate) fn on_press(app: &AppHandle) {
     let pressed = Instant::now();
@@ -851,7 +853,8 @@ fn too_big_state(kind: Kind) -> NoteState {
 }
 
 /// Whether an item of `kind` gets a description: stickers and videos, while the setting is on.
-/// Voice notes and Instagram voice messages never do.
+/// Voice notes and voice messages (Instagram's, Telegram's) never do; a Telegram round video
+/// is a video.
 fn describes(kind: Kind, describe_on: bool) -> bool {
     describe_on && matches!(kind, Kind::Video | Kind::Sticker)
 }

@@ -8,20 +8,22 @@
 //! exits when its call returns, which UIA's own timeouts bound. Past [`ABANDON_AFTER`] the
 //! pick itself reads and invokes nothing (see [`find_and_save`]).
 //!
-//! A sticker or Instagram's player found by the pick is listened to on this same worker
-//! (`listen::worker`), with the elements the pick cached: they never leave this thread. The
-//! worker answers the pick once the listen's checks passed, before anything is turned down,
-//! and is then marked listening, not busy: the abandon never fires during a listen, and no
-//! pick is queued behind it.
+//! A sticker, Instagram's player or a Telegram message found by the pick is listened to on
+//! this same worker (`listen::worker`), with the elements the pick cached: they never leave
+//! this thread. The worker answers the pick once the listen's checks passed, before anything
+//! is turned down, and is then marked listening, not busy: the abandon never fires during a
+//! listen, and no pick is queued behind it.
 //!
-//! Elements come with their control type and rectangle cached. Only the button and menu item
-//! searches, and the direct buttons of Instagram's player, also fetch names, which the pick
-//! compares with known labels; the hit, the walks up to the row, the chat's document and the
-//! player, the children walked on the way, and the row and slider searches use a cache request
-//! without the name, because a chat row's name is its message text and an Instagram bubble's
-//! is its message. The only other things read are a slider's value and range.
+//! Elements come with their control type, rectangle and class name cached (a class name is
+//! the page's code, never what a user wrote). Only the button and menu item searches, and the
+//! direct buttons of Instagram's player, also fetch names, which the pick compares with known
+//! labels; the hit, the walks up to the row, the chat's document and the player, the children
+//! walked on the way, and the row and slider searches use a cache request without the name,
+//! because a chat row's name is its message text and an Instagram bubble's is its message.
+//! The only other things read are a slider's value and range. Telegram's pick and its page
+//! read no name at all.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
@@ -38,9 +40,9 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationInvokePattern,
     IUIAutomationRangeValuePattern, IUIAutomationTogglePattern, IUIAutomationTreeWalker,
     IUIAutomationValuePattern, TreeScope_Children, TreeScope_Descendants,
-    UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_InvokePatternId,
-    UIA_NamePropertyId, UIA_RangeValuePatternId, UIA_TogglePatternId, UIA_ValuePatternId,
-    UIA_PROPERTY_ID,
+    UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId,
+    UIA_InvokePatternId, UIA_NamePropertyId, UIA_RangeValuePatternId, UIA_TogglePatternId,
+    UIA_ValuePatternId, UIA_PROPERTY_ID,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetAncestor, GetCursorPos, GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText,
@@ -51,8 +53,8 @@ use super::card::Anchor;
 use super::files::{App, Kind};
 use super::listen::{self, ListenJob, Page};
 use super::pick::{
-    find_and_save, is_labelled, listens_in, site_of, Found, Miss, Outcome, PressTimings, Site,
-    Stages, Target, Tree, ABANDON_AFTER, BUTTON,
+    find_and_save, is_labelled, listens_in, site_of, telegram_close, telegram_slider, Found, Miss,
+    Outcome, PressTimings, Site, Stages, Target, TelegramItem, Tree, ABANDON_AFTER, BUTTON,
 };
 use crate::vocabulary::capture::Rect;
 
@@ -62,7 +64,7 @@ const GRACE: Duration = Duration::from_millis(200);
 /// Longest window title read, in UTF-16 units.
 const MAX_TITLE: usize = 512;
 
-/// Where the pointer is and the WhatsApp or Instagram window under it (physical px).
+/// Where the pointer is and the WhatsApp, Instagram or Telegram window under it (physical px).
 #[derive(Clone, Copy)]
 pub(crate) struct Pointer {
     pub x: i32,
@@ -360,9 +362,9 @@ enum Reached {
     Listen(Target<IUIAutomationElement>),
 }
 
-/// Listens to the sticker or Instagram player the pick found, here on the worker that holds its
-/// elements. The pick hears back once the listen's checks passed (or at the end when they
-/// didn't), with the worker already idle and marked listening.
+/// Listens to the sticker, Instagram player or Telegram message the pick found, here on the
+/// worker that holds its elements. The pick hears back once the listen's checks passed (or at
+/// the end when they didn't), with the worker already idle and marked listening.
 fn listen_here(
     tree: &UiaTree,
     generation: u64,
@@ -397,6 +399,7 @@ fn listen_here(
                 pressed: Cell::new(false),
             },
         ),
+        Target::Telegram(item) => return listen_telegram(tree, generation, job, item, stages),
         // Never offered to listen: saved notes come back as `Outcome::Saved`.
         Target::VoiceNote(_) | Target::Video(_) => {
             finish(generation);
@@ -407,6 +410,50 @@ fn listen_here(
             return;
         }
     };
+    run_listen(generation, job, stages, kind, app, bubble, area, &page);
+}
+
+/// Listens to a Telegram round video or voice message, with the page that finds Telegram's
+/// player bar once it plays.
+fn listen_telegram(
+    tree: &UiaTree,
+    generation: u64,
+    job: Job,
+    item: TelegramItem<IUIAutomationElement>,
+    stages: Stages,
+) {
+    let page = TelegramPage {
+        tree,
+        press: item.press,
+        document: item.document,
+        slider: RefCell::new(None),
+        seen: Cell::new(false),
+        picture: item.area.is_some(),
+    };
+    run_listen(
+        generation,
+        job,
+        stages,
+        item.kind,
+        App::Telegram,
+        item.bubble,
+        item.area,
+        &page,
+    );
+}
+
+/// The listen itself, once the target is known: the card item, then `listen::worker::run`.
+#[allow(clippy::too_many_arguments)]
+fn run_listen(
+    generation: u64,
+    job: Job,
+    stages: Stages,
+    kind: Kind,
+    app: App,
+    bubble: Rect,
+    area: Option<Rect>,
+    page: &impl Page,
+) {
     let card_id = super::next_card_id();
     let pressed_at = SystemTime::now()
         .checked_sub(job.pressed.elapsed())
@@ -429,7 +476,7 @@ fn listen_here(
         describe_on: super::describe_on(&job.app),
     };
     let reply = job.reply;
-    listen::worker::run(&job.app, listen_job, &page, move || {
+    listen::worker::run(&job.app, listen_job, page, move || {
         finish(generation);
         reply
             .send(Answer {
@@ -488,6 +535,78 @@ impl Page for UiaPage<'_> {
     }
 }
 
+/// A Telegram message's page: what plays it, and the player bar Telegram shows once it plays,
+/// found under the chat's document then and kept (found again if it stops answering). The
+/// listen's stop is the bar's Close, which stops whatever plays; it never presses the message
+/// again. Reads control types, rectangles, class names and the slider's range; no name.
+struct TelegramPage<'a> {
+    tree: &'a UiaTree,
+    press: IUIAutomationElement,
+    document: IUIAutomationElement,
+    slider: RefCell<Option<IUIAutomationElement>>,
+    /// Whether the bar was ever found, for the log.
+    seen: Cell<bool>,
+    /// A round's frames come from the element pressed, its canvas.
+    picture: bool,
+}
+
+impl TelegramPage<'_> {
+    /// The bar's slider: the one kept, else found afresh.
+    fn bar_slider(&self) -> Option<IUIAutomationElement> {
+        if let Some(slider) = self.slider.borrow().as_ref() {
+            if self.tree.range(slider).is_some() {
+                return Some(slider.clone());
+            }
+        }
+        let found = telegram_slider(self.tree, &self.document);
+        if found.is_some() && !self.seen.replace(true) {
+            info!("voice notes: listen: Telegram's player bar found");
+        }
+        self.slider.replace(found.clone());
+        found
+    }
+
+    /// Closes the bar, if it shows.
+    fn close(&self) -> bool {
+        let Some(slider) = self.bar_slider() else {
+            return false;
+        };
+        telegram_close(self.tree, &slider).is_some_and(|close| self.tree.invoke(&close))
+    }
+}
+
+impl Page for TelegramPage<'_> {
+    fn press(&self) -> bool {
+        self.tree.invoke(&self.press)
+    }
+
+    fn stop(&self) -> bool {
+        self.close()
+    }
+
+    fn slider(&self) -> Option<(f64, f64)> {
+        self.tree.range(&self.bar_slider()?)
+    }
+
+    fn area_now(&self) -> Option<Rect> {
+        if !self.picture {
+            return None;
+        }
+        // SAFETY: an element of this worker's tree, on its thread.
+        unsafe { self.press.CurrentBoundingRectangle() }
+            .ok()
+            .map(to_rect)
+    }
+
+    fn finish(&self) {
+        if self.close() {
+            info!("voice notes: listen: Telegram's player closed at the end");
+        } else if !self.seen.get() {
+            info!("voice notes: listen: Telegram's player bar was never found");
+        }
+    }
+}
+
 impl UiaTree {
     /// Whether a toggle button is on; `None` for a button that isn't a toggle.
     fn toggled_on(&self, e: &IUIAutomationElement) -> Option<bool> {
@@ -505,8 +624,9 @@ impl UiaTree {
 /// [`Tree::child_buttons`] their name too. Lives on the worker thread that created it.
 struct UiaTree {
     automation: IUIAutomation,
-    /// Control type and rectangle: the hit, the walk up, and every search but the labelled ones.
-    /// No name, so a row's message text never reaches this process.
+    /// Control type, rectangle and class name: the hit, the walk up, and every search but the
+    /// labelled ones. No name, so a row's message text never reaches this process. A class
+    /// name is the page's code (on the web, the HTML `class`), never what a user wrote.
     plain: IUIAutomationCacheRequest,
     /// Control type, rectangle and name: only the button and menu item searches.
     labelled: IUIAutomationCacheRequest,
@@ -531,7 +651,11 @@ impl UiaTree {
         let automation = crate::selection::uia::create_automation().ok()?;
         let plain = cache_request(
             &automation,
-            &[UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId],
+            &[
+                UIA_ControlTypePropertyId,
+                UIA_BoundingRectanglePropertyId,
+                UIA_ClassNamePropertyId,
+            ],
         )?;
         let labelled = cache_request(
             &automation,
@@ -655,6 +779,26 @@ impl Tree for UiaTree {
         }
     }
 
+    fn class_name(&self, e: &IUIAutomationElement) -> Option<String> {
+        unsafe { e.CachedClassName().ok().map(|class| class.to_string()) }
+    }
+
+    fn descendants(&self, e: &IUIAutomationElement) -> Vec<IUIAutomationElement> {
+        unsafe {
+            let Ok(all) = self.automation.CreateTrueCondition() else {
+                return Vec::new();
+            };
+            // The plain request: no name, which in Telegram is a message's text.
+            let Ok(found) = e.FindAllBuildCache(TreeScope_Descendants, &all, &self.plain) else {
+                return Vec::new();
+            };
+            let count = found.Length().unwrap_or(0);
+            (0..count)
+                .filter_map(|i| found.GetElement(i).ok())
+                .collect()
+        }
+    }
+
     fn range(&self, e: &IUIAutomationElement) -> Option<(f64, f64)> {
         unsafe {
             let pattern = e
@@ -676,5 +820,131 @@ impl Tree for UiaTree {
                 })
                 .is_ok()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::voice_notes::pick::find_target;
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, IsWindowVisible};
+
+    /// The first visible top-level window the app takes for Telegram Web.
+    fn telegram_window() -> Option<HWND> {
+        unsafe extern "system" fn each(hwnd: HWND, found: LPARAM) -> BOOL {
+            // SAFETY: `found` points at the `Option<HWND>` below, alive for the enumeration.
+            let found = unsafe { &mut *(found.0 as *mut Option<HWND>) };
+            let mut buffer = [0u16; MAX_TITLE];
+            // SAFETY: plain Win32 queries on a handle the enumeration gave.
+            let (visible, len, exe) = unsafe {
+                (
+                    IsWindowVisible(hwnd).as_bool(),
+                    InternalGetWindowText(hwnd, &mut buffer).max(0) as usize,
+                    crate::selection::windows_desktop::exe_name(hwnd),
+                )
+            };
+            let title = String::from_utf16_lossy(&buffer[..len.min(MAX_TITLE)]);
+            let telegram = exe.is_some_and(|exe| site_of(&exe, &title) == Some(Site::Telegram));
+            if visible && telegram {
+                *found = Some(hwnd);
+                return false.into();
+            }
+            true.into()
+        }
+        let mut found: Option<HWND> = None;
+        // SAFETY: the callback only writes `found`, which outlives the call.
+        let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut found as *mut _ as isize)) };
+        found
+    }
+
+    /// Reads, never invokes. With a Telegram Web chat open in Chrome, Edge or Brave, unobscured:
+    /// for every round video and voice message on screen, the pick is run at its centre, as a
+    /// press of Win+Alt+V there would, and must find it with the right kind and press target.
+    /// Prints counts and kinds only. Run with
+    /// `cargo test --lib -- voice_notes::pick_uia::tests::telegram_pick_on_device --ignored --exact --nocapture`.
+    #[test]
+    #[ignore = "device: reads a Telegram Web chat the owner has open; invokes nothing"]
+    fn telegram_pick_on_device() {
+        // SAFETY: COM for this test thread, balanced below.
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
+            .ok()
+            .unwrap();
+        {
+            let tree = unsafe { UiaTree::new() }.expect("UI Automation");
+            let hwnd = telegram_window().expect("no Telegram Web window");
+            let root = unsafe {
+                tree.automation
+                    .ElementFromHandleBuildCache(hwnd, &tree.plain)
+            }
+            .expect("the window's element");
+            let mut checked = 0;
+            for element in tree.descendants(&root) {
+                let class = tree.class_name(&element).unwrap_or_default();
+                let tokens: Vec<&str> = class.split_ascii_whitespace().collect();
+                let want = if tokens.contains(&"video-round-canvas") {
+                    Kind::Video
+                } else if tokens.contains(&"audio-toggle") {
+                    Kind::VoiceMessage
+                } else {
+                    continue;
+                };
+                let Some(r) = tree.rect(&element) else {
+                    continue;
+                };
+                let (x, y) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+                // Only what a press could reach: the point must be in this window, on top.
+                let on_top = unsafe {
+                    let hit = WindowFromPoint(POINT { x, y });
+                    !hit.is_invalid() && GetAncestor(hit, GA_ROOT) == hwnd
+                };
+                if !on_top {
+                    println!("{want:?}: not on screen, skipped");
+                    continue;
+                }
+                match find_target(&tree, x, y, Site::Telegram, true) {
+                    Ok(Target::Telegram(item)) => {
+                        let pressed = tree.class_name(&item.press).unwrap_or_default();
+                        println!(
+                            "{want:?}: found {:?}, press on {}, area {}",
+                            item.kind,
+                            if pressed.contains("video-round-canvas") {
+                                "the canvas"
+                            } else if pressed.contains("audio-toggle") {
+                                "the toggle"
+                            } else {
+                                "SOMETHING ELSE"
+                            },
+                            item.area.is_some()
+                        );
+                        assert_eq!(item.kind, want);
+                        assert_eq!(pressed, class);
+                        checked += 1;
+                    }
+                    Ok(_) => panic!("{want:?}: not a Telegram item"),
+                    Err(miss) => panic!("{want:?}: missed, {miss:?}"),
+                }
+            }
+            let document = root;
+            let slider = telegram_slider(&tree, &document);
+            println!(
+                "checked {checked}; player bar {}",
+                if slider.is_some() {
+                    "showing"
+                } else {
+                    "hidden"
+                }
+            );
+            if let Some(slider) = slider {
+                println!(
+                    "bar: range {:?}, close found {}",
+                    tree.range(&slider),
+                    telegram_close(&tree, &slider).is_some()
+                );
+            }
+            assert!(checked > 0, "no round video or voice message on screen");
+        }
+        unsafe { CoUninitialize() };
     }
 }
