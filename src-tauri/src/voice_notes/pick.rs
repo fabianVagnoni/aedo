@@ -606,8 +606,8 @@ fn quoted_message<T: Tree>(t: &T, player: &T::El, slider: &T::El) -> Option<(T::
     Some((play, slider))
 }
 
-/// Telegram Web's class names the pick relies on (Telegram Web K, read on the device and in its
-/// source, 2026-12-14). Classes, not labels: Telegram translates its labels, and reading no
+/// Telegram Web's class names the pick relies on (Telegram Web K, read on the device
+/// 2026-12-14). Classes, not labels: Telegram translates its labels, and reading no
 /// name at all keeps every message's text out of this process.
 mod telegram {
     /// A message's bubble.
@@ -616,9 +616,9 @@ mod telegram {
     pub const ROUND: &str = "round";
     /// The round's picture, which plays it when pressed.
     pub const ROUND_CANVAS: &str = "video-round-canvas";
-    /// A voice message's row: both tokens.
-    pub const AUDIO: &str = "audio";
-    pub const VOICE: &str = "is-voice";
+    /// On a bubble: a voice message. (Its `audio-element`, classed `audio is-voice` in tweb's
+    /// source, is not in the tree: its parts are the bubble's own children.)
+    pub const VOICE: &str = "voice-message";
     /// The voice message's play toggle.
     pub const TOGGLE: &str = "audio-toggle";
     /// The player bar Telegram shows at the top of the chat while a message plays.
@@ -647,7 +647,7 @@ fn descendant_with<T: Tree>(t: &T, e: &T::El, token: &str) -> Option<T::El> {
 
 /// Telegram Web's round video or voice message under (x, y): from the hit, walk up at most
 /// [`MAX_PARENTS`] parents to the message's bubble (class `bubble`). A bubble of class `round`
-/// plays through its canvas; any other through its voice row's play toggle. Nothing else in
+/// plays through its canvas; one of class `voice-message` through its play toggle. Nothing else in
 /// the bubble is a target, so Telegram's "Transcribe audio" button can't be pressed. Control
 /// types, rectangles and class names only: no name is read.
 fn telegram_item<T: Tree>(t: &T, x: i32, y: i32) -> Result<TelegramItem<T::El>, Miss> {
@@ -677,12 +677,10 @@ fn telegram_item<T: Tree>(t: &T, x: i32, y: i32) -> Result<TelegramItem<T::El>, 
             area,
         });
     }
-    let voice = t
-        .descendants(&bubble)
-        .into_iter()
-        .find(|d| has_class(t, d, telegram::AUDIO) && has_class(t, d, telegram::VOICE))
-        .ok_or(Miss::NotANote)?;
-    let toggle = descendant_with(t, &voice, telegram::TOGGLE).ok_or(Miss::NotANote)?;
+    if !has_class(t, &bubble, telegram::VOICE) {
+        return Err(Miss::NotANote);
+    }
+    let toggle = descendant_with(t, &bubble, telegram::TOGGLE).ok_or(Miss::NotANote)?;
     Ok(TelegramItem {
         press: toggle,
         document,
@@ -1385,7 +1383,11 @@ mod tests {
         round_transcribe: usize,
         voice: usize,
         voice_toggle: usize,
+        voice_icon: usize,
         voice_waveform: usize,
+        voice_length: usize,
+        voice_transcribe: usize,
+        voice_transcript: usize,
         photo: usize,
         photo_button: usize,
         sticker: usize,
@@ -1433,24 +1435,29 @@ mod tests {
                 round,
             );
 
-            let voice = self.classed(GROUP, "", "bubble is-in can-have-tail", chat);
-            self.with_rect(voice, rect(700, 500, 1400, 560));
-            let row = self.classed(
+            // A voice message as the probe saw it: Telegram's own `audio-element` is not in
+            // the tree, so its parts are the bubble's direct children.
+            let voice = self.classed(
                 GROUP,
                 "",
-                "audio audio-details is-voice can-transcribe",
-                voice,
+                "bubble voice-message min-content is-single-document hide-name is-out \
+                 can-have-tail is-group-first is-group-last is-sent",
+                chat,
             );
-            let voice_toggle = self.classed(GROUP, "", "audio-toggle", row);
-            self.classed(GROUP, "", "audio-play-icon", voice_toggle);
-            let voice_waveform = self.classed(IMAGE, "", "audio-waveform", row);
-            self.classed(50020, "0:12", "audio-time", row);
-            self.classed(
-                BUTTON,
-                "Transcribe audio",
-                "bubble-beside-button bubble-beside-button--transcribe",
-                voice,
-            );
+            self.with_rect(voice, rect(700, 500, 1400, 560));
+            let voice_transcribe =
+                self.classed(GROUP, "Transcribe audio", "audio-to-text-button", voice);
+            let voice_waveform = self.classed(IMAGE, "", "audio-waveform-bars", voice);
+            self.classed(IMAGE, "", "audio-waveform-bars", voice);
+            let voice_length = self.classed(50020, "0:16", "", voice);
+            let voice_toggle =
+                self.classed(GROUP, "Play", "audio-toggle row-media row-media-big", voice);
+            let voice_icon = self.classed(IMAGE, "", "audio-animated-icon", voice_toggle);
+            let voice_time = self.classed(GROUP, "", "time-inner", voice);
+            self.classed(50020, "09:56", "", voice_time);
+            let voice_transcript =
+                self.classed(GROUP, "", "audio-transcribed-text is-error", voice);
+            self.classed(50020, TG_TEXT, "", voice_transcript);
 
             let photo = self.classed(
                 GROUP,
@@ -1485,7 +1492,11 @@ mod tests {
                 round_transcribe,
                 voice,
                 voice_toggle,
+                voice_icon,
                 voice_waveform,
+                voice_length,
+                voice_transcribe,
+                voice_transcript,
                 photo,
                 photo_button,
                 sticker,
@@ -1588,12 +1599,24 @@ mod tests {
 
     #[test]
     fn telegram_voice_message_plays_through_its_toggle() {
-        for hit in ["waveform", "toggle", "bubble"] {
+        for hit in [
+            "waveform",
+            "toggle",
+            "icon",
+            "length",
+            "transcribe",
+            "transcript",
+            "bubble",
+        ] {
             let t = FakeTree::new();
             let tg = t.telegram_chat();
             t.hit.set(Some(match hit {
                 "waveform" => tg.voice_waveform,
                 "toggle" => tg.voice_toggle,
+                "icon" => tg.voice_icon,
+                "length" => tg.voice_length,
+                "transcribe" => tg.voice_transcribe,
+                "transcript" => tg.voice_transcript,
                 _ => tg.voice,
             }));
             let item = telegram_found(&t);
@@ -1606,11 +1629,10 @@ mod tests {
     }
 
     #[test]
-    fn telegram_round_with_a_transcript_row_is_still_the_round() {
+    fn telegram_round_with_an_audio_toggle_is_still_the_round() {
         let t = FakeTree::new();
         let tg = t.telegram_chat();
-        let row = t.classed(GROUP, "", "audio is-voice", tg.round);
-        t.classed(GROUP, "", "audio-toggle", row);
+        t.classed(GROUP, "", "audio-toggle", tg.round);
         t.hit.set(Some(tg.round_canvas));
         let item = telegram_found(&t);
         assert_eq!(item.press, tg.round_canvas);
@@ -1667,10 +1689,17 @@ mod tests {
         t.hit.set(Some(media));
         assert_eq!(telegram_miss(&t), Miss::NotANote);
 
-        let voice = t.classed(GROUP, "", "bubble", doc);
+        let voice = t.classed(GROUP, "", "bubble voice-message", doc);
         t.with_rect(voice, rect(0, 20, 10, 30));
-        let row = t.classed(GROUP, "", "audio is-voice", voice);
-        t.hit.set(Some(row));
+        let waveform = t.classed(IMAGE, "", "audio-waveform-bars", voice);
+        t.hit.set(Some(waveform));
+        assert_eq!(telegram_miss(&t), Miss::NotANote);
+
+        // A toggle in a bubble that isn't a voice message (a music file) is not one either.
+        let music = t.classed(GROUP, "", "bubble is-single-document", doc);
+        t.with_rect(music, rect(0, 40, 10, 50));
+        let toggle = t.classed(GROUP, "", "audio-toggle", music);
+        t.hit.set(Some(toggle));
         assert_eq!(telegram_miss(&t), Miss::NotANote);
     }
 
