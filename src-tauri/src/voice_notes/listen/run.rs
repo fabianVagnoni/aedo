@@ -561,10 +561,17 @@ where
 
     let stopped = clock.now();
     let since_press = |at: Instant| at.saturating_duration_since(pressed);
+    // Counts and times only: enough to tell a player that stood still from a capture that
+    // heard nothing while the slider moved.
+    let ms = |at: Option<Instant>| at.map_or(-1, |at| since_press(at).as_millis() as i64);
     info!(
-        "voice notes: listen stopped ({}), {} ms",
+        "voice notes: listen stopped ({}), {} ms; sound in {} of {} windows, last at {} ms; slider last moved at {} ms",
         why.reason(),
-        since_press(stopped).as_millis()
+        since_press(stopped).as_millis(),
+        heard_levels.iter().filter(|l| **l > SILENCE_DBFS).count(),
+        heard_levels.len(),
+        ms(last_heard),
+        ms(slider.moved_at),
     );
     let playing = still_playing(plan.kind, why, stopped, last_heard, &slider);
     let mut back = PutBack::new(
