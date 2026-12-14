@@ -35,7 +35,7 @@ Read with a privacy-safe UI Automation probe: control types, rectangles, class n
 From the element under the pointer, walk up at most 12 parents to the first `Group` whose class tokens include `bubble`. Within that bubble's descendants:
 
 - **Round video**: the bubble has the token `round`; the press target is the descendant of class token `video-round-canvas`. Kind `Video`, area = the canvas's rectangle (frames for descriptions, as for a sticker).
-- **Voice message**: a descendant with tokens `audio` and `is-voice`; the press target is its descendant of token `audio-toggle`. Kind `VoiceMessage`, no area.
+- **Voice message**: a bubble with the token `voice-message`; the press target is its descendant of token `audio-toggle`. Kind `VoiceMessage`, no area. (Revised after the live test: the `audio is-voice` element of the source is not in the UI Automation tree; the probe found the bubble's class and the toggle as its direct child.)
 - Anything else, or no bubble: `NotANote`. A bubble holding both is a round (rounds carry a voice-form row for their transcript).
 
 Only those two classes are ever invoked, so "Transcribe audio" can't be pressed: a test walks every element the fake Telegram tree offers and asserts that nothing else is invoked. The pick returns `Target::Telegram` with the press target, the chat's document (to find the player bar later) and the bubble's rectangle for the card.
@@ -48,16 +48,26 @@ Only those two classes are ever invoked, so "Transcribe audio" can't be pressed:
 - **Putting things back** (`PutBack`): for Telegram the "press" that stops the item is the player bar's **Close** (found among the bar's descendants by class token `pinned-audio-close`), never the message again: Close stops whatever plays, ours or the next, and can't start anything. At a stop on the slider's end, Close comes at the predicted end (what the slider still shows left plus a 0.1 s margin for the sound on its way, at most 0.4 s), so the message's last words are kept; at a stop on the next message, and at Stop, ×, a dictation, the cap or a device change while it plays, at once. Every Telegram listen ends with Close if the bar is still there, so the chat is left as it was.
 - Everything else is the existing listen: the checks, the refusal of a playing or muted browser, the volume journal and guardian, nothing heard in 5 s, the 600 s cap, the card.
 
+### Playing faster (added after the first live test, at the owner's request)
+
+A message is heard in real time, so a minute's message keeps the owner waiting a minute. Telegram's player bar has a speed menu, so the listen plays the message at 2× and brings the capture back to its own speed before it is transcribed.
+
+- **Why back to its own speed.** The speed benchmark (docs/benchmarks/voice-notes.md, "Playback speed", 2026-12-11) heard the 309 clips at 2× as Chrome plays them (WSOLA, pitch kept): English WER 11.2% → 14.0%, Spanish 11.9% → 18.4%. Stretched back to their length first: 12.2% and 13.2%. So 2× as heard is ruled out; 2× and back costs about a point, for half the wait.
+- **Setting it** (probed live 2026-12-14). The bar's `Playback speed` button (class token `btn-menu-toggle`, the only one in the bar) has Expand/Collapse, not Invoke. Expanding it shows a `Menu` of class token `playback-rate-menu` under the document, with four `RadioButton` items in tweb's order of `PLAYBACK_RATES`: 0.5×, 1×, 1.5×, 2×. The selected item (SelectionItem `IsSelected`) is the current speed. Invoking an item sets that speed at once and closes the menu. The page sets it as soon as the bar is found: it reads the current speed, and unless it is already 2× invokes the fourth item. Four items, exactly one selected, or nothing is changed and the message plays at the owner's speed.
+- **Putting it back.** Telegram keeps the speed in its settings, shared by voice messages and round videos. Before the bar is closed (at the stop, and at the end) the page selects the speed it found. If the bar is gone first (the owner closed it), it can't, and says so in the log; Telegram then stays at 2× until the owner changes it. A crash during a listen leaves it at 2× the same way.
+- **The stop rules** take the speed: the slider's slack is 0.3 s *of listening* (0.6 s of slider at 2×), and what is left at the end is the slider's remainder divided by the speed, plus the margin.
+- **Back to its own speed** (`listen/stretch.rs`). The listen notes the capture's position (whole 20 ms windows) when the speed changed, so the capture is in parts, each with its speed: before the change at the speed found, after it at 2×. Each part is stretched by its speed with the benchmark's WSOLA, in Rust, and the parts are joined. A capture all at 1× is kept as it is.
+
 ### Privacy
 
 - Reads in Telegram: control types, rectangles, class names, the player's slider range. Never a name, a value or text.
-- Invokes in Telegram: the round's canvas, the voice message's play toggle, the player bar's Close. Nothing else.
+- Invokes in Telegram: the round's canvas, the voice message's play toggle, the player bar's speed menu (expand, and its 2× item or the item it found selected) and its Close. Nothing else. The speed is put back as found.
 - Logs: fixed strings, counts and ms; never a class name list, a coordinate or a title.
 - No new network call; Telegram's "Transcribe audio" is in no table and can't be pressed.
 
 ## Non-goals
 
-Telegram Desktop; Telegram Web A; Signal (the other half of #12); ordinary videos and audio files (they open the media viewer: the user downloads them by hand and the watcher takes them, as today); playback speed (a message played at 2× is captured at 2×; the owner's Telegram setting is left alone).
+Telegram Desktop; Telegram Web A; Signal (the other half of #12); ordinary videos and audio files (they open the media viewer: the user downloads them by hand and the watcher takes them, as today).
 
 ## Verification
 

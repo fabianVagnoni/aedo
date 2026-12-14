@@ -258,12 +258,18 @@ waiting 5 minutes. If the browser played it faster, would Parakeet still hear it
 | 1.75x    |      12.33% |          23 |      15.12% |          22 |
 | 2x       |      14.00% |          37 |      18.44% |          39 |
 | 2x, back |      12.18% |          16 |      13.17% |          13 |
+| 2x, app  |      12.33% |          16 |      13.17% |          13 |
 
 - **2x as heard costs a lot in Spanish:** 18.44% against 11.91%, 55% more word errors (English 25%
   more). Stretching it back to its length before transcribing recovers most of it: +1.0 point English,
   +1.3 Spanish, about what 1.25x costs Spanish as heard.
 - The clips are synthetic speech at a calm pace. Real voice messages are often faster, so these are
   the best case: a fast speaker at 2x will lose more.
+- **2x, app** (2026-12-14) is the same 2x clips stretched back by the app's own code
+  (`listen/stretch.rs`, 20 ms Hann windows, 30 ms search) instead of the script: Spanish identical,
+  English two words more of 1379. It takes 114 ms per clip in a debug build; five minutes heard at
+  2x come back in 0.69 s in a release build (`five_minutes_take_well_under_a_second`). Telegram Web
+  now plays at 2x through its speed menu and uses this (architecture, Telegram Web).
 - **Not usable on Instagram today.** Instagram's web player for received voice messages has no speed
   control: its code (read 2026-12-11) has 0.5x/1x/1.5x/2x only in the Messenger player that previews
   your own recording. The received message's player has play/pause and a slider only. The app never
