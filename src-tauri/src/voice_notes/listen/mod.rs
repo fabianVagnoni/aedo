@@ -21,6 +21,7 @@
 
 mod cached;
 mod capture;
+mod heard;
 mod run;
 mod stop;
 pub(crate) mod stretch;
