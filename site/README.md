@@ -19,8 +19,8 @@ To publish a version: build, then `gh release create v<version> <path>/Aedo-Setu
 
 ## Stats
 
-- **Visits:** https://aedo.goatcounter.com, the owner's GoatCounter account. Each page ends
-  with one 1x1 image, `https://aedo.goatcounter.com/count?p=<page>`, and no script: an
+- **Visits:** https://fvagnoni.goatcounter.com, the owner's GoatCounter account. Each page ends
+  with one 1x1 image, `https://fvagnoni.goatcounter.com/count?p=<page>`, and no script: an
   image can't change the page or its download link. GoatCounter sets no cookies and never
   stores the IP address or User-Agent; its response is `no-store`, so every visit counts.
   Ad blockers hide some visits and an image can't tell which site sent a visitor, so the
