@@ -277,9 +277,10 @@ fn not_loaded() -> Response {
 /// A failed run, feed or finalize. A backend error (a lost GPU device, a
 /// failed graph compute) can leave this process's backend unusable for
 /// every later run, so it gets its own response and the parent replaces
-/// the worker.
+/// the worker. Out of memory counts too: after a GPU driver reset, Vulkan
+/// reports every allocation on the lost device as out of device memory.
 fn run_error(e: transcribe_cpp::Error) -> Response {
-    if e.kind() == ErrorKind::Backend {
+    if matches!(e.kind(), ErrorKind::Backend | ErrorKind::OutOfMemory) {
         Response::BackendError(e.to_string())
     } else {
         Response::Error(e.to_string())
@@ -528,5 +529,25 @@ pub(crate) fn take_stdout_for_protocol() -> io::Result<File> {
             return Err(io::Error::last_os_error());
         }
         Ok(File::from_raw_handle(handle as _))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A GPU driver reset takes the worker's device away, and Vulkan reports
+    /// every later allocation as out of device memory. Unless the worker is
+    /// replaced, every run fails the same way until the model is reloaded.
+    #[test]
+    fn out_of_memory_replaces_the_worker() {
+        let oom = transcribe_cpp::Error::OutOfMemory("run: out of memory".into());
+        assert!(matches!(run_error(oom), Response::BackendError(_)));
+    }
+
+    #[test]
+    fn a_refused_request_keeps_the_worker() {
+        let refused = transcribe_cpp::Error::InvalidArgument("bad option".into());
+        assert!(matches!(run_error(refused), Response::Error(_)));
     }
 }
