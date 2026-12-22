@@ -1,5 +1,6 @@
 /* Aedo's web page. The app's colors: ivory, warm ink and one terracotta, plus a serif
-   Windows already has for headings. No web fonts, scripts or trackers are loaded. */
+   Windows already has for headings. No web fonts or scripts are loaded; one invisible image
+   counts visits (.count, see README.md). */
 :root {
   --ink: #1d1a1e;
   --muted: #6b635e;
@@ -389,4 +390,14 @@ footer > span {
 }
 .doc li {
   margin: 4px 0;
+}
+/* GoatCounter's visit counter: a 1x1 image, out of sight and out of the layout. */
+.count {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
 }
