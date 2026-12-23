@@ -10,7 +10,8 @@
 //!
 //! Pixels and text live only during the OCR. Logs carry sizes, counts and times, never text.
 
-/// What the OCR read, or `None`; called on the OCR's thread, or right away when it can't start.
+/// What the OCR read, or `None`; called on the OCR's thread, or right away when another OCR is
+/// still running. Dropped uncalled if the thread can't be started.
 pub type OcrDone = Box<dyn FnOnce(Option<String>) + Send>;
 
 /// Starts OCR of the window `hwnd`. Never waits.
@@ -57,10 +58,9 @@ mod windows_ocr {
     /// `PW_RENDERFULLCONTENT`: the window as DWM composes it, so GPU-drawn apps (Chromium,
     /// Electron) come out too. Not in the Win32 metadata.
     const PW_RENDERFULLCONTENT: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(2);
-    /// Windows larger than this on a side are skipped (a 4K window is 3,840).
-    const MAX_SIDE: i32 = 8_000;
-    /// Most pixels an enlarged image may have: a full-HD window doubled (8.3 million) fits, at
-    /// about 40 MB for each copy of the image that exists at once.
+    /// Most pixels an image given to OCR may have, enlarged or not: a full-HD window doubled
+    /// (8.3 million) or a 4K one as it is fits, at about 40 MB for each copy of the image that
+    /// exists at once. A larger window is not read.
     const MAX_OCR_PIXELS: u64 = 10_000_000;
     /// An OCR still running this long after it started is abandoned.
     const ABANDON_AFTER: Duration = Duration::from_secs(5);
@@ -176,14 +176,11 @@ mod windows_ocr {
     /// [`read`], enlarged `scale` times, or as [`scale_for`] decides.
     pub(super) fn read_at(hwnd: HWND, scale: Option<u32>) -> Result<Read, &'static str> {
         let started = Instant::now();
-        let (pixels, width, height, scale) = pixels(hwnd, scale).ok_or("no pixels")?;
+        let max = OcrEngine::MaxImageDimension().unwrap_or(0);
+        let (pixels, width, height, scale) = pixels(hwnd, scale, max)?;
         let pixels_ms = started.elapsed().as_millis();
         let engine =
             OcrEngine::TryCreateFromUserProfileLanguages().map_err(|_| "no OCR language")?;
-        let max = OcrEngine::MaxImageDimension().unwrap_or(0);
-        if width > max || height > max {
-            return Err("window larger than OCR takes");
-        }
         let buffer =
             CryptographicBuffer::CreateFromByteArray(&pixels).map_err(|_| "no pixel buffer")?;
         drop(pixels);
@@ -222,16 +219,23 @@ mod windows_ocr {
 
     /// How much to enlarge a window's pixels before OCR. Windows' OCR misreads text under
     /// about 15 px ("Okonküo" for Okonkwo at 11 px; right at twice the size), so below 150%
-    /// display scaling the image is doubled, unless that passes [`MAX_OCR_PIXELS`].
-    fn scale_for(hwnd: HWND, width: u32, height: u32) -> u32 {
+    /// display scaling the image is doubled, if the doubled image [`fits`].
+    fn scale_for(hwnd: HWND, width: u32, height: u32, max_side: u32) -> u32 {
         // SAFETY: a plain query of any window handle; 0 when it fails.
         let dpi = unsafe { GetDpiForWindow(hwnd) };
-        let doubled = u64::from(width) * u64::from(height) * 4;
-        if dpi < 144 && doubled <= MAX_OCR_PIXELS {
+        if dpi < 144 && fits(width * 2, height * 2, max_side) {
             2
         } else {
             1
         }
+    }
+
+    /// Whether OCR takes an image this size: at most `max_side` (`MaxImageDimension`) on each
+    /// side and [`MAX_OCR_PIXELS`] in all.
+    pub(super) fn fits(width: u32, height: u32, max_side: u32) -> bool {
+        (1..=max_side).contains(&width)
+            && (1..=max_side).contains(&height)
+            && u64::from(width) * u64::from(height) <= MAX_OCR_PIXELS
     }
 
     /// The screen's device context, released when dropped.
@@ -327,31 +331,39 @@ mod windows_ocr {
     /// The window as `(BGRA bytes, width, height, scale)`, rows top-down, enlarged `scale`
     /// times (or as [`scale_for`] decides) by GDI's halftone stretch. `PrintWindow` copies the
     /// window alone, not what covers it.
-    fn pixels(hwnd: HWND, scale: Option<u32>) -> Option<(Vec<u8>, u32, u32, u32)> {
+    fn pixels(
+        hwnd: HWND,
+        scale: Option<u32>,
+        max_side: u32,
+    ) -> Result<(Vec<u8>, u32, u32, u32), &'static str> {
+        const NO_PIXELS: &str = "no pixels";
         let mut rect = RECT::default();
         // SAFETY: a plain query of any window handle.
-        unsafe { GetWindowRect(hwnd, &mut rect) }.ok()?;
+        unsafe { GetWindowRect(hwnd, &mut rect) }.map_err(|_| NO_PIXELS)?;
         let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
-        if !(1..=MAX_SIDE).contains(&w) || !(1..=MAX_SIDE).contains(&h) {
-            return None;
+        if w < 1 || h < 1 {
+            return Err(NO_PIXELS);
+        }
+        let scale = scale.unwrap_or_else(|| scale_for(hwnd, w as u32, h as u32, max_side));
+        if !fits(w as u32 * scale, h as u32 * scale, max_side) {
+            return Err("window larger than OCR takes");
         }
         // SAFETY: GetDC(None) is the screen's, released by `Screen`.
         let screen = Screen(unsafe { GetDC(None) });
         if screen.0.is_invalid() {
-            return None;
+            return Err(NO_PIXELS);
         }
-        let window = Canvas::new(screen.0, w, h)?;
+        let window = Canvas::new(screen.0, w, h).ok_or(NO_PIXELS)?;
         // SAFETY: the canvas holds a bitmap the window's size.
         if !unsafe { PrintWindow(hwnd, window.memory, PW_RENDERFULLCONTENT) }.as_bool() {
-            return None;
+            return Err("window not printed");
         }
-        let scale = scale.unwrap_or_else(|| scale_for(hwnd, w as u32, h as u32));
         if scale <= 1 {
-            let bytes = window.bytes(w, h)?;
-            return Some((bytes, w as u32, h as u32, 1));
+            let bytes = window.bytes(w, h).ok_or(NO_PIXELS)?;
+            return Ok((bytes, w as u32, h as u32, 1));
         }
         let (sw, sh) = (w * scale as i32, h * scale as i32);
-        let large = Canvas::new(screen.0, sw, sh)?;
+        let large = Canvas::new(screen.0, sw, sh).ok_or(NO_PIXELS)?;
         // SAFETY: both canvases are live; HALFTONE averages, so small text keeps its shapes.
         let stretched = unsafe {
             SetStretchBltMode(large.memory, HALFTONE);
@@ -372,10 +384,10 @@ mod windows_ocr {
         };
         drop(window);
         if !stretched.as_bool() {
-            return None;
+            return Err(NO_PIXELS);
         }
-        let bytes = large.bytes(sw, sh)?;
-        Some((bytes, sw as u32, sh as u32, scale))
+        let bytes = large.bytes(sw, sh).ok_or(NO_PIXELS)?;
+        Ok((bytes, sw as u32, sh as u32, scale))
     }
 }
 

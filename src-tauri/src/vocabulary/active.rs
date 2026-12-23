@@ -452,14 +452,9 @@ fn on_ocr(
         ..Default::default()
     };
     let terms = extract(&read, &pastes, &|term| blocked.contains(term));
-    let slots = lock(slots);
-    let after = ticket.pressed_at.elapsed().as_millis();
-    if !still_targeted(ticket.generation, slots.targets()) || lock(&ticket.stop_terms).is_some() {
-        log::info!("[vocabulary] OCR words dropped: {after} ms after the press, after the stop");
-        return;
-    }
-    let mut screen = lock(&ticket.screen);
-    let words = screen.get_or_insert_with(Vec::new);
+    // Merged outside the lock: the decoder reads the screen words without waiting, and a held
+    // lock would read as none. Only OCR writes them once the capture has.
+    let mut words = lock(&ticket.screen).clone().unwrap_or_default();
     let before = words.len();
     for term in terms {
         if words.len() >= MAX_SCREEN_TERMS {
@@ -469,10 +464,22 @@ fn on_ocr(
             words.push(term);
         }
     }
-    log::info!(
-        "[vocabulary] OCR added {} screen words, {after} ms after the press",
-        words.len() - before
-    );
+    let added = words.len() - before;
+    let stored = {
+        let slots = lock(slots);
+        let live = still_targeted(ticket.generation, slots.targets())
+            && lock(&ticket.stop_terms).is_none();
+        if live {
+            *lock(&ticket.screen) = Some(words);
+        }
+        live
+    };
+    let after = ticket.pressed_at.elapsed().as_millis();
+    if stored {
+        log::info!("[vocabulary] OCR added {added} screen words, {after} ms after the press");
+    } else {
+        log::info!("[vocabulary] OCR words dropped: {after} ms after the press, after the stop");
+    }
 }
 
 /// The dictation shortcut was pressed: creates its ticket and keeps it as pending, replacing

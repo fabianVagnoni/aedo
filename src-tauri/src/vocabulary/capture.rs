@@ -712,7 +712,6 @@ mod windows_capture {
         // The window is cleared: its title is the first thing the result holds.
         let mut captured = Captured {
             window: Some(window_key(hwnd.0 as usize, &exe)),
-            hwnd: Some(hwnd.0 as isize),
             ..Default::default()
         };
         if !title.trim().is_empty() {
@@ -749,6 +748,11 @@ mod windows_capture {
         }
         stats.elements = walk.elements;
         stats.walk_chars = walk.chars;
+        // OCR may read the window's pixels only when the walk covered all of it and met no
+        // password element: pixels show what UI Automation's rules leave out (issue #5).
+        if walk.complete && !walk.password && !walk_document_only(&exe) {
+            captured.hwnd = Some(hwnd.0 as isize);
+        }
         if !walk.text.trim().is_empty() {
             captured.parts.push((Source::Window, walk.text));
         }
@@ -794,8 +798,9 @@ mod windows_capture {
         covers_monitor(rect(window), rect(info.rcMonitor))
     }
 
+    /// `None` for nothing read, unless OCR may still read the window.
     fn non_empty(captured: Captured) -> Option<Captured> {
-        (!captured.parts.is_empty()).then_some(captured)
+        (!captured.parts.is_empty() || captured.hwnd.is_some()).then_some(captured)
     }
 
     /// Text around the caret, or the field's value.
@@ -896,6 +901,10 @@ mod windows_capture {
         elements: usize,
         chars: usize,
         text: String,
+        /// A password element was met, or one whose answer was unknown.
+        password: bool,
+        /// The last run went through every element, rather than stopping at a limit.
+        complete: bool,
     }
 
     impl<'a> Walk<'a> {
@@ -927,6 +936,8 @@ mod windows_capture {
                 elements: 0,
                 chars: 0,
                 text: String::new(),
+                password: false,
+                complete: false,
             })
         }
 
@@ -980,6 +991,7 @@ mod windows_capture {
 
         /// Walks `bfs` until `limit` elements have been visited in all, or the budget ends.
         unsafe fn run(&mut self, bfs: &mut Bfs, limit: usize, mut mode: Mode) {
+            self.complete = false;
             while self.elements < limit && self.has_budget() {
                 let next = match bfs.current.take() {
                     Some(current) => self
@@ -989,7 +1001,10 @@ mod windows_capture {
                         Some(parent) => self
                             .walker
                             .GetFirstChildElementBuildCache(&parent, &self.cache),
-                        None => return,
+                        None => {
+                            self.complete = true;
+                            return;
+                        }
                     },
                 };
                 // No more children, or the call failed: go on with the next parent. A null
@@ -1032,10 +1047,12 @@ mod windows_capture {
             })
         }
 
-        /// Not off-screen and not a password. An unknown answer counts as hidden.
-        unsafe fn visible(&self, element: &IUIAutomationElement) -> bool {
+        /// Not off-screen and not a password. An unknown answer counts as hidden. A password
+        /// met (or an unknown answer) is noted, so OCR leaves the window alone.
+        unsafe fn visible(&mut self, element: &IUIAutomationElement) -> bool {
             let offscreen = element.CachedIsOffscreen().map_or(true, |o| o.as_bool());
             let password = element.CachedIsPassword().map_or(true, |p| p.as_bool());
+            self.password |= password;
             !offscreen && !password
         }
 

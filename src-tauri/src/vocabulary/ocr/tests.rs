@@ -7,7 +7,7 @@ use super::super::active::{VocabularyState, MAX_SCREEN_TERMS};
 use super::super::extract::{extract, Captured, Source};
 use super::super::terms::is_all_common_compound;
 use super::start_ocr;
-use super::windows_ocr::{read, read_at};
+use super::windows_ocr::{fits, read, read_at};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -143,6 +143,18 @@ fn found(text: &str) -> Vec<&'static str> {
         .copied()
         .filter(|name| text.contains(name))
         .collect()
+}
+
+#[test]
+fn the_ocr_image_fits_its_limits() {
+    let max = 10_000; // MaxImageDimension on Windows 11
+    assert!(fits(1920 * 2, 1080 * 2, max), "full HD doubled");
+    assert!(fits(3840, 2160, max), "4K as it is");
+    assert!(!fits(5200 * 2, 400 * 2, max), "a side past the maximum");
+    assert!(fits(5200, 400, max), "the same at 1x");
+    assert!(!fits(7680, 2160, max), "two 4K screens: too many pixels");
+    assert!(!fits(0, 400, max) && !fits(400, 0, max), "empty");
+    assert!(!fits(800, 600, 0), "no maximum known");
 }
 
 #[test]

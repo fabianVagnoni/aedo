@@ -564,7 +564,10 @@ mod on_device {
                 stats.elements,
                 stats.walk_chars
             );
-            let terms = terms_of(&captured.expect("the window was read"));
+            let captured = captured.expect("the window was read");
+            // The walk went through the whole window and met no password: OCR may read it.
+            assert_eq!(captured.hwnd, Some(window.hwnd));
+            let terms = terms_of(&captured);
             assert!(has_name(&terms, "Okonkwo"), "{} terms", terms.len());
             assert!(has_name(&terms, "Zyphrex"), "{} terms", terms.len());
             assert!(warm.is_some());
@@ -574,6 +577,18 @@ mod on_device {
             SendMessageW(edit, EM_SETPASSWORDCHAR, Some(WPARAM('*' as usize)), None);
             let element = automation.ElementFromHandle(edit).expect("edit element");
             assert!(element.CurrentIsPassword().expect("password").as_bool());
+            // Not focused: the walk skips its text, and OCR may not read the window's pixels.
+            let unfocused = capture(
+                window.hwnd(),
+                None,
+                automation,
+                Instant::now() + Duration::from_secs(2),
+            );
+            assert_eq!(
+                unfocused.as_ref().and_then(|c| c.hwnd),
+                None,
+                "{unfocused:?}"
+            );
             let captured = capture(
                 window.hwnd(),
                 Some(element),
@@ -682,7 +697,8 @@ mod on_device {
                 let (captured, stats) =
                     capture_counted(window.hwnd(), None, automation, started + WALK_BUDGET);
                 runs.push((started.elapsed(), stats));
-                assert!(captured.is_some());
+                // The walk stopped at a limit: it can't rule out a password, so no OCR.
+                assert_eq!(captured.expect("read").hwnd, None);
             }
             for (i, (took, stats)) in runs.iter().enumerate() {
                 println!(

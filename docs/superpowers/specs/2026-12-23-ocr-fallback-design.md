@@ -37,7 +37,8 @@ Hence decision 3's enlarging.
 ## Non-goals
 
 - Replacing UI Automation: OCR runs only when it fell short.
-- The decoder's boost for this dictation: it starts before OCR could finish.
+- The live decoder's boost for this dictation: it starts before OCR could finish. (A batch
+  decode reads its list at stop, so OCR words that came in time do reach it, as screen words do.)
 - OCR languages beyond what Windows has installed.
 
 ## Anti-goals
@@ -51,13 +52,20 @@ Hence decision 3's enlarging.
 
 1. **Switch and exclusions.** Same switch, "Use words on screen". OCR runs only for a window capture
    cleared (not excluded, no password field focused, not a private window, not a fullscreen
-   browser), and only for the dictation that capture was for.
+   browser), and only for the dictation that capture was for. Pixels show what UI Automation's
+   rules leave out, so the walk must also have gone through the whole window (not stopped at its
+   300 elements, 20,000 characters or 120 ms) without meeting a password element or one whose
+   answer is unknown: a password shown with a browser's eye button stays a password element, and
+   OCR would read it. A cleared window that gave no text at all still goes to OCR.
 2. **When.** After capture, when fewer than 5 screen words came from it (counting a capture that
    arrived too late as none).
-3. **Pixels.** `PrintWindow(hwnd, PW_RENDERFULLCONTENT)` into a 32-bit bitmap the window's size;
-   windows larger than 8,000 px on a side are skipped. Below 150% display scaling (window DPI under 144) the copy is enlarged twice by GDI's halftone `StretchBlt` before OCR, unless that passes 10
-   million pixels (a full-HD window doubled is 8.3 million; each copy of the image is then about 40
-   MB, freed as soon as the next exists).
+3. **Pixels.** `PrintWindow(hwnd, PW_RENDERFULLCONTENT)` into a 32-bit bitmap the window's size.
+   Below 150% display scaling (window DPI under 144) the copy is enlarged twice by GDI's halftone
+   `StretchBlt` before OCR. The image OCR gets, enlarged or not, must fit OCR's
+   `MaxImageDimension` (10,000 px a side here) and 10 million pixels (a full-HD window doubled is
+   8.3 million; each copy of the image is then about 40 MB, freed as soon as the next exists): a
+   window whose doubled image wouldn't fit is read as it is, and one that doesn't fit at all is not
+   read.
 4. **OCR.** `OcrEngine::TryCreateFromUserProfileLanguages`, on a `SoftwareBitmap` (BGRA8, alpha
    ignored). The text is its lines joined by line breaks.
 5. **Words.** `extract` on that text as window text, with the recent pastes and blocked words as
