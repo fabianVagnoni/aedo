@@ -79,6 +79,9 @@ pub struct Captured {
     /// learning's count of separate windows (spec 5.6). Memory only, never logged, and not shown
     /// by `Debug`.
     pub window: Option<u64>,
+    /// The window's handle, set when capture cleared it, so OCR can read it when UI Automation
+    /// gave few words (issue #5). Memory only; used only while the capture's ticket is live.
+    pub hwnd: Option<isize>,
 }
 
 /// Prints how many parts there are and how long each is, never what is in them: a stray
@@ -622,8 +625,8 @@ mod tests {
 
     fn window(text: &str) -> Captured {
         Captured {
-            window: None,
             parts: vec![(Source::Window, text.to_string())],
+            ..Default::default()
         }
     }
 
@@ -685,6 +688,7 @@ mod tests {
     fn own_pastes_are_excluded() {
         let captured = Captured {
             window: None,
+            hwnd: None,
             parts: vec![(Source::Field, "Mañana con Cifrex".to_string())],
         };
         let pastes = strings(&["Mañana con Cifrex"]);
@@ -729,6 +733,7 @@ mod tests {
         let favourite = names[25].clone();
         let captured = Captured {
             window: None,
+            hwnd: None,
             parts: vec![
                 (Source::Window, names.join(" ")),
                 (
@@ -794,6 +799,7 @@ mod tests {
     fn pastes_are_counted_by_whole_word() {
         let captured = Captured {
             window: None,
+            hwnd: None,
             parts: vec![(Source::Field, "see Cifrex, Cifrex and Cifrex".to_string())],
         };
         // Three on screen, one pasted: kept. Three pasted: dropped. "Cifrexo" is another word.
@@ -824,6 +830,7 @@ mod tests {
     fn a_term_in_two_sources_outranks_one_in_a_single_source() {
         let captured = Captured {
             window: None,
+            hwnd: None,
             parts: vec![
                 (Source::Title, "zqaxa".to_string()),
                 (Source::Window, "zqbxb zqaxa".to_string()),
@@ -903,6 +910,7 @@ mod tests {
     fn debug_output_never_shows_the_text() {
         let captured = Captured {
             window: None,
+            hwnd: None,
             parts: vec![(Source::Field, "Zyphrex secret".to_string())],
         };
         let shown = format!("{captured:?}");

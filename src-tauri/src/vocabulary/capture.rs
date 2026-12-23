@@ -712,6 +712,7 @@ mod windows_capture {
         // The window is cleared: its title is the first thing the result holds.
         let mut captured = Captured {
             window: Some(window_key(hwnd.0 as usize, &exe)),
+            hwnd: Some(hwnd.0 as isize),
             ..Default::default()
         };
         if !title.trim().is_empty() {

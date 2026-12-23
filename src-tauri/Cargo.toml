@@ -137,6 +137,11 @@ windows = { version = "0.61.3", features = [
   "ApplicationModel",
   "ApplicationModel_DataTransfer",
   "Foundation_Collections",
+  # OCR of the dictated window when UI Automation gives few screen words (vocabulary/ocr.rs).
+  "Graphics_Imaging",
+  "Media_Ocr",
+  "Security_Cryptography",
+  "Storage_Streams",
   "System_UserProfile",
   "Win32_Media_Audio",
   "Win32_Media_Audio_Endpoints",
@@ -144,6 +149,7 @@ windows = { version = "0.61.3", features = [
   "Win32_Security",
   "Win32_Storage_FileSystem",
   "Win32_Storage_Packaging_Appx",
+  "Win32_Storage_Xps",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_DataExchange",
@@ -158,6 +164,7 @@ windows = { version = "0.61.3", features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
   "Win32_UI_Accessibility",
+  "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_WindowsAndMessaging",
 ] }
