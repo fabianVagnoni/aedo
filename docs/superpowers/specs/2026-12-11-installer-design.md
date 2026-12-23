@@ -8,15 +8,15 @@
 
 The first production build of the installer was installed on the owner's laptop. The owner's data was moved aside and restored afterwards.
 
-| Step | Today | For the friend |
-|---|---|---|
-| Download | 18.6 MB NSIS installer, unsigned | SmartScreen: "Windows protected your PC", then *More info*, then *Run anyway*. A friend stops here. |
-| Installer | 5 pages: Welcome, Normal or Portable, folder, progress, Finish (Run, desktop shortcut) | Two choices the friend can't make. Per-user, no admin rights needed. Installs 94.5 MB. |
-| First run | Tray panel opens by itself, in the Windows language. Spanish and English are already picked. Then "Try it" with the speech model download (705 MB). | Good. It took 6 min the first time and 17 s on a later run. The slow run was the network: hf-hub alone measured 43 MB/s. |
-| Dictation | Ctrl+Win works. The model loads on the RTX 5070 through Vulkan. | Good. |
-| Read aloud | Its voice (394 MB) downloads in the background at first run. | Good. |
-| Finish | "All set": languages, shortcut, *Start at sign-in* (on). Start at sign-in is written to the Run key when *Done* is pressed. | Good. |
-| Uninstall | The prompt reads "Local Voice is running! Click OK to kill it". Uninstalling leaves 1.15 GB behind: 442 MB in AppData, plus the speech model in the shared `%USERPROFILE%\.cache\huggingface`. | Wording a friend won't understand, and gigabytes left on the disk. |
+| Step       | Today                                                                                                                                                                                          | For the friend                                                                                                           |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Download   | 18.6 MB NSIS installer, unsigned                                                                                                                                                               | SmartScreen: "Windows protected your PC", then _More info_, then _Run anyway_. A friend stops here.                      |
+| Installer  | 5 pages: Welcome, Normal or Portable, folder, progress, Finish (Run, desktop shortcut)                                                                                                         | Two choices the friend can't make. Per-user, no admin rights needed. Installs 94.5 MB.                                   |
+| First run  | Tray panel opens by itself, in the Windows language. Spanish and English are already picked. Then "Try it" with the speech model download (705 MB).                                            | Good. It took 6 min the first time and 17 s on a later run. The slow run was the network: hf-hub alone measured 43 MB/s. |
+| Dictation  | Ctrl+Win works. The model loads on the RTX 5070 through Vulkan.                                                                                                                                | Good.                                                                                                                    |
+| Read aloud | Its voice (394 MB) downloads in the background at first run.                                                                                                                                   | Good.                                                                                                                    |
+| Finish     | "All set": languages, shortcut, _Start at sign-in_ (on). Start at sign-in is written to the Run key when _Done_ is pressed.                                                                    | Good.                                                                                                                    |
+| Uninstall  | The prompt reads "Local Voice is running! Click OK to kill it". Uninstalling leaves 1.15 GB behind: 442 MB in AppData, plus the speech model in the shared `%USERPROFILE%\.cache\huggingface`. | Wording a friend won't understand, and gigabytes left on the disk.                                                       |
 
 ## How it is shared
 
@@ -29,9 +29,10 @@ The first production build of the installer was installed on the owner's laptop.
 - A Microsoft Store install shows no warning.
 - The individual Store account is free, with ID verification.
 - The Store signs an MSIX itself, and Windows updates it with no help from the app, so the privacy rule (no update checks) holds.
-- A "Get it from Microsoft" badge in *direct* mode downloads a small Microsoft-signed installer. That installer installs and launches the app without opening the Store.
+- A "Get it from Microsoft" badge in _direct_ mode downloads a small Microsoft-signed installer. That installer installs and launches the app without opening the Store.
 
 **Decision: the Microsoft Store (MSIX) is the main channel.**
+
 - **The page:** one button, the Store badge in direct mode.
 - **Fallback:** the NSIS installer on GitHub Releases, for PCs without the Store. Signing it is the owner's call: Certum Open Source (€49/yr) or SignPath (free, but shows SignPath as publisher).
 - **Rejected:**
@@ -39,8 +40,9 @@ The first production build of the installer was installed on the owner's laptop.
   - WinGet: command line only.
 
 **Owner's decision for the first version (2026-12-11): no Store yet.** The simplest way out comes first; the Store follows if Local Voice gets traction. So:
+
 - **The channel:** the NSIS installer, unsigned, on GitHub Releases as `LocalVoice-Setup.exe`. The page's button links to `releases/latest/download/LocalVoice-Setup.exe`, so it never needs editing for a new version.
-- **The warning:** the page shows the SmartScreen window, drawn, with the two clicks that get past it (*More info*, *Run anyway*).
+- **The warning:** the page shows the SmartScreen window, drawn, with the two clicks that get past it (_More info_, _Run anyway_).
 - **Where:** a small public repository, `fabianVagnoni/local-voice-app`, holding the page (GitHub Pages) and the releases. This repository stays private.
 - **Updates:** none automatic (the privacy rule). The page says to download again; an install over the old one keeps History and settings.
 - **What stays for later:** the MSIX work (`packaging/msix/`, `install/packaged.rs`, `store-listing.md`). `build-release.ps1` builds the MSIX only with `-Msix`.
@@ -49,7 +51,7 @@ The first production build of the installer was installed on the owner's laptop.
 
 Each item is one commit with its tests and docs.
 
-1. **Models live in the app's own folder.** Outside portable mode, the app sets `HF_HOME` to `<app data>\huggingface` at startup, unless the user set it. That is what portable mode already does. The old shared cache stays a place where models are *found*, so nobody re-downloads. Why: uninstalling (NSIS with its box, MSIX always) removes everything, and a model is never left in a folder the friend doesn't know about. Hook: `hf_caches()` keeps the legacy cache in this mode as well. Code: a new `src-tauri/src/install/` module.
+1. **Models live in the app's own folder.** Outside portable mode, the app sets `HF_HOME` to `<app data>\huggingface` at startup, unless the user set it. That is what portable mode already does. The old shared cache stays a place where models are _found_, so nobody re-downloads. Why: uninstalling (NSIS with its box, MSIX always) removes everything, and a model is never left in a folder the friend doesn't know about. Hook: `hf_caches()` keeps the legacy cache in this mode as well. Code: a new `src-tauri/src/install/` module.
 2. **MSIX package.** `scripts/msix/` builds an MSIX from the Tauri release build with the Windows SDK's `makeappx`, from a manifest template:
    - full trust;
    - `microphone` capability;
@@ -65,13 +67,14 @@ Each item is one commit with its tests and docs.
    - espeak-ng's unpack, which runs `msiexec`;
    - start at sign-in;
    - uninstall leaves nothing behind;
-   - *Open folder* buttons (recordings, app data, logs). They hand Explorer the real `%APPDATA%` path, but a package's writes there go to its private folder, so Explorer may open an empty or missing folder. If it does, open `ApplicationData.Current.LocalCacheFolder`'s path instead;
+   - _Open folder_ buttons (recordings, app data, logs). They hand Explorer the real `%APPDATA%` path, but a package's writes there go to its private folder, so Explorer may open an empty or missing folder. If it does, open `ApplicationData.Current.LocalCacheFolder`'s path instead;
    - whether espeak-ng's `msiexec /a` writes into the package's folder or the real `%APPDATA%`. The Windows Installer service runs outside the package, so its files might survive an uninstall;
    - WebView2: the package doesn't carry it. Windows 11 has it built in, and Windows 10 almost always has it through Edge.
 
    Needs Developer Mode on this PC, one admin toggle by the owner.
+
 3. **NSIS installer in one click** (fallback channel):
-   - **Install:** Welcome with *Install*, then progress, then Local Voice starts by itself.
+   - **Install:** Welcome with _Install_, then progress, then Local Voice starts by itself.
    - **No choices:** no Normal/Portable page and no folder page. Portable stays available with `/PORTABLE` for people who want it.
    - **Uninstall:** closes Local Voice quietly instead of asking to "kill it". It always deletes downloaded models and runtimes (they can be downloaded again), and keeps History and settings unless the box is ticked.
 4. **Download page and privacy page** on GitHub Pages. The Store requires a privacy policy, because the app uses the microphone. Content:

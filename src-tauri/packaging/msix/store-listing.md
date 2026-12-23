@@ -5,7 +5,7 @@ What goes into Partner Center for Aedo. Paste it as written. The text for each f
 ## Product identity
 
 - **Name to reserve:** Aedo. If it is taken, fall back to "Aedo – Dictation".
-- **Packaging:** Partner Center then shows *Package/Identity/Name*, *Publisher* and *PublisherDisplayName*. Pass them to `packaging/build-release.ps1` as `-MsixName`, `-MsixPublisher` and `-MsixPublisherDisplayName`, and upload the `.msix` it builds. The Store signs it.
+- **Packaging:** Partner Center then shows _Package/Identity/Name_, _Publisher_ and _PublisherDisplayName_. Pass them to `packaging/build-release.ps1` as `-MsixName`, `-MsixPublisher` and `-MsixPublisherDisplayName`, and upload the `.msix` it builds. The Store signs it.
 - **Store ID:** the 12-character ID goes in `site/` as `STORE_PRODUCT_ID`.
 
 ## Properties
@@ -16,11 +16,11 @@ What goes into Partner Center for Aedo. Paste it as written. The text for each f
 - **Support contact:** the contact in `site/privacy.html`.
 - **System requirements:**
 
-  | | Required | Recommended |
-  |---|---|---|
-  | Memory | 8 GB | 16 GB |
-  | Graphics | none | any graphics card with Vulkan support |
-  | Input | a microphone | |
+  |          | Required     | Recommended                           |
+  | -------- | ------------ | ------------------------------------- |
+  | Memory   | 8 GB         | 16 GB                                 |
+  | Graphics | none         | any graphics card with Vulkan support |
+  | Input    | a microphone |                                       |
 
 - **This product accesses, collects or transmits personal information:** yes. It only accesses (the microphone, and screen text through accessibility) and transmits nothing. The policy says so.
 
@@ -126,6 +126,7 @@ dictado, voz a texto, escribir con la voz, texto a voz, leer en voz alta, transc
 ## Screenshots
 
 At least one, 1366×768 or larger:
+
 1. the panel's home page;
 2. the onboarding "Try it!" step with a dictated sentence;
 3. a voice-message card.
