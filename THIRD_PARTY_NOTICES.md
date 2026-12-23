@@ -6,7 +6,7 @@ downloads on first use, with each component's license. Pinned URLs, SHA-256 hash
 code (`src-tauri/src/tts/mod.rs`, `src-tauri/src/cleanup/mod.rs`, `src-tauri/src/catalog/catalog.json`)
 and in [docs/benchmarks/](docs/benchmarks/).
 
-| Component                   | License               | How Aedo uses it                                                         |
+| Component                   | License               | How Aedo uses it                                                                |
 | --------------------------- | --------------------- | ------------------------------------------------------------------------------- |
 | Handy                       | MIT                   | the code this app is built from, in the installer                               |
 | tts-rs (from Parrot)        | MIT                   | vendored source, compiled into the app                                          |
