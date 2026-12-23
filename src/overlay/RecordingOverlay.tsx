@@ -28,7 +28,8 @@ type OverlayState =
   | "hint";
 
 // The keys under `overlay.hint`, sent by `show_overlay_hint` in overlay.rs: read
-// aloud's, then the voice-note shortcut's (voice_notes/mod.rs).
+// aloud's, then the voice-note shortcut's (voice_notes/mod.rs), then paste
+// last's (paste_last.rs).
 type ReadAloudHint =
   | "empty"
   | "unsupported"
@@ -42,7 +43,8 @@ type ReadAloudHint =
   | "modelNotReady"
   | "browserPlaying"
   | "browserMuted"
-  | "couldNotPlay";
+  | "couldNotPlay"
+  | "nothingToPaste";
 
 const isNoticeState = (state: OverlayState) =>
   state === "notice" || state === "live_notice";

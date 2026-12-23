@@ -27,6 +27,7 @@ mod memory;
 mod notices;
 mod overlay;
 mod panel;
+mod paste_last;
 mod paste_tx;
 pub mod portable;
 #[cfg(target_os = "linux")]

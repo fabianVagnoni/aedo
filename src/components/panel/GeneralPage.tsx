@@ -96,6 +96,13 @@ export const GeneralPage: React.FC<{ onOpenMyWords: () => void }> = ({
             grouped
           />
         )}
+        {windows && (
+          <ShortcutInput
+            shortcutId="paste_last"
+            descriptionMode="inline"
+            grouped
+          />
+        )}
       </SettingsGroup>
       <SettingsGroup title={t("settings.panel.dictation")}>
         <PreferredLanguages descriptionMode="inline" layout="stacked" grouped />
