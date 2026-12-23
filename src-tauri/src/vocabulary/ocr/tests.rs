@@ -337,3 +337,60 @@ fn ocr_of_a_full_hd_window_takes_well_under_the_dictation() {
     assert_eq!(found(&read.text).len(), NAMES.len());
     assert!(times.iter().all(|ms| *ms < 3_000), "{times:?}");
 }
+
+/// A Chromium-drawn window, as Cursor's is: the test page in an Edge app window with a profile
+/// of its own, opened by hand first. `LOCAL_VOICE_OCR_HWND` is its window handle.
+#[test]
+#[ignore = "on-device: needs a Chromium window of the tester's own"]
+fn ocr_reads_a_chromium_window() {
+    let Some(hwnd) = std::env::var("LOCAL_VOICE_OCR_HWND")
+        .ok()
+        .and_then(|v| v.trim().parse::<isize>().ok())
+        .filter(|hwnd| *hwnd != 0)
+    else {
+        println!("LOCAL_VOICE_OCR_HWND not set: nothing to read");
+        return;
+    };
+    unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
+        .ok()
+        .unwrap();
+    let started = Instant::now();
+    let read = read(HWND(hwnd as *mut _)).expect("OCR reads the window");
+    let ms = started.elapsed().as_millis();
+    unsafe { CoUninitialize() };
+    let planted = [
+        "Zyphrex",
+        "Okonkwo",
+        "Brzezinski",
+        "Kubeflow",
+        "Hallgrimsson",
+        "Typesense",
+        "Marjanovic",
+        "Iratxe",
+        "Quillfeather",
+    ];
+    let found = planted.iter().filter(|n| read.text.contains(*n)).count();
+    let terms = extract(
+        &Captured {
+            parts: vec![(Source::Window, read.text.clone())],
+            ..Default::default()
+        },
+        &[],
+        &|_| false,
+    );
+    let picked = planted
+        .iter()
+        .filter(|n| terms.iter().any(|t| t == **n))
+        .count();
+    println!(
+        "{}x{} at {}x: {} lines in {ms} ms; {found} of {} names in the text, {picked} picked \
+         among {} terms",
+        read.width / read.scale,
+        read.height / read.scale,
+        read.scale,
+        read.lines,
+        planted.len(),
+        terms.len()
+    );
+    assert!(found >= 8, "{found}");
+}
