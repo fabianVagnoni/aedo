@@ -1082,4 +1082,233 @@ mod tests {
             pct(&releases, 1.0)
         );
     }
+
+    /// Issue #6, on device: every clip of `LOCAL_VOICE_VOCAB_HALF` (default dev) through
+    /// [`ChunkPreview::step`] fed in 30 ms frames, time advancing with the audio and each decode
+    /// counted as 100 ms, so a tail is decoded every 500 ms of audio as in the app. The decodes run on the real
+    /// model with the boost at 100 terms, as the app's preview does. Each frame is shown as
+    /// decoded and through `vocabulary::preview::PreviewCorrector` with the clip's list, and
+    /// both are scored: revisions of solid text (a frame whose solid words don't begin with the
+    /// last frame's while the decoded solid text only grew), terms that vanish from one frame to
+    /// the next, and the said terms the last frame spells right. Env as the vocabulary bench
+    /// (`LOCAL_VOICE_MODEL`, `LOCAL_VOICE_VOCAB_DIR`).
+    #[test]
+    #[ignore]
+    fn preview_correction_on_device() {
+        use crate::vocabulary::bench::{
+            clip_lists, count_term, half_filter, in_half, load_model, manifest, read_wav,
+            vocab_dir, GATE_SIZE,
+        };
+        use crate::vocabulary::preview::PreviewCorrector;
+
+        const FRAME: usize = 480;
+        fn words(text: &str) -> Vec<&str> {
+            text.split_whitespace().collect()
+        }
+        fn grew(before: &str, after: &str) -> bool {
+            words(after).starts_with(&words(before))
+        }
+        #[derive(Default)]
+        struct Tally {
+            frames: usize,
+            revisions: usize,
+            vanished: usize,
+            said: usize,
+            spelled: usize,
+            unsaid_shown: usize,
+            unsaid_frames: usize,
+        }
+        fn tally(t: &mut Tally, frames: &[(String, String)], said: &[String], list: &[String]) {
+            t.frames += frames.len();
+            for pair in frames.windows(2) {
+                t.revisions += usize::from(!grew(&pair[0].0, &pair[1].0));
+            }
+            let shown = |f: &(String, String)| format!("{} {}", f.0, f.1);
+            for pair in frames.windows(2) {
+                let (a, b) = (shown(&pair[0]), shown(&pair[1]));
+                t.vanished += list
+                    .iter()
+                    .filter(|term| count_term(&a, term) > count_term(&b, term))
+                    .count();
+            }
+            let unsaid = |text: &str| {
+                list.iter()
+                    .any(|term| !said.contains(term) && count_term(text, term) > 0)
+            };
+            t.unsaid_frames += frames.iter().filter(|f| unsaid(&shown(f))).count();
+            let last = frames.last().map(shown).unwrap_or_default();
+            t.said += said.len();
+            t.spelled += said
+                .iter()
+                .filter(|term| count_term(&last, term) > 0)
+                .count();
+            t.unsaid_shown += list
+                .iter()
+                .filter(|term| !said.contains(term) && count_term(&last, term) > 0)
+                .count();
+        }
+
+        let half = half_filter("dev");
+        let manifest = manifest();
+        let lists = clip_lists(&manifest);
+        // The decoded frames are kept per half, so scoring can change without decoding again.
+        let cache = vocab_dir().join(format!("preview-frames-{half}.json"));
+        let mut cached: std::collections::BTreeMap<String, Vec<(String, String)>> =
+            std::fs::read_to_string(&cache)
+                .ok()
+                .and_then(|raw| serde_json::from_str(&raw).ok())
+                .unwrap_or_default();
+        let mut session = None;
+        let (mut raw, mut fixed) = (Tally::default(), Tally::default());
+        let mut correct_ms: Vec<f64> = Vec::new();
+        // Each clip's first frame builds its corrector, as a recording's first preview does.
+        let mut first_ms: Vec<f64> = Vec::new();
+        let mut notes = Vec::new();
+        let clips: Vec<_> = manifest
+            .clips
+            .iter()
+            .filter(|c| in_half(&c.half, &half))
+            .collect();
+        for clip in &clips {
+            let list = lists[&clip.id][&GATE_SIZE].clone();
+            let options = RunOptions {
+                vocabulary: crate::vocabulary::active::boost_terms(list.clone()),
+                ..Default::default()
+            };
+            let frames = cached
+                .entry(clip.id.clone())
+                .or_insert_with(|| {
+                    let (_, session) = session.get_or_insert_with(|| {
+                        let model = load_model();
+                        let mut session = model.session().expect("a session");
+                        session
+                            .run(&vec![0.0; 16_000], &RunOptions::default())
+                            .expect("warm-up");
+                        (model, session)
+                    });
+                    let pcm = read_wav(&vocab_dir().join("clips").join(format!("{}.wav", clip.id)));
+                    let shown: Shown = Arc::default();
+                    let sink = Arc::clone(&shown);
+                    let mut preview = ChunkPreview::new(Box::new(move |c, t| {
+                        sink.lock().unwrap().push((c.to_string(), t.to_string()));
+                    }));
+                    let start = Instant::now();
+                    let mut fed = 0;
+                    while fed < pcm.len() {
+                        fed = (fed + FRAME).min(pcm.len());
+                        let now = start + Duration::from_secs_f64(fed as f64 / 16_000.0);
+                        let before = shown.lock().unwrap().len();
+                        preview.step(now, &pcm[..fed], |tail, _| {
+                            session.run(&tail, &options).ok()
+                        });
+                        // The app's rhythm on audio time: a decode takes 100 ms (the measured
+                        // p50 is 87 to 126 ms), then the interval runs.
+                        if shown.lock().unwrap().len() > before {
+                            preview.clock.last = Some(now + Duration::from_millis(100));
+                        }
+                    }
+                    let frames = shown.lock().unwrap().clone();
+                    frames
+                })
+                .clone();
+            let terms = list.clone();
+            let mut corrector = PreviewCorrector::new(move || terms);
+            let corrected: Vec<(String, String)> = frames
+                .iter()
+                .enumerate()
+                .map(|(i, (c, t))| {
+                    let timed = Instant::now();
+                    let out = corrector.apply(c, t);
+                    let ms = timed.elapsed().as_secs_f64() * 1000.0;
+                    if i == 0 {
+                        first_ms.push(ms);
+                    } else {
+                        correct_ms.push(ms);
+                    }
+                    out
+                })
+                .collect();
+            if let Some(last) = corrected.last() {
+                let text = format!("{} {}", last.0, last.1);
+                for term in list.iter().filter(|t| !clip.terms.contains(t)) {
+                    if count_term(&text, term) > 0 {
+                        notes.push(format!(
+                            "{}: {term:?} unsaid at the end\n    {text:?}",
+                            clip.id
+                        ));
+                    }
+                }
+            }
+            tally(&mut raw, &frames, &clip.terms, &list);
+            tally(&mut fixed, &corrected, &clip.terms, &list);
+            let shown = |f: &(String, String)| format!("{} | {}", f.0, f.1);
+            for (i, pair) in corrected.windows(2).enumerate() {
+                if grew(&frames[i].0, &frames[i + 1].0) && !grew(&pair[0].0, &pair[1].0) {
+                    notes.push(format!(
+                        "{}: correction revised solid text\n    {:?}\n    {:?}",
+                        clip.id, pair[0].0, pair[1].0
+                    ));
+                }
+                let (raw_a, raw_b) = (shown(&frames[i]), shown(&frames[i + 1]));
+                let (a, b) = (shown(&pair[0]), shown(&pair[1]));
+                for term in &list {
+                    let gone = count_term(&a, term) > count_term(&b, term);
+                    let raw_gone = count_term(&raw_a, term) > count_term(&raw_b, term);
+                    if gone && !raw_gone {
+                        notes.push(format!(
+                            "{}: {term:?} vanished after correction\n    {a:?} => {b:?}\n    decoded {raw_a:?} => {raw_b:?}",
+                            clip.id
+                        ));
+                    }
+                }
+            }
+        }
+        if session.is_some() {
+            std::fs::write(&cache, serde_json::to_string(&cached).unwrap())
+                .expect("the frames cache writes");
+        }
+        for note in &notes {
+            println!("{note}");
+        }
+        correct_ms.sort_by(f64::total_cmp);
+        println!(
+            "\nPreview, half {half}, {} clips, boost at {GATE_SIZE} terms:",
+            clips.len()
+        );
+        println!(
+            "{:<10} {:>7} {:>16} {:>15} {:>22} {:>20} {:>22}",
+            "preview",
+            "frames",
+            "solid revisions",
+            "terms vanished",
+            "said terms at the end",
+            "unsaid terms at end",
+            "frames with an unsaid"
+        );
+        for (name, t) in [("decoded", &raw), ("corrected", &fixed)] {
+            println!(
+                "{name:<10} {:>7} {:>16} {:>15} {:>22} {:>20} {:>22}",
+                t.frames,
+                t.revisions,
+                t.vanished,
+                format!("{}/{}", t.spelled, t.said),
+                t.unsaid_shown,
+                t.unsaid_frames
+            );
+        }
+        // The very first also parses the word lists; the app parses them at startup.
+        let first_ms = &mut first_ms[1..];
+        first_ms.sort_by(f64::total_cmp);
+        println!(
+            "first frame of a recording (builds the corrector): p50 {:.2} ms, max {:.2} ms",
+            first_ms[first_ms.len() / 2],
+            first_ms[first_ms.len() - 1]
+        );
+        println!(
+            "later frames: p50 {:.3} ms, p95 {:.3} ms, max {:.3} ms",
+            correct_ms[correct_ms.len() / 2],
+            correct_ms[correct_ms.len() * 95 / 100],
+            correct_ms[correct_ms.len() - 1]
+        );
+    }
 }
