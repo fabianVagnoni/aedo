@@ -197,7 +197,7 @@ mod tests {
 
     fn at(name: &str, size: u64) -> (PathBuf, Option<u64>) {
         (
-            PathBuf::from(format!(r"C:\Users\someone\Music\{name}")),
+            PathBuf::from(format!("C:/Users/someone/Music/{name}")),
             Some(size),
         )
     }
@@ -237,7 +237,7 @@ mod tests {
             vec![
                 at("b.mp4", 2_000),
                 at("readme.txt", 10),
-                (PathBuf::from(r"C:\folder.mp3"), None),
+                (PathBuf::from("C:/folder.mp3"), None),
                 at("a.ogg", 1_000),
             ],
             now,
