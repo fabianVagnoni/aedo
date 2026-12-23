@@ -22,8 +22,10 @@
 //!
 //! - `LOCAL_VOICE_MODEL`: the Parakeet GGUF (read only).
 //! - `LOCAL_VOICE_VOCAB_DIR`: default `../.bench/vocab` (relative to `src-tauri`).
-//! - `LOCAL_VOICE_VOCAB_HALF`: `tune`, `gate`, `dev` (tune and gate), `holdout`, `holdout2` or
-//!   `all` (the default for the bench; the corpus and pipeline runs default to `gate`).
+//! - `LOCAL_VOICE_VOCAB_HALF`: `tune`, `gate`, `dev` (tune and gate), `holdout`, `holdout2`,
+//!   `real` (recordings made with `scripts/record_real_voice.ps1`, see [`real_clips`]) or `all`
+//!   (every synthetic clip; the default for the bench; the corpus and pipeline runs default to
+//!   `gate`).
 //!   Thresholds are chosen on `dev`; a holdout is run once, with them frozen
 //!   (docs/benchmarks/vocabulary.md).
 //! - `LOCAL_VOICE_DEVICE`: a GPU key as `bench_stt --list-devices` prints it. Without it the
@@ -79,7 +81,7 @@ struct TermEntry {
 }
 
 /// A clip. The manifest's `voice`, `kokoro_lang`, `say` and `screen` are for the generator.
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 pub(crate) struct Clip {
     pub(crate) id: String,
     pub(crate) lang: String,
@@ -91,6 +93,9 @@ pub(crate) struct Clip {
     /// Listed terms the clip does not say (the near-collision term of a neutral clip).
     #[serde(default)]
     listed: Vec<String>,
+    /// A real-voice clip's fixture clip: same sentence, terms and lists ([`real_clips`]).
+    #[serde(skip)]
+    source: Option<String>,
 }
 
 pub(crate) fn manifest() -> Manifest {
@@ -120,7 +125,60 @@ pub(crate) fn manifest() -> Manifest {
             }
         }
     }
+    let mut manifest = manifest;
+    let recorded = std::fs::read_dir(vocab_dir().join("clips"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            name.strip_suffix(".wav").map(str::to_string)
+        });
+    let real = real_clips(&manifest.clips, &real_voice_sources(), recorded);
+    manifest.clips.extend(real);
     manifest
+}
+
+/// The fixture clips the real-voice kit asks for (`scripts/vocab_real_voice.json`).
+fn real_voice_sources() -> Vec<String> {
+    #[derive(Deserialize)]
+    struct Kit {
+        clips: Vec<String>,
+    }
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/vocab_real_voice.json");
+    let raw = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    serde_json::from_str::<Kit>(&raw)
+        .expect("the real-voice kit parses")
+        .clips
+}
+
+/// Real-voice clips (spec 7.5): each recording `real_<speaker>_<clip id>` of a kit clip becomes a
+/// clip of the half `real`, saying what its fixture clip says. `speaker` is letters and digits.
+fn real_clips(
+    fixtures: &[Clip],
+    sources: &[String],
+    recorded: impl Iterator<Item = String>,
+) -> Vec<Clip> {
+    let mut real: Vec<Clip> = recorded
+        .filter_map(|id| {
+            let (speaker, source) = id.strip_prefix("real_")?.split_once('_')?;
+            if speaker.is_empty() || !speaker.chars().all(|c| c.is_ascii_alphanumeric()) {
+                return None;
+            }
+            if !sources.iter().any(|s| s == source) {
+                return None;
+            }
+            let fixture = fixtures.iter().find(|c| c.id == source)?;
+            Some(Clip {
+                id: id.clone(),
+                half: "real".to_string(),
+                source: Some(source.to_string()),
+                ..fixture.clone()
+            })
+        })
+        .collect();
+    real.sort_by(|a, b| a.id.cmp(&b.id));
+    real
 }
 
 pub(crate) fn vocab_dir() -> PathBuf {
@@ -132,15 +190,19 @@ pub(crate) fn vocab_dir() -> PathBuf {
 pub(crate) fn half_filter(default: &str) -> String {
     let half = std::env::var("LOCAL_VOICE_VOCAB_HALF").unwrap_or_else(|_| default.to_string());
     assert!(
-        ["tune", "gate", "dev", "holdout", "holdout2", "all"].contains(&half.as_str()),
-        "LOCAL_VOICE_VOCAB_HALF is tune, gate, dev, holdout, holdout2 or all"
+        ["tune", "gate", "dev", "holdout", "holdout2", "real", "all"].contains(&half.as_str()),
+        "LOCAL_VOICE_VOCAB_HALF is tune, gate, dev, holdout, holdout2, real or all"
     );
     half
 }
 
-/// `dev` is the tune and gate halves together: the data thresholds may be chosen on.
+/// Whether a clip of `half` is in the `filter` half. `dev` is the tune and gate halves together:
+/// the data thresholds may be chosen on. `all` is every synthetic clip: real-voice recordings come
+/// only with `real`, so earlier `all` results stay reproducible.
 pub(crate) fn in_half(half: &str, filter: &str) -> bool {
-    filter == "all" || half == filter || (filter == "dev" && matches!(half, "tune" | "gate"))
+    (filter == "all" && half != "real")
+        || half == filter
+        || (filter == "dev" && matches!(half, "tune" | "gate"))
 }
 
 /// The known-word guard grid (Task 6, fix round 2): the guard off, then a Zipf floor and a
@@ -255,9 +317,12 @@ fn make_list(must: &[String], distractors: &[String], size: usize, rng: &mut Rng
 /// in manifest order from one seed-7 stream, so a list does not depend on the half that runs.
 pub(crate) fn clip_lists(manifest: &Manifest) -> Lists {
     let mut rng = Rng(SEED);
-    manifest
+    // Real-voice clips get their fixture clip's lists, so the two compare like for like, and
+    // draw nothing: the fixture clips' lists don't depend on what was recorded.
+    let mut lists: Lists = manifest
         .clips
         .iter()
+        .filter(|clip| clip.source.is_none())
         .map(|clip| {
             let must: Vec<String> = clip.terms.iter().chain(&clip.listed).cloned().collect();
             let lists = SIZES
@@ -271,7 +336,14 @@ pub(crate) fn clip_lists(manifest: &Manifest) -> Lists {
                 .collect();
             (clip.id.clone(), lists)
         })
-        .collect()
+        .collect();
+    for clip in &manifest.clips {
+        if let Some(source) = &clip.source {
+            let copied = lists[source].clone();
+            lists.insert(clip.id.clone(), copied);
+        }
+    }
+    lists
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -741,6 +813,82 @@ fn said_as_common_words(text: &str, term: &str) -> bool {
 fn the_manifest_keeps_its_halves_apart() {
     let manifest = manifest();
     assert!(manifest.clips.iter().any(|c| !c.listed.is_empty()));
+}
+
+/// The real-voice kit asks for 40 holdout2 clips, and a recording becomes a clip only when its
+/// name is `real_<speaker>_<kit clip>` with a plain speaker name.
+#[test]
+fn real_voice_recordings_say_their_kit_clips() {
+    let fixtures = manifest().clips;
+    let sources = real_voice_sources();
+    assert_eq!(sources.len(), 40);
+    for source in &sources {
+        let clip = fixtures.iter().find(|c| &c.id == source).expect(source);
+        assert_eq!(clip.half, "holdout2", "{source}");
+    }
+    let not_in_kit = fixtures
+        .iter()
+        .find(|c| c.half == "holdout2" && !sources.contains(&c.id))
+        .unwrap();
+    let recorded = [
+        "real_owner_h2_term_en_01".to_string(),
+        "real_friend2_h2_term_en_01".to_string(),
+        format!("real_owner_{}", not_in_kit.id),
+        "real_owner_no_such_clip".to_string(),
+        "real__h2_term_en_01".to_string(),
+        "real_ow-ner_h2_term_en_01".to_string(),
+        "h2_term_en_01".to_string(),
+    ];
+    let real = real_clips(&fixtures, &sources, recorded.into_iter());
+    let ids: Vec<&str> = real.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["real_friend2_h2_term_en_01", "real_owner_h2_term_en_01"]
+    );
+    let fixture = fixtures.iter().find(|c| c.id == "h2_term_en_01").unwrap();
+    for clip in &real {
+        assert_eq!(clip.half, "real");
+        assert_eq!(clip.source.as_deref(), Some("h2_term_en_01"));
+        assert_eq!(
+            (&clip.text, &clip.terms, &clip.listed, &clip.lang),
+            (
+                &fixture.text,
+                &fixture.terms,
+                &fixture.listed,
+                &fixture.lang
+            )
+        );
+    }
+}
+
+/// A recording gets its fixture clip's lists and leaves every other clip's lists as they were;
+/// `all` stays synthetic.
+#[test]
+fn real_clips_get_their_fixture_lists_and_stay_out_of_all() {
+    let mut manifest = manifest();
+    manifest.clips.retain(|c| c.source.is_none());
+    let before = clip_lists(&manifest);
+    let fixture = manifest
+        .clips
+        .iter()
+        .find(|c| c.id == "h2_term_en_01")
+        .unwrap()
+        .clone();
+    manifest.clips.push(Clip {
+        id: "real_owner_h2_term_en_01".to_string(),
+        half: "real".to_string(),
+        source: Some(fixture.id.clone()),
+        ..fixture
+    });
+    let after = clip_lists(&manifest);
+    assert_eq!(after["real_owner_h2_term_en_01"], after["h2_term_en_01"]);
+    for (id, lists) in &before {
+        assert_eq!(&after[id], lists, "{id}");
+    }
+    assert!(in_half("real", "real"));
+    assert!(!in_half("real", "all"));
+    assert!(in_half("holdout2", "all"));
+    assert!(!in_half("real", "holdout2"));
 }
 
 #[test]
