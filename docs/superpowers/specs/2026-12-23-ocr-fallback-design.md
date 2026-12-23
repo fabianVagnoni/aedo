@@ -54,9 +54,9 @@ Hence decision 3's enlarging.
    cleared (not excluded, no password field focused, not a private window, not a fullscreen
    browser), and only for the dictation that capture was for. Pixels show what UI Automation's
    rules leave out, so the walk must also have gone through the whole window (not stopped at its
-   300 elements, 20,000 characters or 120 ms) without meeting a password element or one whose
-   answer is unknown: a password shown with a browser's eye button stays a password element, and
-   OCR would read it. A cleared window that gave no text at all still goes to OCR.
+   300 elements, 20,000 characters or 120 ms, and no call failed, which skips a subtree) without
+   meeting a password element or an element whose password or off-screen answer is unknown: a
+   password shown with a browser's eye button stays a password element, and OCR would read it. A cleared window that gave no text at all still goes to OCR.
 2. **When.** After capture, when fewer than 5 screen words came from it (counting a capture that
    arrived too late as none).
 3. **Pixels.** `PrintWindow(hwnd, PW_RENDERFULLCONTENT)` into a 32-bit bitmap the window's size.

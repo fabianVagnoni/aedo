@@ -478,7 +478,9 @@ fn on_ocr(
     if stored {
         log::info!("[vocabulary] OCR added {added} screen words, {after} ms after the press");
     } else {
-        log::info!("[vocabulary] OCR words dropped: {after} ms after the press, after the stop");
+        log::info!(
+            "[vocabulary] OCR words dropped: {after} ms after the press, cancelled or stopped"
+        );
     }
 }
 
