@@ -1048,10 +1048,12 @@ impl TranscriptionManager {
             });
         }
 
-        let outcome = match live {
+        let mut outcome = match live {
             Some(outcome) => outcome,
             None => self.decode_batch(audio, vocab)?,
         };
+        // Aedo: learned words written for what they were heard as (issue #4).
+        crate::vocabulary::apply_learned_aliases(&self.app_handle, &mut outcome.text);
         let settings = get_settings(&self.app_handle);
         let language = outcome
             .setup

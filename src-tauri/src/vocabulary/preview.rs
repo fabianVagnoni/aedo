@@ -1,6 +1,6 @@
 //! The live preview, corrected (issue #6): the text the overlay shows while recording goes
 //! through the corrector, so a listed name looks right before the paste instead of being fixed
-//! at it.
+//! at it. Learned words' aliases (issue #4) are written first, as at the paste.
 //!
 //! The list is read once, when the preview first shows text (a second or so into the
 //! recording, after the screen capture's 150 ms), and kept for the recording: a list that
@@ -13,7 +13,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use tauri::AppHandle;
 
-use super::active::{active_terms, TicketRef};
+use super::active::{active_terms, learned_aliases, TicketRef};
+use super::alias;
 use super::correct::{Corrector, DEFAULT_PARAMS};
 use crate::settings::AppSettings;
 
@@ -24,27 +25,45 @@ pub(crate) fn for_dictation(
     ticket: Option<TicketRef>,
     settings: AppSettings,
 ) -> PreviewCorrector {
-    let app = app.clone();
-    PreviewCorrector::new(move || active_terms(&app, ticket.as_deref(), &settings))
+    let (terms_app, aliases_app) = (app.clone(), app.clone());
+    PreviewCorrector::new(move || active_terms(&terms_app, ticket.as_deref(), &settings))
+        .with_aliases(move || learned_aliases(&aliases_app))
 }
 
 /// Reads the dictation's list, once.
 type ReadTerms = Box<dyn FnOnce() -> Vec<String> + Send>;
+/// Reads learned words' aliases, once.
+type ReadAliases = Box<dyn FnOnce() -> Vec<(String, String)> + Send>;
 
 /// Corrects one recording's preview text.
 pub(crate) struct PreviewCorrector {
     /// The list, until the first text reads it.
     read: Option<ReadTerms>,
-    /// `None` for an empty list: the text is shown as decoded.
+    /// The aliases, until the first text reads them.
+    read_aliases: Option<ReadAliases>,
+    /// `None` for an empty list.
     corrector: Option<Corrector>,
+    /// `(alias, word)`, written before the corrector runs.
+    aliases: Vec<(String, String)>,
 }
 
 impl PreviewCorrector {
     pub(crate) fn new(read: impl FnOnce() -> Vec<String> + Send + 'static) -> Self {
         Self {
             read: Some(Box::new(read)),
+            read_aliases: None,
             corrector: None,
+            aliases: Vec::new(),
         }
+    }
+
+    /// Also writes learned words for their aliases, read with the list.
+    pub(crate) fn with_aliases(
+        mut self,
+        read: impl FnOnce() -> Vec<(String, String)> + Send + 'static,
+    ) -> Self {
+        self.read_aliases = Some(Box::new(read));
+        self
     }
 
     /// The `(committed, tentative)` preview text, each part corrected on its own. Empty text
@@ -59,14 +78,25 @@ impl PreviewCorrector {
                 self.corrector = Some(Corrector::new(&terms, DEFAULT_PARAMS));
             }
         }
-        let Some(corrector) = &self.corrector else {
+        if let Some(read) = self.read_aliases.take() {
+            self.aliases = read();
+        }
+        if self.corrector.is_none() && self.aliases.is_empty() {
             return (committed.to_string(), tentative.to_string());
-        };
+        }
+        let (corrector, aliases) = (&self.corrector, &self.aliases);
         let correct = |text: &str| {
             if text.trim().is_empty() {
                 return text.to_string();
             }
-            catch_unwind(AssertUnwindSafe(|| corrector.apply(text))).unwrap_or_else(|_| {
+            let fix = || {
+                let text = alias::apply(text, aliases);
+                match corrector {
+                    Some(corrector) => corrector.apply(&text),
+                    None => text,
+                }
+            };
+            catch_unwind(AssertUnwindSafe(fix)).unwrap_or_else(|_| {
                 log::warn!(
                     "Vocabulary preview correction panicked on a {}-character text; showing it as decoded",
                     text.chars().count()
@@ -118,6 +148,23 @@ mod tests {
         assert_eq!(
             preview.apply("i talked to zyphrex", "um"),
             ("i talked to zyphrex".to_string(), "um".to_string())
+        );
+    }
+
+    /// Issue #4: an alias shows its word, as the paste will write it, list or no list.
+    #[test]
+    fn learned_aliases_are_written_as_at_the_paste() {
+        let aliases = || vec![("cube control".to_string(), "kubectl".to_string())];
+        let mut preview =
+            PreviewCorrector::new(|| list(&["kubectl", "Zyphrex"])).with_aliases(aliases);
+        assert_eq!(
+            preview.apply("run cube control", "for zyphrex"),
+            ("run kubectl".to_string(), "for Zyphrex".to_string())
+        );
+        let mut preview = PreviewCorrector::new(Vec::new).with_aliases(aliases);
+        assert_eq!(
+            preview.apply("run Cube Control", ""),
+            ("run kubectl".to_string(), String::new())
         );
     }
 
