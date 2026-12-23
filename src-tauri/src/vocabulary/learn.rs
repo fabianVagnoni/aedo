@@ -7,7 +7,8 @@
 //! never the word itself.
 //!
 //! A sighting needs the decoder's own evidence: a term the corrector's phonetic rule wrote in a
-//! dictation (either pass) gets no sighting from it, because a phonetic fix has the precision
+//! dictation (either pass) gets no sighting from it, nor do the words inside it or a term holding
+//! it (screen "Zyphrex" inside a written "Zyphrex Labs"), because a phonetic fix has the precision
 //! of an S1 insertion and learned words are permanent. The decoder or boost writing the term, or
 //! the same-letters rule restoring its spelling, counts. Common words and all-common compounds
 //! are never learned, whatever extraction let through.
@@ -284,7 +285,7 @@ impl Learner {
             if !considered.insert(key.clone())
                 || !said(&text, &key)
                 || mine.contains(&key)
-                || phonetic.contains(&key)
+                || overlaps_phonetic(&key, phonetic)
                 || is_common(&term)
                 || is_all_common_compound(&term)
                 || self.learned.iter().any(|entry| fold(&entry.term) == key)
@@ -474,6 +475,15 @@ fn said(text: &str, key: &str) -> bool {
     })
 }
 
+/// Whether the folded `key` and a term the phonetic rule wrote hold one another as whole words
+/// (the same term included): the decoder did not write those words, so a paste saying them
+/// is no evidence the person did.
+fn overlaps_phonetic(key: &str, phonetic: &HashSet<String>) -> bool {
+    phonetic
+        .iter()
+        .any(|written| said(written, key) || said(key, written))
+}
+
 /// The folded form a term is compared and hashed by.
 fn key(term: &str) -> String {
     fold(&normalize_term(term).unwrap_or_else(|| term.trim().to_string()))
@@ -491,8 +501,9 @@ fn hash(salt: &[u8], key: &str) -> String {
 ///
 /// A candidate is in `ticket_screen` (this dictation's screen words) or `recent` (recently
 /// seen), appears as a whole word in `pasted` ignoring case and accents, and is not in
-/// `my_words`, learned or blocked. It is not in `phonetic` either (folded terms the corrector's
-/// phonetic rule wrote in this dictation: no evidence the person said them), and is neither a
+/// `my_words`, learned or blocked. It does not overlap `phonetic` either (folded terms the
+/// corrector's phonetic rule wrote in this dictation: no evidence the person said them, nor the
+/// words inside them, nor a term holding one), and is neither a
 /// common word nor an all-common compound. Each paste that says it is a sighting at (window, minute);
 /// `window_key` `None` (no captured window) is a place of its own. The term is learned on its
 /// second sighting in another place, or in the same place at least 10 minutes from an earlier
@@ -795,6 +806,41 @@ mod tests {
         typed(&mut learner, "Call Zyphrex", &["Zyphrex"], Some(5), T0);
         typed(&mut learner, "Call Zyphrex", &["Zyphrex"], Some(6), T0);
         assert_eq!(learner.list(), list(&["Zyphrex"]));
+    }
+
+    #[test]
+    fn words_overlapping_a_phonetic_term_get_no_sighting() {
+        // The phonetic rule wrote the My words "Zyphrex Labs" and "Okonkwo": the decoder wrote
+        // neither, so the paste is no evidence for the screen word "Zyphrex" inside the first,
+        // nor for the screen term "Okonkwo Industries" holding the second.
+        let mut learner = Learner::default();
+        let phonetic: HashSet<String> = [fold("Zyphrex Labs"), fold("Okonkwo")]
+            .into_iter()
+            .collect();
+        for window in 1..4 {
+            let outcome = learner.on_typed(
+                "Call Zyphrex Labs and Okonkwo Industries",
+                &list(&["Zyphrex", "Okonkwo Industries"]),
+                &[],
+                &[],
+                &phonetic,
+                Some(window),
+                at(T0),
+            );
+            assert_eq!(outcome.sighted, 0);
+        }
+        assert!(learner.list().is_empty());
+        // Only whole words overlap: "Zyphrexa" shares letters, not a word, and still counts.
+        let outcome = learner.on_typed(
+            "Call Zyphrex Labs and Zyphrexa",
+            &list(&["Zyphrexa"]),
+            &[],
+            &[],
+            &phonetic,
+            Some(9),
+            at(T0),
+        );
+        assert_eq!(outcome.sighted, 1);
     }
 
     #[test]

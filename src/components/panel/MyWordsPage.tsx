@@ -101,14 +101,21 @@ export const MyWordsPage: React.FC = () => {
   }, [refreshLearned]);
 
   const removeLearned = async (word: string) => {
+    let removed = false;
     try {
-      const result = await commands.removeLearnedWord(word);
-      if (result.status === "error") {
-        notify({ title: t("settings.panel.learnedRemoveFailed") });
-      }
-    } finally {
-      await refreshLearned();
+      removed = (await commands.removeLearnedWord(word)).status === "ok";
+    } catch {
+      // Told below, like an error result.
     }
+    if (!removed) {
+      // The row stays, and focus on its ×: forget where focus was to go once it was gone,
+      // or a later refresh that drops the row would move focus with no click.
+      if (pendingFocus.current?.removed === `learned:${word}`) {
+        pendingFocus.current = null;
+      }
+      notify({ title: t("settings.panel.learnedRemoveFailed") });
+    }
+    await refreshLearned();
   };
 
   const add = () => {
