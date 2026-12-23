@@ -44,7 +44,8 @@ type ReadAloudHint =
   | "browserPlaying"
   | "browserMuted"
   | "couldNotPlay"
-  | "nothingToPaste";
+  | "nothingToPaste"
+  | "selectAFile";
 
 const isNoticeState = (state: OverlayState) =>
   state === "notice" || state === "live_notice";

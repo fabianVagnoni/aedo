@@ -457,7 +457,7 @@
       "voiceSpeedValue": "{{speed}}×",
       "voiceNotes": "Voice notes",
       "voiceNotesLabel": "Transcribe voice notes I save",
-      "voiceNotesDescription": "When you download a voice note or a video from a messenger, its text appears in a card. Or point at a WhatsApp voice note, video or sticker, an Instagram voice message, or a Telegram voice message or round video, and press {{shortcut}}.",
+      "voiceNotesDescription": "When you download a voice note or a video from a messenger, its text appears in a card. Or point at a WhatsApp voice note, video or sticker, an Instagram voice message, or a Telegram voice message or round video, and press {{shortcut}}. In File Explorer, select audio or video files and press {{shortcut}} too.",
       "voiceNotesNoDownloads": "Aedo can't find your Downloads folder.",
       "describeLabel": "Describe stickers and videos",
       "describeDescription": "A local model describes what is heard and seen. One download of 5.2 GB.",
@@ -1123,7 +1123,8 @@
       "browserPlaying": "Your browser is playing sound",
       "browserMuted": "Your browser is muted",
       "couldNotPlay": "Couldn't play it",
-      "nothingToPaste": "Nic jeszcze nie podyktowano"
+      "nothingToPaste": "Nic jeszcze nie podyktowano",
+      "selectAFile": "Zaznacz plik audio lub wideo"
     }
   },
   "secureInput": {
