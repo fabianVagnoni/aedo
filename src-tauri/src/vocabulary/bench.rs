@@ -53,11 +53,11 @@ use transcribe_cpp::{Backend, Device, DeviceType, Model, ModelOptions, RunOption
 /// List sizes the bench decodes with.
 const SIZES: [usize; 4] = [25, 50, 100, 200];
 /// The size the S1 gates read.
-const GATE_SIZE: usize = 100;
+pub(crate) const GATE_SIZE: usize = 100;
 const SEED: u64 = 7;
 
 /// Clip id to its list at each size.
-type Lists = HashMap<String, BTreeMap<usize, Vec<String>>>;
+pub(crate) type Lists = HashMap<String, BTreeMap<usize, Vec<String>>>;
 /// Config, params, list size and language (`all` pools both).
 type AggKey = (String, String, usize, String);
 
@@ -87,7 +87,7 @@ pub(crate) struct Clip {
     class: String,
     pub(crate) text: String,
     /// Listed terms the clip says.
-    terms: Vec<String>,
+    pub(crate) terms: Vec<String>,
     /// Listed terms the clip does not say (the near-collision term of a neutral clip).
     #[serde(default)]
     listed: Vec<String>,
@@ -129,7 +129,7 @@ pub(crate) fn vocab_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("../.bench/vocab"))
 }
 
-fn half_filter(default: &str) -> String {
+pub(crate) fn half_filter(default: &str) -> String {
     let half = std::env::var("LOCAL_VOICE_VOCAB_HALF").unwrap_or_else(|_| default.to_string());
     assert!(
         ["tune", "gate", "dev", "holdout", "holdout2", "all"].contains(&half.as_str()),
@@ -139,7 +139,7 @@ fn half_filter(default: &str) -> String {
 }
 
 /// `dev` is the tune and gate halves together: the data thresholds may be chosen on.
-fn in_half(half: &str, filter: &str) -> bool {
+pub(crate) fn in_half(half: &str, filter: &str) -> bool {
     filter == "all" || half == filter || (filter == "dev" && matches!(half, "tune" | "gate"))
 }
 
@@ -253,7 +253,7 @@ fn make_list(must: &[String], distractors: &[String], size: usize, rng: &mut Rng
 
 /// Every clip's list at every size: the clip's terms and listed terms plus distractors, drawn
 /// in manifest order from one seed-7 stream, so a list does not depend on the half that runs.
-fn clip_lists(manifest: &Manifest) -> Lists {
+pub(crate) fn clip_lists(manifest: &Manifest) -> Lists {
     let mut rng = Rng(SEED);
     manifest
         .clips
@@ -460,7 +460,7 @@ fn decode_clips(clips: &[&Clip], lists: &Lists) -> HashMap<String, Decoded> {
 // Scoring
 
 /// Occurrences of `term` exactly as spelled, with no letter or digit right before or after.
-fn count_term(text: &str, term: &str) -> usize {
+pub(crate) fn count_term(text: &str, term: &str) -> usize {
     let mut count = 0;
     let mut from = 0;
     while let Some(i) = text[from..].find(term) {

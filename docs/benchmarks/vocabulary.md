@@ -784,6 +784,39 @@ The remedy for these misses stays the one above: learning aliases from the user'
 larger cleanup model could be measured the same way: the variant is the text above appended to the
 system prompt in `cleanup::dictation::request`, with the clip's list passed from the bench.
 
+## Live preview (issue #6)
+
+The live preview showed the decoder's text, so a name looked wrong while it was spoken and was fixed
+only at the paste. It now goes through the corrector with the dictation's list, read when the preview
+first shows text. **On the dev half the last preview frame spells 91 of 116 said terms right (56
+uncorrected), on holdout2 74 of 105 (48). Correction adds no flicker of its own: every term that
+vanished from one frame to the next did so because the decoder's own words changed.**
+
+Method, 2026-12-23: `preview_correction_on_device` (`managers/transcription/preview.rs`) feeds each
+clip to the real `ChunkPreview::step` in 30 ms frames, on audio time, each tail decode counted as 100
+ms (the measured p50 is 87 to 126 ms), so a tail is decoded every 500 ms of audio as in the app. The
+decodes run on Parakeet with the boost at 100 terms. Each frame is scored as decoded and as
+`PreviewCorrector` shows it, with the clip's list.
+
+| Half (clips)   | Preview   | Frames | Solid revisions | Terms vanished | Said terms right at the end | Unsaid terms at the end | Frames with an unsaid term |
+| -------------- | --------- | ------ | --------------- | -------------- | --------------------------- | ----------------------- | -------------------------- |
+| dev (160)      | decoded   | 967    | 59              | 21             | 56/116                      | 0                       | 5                          |
+| dev (160)      | corrected | 967    | 63              | 12             | 91/116                      | 0                       | 9                          |
+| holdout2 (149) | decoded   | 847    | 50              | 24             | 48/105                      | 0                       | 10                         |
+| holdout2 (149) | corrected | 847    | 53              | 23             | 74/105                      | 5                       | 24                         |
+
+- **Solid revisions** are frames whose solid words don't begin with the last frame's. The decoder
+  makes most of them. Correction made 6 per half, each the last solid word joining the next into a
+  listed term ("use" becoming useQuery once "query" settled, "Tu" becoming Zubizarreta). The decoded
+  preview shows "use" before "query" exists, so that change can only move, not go.
+- **Unsaid terms at the end** on holdout2 are what the paste writes too: Pellucio, Beñat and
+  Marjanovic (the insertions in [Holdout2 insertions](#holdout2-insertions)), sessionStorage (by
+  design) and Zielinski for "Brzezinski". The preview now shows them before the paste instead of at
+  it. The extra frames with an unsaid term are those plus a tentative tail the decoder rewrote a
+  moment later ("terraform" for "terra firma").
+- **Time:** a recording's first frame builds the corrector in 0.9 to 1.1 ms (p50, debug build); later
+  frames take 0.09 to 0.16 ms (p50), 0.7 ms at p95.
+
 ## Allowed characters (spec 5.1)
 
 - **The test.** `allowed_chars_tokenize_on_device` boosts `a<letter>b` for every non-ASCII letter
