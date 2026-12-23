@@ -10,6 +10,7 @@ pub mod extract;
 pub mod learn;
 pub mod memory;
 pub mod phonetic;
+pub mod preview;
 pub mod terms;
 
 #[cfg(test)]
@@ -22,6 +23,7 @@ pub use active::{
     take_ticket, use_data_dir, Ticket, TicketRef, VocabularyState,
 };
 pub use correct::correct;
+pub(crate) use preview::for_dictation as preview_corrector;
 
 /// Turns "Use words on screen" on or off. Turning it off also forgets what was seen on screen
 /// (recently seen words, recent pastes, learning's sightings), so nothing lingers after the

@@ -65,6 +65,12 @@ impl<'a> LiveSession<'a> {
                 info!("Live long-form chunking started (model '{}')", model_id);
                 let backend = settings.vad_backend;
                 let live_overlay = settings.overlay_style == OverlayStyle::Live;
+                // Aedo: the preview corrected with the dictation's list (issue #6).
+                let mut corrector = crate::vocabulary::preview_corrector(
+                    &tm.app_handle,
+                    vocab.clone(),
+                    settings.clone(),
+                );
                 let mut decode = ChunkedDecode::new(
                     tm,
                     tm.engine.cancel_mark(),
@@ -83,7 +89,8 @@ impl<'a> LiveSession<'a> {
                     tm.stream_active.store(true, Ordering::Release);
                     let (app, router) = (tm.app_handle.clone(), tm.stream_router());
                     let preview = ChunkPreview::new(Box::new(move |committed, tentative| {
-                        emit_stream_text(&app, committed, tentative)
+                        let (committed, tentative) = corrector.apply(committed, tentative);
+                        emit_stream_text(&app, &committed, &tentative)
                     }));
                     // A release or a cancel closes the route before it is
                     // queued; no other recording opens it while this worker
