@@ -1,6 +1,7 @@
 //! The edit watch against a real Win32 edit control on its own thread, read through UI
 //! Automation as an app's field is. The window is shown without activation and the watch is
-//! pointed at the control (`TEST_FIELD`), so nothing takes the focus or types anywhere else.
+//! pointed at the control (`TEST_FIELD`), so nothing takes the focus or types anywhere else;
+//! except `a_fix_in_another_apps_window_in_front_on_device`, whose window takes the focus.
 //!
 //! Run: `cargo test --lib vocabulary::edits -- --ignored --nocapture --test-threads=1`.
 
@@ -227,19 +228,30 @@ fn the_next_dictation_ends_the_watch_with_what_it_saw() {
 }
 
 /// The production path, in another process's window: the window in front, its focused field,
-/// the window's key as capture computes it, and the focus check at each read. Needs the test
-/// form in front (a WinForms window with one text box holding `Notes.` and [`PASTED`], caret at
-/// the end). The text changes by message only; no keys are sent.
+/// the window's key as capture computes it, and the focus check at each read. The window is
+/// [`host_window_for_the_live_test`] in this test binary run again: a native Edit holding `Notes.`
+/// and [`PASTED`], caret at the end, in a process without .NET (a WinForms text box shows UI
+/// Automation a bare pane, and an Edit hosted by PowerShell fails every text read with .NET's
+/// InvalidOperationException). The window takes the focus, so run this only while nobody is
+/// at the keyboard. The text changes by message only; no keys are sent.
 #[test]
-#[ignore = "on-device: needs the live test form in front"]
+#[ignore = "on-device: opens a window in front"]
 fn a_fix_in_another_apps_window_in_front_on_device() {
     use super::super::super::capture::window_key;
     use windows::Win32::UI::WindowsAndMessaging::{
         FindWindowExW, FindWindowW, GetForegroundWindow, PostMessageW, SW_MINIMIZE, WM_CLOSE,
     };
     let _serial = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
-    let form = unsafe { FindWindowW(PCWSTR::null(), w!("Aedo edit watch live test")) }
-        .expect("open the test form first");
+    let mut host = Host::start();
+    let form = (0..100)
+        .find_map(|_| {
+            let found = unsafe { FindWindowW(PCWSTR::null(), HOST_TITLE) }.ok();
+            if found.is_none() {
+                thread::sleep(Duration::from_millis(50));
+            }
+            found
+        })
+        .expect("the host's window");
     assert_eq!(
         unsafe { GetForegroundWindow() },
         form,
@@ -297,8 +309,120 @@ fn a_fix_in_another_apps_window_in_front_on_device() {
     unsafe {
         let _ = PostMessageW(Some(form), WM_CLOSE, WPARAM(0), LPARAM(0));
     }
+    host.wait();
     let corrections = got.unwrap_or_else(|e| panic!("no corrections ({e:?}); ended {ended:?}"));
     assert_eq!(ended.map(|(reason, _)| reason), Some("focus left"));
     assert_eq!(corrections[0].term, "kubectl");
     assert_eq!(corrections[0].alias.as_deref(), Some("Cube Control"));
+}
+
+/// Set for the host process only.
+const HOST_ENV: &str = "LOCAL_VOICE_EDIT_WATCH_HOST";
+const HOST_TITLE: PCWSTR = w!("Aedo edit watch live test");
+
+/// The host process, ended when dropped if its window didn't end it.
+struct Host(std::process::Child);
+
+impl Host {
+    fn start() -> Self {
+        let exe = std::env::current_exe().expect("the test binary");
+        let child = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "vocabulary::edits::watch::tests::host_window_for_the_live_test",
+                "--ignored",
+                "--test-threads=1",
+            ])
+            .env(HOST_ENV, "1")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("the host");
+        Self(child)
+    }
+
+    /// Waits up to 3 s for the host to end once its window is closed.
+    fn wait(&mut self) {
+        let end = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < end {
+            if matches!(self.0.try_wait(), Ok(Some(_))) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        if !matches!(self.0.try_wait(), Ok(Some(_))) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+/// The window [`a_fix_in_another_apps_window_in_front_on_device`] reads, in a process of its
+/// own. Does nothing unless that test started it. Ends when the window is closed, or after 60 s.
+#[test]
+#[ignore = "helper: run by a_fix_in_another_apps_window_in_front_on_device"]
+fn host_window_for_the_live_test() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        IsWindow, PeekMessageW, SetForegroundWindow, PM_REMOVE, WS_BORDER, WS_OVERLAPPEDWINDOW,
+    };
+    if std::env::var_os(HOST_ENV).is_none() {
+        return;
+    }
+    let text = wide(&format!("Notes.\r\n{PASTED}"));
+    unsafe {
+        let top = CreateWindowExW(
+            Default::default(),
+            w!("STATIC"),
+            HOST_TITLE,
+            WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+            400,
+            300,
+            440,
+            220,
+            None,
+            None,
+            None,
+            None,
+        )
+        .expect("host window");
+        let edit = CreateWindowExW(
+            Default::default(),
+            w!("EDIT"),
+            PCWSTR(text.as_ptr()),
+            WS_CHILD | WS_VISIBLE | WS_BORDER | WINDOW_STYLE(ES_MULTILINE as u32),
+            8,
+            8,
+            400,
+            150,
+            Some(top),
+            None,
+            None,
+            None,
+        )
+        .expect("edit control");
+        let _ = SetForegroundWindow(top);
+        let _ = SetFocus(Some(edit));
+        let len = SendMessageW(edit, WM_GETTEXTLENGTH, None, None).0;
+        SendMessageW(
+            edit,
+            EM_SETSEL,
+            Some(WPARAM(len as usize)),
+            Some(LPARAM(len)),
+        );
+        let end = Instant::now() + Duration::from_secs(60);
+        let mut msg = MSG::default();
+        while IsWindow(Some(top)).as_bool() && Instant::now() < end {
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
 }
