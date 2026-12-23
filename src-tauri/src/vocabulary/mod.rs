@@ -4,8 +4,10 @@
 //! Submodules are declared as they land.
 
 pub mod active;
+pub mod alias;
 pub mod capture;
 pub mod correct;
+pub mod edits;
 pub mod extract;
 pub mod learn;
 pub mod memory;
@@ -19,8 +21,8 @@ pub(crate) mod bench;
 // Crate-visible: they take `AppSettings`, which the crate doesn't export.
 pub(crate) use active::{active_terms, correction_terms_at_stop, decoder_terms};
 pub use active::{
-    begin, model_kind, my_words_only, note_first_pass, on_cancel, on_dictation_typed, second_pass,
-    take_ticket, use_data_dir, Ticket, TicketRef, VocabularyState,
+    apply_learned_aliases, begin, model_kind, my_words_only, note_first_pass, on_cancel,
+    on_dictation_typed, second_pass, take_ticket, use_data_dir, Ticket, TicketRef, VocabularyState,
 };
 pub use correct::correct;
 pub(crate) use preview::for_dictation as preview_corrector;

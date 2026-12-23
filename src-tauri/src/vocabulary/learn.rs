@@ -19,6 +19,10 @@
 //! are kept in memory only; a window is known by a key capture computes (a hash of its handle
 //! and executable), which is never logged or stored.
 //!
+//! A word the person typed over a few words of a dictation just pasted is learned at once, with
+//! what it replaced as its alias ([`Learner::on_edited`], issue #4): the edit is the person's
+//! own evidence, and the alias lets the word be written where the corrector can't reach it.
+//!
 //! Both lists live in `vocabulary.json` in the app data directory. This module is its only
 //! writer: under `VocabularyState`'s learn lock, by atomic replace (`vocabulary.json.tmp`, then a
 //! rename). The panel changes it only through [`Learner::remove`], never by writing a whole list,
@@ -33,6 +37,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::active::VocabularyState;
+use super::alias;
+use super::edits::Correction;
 use super::terms::{fold, is_all_common_compound, is_common, normalize_term};
 
 /// The file, in the app data directory.
@@ -51,6 +57,17 @@ pub const MAX_BLOCKED: usize = 500;
 pub const SAME_WINDOW_MINUTES: u64 = 10;
 /// Terms whose sightings are tracked at once; past it, the one seen longest ago is forgotten.
 const MAX_TRACKED: usize = 1000;
+/// Aliases a learned word keeps; a new one drops the oldest.
+pub const MAX_ALIASES: usize = 3;
+
+/// What the edits after one paste taught, in counts: what may be logged.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct EditOutcome {
+    /// Words it made learned.
+    pub learned: usize,
+    /// Aliases it gave words, new or learned before.
+    pub aliased: usize,
+}
 
 /// What one paste did, in counts: what may be logged.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +85,9 @@ struct LearnedEntry {
     term: String,
     /// Unix seconds.
     last_used: u64,
+    /// What the word was heard as, from the person's edits ([`alias`]), oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    aliases: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -180,9 +200,11 @@ impl Learner {
         for entry in data.learned {
             if let Some(term) = normalize_term(&entry.term) {
                 if keys.insert(fold(&term)) {
+                    let aliases = clean_aliases(&term, entry.aliases);
                     self.learned.push(LearnedEntry {
                         term,
                         last_used: entry.last_used,
+                        aliases,
                     });
                 }
             }
@@ -207,6 +229,19 @@ impl Learner {
         order
             .into_iter()
             .map(|i| self.learned[i].term.clone())
+            .collect()
+    }
+
+    /// Every learned word's aliases, as `(alias, word)`.
+    pub fn aliases(&self) -> Vec<(String, String)> {
+        self.learned
+            .iter()
+            .flat_map(|entry| {
+                entry
+                    .aliases
+                    .iter()
+                    .map(|alias| (alias.clone(), entry.term.clone()))
+            })
             .collect()
     }
 
@@ -298,6 +333,7 @@ impl Learner {
                 self.learned.push(LearnedEntry {
                     term,
                     last_used: secs,
+                    aliases: Vec::new(),
                 });
                 if self.learned.len() > MAX_LEARNED {
                     self.evict_least_recent();
@@ -306,6 +342,74 @@ impl Learner {
             }
         }
         if outcome.learned > 0 || self.dirty {
+            if let Err(e) = self.save() {
+                log::warn!("[vocabulary] learned words not saved: {e}");
+            }
+        }
+        outcome
+    }
+
+    /// Issue #4, after the person's edits to a paste. See [`on_edited_if`].
+    fn on_edited(
+        &mut self,
+        corrections: &[Correction],
+        my_words: &[String],
+        now: SystemTime,
+    ) -> EditOutcome {
+        let mut outcome = EditOutcome::default();
+        let secs = now
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or(Duration::ZERO)
+            .as_secs();
+        let mine: HashSet<String> = my_words.iter().map(|word| key(word)).collect();
+        let blocked = self.blocked_check();
+        for correction in corrections {
+            let Some(term) = normalize_term(&correction.term) else {
+                continue;
+            };
+            let key = fold(&term);
+            if mine.contains(&key) || blocked.hashes.contains(&hash(&blocked.salt, &key)) {
+                continue;
+            }
+            let alias = correction
+                .alias
+                .as_deref()
+                .and_then(alias::normalize)
+                .filter(|alias| *alias != key);
+            // An alias writes one word: the latest edit takes it from any other.
+            if let Some(alias) = &alias {
+                for entry in &mut self.learned {
+                    entry.aliases.retain(|known| known != alias);
+                }
+            }
+            let at = match self.learned.iter().position(|e| fold(&e.term) == key) {
+                Some(at) => at,
+                None => {
+                    self.learned.push(LearnedEntry {
+                        term,
+                        last_used: secs,
+                        aliases: Vec::new(),
+                    });
+                    self.sightings.remove(&key);
+                    outcome.learned += 1;
+                    self.learned.len() - 1
+                }
+            };
+            let entry = &mut self.learned[at];
+            entry.last_used = secs;
+            if let Some(alias) = alias {
+                entry.aliases.push(alias);
+                if entry.aliases.len() > MAX_ALIASES {
+                    entry.aliases.remove(0);
+                }
+                outcome.aliased += 1;
+            }
+            // The word just used is the most recent: never the one dropped.
+            if self.learned.len() > MAX_LEARNED {
+                self.evict_least_recent();
+            }
+        }
+        if outcome.learned > 0 || outcome.aliased > 0 || self.dirty {
             if let Err(e) = self.save() {
                 log::warn!("[vocabulary] learned words not saved: {e}");
             }
@@ -484,6 +588,21 @@ fn overlaps_phonetic(key: &str, phonetic: &HashSet<String>) -> bool {
         .any(|written| said(written, key) || said(key, written))
 }
 
+/// A stored word's aliases that are still valid, distinct and not the word itself, the newest
+/// [`MAX_ALIASES`].
+fn clean_aliases(term: &str, stored: Vec<String>) -> Vec<String> {
+    let word = fold(term);
+    let mut aliases: Vec<String> = Vec::new();
+    for alias in stored.iter().filter_map(|raw| alias::normalize(raw)) {
+        if alias != word && !aliases.contains(&alias) {
+            aliases.push(alias);
+        }
+    }
+    let over = aliases.len().saturating_sub(MAX_ALIASES);
+    aliases.drain(..over);
+    aliases
+}
+
 /// The folded form a term is compared and hashed by.
 fn key(term: &str) -> String {
     fold(&normalize_term(term).unwrap_or_else(|| term.trim().to_string()))
@@ -565,6 +684,35 @@ pub(super) fn on_typed_if(
         log::info!(
             "[vocabulary] learned {} words from the screen; {} learned in all",
             outcome.learned,
+            learner.learned.len()
+        );
+    }
+    outcome
+}
+
+/// The person edited a paste: learns each corrected word at once, with what it replaced as its
+/// alias (issue #4). A word in `my_words` or blocked is skipped; one learned already gets the
+/// alias and counts as used now. An alias moves from any word that had it, and a word keeps its
+/// newest 3. Nothing happens unless `still_on()` holds once the learn lock is taken. The
+/// corrections come from [`super::edits`], which keeps only rare words that sound like what they
+/// replaced.
+pub(super) fn on_edited_if(
+    state: &VocabularyState,
+    corrections: &[Correction],
+    my_words: &[String],
+    now: SystemTime,
+    still_on: &dyn Fn() -> bool,
+) -> EditOutcome {
+    let mut learner = state.learner();
+    if !still_on() {
+        return EditOutcome::default();
+    }
+    let outcome = learner.on_edited(corrections, my_words, now);
+    if outcome.learned > 0 || outcome.aliased > 0 {
+        log::info!(
+            "[vocabulary] from edits: learned {} words, {} aliases; {} learned in all",
+            outcome.learned,
+            outcome.aliased,
             learner.learned.len()
         );
     }
@@ -841,6 +989,129 @@ mod tests {
             at(T0),
         );
         assert_eq!(outcome.sighted, 1);
+    }
+
+    fn fix(term: &str, alias: Option<&str>) -> Correction {
+        Correction {
+            term: term.to_string(),
+            alias: alias.map(str::to_string),
+        }
+    }
+
+    /// Issue #4: an edit teaches its word at once, with its alias, and both survive a restart.
+    #[test]
+    fn an_edit_learns_its_word_and_alias_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut learner = Learner::open(dir.path());
+        let outcome = learner.on_edited(
+            &[
+                fix("kubectl", Some("Cube Control")),
+                fix("Iratxe", Some("hirache")),
+            ],
+            &[],
+            at(T0),
+        );
+        assert_eq!(
+            outcome,
+            EditOutcome {
+                learned: 2,
+                aliased: 2
+            }
+        );
+        assert_eq!(learner.list(), list(&["Iratxe", "kubectl"]));
+        let mut aliases = Learner::open(dir.path()).aliases();
+        aliases.sort();
+        assert_eq!(
+            aliases,
+            vec![
+                ("cube control".to_string(), "kubectl".to_string()),
+                ("hirache".to_string(), "Iratxe".to_string()),
+            ]
+        );
+        // A word learned already gets the alias; one alias writes one word, the latest.
+        let outcome = learner.on_edited(&[fix("KUBECTL", Some("cube cuttle"))], &[], at(T0 + 9));
+        assert_eq!(outcome.learned, 0);
+        assert_eq!(outcome.aliased, 1);
+        learner.on_edited(&[fix("Typesense", Some("hirache"))], &[], at(T0 + 10));
+        let mut aliases = learner.aliases();
+        aliases.sort();
+        assert_eq!(
+            aliases,
+            vec![
+                ("cube control".to_string(), "kubectl".to_string()),
+                ("cube cuttle".to_string(), "kubectl".to_string()),
+                ("hirache".to_string(), "Typesense".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_edit_skips_my_words_blocked_words_and_bad_aliases() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut learner = Learner::open(dir.path());
+        learner.remove("Okonkwo").unwrap();
+        let outcome = learner.on_edited(
+            &[
+                fix("Zyphrex", Some("ziff rex")),
+                fix("okonkwo", Some("on cone go")),
+                // A single common word is no alias; the word itself is still learned.
+                fix("Marc", Some("mark")),
+                // An alias that is the word itself, ignoring case and accents, is none.
+                fix("Anxel", Some("ánxel")),
+                fix("not a term!", Some("whatever")),
+            ],
+            &list(&["zyphrex"]),
+            at(T0),
+        );
+        assert_eq!(
+            outcome,
+            EditOutcome {
+                learned: 2,
+                aliased: 0
+            }
+        );
+        assert_eq!(learner.list(), list(&["Anxel", "Marc"]));
+        assert!(learner.aliases().is_empty());
+    }
+
+    /// A word keeps its newest 3 aliases, and removing it takes them along.
+    #[test]
+    fn aliases_are_capped_and_go_with_their_word() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut learner = Learner::open(dir.path());
+        for (i, alias) in ["ira chay", "ira che", "ira tse", "hira che"]
+            .iter()
+            .enumerate()
+        {
+            learner.on_edited(&[fix("Iratxe", Some(alias))], &[], at(T0 + i as u64));
+        }
+        let aliases: Vec<String> = learner.aliases().into_iter().map(|(a, _)| a).collect();
+        assert_eq!(aliases, list(&["ira che", "ira tse", "hira che"]));
+        learner.remove("Iratxe").unwrap();
+        assert!(learner.aliases().is_empty());
+        let text = String::from_utf8(file_bytes(dir.path())).unwrap();
+        assert!(!text.contains("ira"), "{text}");
+        // Blocked now: another edit doesn't bring it back.
+        learner.on_edited(&[fix("Iratxe", Some("ira che"))], &[], at(T0 + 9));
+        assert!(learner.list().is_empty());
+    }
+
+    /// A file from before aliases loads, and stored aliases are cleaned on load.
+    #[test]
+    fn stored_aliases_are_cleaned_on_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let salt = "0123456789abcdef0123456789abcdef";
+        let file = format!(
+            r#"{{"version":1,"salt":"{salt}","learned":[
+                {{"term":"Okonkwo","last_used":5}},
+                {{"term":"Iratxe","last_used":6,"aliases":["Hirache","the","HIRACHE","iratxe","a b c d","ira che","ira tse","ira chay"]}}
+            ],"blocked":[]}}"#
+        );
+        std::fs::write(dir.path().join(FILE_NAME), file).unwrap();
+        let learner = Learner::open(dir.path());
+        assert_eq!(learner.list(), list(&["Iratxe", "Okonkwo"]));
+        let aliases: Vec<String> = learner.aliases().into_iter().map(|(a, _)| a).collect();
+        assert_eq!(aliases, list(&["ira che", "ira tse", "ira chay"]));
     }
 
     #[test]

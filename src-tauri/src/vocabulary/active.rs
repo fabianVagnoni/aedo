@@ -17,7 +17,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use tauri::{AppHandle, Manager};
 
+use super::alias;
 use super::correct::{Corrector, Rule, DEFAULT_PARAMS};
+use super::edits;
 use super::extract::{extract, Captured};
 use super::learn::{self, Learner};
 use super::memory::Memory;
@@ -339,6 +341,11 @@ impl VocabularyState {
         lock(&self.learn).list()
     }
 
+    /// Learned words' aliases, as `(alias, word)` (issue #4).
+    pub(super) fn aliases(&self) -> Vec<(String, String)> {
+        lock(&self.learn).aliases()
+    }
+
     /// Removes a learned word and blocks it (saved before this returns), then forgets it from
     /// recently seen words, so the next dictation's list doesn't have it either. One lock at a
     /// time. When the file can't be written the word is still removed and blocked in memory, the
@@ -457,6 +464,53 @@ pub fn on_dictation_typed(app: &AppHandle, ticket: Option<&Ticket>, text: &str) 
             &still_on,
         );
     }
+    // Issue #4: only into a window capture read, so with its exclusions.
+    if let Some(window) = ticket.and_then(|ticket| ticket.window.get().copied()) {
+        watch_edits(app, window, text);
+    }
+}
+
+/// Watches the field a dictation was typed into for the person's fixes, and learns from them
+/// (issue #4). Both the watch and the learning stop when "Use words on screen" goes off.
+fn watch_edits(app: &AppHandle, window: u64, pasted: &str) {
+    let on = app.clone();
+    let done = app.clone();
+    edits::start(
+        pasted.to_string(),
+        window,
+        Box::new(move || screen_memory_on(&crate::settings::get_settings(&on))),
+        Box::new(move |corrections| {
+            let Some(state) = done.try_state::<VocabularyState>() else {
+                return;
+            };
+            let my_words = crate::settings::get_settings(&done).custom_words;
+            let still_on = || screen_memory_on(&crate::settings::get_settings(&done));
+            learn::on_edited_if(
+                &state,
+                &corrections,
+                &my_words,
+                SystemTime::now(),
+                &still_on,
+            );
+        }),
+    );
+}
+
+/// Writes learned words where `text`, a transcript, has what they were heard as (issue #4).
+/// Runs before the corrector, on every transcription learned words apply to. Fails open: a
+/// panic leaves the text as it was.
+pub fn apply_learned_aliases(app: &AppHandle, text: &mut String) {
+    let aliases = learned_aliases(app);
+    if aliases.is_empty() {
+        return;
+    }
+    match catch_unwind(AssertUnwindSafe(|| alias::apply(text, &aliases))) {
+        Ok(written) => *text = written,
+        Err(_) => log::warn!(
+            "Vocabulary aliases panicked on a {}-character text; keeping it as it was",
+            text.chars().count()
+        ),
+    }
 }
 
 /// The person removed a learned word in My words: it is blocked from being learned again.
@@ -465,6 +519,13 @@ pub fn remove_learned_word(app: &AppHandle, word: &str) -> Result<(), String> {
         Some(state) => state.remove_learned(word),
         None => Err("vocabulary state is not ready".to_string()),
     }
+}
+
+/// Learned words' aliases, as `(alias, word)` (issue #4).
+pub(crate) fn learned_aliases(app: &AppHandle) -> Vec<(String, String)> {
+    app.try_state::<VocabularyState>()
+        .map(|state| state.aliases())
+        .unwrap_or_default()
 }
 
 /// Learned words, most recently used first.
