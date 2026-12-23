@@ -398,7 +398,7 @@
             "description": "Apunta a una nota de voz de WhatsApp para guardarla y transcribirla."
           },
           "paste_last": {
-            "name": "Atajo de pegar lo último",
+            "name": "Atajo de volver a pegar",
             "description": "Vuelve a pegar tu último dictado."
           }
         },
