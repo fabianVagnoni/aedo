@@ -73,6 +73,7 @@ Fork features sit in new files and directories so upstream merges rarely touch t
 - `src-tauri/src/vocabulary/` - custom vocabulary: My words, words from the screen, learned words and the corrector that spells them
 - `src-tauri/src/voice_notes/` and `src/voicenote/` - voice notes saved from a messenger, or saved by Win+Alt+V in WhatsApp Web: watching Downloads, the shortcut, the card that shows the text
 - `src-tauri/src/clipboard_privacy.rs` - the dictation paste through the clipboard, out of clipboard history and cloud sync
+- `src-tauri/src/paste_last.rs` - Win+Alt+P pastes the last dictation again (see [Paste last](#paste-last))
 - `src-tauri/src/panel.rs` - the main window as a tray panel: placement over the tray icon, show and hide rules
 - `src-tauri/src/licenses.rs` - opens the license notices bundled with the app
 - `src-tauri/src/install/` - what an installed copy needs: models in the app's own folder
@@ -508,6 +509,15 @@ Stickers, videos, Instagram voice messages, listening, the volume guard and desc
 It is spectral subtraction, the SciPy prototype the benchmark measured: 512-sample periodic Hann frames every 128 samples, zero-padded at both ends; each frequency's noise is the 10th percentile of its magnitude over the clip; each bin is scaled by `max(1 - 1.5 × noise / magnitude, 0.1)`; the frames are overlap-added back. Two departures: frames of digital silence (all samples zero in 16-bit) are left out of the estimate, because a capture's silence before playback would otherwise be read as the noise and turn the filter off; and a clip over about 160 s estimates from an even spread of 20,000 frames. It filters the clip in place, writing each output sample back once no later frame reads the input under it, so beyond the clip itself it needs at most about 20 MB, for the estimate, whatever the clip's length. A clip shorter than one frame, or with a sample that isn't finite, is left as it is. It logs only the audio's length and its own time.
 
 The hook is a few lines in `run_job` (`transcription_jobs.rs`), after the recording is read and only for an entry with a source file name (`source_name`), so "transcribe again" on a dictation decodes as the dictation did. The recording in History keeps the original sound. It runs whatever the speech model, though only Parakeet was measured. Dictation itself is not filtered.
+
+## Paste last
+
+`src-tauri/src/paste_last.rs` pastes the last dictation again on Win+Alt+P (binding `paste_last`, Windows only, set in the panel's Shortcuts with the others), for a paste that failed, landed in the wrong window or was undone by mistake. It takes the same entry and text as the tray's "Copy last transcript": the newest History entry that is a dictation (`source_name` empty, so not a voice note or a dropped file) with text, its cleaned text if cleanup ran, else the transcript. That is what the dictation pasted, before the user's own transcription hook. It then pastes through the dictation's own path (`utils::paste`), so the clipboard is restored and the text stays out of clipboard history.
+
+- **Keys.** It fires on press. Read aloud's Alt+Win tap is spoiled first, as for Win+Alt+V. The paste waits up to 1.5 s for Shift, Alt and Win to go up (`input::wait_for_modifier_release`, with the hook's own swallowed keys), because pasting while they are held would send Ctrl+Alt+Win+V; if they are still held then, nothing is pasted.
+- **When it does nothing.** During a dictation or a read aloud, and while a previous press is still pasting. With no dictation in History, the overlay says "Nothing dictated yet".
+- **Notices.** A paste that worked clears a dictation notice (such as "Couldn't paste"); one that failed or was blocked by an elevated window raises the dictation's own notice, without taking the overlay.
+- **Privacy.** It reads only the newest dictation, only on the key press, and logs fixed strings and ms, never the text. It pastes only what History still holds: a dictation deleted there, by hand or by the History limit, is gone from Win+Alt+P too.
 
 ## Contrast
 

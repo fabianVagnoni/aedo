@@ -396,6 +396,10 @@
           "transcribe_voice_note": {
             "name": "Voice note shortcut",
             "description": "Point at a WhatsApp voice note to save and transcribe it."
+          },
+          "paste_last": {
+            "name": "最後の音声入力を貼り付けるショートカット",
+            "description": "最後の音声入力をもう一度貼り付けます。"
           }
         },
         "errors": {
@@ -1118,7 +1122,8 @@
       "modelNotReady": "Speech model isn't ready",
       "browserPlaying": "Your browser is playing sound",
       "browserMuted": "Your browser is muted",
-      "couldNotPlay": "Couldn't play it"
+      "couldNotPlay": "Couldn't play it",
+      "nothingToPaste": "まだ音声入力がありません"
     }
   },
   "secureInput": {

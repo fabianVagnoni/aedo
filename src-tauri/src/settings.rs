@@ -1089,6 +1089,23 @@ pub fn get_default_settings() -> AppSettings {
             current_binding: default_voice_note_shortcut.to_string(),
         },
     );
+    // Aedo: Win+Alt+P pastes the last dictation again (Windows only, like
+    // the other Win+Alt shortcuts; unbound elsewhere).
+    let default_paste_last_shortcut = if cfg!(target_os = "windows") {
+        "alt+super+p"
+    } else {
+        ""
+    };
+    bindings.insert(
+        crate::paste_last::BINDING.to_string(),
+        ShortcutBinding {
+            id: crate::paste_last::BINDING.to_string(),
+            name: "Paste Last Dictation".to_string(),
+            description: "Pastes the last dictation again.".to_string(),
+            default_binding: default_paste_last_shortcut.to_string(),
+            current_binding: default_paste_last_shortcut.to_string(),
+        },
+    );
 
     AppSettings {
         settings_schema_version: default_settings_schema_version(),
@@ -1681,6 +1698,21 @@ mod tests {
         assert_eq!(voice_note.default_binding, expected);
         assert_eq!(voice_note.current_binding, expected);
         let hotkey = "alt+super+v".parse::<handy_keys::Hotkey>().unwrap();
+        assert!(hotkey.key.is_some(), "holds a real key");
+    }
+
+    /// Aedo pastes the last dictation again on Win+Alt+P, a real key like Win+Alt+V.
+    #[test]
+    fn windows_paste_last_defaults_to_win_alt_p() {
+        let paste_last = &get_default_settings().bindings[crate::paste_last::BINDING];
+        let expected = if cfg!(target_os = "windows") {
+            "alt+super+p"
+        } else {
+            ""
+        };
+        assert_eq!(paste_last.default_binding, expected);
+        assert_eq!(paste_last.current_binding, expected);
+        let hotkey = "alt+super+p".parse::<handy_keys::Hotkey>().unwrap();
         assert!(hotkey.key.is_some(), "holds a real key");
     }
 

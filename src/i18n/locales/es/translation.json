@@ -396,6 +396,10 @@
           "transcribe_voice_note": {
             "name": "Atajo de notas de voz",
             "description": "Apunta a una nota de voz de WhatsApp para guardarla y transcribirla."
+          },
+          "paste_last": {
+            "name": "Atajo de pegar lo último",
+            "description": "Vuelve a pegar tu último dictado."
           }
         },
         "errors": {
@@ -1118,7 +1122,8 @@
       "modelNotReady": "El modelo de voz no está listo",
       "browserPlaying": "El navegador está sonando",
       "browserMuted": "El navegador está silenciado",
-      "couldNotPlay": "No se pudo reproducir"
+      "couldNotPlay": "No se pudo reproducir",
+      "nothingToPaste": "Aún no has dictado nada"
     }
   },
   "secureInput": {

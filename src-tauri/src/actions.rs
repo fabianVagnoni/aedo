@@ -1150,6 +1150,18 @@ impl ShortcutAction for VoiceNoteAction {
     fn stop(&self, _app: &AppHandle, _binding_id: &str, _shortcut_str: &str) {}
 }
 
+// Aedo: paste the last dictation again (`paste_last`). It fires on press;
+// the paste waits for the shortcut's keys to go up.
+struct PasteLastAction;
+
+impl ShortcutAction for PasteLastAction {
+    fn start(&self, app: &AppHandle, _binding_id: &str, _shortcut_str: &str) {
+        crate::paste_last::on_shortcut(app);
+    }
+
+    fn stop(&self, _app: &AppHandle, _binding_id: &str, _shortcut_str: &str) {}
+}
+
 // Test Action
 struct TestAction;
 
@@ -1197,6 +1209,10 @@ pub static ACTION_MAP: Lazy<HashMap<String, Arc<dyn ShortcutAction>>> = Lazy::ne
     map.insert(
         crate::voice_notes::BINDING.to_string(),
         Arc::new(VoiceNoteAction) as Arc<dyn ShortcutAction>,
+    );
+    map.insert(
+        crate::paste_last::BINDING.to_string(),
+        Arc::new(PasteLastAction) as Arc<dyn ShortcutAction>,
     );
     map.insert(
         "test".to_string(),
