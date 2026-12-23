@@ -55,8 +55,9 @@ Hence decision 3's enlarging.
 2. **When.** After capture, when fewer than 5 screen words came from it (counting a capture that
    arrived too late as none).
 3. **Pixels.** `PrintWindow(hwnd, PW_RENDERFULLCONTENT)` into a 32-bit bitmap the window's size;
-   windows larger than 8,000 px on a side are skipped. Below 150% display scaling (window DPI under 144) the copy is enlarged twice by GDI's halftone `StretchBlt` before OCR, unless that passes 16
-   million pixels.
+   windows larger than 8,000 px on a side are skipped. Below 150% display scaling (window DPI under 144) the copy is enlarged twice by GDI's halftone `StretchBlt` before OCR, unless that passes 10
+   million pixels (a full-HD window doubled is 8.3 million; each copy of the image is then about 40
+   MB, freed as soon as the next exists).
 4. **OCR.** `OcrEngine::TryCreateFromUserProfileLanguages`, on a `SoftwareBitmap` (BGRA8, alpha
    ignored). The text is its lines joined by line breaks.
 5. **Words.** `extract` on that text as window text, with the recent pastes and blocked words as

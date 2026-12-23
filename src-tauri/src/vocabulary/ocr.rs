@@ -59,14 +59,14 @@ mod windows_ocr {
     const PW_RENDERFULLCONTENT: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(2);
     /// Windows larger than this on a side are skipped (a 4K window is 3,840).
     const MAX_SIDE: i32 = 8_000;
-    /// Most pixels OCR is given after enlarging.
-    const MAX_OCR_PIXELS: u64 = 16_000_000;
+    /// Most pixels an enlarged image may have: a full-HD window doubled (8.3 million) fits, at
+    /// about 40 MB for each copy of the image that exists at once.
+    const MAX_OCR_PIXELS: u64 = 10_000_000;
     /// An OCR still running this long after it started is abandoned.
     const ABANDON_AFTER: Duration = Duration::from_secs(5);
 
-    /// The running OCR: its number and when it started.
-    static RUNNING: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
-    static COUNTER: Mutex<u64> = Mutex::new(0);
+    /// The last OCR's number, and the running one's number and start.
+    static RUNNING: Mutex<(u64, Option<(u64, Instant)>)> = Mutex::new((0, None));
 
     fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         mutex
@@ -77,20 +77,20 @@ mod windows_ocr {
     pub(super) fn start(hwnd: isize, on_done: OcrDone) {
         let now = Instant::now();
         let id = {
-            let mut running = lock(&RUNNING);
+            let mut state = lock(&RUNNING);
+            let (last, running) = &mut *state;
             if let Some((_, since)) = *running {
                 if now.saturating_duration_since(since) < ABANDON_AFTER {
-                    drop(running);
+                    drop(state);
                     info!("[vocabulary] OCR skipped: the previous one is still running");
                     on_done(None);
                     return;
                 }
                 warn!("[vocabulary] OCR stuck for 5 s; starting a new one");
             }
-            let mut counter = lock(&COUNTER);
-            *counter += 1;
-            *running = Some((*counter, now));
-            *counter
+            *last += 1;
+            *running = Some((*last, now));
+            *last
         };
         let spawned = thread::Builder::new()
             .name("vocabulary-ocr".into())
@@ -103,9 +103,9 @@ mod windows_ocr {
 
     /// The OCR `id` ended: the next may start.
     fn finish(id: u64) {
-        let mut running = lock(&RUNNING);
-        if running.is_some_and(|(running, _)| running == id) {
-            *running = None;
+        let mut state = lock(&RUNNING);
+        if state.1.is_some_and(|(running, _)| running == id) {
+            state.1 = None;
         }
     }
 
@@ -195,6 +195,7 @@ mod windows_ocr {
             BitmapAlphaMode::Ignore,
         )
         .map_err(|_| "no bitmap")?;
+        drop(buffer);
         let result = engine
             .RecognizeAsync(&bitmap)
             .and_then(|operation| operation.get())
@@ -221,7 +222,7 @@ mod windows_ocr {
 
     /// How much to enlarge a window's pixels before OCR. Windows' OCR misreads text under
     /// about 15 px ("Okonküo" for Okonkwo at 11 px; right at twice the size), so below 150%
-    /// display scaling the image is doubled, unless that passes 16 million pixels.
+    /// display scaling the image is doubled, unless that passes [`MAX_OCR_PIXELS`].
     fn scale_for(hwnd: HWND, width: u32, height: u32) -> u32 {
         // SAFETY: a plain query of any window handle; 0 when it fails.
         let dpi = unsafe { GetDpiForWindow(hwnd) };
