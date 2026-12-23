@@ -105,7 +105,9 @@ user gets.
   rises by 0.11 points.
 - **No glossary.** Cleanup gets no list of the user's words. Spec 5 leaves "vocabulary candidates for
   the cleanup LLM" out unless the evaluation shows errors the corrector cannot fix. These numbers show
-  that cleanup, as it is, neither helps nor hurts the terms.
+  that cleanup, as it is, neither helps nor hurts the terms. Giving it the list was measured later
+  and recovered nothing while inserting terms: see
+  [Cleanup with the word list](#cleanup-with-the-word-list-issue-8-not-shipped).
 
 **Word lists warm at startup.** The common lists and the known-word lexicon are parsed on first use.
 In a release build that first use costs about 4 ms for each common list (29,979 English and 28,787
@@ -741,6 +743,46 @@ the RTX 5070) and then `second_pass`.
   own check rejected the model's reply as not a cleanup, so the corrected transcript was kept as it
   was.
 - 82 of 82 terms were kept after cleanup and the second pass.
+
+### Cleanup with the word list (issue #8): not shipped
+
+Cleanup never sees the user's words, so it recovers no term the corrector missed ("type sense" for
+Typesense). The experiment gave it the clip's 100-term list and measured what that buys. **It recovered
+no term on either half, wrote listed terms where nobody said them, and nearly doubled cleanup time, so
+cleanup still gets no list.**
+
+Method, 2026-12-23: `vocabulary_pipeline_on_device` on all clips of a half, boost plus corrector at 100
+terms, then the real cleanup server (Qwen3-4B-Instruct-2507, llama.cpp b12927, RTX 5070) and
+`second_pass`. The list was appended after the benchmarked prompt, so the server's prompt cache still
+held the fixed part:
+
+```text
+The speaker's own terms, spelled the way they want them: <term>; <term>; ...
+Exception to rule 5: when a word or phrase in the transcript is a misheard form of one of these terms
+(it sounds like it and the term fits the sentence), write the term exactly as listed. Never add a term
+the speaker didn't say.
+```
+
+Variant B1 kept `repair` as it ships. Variant B2 also let `repair` keep any changed stretch made only of
+listed words, in case `repair` was putting recoveries back. The prompt was written on the dev half
+(tune plus gate) and run once on holdout2.
+
+| Half (clips)   | Variant | Terms recovered | Listed terms inserted | Non-term words broken | Cleanup ms p50 / p95 |
+| -------------- | ------- | --------------- | --------------------- | --------------------- | -------------------- |
+| dev (160)      | no list | 0               | 0                     | 0                     | 134 / 186            |
+| dev (160)      | B1 list | 0               | 3                     | 0                     | 268 / 316            |
+| dev (160)      | B2 list | 0               | 3                     | 0                     | 266 / 318            |
+| holdout2 (149) | no list | 0               | 0                     | 0                     | 143 / 181            |
+| holdout2 (149) | B2 list | 0               | 1                     | 1                     | 259 / 301            |
+
+- **Misses before cleanup:** dev 14 English and 10 Spanish, holdout2 10 and 18. None came back.
+- **Insertions** are all the corrector's hard case, a name that sounds like a listed one: "Oyelowa" as
+  Oyelaran, "Zyphre" as Zyphrex, "Lumivia" as Lumivex, and "handy tools" as "Handy tools".
+- **Time:** the list costs about 120 ms per dictation, all of it prompt processing.
+
+The remedy for these misses stays the one above: learning aliases from the user's edits (issue #4). A
+larger cleanup model could be measured the same way: the variant is the text above appended to the
+system prompt in `cleanup::dictation::request`, with the clip's list passed from the bench.
 
 ## Allowed characters (spec 5.1)
 
