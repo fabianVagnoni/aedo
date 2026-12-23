@@ -57,6 +57,7 @@
 pub(crate) mod card;
 mod claim;
 pub(crate) mod describe;
+mod explorer;
 mod files;
 mod frames;
 mod listen;
@@ -237,6 +238,9 @@ pub(crate) enum Msg {
     Listened { card_id: u64, end: ListenEnd },
     /// A mouse button went down off the card while it shows ([`outside`]).
     OutsidePress,
+    /// The shortcut over File Explorer: its selected audio and video files, each to the card
+    /// as a file saved from a messenger is ([`explorer`]).
+    Selected(Vec<Taken>),
     /// The describe thread's answer for the item `card_id`.
     Described {
         card_id: u64,
@@ -305,6 +309,12 @@ const HINT_MODEL: &str = "modelNotReady";
 const HINT_BROWSER_PLAYING: &str = "browserPlaying";
 const HINT_BROWSER_MUTED: &str = "browserMuted";
 const HINT_COULD_NOT_PLAY: &str = "couldNotPlay";
+const HINT_SELECT_FILE: &str = "selectAFile";
+
+/// How long a press over File Explorer waits for its selection; Explorer answers on its own
+/// thread, so a hung Explorer can't hold the shortcut.
+#[cfg(windows)]
+const EXPLORER_WAIT: Duration = Duration::from_secs(3);
 
 /// The overlay's hint for a listen that ended with no item to show it on: the browser playing
 /// or muted, no process loopback, or a failure before the item showed. `None` for an end the
@@ -418,6 +428,10 @@ pub(crate) fn on_press(app: &AppHandle) {
 
 #[cfg(windows)]
 fn start_pick(app: &AppHandle, guard: BusyGuard<'static>, pressed: Instant, checked: PressTimings) {
+    if let Some(root) = explorer::explorer_under_pointer() {
+        start_explorer(app, guard, pressed, root);
+        return;
+    }
     let pointer = pick_uia::at_pointer();
     let checked = PressTimings {
         window: Some(ms_since(pressed)),
@@ -451,6 +465,64 @@ fn start_pick(app: &AppHandle, guard: BusyGuard<'static>, pressed: Instant, chec
         });
     if spawned.is_err() {
         warn!("voice notes: the pick thread could not start");
+    }
+}
+
+/// A press over File Explorer: the window's selected audio and video files go to the card, on
+/// a thread of their own; nothing usable selected gives a hint. Logs counts and ms only.
+#[cfg(windows)]
+fn start_explorer(app: &AppHandle, guard: BusyGuard<'static>, pressed: Instant, root: isize) {
+    let app = app.clone();
+    let spawned = thread::Builder::new()
+        .name("voice-notes-explorer".into())
+        .spawn(move || {
+            let _guard = guard;
+            let (tx, rx) = mpsc::channel();
+            let asked = thread::Builder::new()
+                .name("voice-notes-explorer-shell".into())
+                .spawn(move || {
+                    let _ = tx.send(explorer::selected_paths(root));
+                });
+            let selected = asked.ok().and_then(|_| rx.recv_timeout(EXPLORER_WAIT).ok());
+            let Some(Ok(paths)) = selected else {
+                info!(
+                    "voice notes: Explorer's selection not read, {} ms",
+                    ms_since(pressed)
+                );
+                crate::overlay::show_overlay_hint(&app, HINT_SELECT_FILE);
+                return;
+            };
+            let sized = paths
+                .into_iter()
+                .map(|path| {
+                    let size = explorer::file_size(&path);
+                    (path, size)
+                })
+                .collect();
+            let taken = explorer::taken_from(sized, SystemTime::now());
+            if taken.is_empty() {
+                info!(
+                    "voice notes: no audio or video selected in Explorer, {} ms",
+                    ms_since(pressed)
+                );
+                crate::overlay::show_overlay_hint(&app, HINT_SELECT_FILE);
+                return;
+            }
+            let Some(state) = app.try_state::<VoiceNotes>() else {
+                return;
+            };
+            let count = taken.len();
+            if lock(&state.tx).send(Msg::Selected(taken)).is_err() {
+                warn!("voice notes: the module thread is gone");
+                return;
+            }
+            info!(
+                "voice notes: {count} file(s) selected in Explorer, {} ms",
+                ms_since(pressed)
+            );
+        });
+    if spawned.is_err() {
+        warn!("voice notes: the Explorer thread could not start");
     }
 }
 
@@ -1847,6 +1919,12 @@ impl Module {
             Msg::TipSeen => self.tip_seen(),
             Msg::Demo => self.demo(),
             Msg::Picked(picked) => self.on_picked(picked),
+            Msg::Selected(taken) => {
+                info!("voice notes: {} file(s) from Explorer", taken.len());
+                for file in taken {
+                    self.on_unclaimed(file);
+                }
+            }
             Msg::Listening {
                 card_id,
                 kind,
