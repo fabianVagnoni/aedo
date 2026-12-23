@@ -20,7 +20,7 @@ use tauri::{AppHandle, Manager};
 use super::alias;
 use super::correct::{Corrector, Rule, DEFAULT_PARAMS};
 use super::edits;
-use super::extract::{extract, Captured};
+use super::extract::{extract, Captured, Source};
 use super::learn::{self, Learner};
 use super::memory::Memory;
 use super::terms::{fold, normalize_term};
@@ -34,6 +34,9 @@ pub const MAX_RECENT_TERMS: usize = 15;
 pub const MAX_ACTIVE_TERMS: usize = 100;
 /// A screen capture that finishes later than this after the press is dropped (spec 5.3).
 pub const SCREEN_CAPTURE_LIMIT: Duration = Duration::from_millis(150);
+/// A capture in time with fewer screen words than this, from a window it cleared, is followed
+/// by OCR of that window (issue #5).
+pub const OCR_BELOW_TERMS: usize = 5;
 
 /// One dictation's vocabulary handle, shared by everything that reads it.
 /// Lock order: `stop_terms` and `screen` are each held for one read or one store, never while
@@ -215,7 +218,7 @@ impl VocabularyState {
 
     /// [`begin_capturing`](Self::begin_capturing) with the capture starter given, so tests can
     /// watch whether one starts. `start` gets the callback that fills the new ticket.
-    fn begin_with(
+    pub(super) fn begin_with(
         &self,
         screen_words: bool,
         start: impl FnOnce(Box<dyn FnOnce(Option<Captured>) + Send>),
@@ -227,7 +230,13 @@ impl VocabularyState {
             let learn = Arc::clone(&self.learn);
             let target = Arc::downgrade(&ticket);
             start(Box::new(move |captured| {
-                on_captured(&slots, &memory, &learn, &target, captured)
+                let Some(hwnd) = on_captured(&slots, &memory, &learn, &target, captured) else {
+                    return;
+                };
+                super::ocr::start_ocr(
+                    hwnd,
+                    Box::new(move |text| on_ocr(&slots, &memory, &learn, &target, text)),
+                );
             }));
         }
         ticket
@@ -374,19 +383,16 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Picks the screen words of a finished capture and fills the ticket with them, if it may
 /// still take them ([`accept_capture`]). Runs on the capture worker. Logs counts and times only.
+/// Returns the window to read by OCR when it gave fewer than [`OCR_BELOW_TERMS`] words.
 fn on_captured(
     slots: &Mutex<Slots>,
     memory: &Mutex<Memory>,
     learn: &Mutex<Learner>,
     target: &Weak<Ticket>,
     captured: Option<Captured>,
-) {
-    let Some(captured) = captured else {
-        return;
-    };
-    let Some(ticket) = target.upgrade() else {
-        return;
-    };
+) -> Option<isize> {
+    let captured = captured?;
+    let ticket = target.upgrade()?;
     // Each cloned under a brief lock of its own, so neither is held while `extract` runs.
     let pastes = lock(memory).recent_pastes();
     let blocked = lock(learn).blocked_check();
@@ -414,9 +420,67 @@ fn on_captured(
             "[vocabulary] {} screen words, {after} ms after the press",
             terms.len()
         );
+        let few = terms.len() < OCR_BELOW_TERMS;
         *lock(&ticket.screen) = Some(terms);
+        captured.hwnd.filter(|_| few)
     } else {
         log::info!("[vocabulary] screen words dropped: {after} ms after the press, or cancelled");
+        None
+    }
+}
+
+/// Adds the screen words OCR found to the ticket's, after them and under the same cap, if the
+/// ticket is still live and its stop list not yet made (issue #5). Runs on the OCR thread.
+/// Logs counts and times only.
+fn on_ocr(
+    slots: &Mutex<Slots>,
+    memory: &Mutex<Memory>,
+    learn: &Mutex<Learner>,
+    target: &Weak<Ticket>,
+    text: Option<String>,
+) {
+    let Some(text) = text else {
+        return;
+    };
+    let Some(ticket) = target.upgrade() else {
+        return;
+    };
+    let pastes = lock(memory).recent_pastes();
+    let blocked = lock(learn).blocked_check();
+    let read = Captured {
+        parts: vec![(Source::Window, text)],
+        ..Default::default()
+    };
+    let terms = extract(&read, &pastes, &|term| blocked.contains(term));
+    // Merged outside the lock: the decoder reads the screen words without waiting, and a held
+    // lock would read as none. Only OCR writes them once the capture has.
+    let mut words = lock(&ticket.screen).clone().unwrap_or_default();
+    let before = words.len();
+    for term in terms {
+        if words.len() >= MAX_SCREEN_TERMS {
+            break;
+        }
+        if !words.iter().any(|word| fold(word) == fold(&term)) {
+            words.push(term);
+        }
+    }
+    let added = words.len() - before;
+    let stored = {
+        let slots = lock(slots);
+        let live = still_targeted(ticket.generation, slots.targets())
+            && lock(&ticket.stop_terms).is_none();
+        if live {
+            *lock(&ticket.screen) = Some(words);
+        }
+        live
+    };
+    let after = ticket.pressed_at.elapsed().as_millis();
+    if stored {
+        log::info!("[vocabulary] OCR added {added} screen words, {after} ms after the press");
+    } else {
+        log::info!(
+            "[vocabulary] OCR words dropped: {after} ms after the press, cancelled or stopped"
+        );
     }
 }
 
@@ -1135,11 +1199,11 @@ mod tests {
     #[test]
     fn a_finished_capture_fills_the_ticket_unless_cancelled() {
         let captured = Captured {
-            window: None,
             parts: vec![(
                 super::super::extract::Source::Field,
                 "Call Okonkwo about Zyphrex.".to_string(),
             )],
+            ..Default::default()
         };
         let state = VocabularyState::default();
         let ticket = state.begin();
@@ -1178,8 +1242,8 @@ mod tests {
 
     fn captured_text(text: &str) -> Captured {
         Captured {
-            window: None,
             parts: vec![(super::super::extract::Source::Field, text.to_string())],
+            ..Default::default()
         }
     }
 
@@ -1315,6 +1379,89 @@ mod tests {
         );
         assert!(lock(&live.screen).is_some());
         assert!(lock(&new.screen).is_none());
+    }
+
+    #[test]
+    fn a_sparse_capture_asks_for_ocr_of_its_window() {
+        let state = VocabularyState::default();
+        let capture = |ticket: &TicketRef, captured: Captured| {
+            on_captured(
+                &state.slots,
+                &state.memory,
+                &state.learn,
+                &Arc::downgrade(ticket),
+                Some(captured),
+            )
+        };
+        let sparse = || Captured {
+            hwnd: Some(7),
+            ..captured_text("Call Okonkwo about Zyphrex.")
+        };
+        // Two words from a cleared window: OCR it.
+        assert_eq!(capture(&state.begin(), sparse()), Some(7));
+        // No handle, or five words: no OCR.
+        let no_handle = captured_text("Call Okonkwo about Zyphrex.");
+        assert_eq!(capture(&state.begin(), no_handle), None);
+        let rich = Captured {
+            hwnd: Some(7),
+            ..captured_text("Okonkwo, Zyphrex, Brzezinski, Kubeflow and Hallgrimsson.")
+        };
+        let ticket = state.begin();
+        assert_eq!(capture(&ticket, rich), None);
+        assert_eq!(lock(&ticket.screen).as_ref().map(Vec::len), Some(5));
+        // Cancelled: no OCR.
+        let ticket = state.begin();
+        state.cancel();
+        assert_eq!(capture(&ticket, sparse()), None);
+    }
+
+    #[test]
+    fn ocr_words_follow_the_screen_words_until_the_stop() {
+        let state = VocabularyState::default();
+        let ocr = |ticket: &TicketRef, text: Option<&str>| {
+            on_ocr(
+                &state.slots,
+                &state.memory,
+                &state.learn,
+                &Arc::downgrade(ticket),
+                text.map(str::to_string),
+            )
+        };
+        let ticket = state.begin();
+        *lock(&ticket.screen) = Some(list(&["Okonkwo"]));
+        ocr(&ticket, None);
+        ocr(&ticket, Some("okonkwo met Zyphrex and Brzezinski."));
+        assert_eq!(
+            lock(&ticket.screen).clone().unwrap(),
+            list(&["Okonkwo", "Zyphrex", "Brzezinski"])
+        );
+
+        // A ticket with no capture words yet gets them; the cap holds.
+        let ticket = state.begin();
+        *lock(&ticket.screen) = Some(numbered("Few", MAX_SCREEN_TERMS - 1));
+        ocr(&ticket, Some("Zyphrex and Brzezinski."));
+        let screen = lock(&ticket.screen).clone().unwrap();
+        assert_eq!(screen.len(), MAX_SCREEN_TERMS);
+        assert_eq!(screen.last().unwrap(), "Zyphrex");
+        let fresh = state.begin();
+        ocr(&fresh, Some("Zyphrex and Brzezinski."));
+        assert_eq!(
+            lock(&fresh.screen).clone().unwrap(),
+            list(&["Zyphrex", "Brzezinski"])
+        );
+
+        // After the stop list is made, or once cancelled: dropped.
+        let taken = state.take_ticket().expect("pending ticket");
+        *lock(&taken.stop_terms) = Some(Vec::new());
+        ocr(&taken, Some("Kubeflow numbers."));
+        assert!(!lock(&taken.screen)
+            .clone()
+            .unwrap()
+            .contains(&"Kubeflow".to_string()));
+        let cancelled = state.begin();
+        state.cancel();
+        ocr(&cancelled, Some("Kubeflow numbers."));
+        assert!(lock(&cancelled.screen).is_none());
     }
 
     #[test]
@@ -1595,6 +1742,7 @@ mod tests {
                 "Call Okonkwo about Zyphrex.".to_string(),
             )],
             window,
+            ..Default::default()
         };
         // Two dictations in one captured window, a minute apart: one place, not learned.
         let ticket = state.begin();

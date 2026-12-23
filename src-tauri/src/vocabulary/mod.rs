@@ -11,6 +11,7 @@ pub mod edits;
 pub mod extract;
 pub mod learn;
 pub mod memory;
+pub mod ocr;
 pub mod phonetic;
 pub mod preview;
 pub mod terms;

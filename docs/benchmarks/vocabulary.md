@@ -969,6 +969,27 @@ yet; that waits for the owner.
   with the window title after UI Automation's 1 s timeout, and the 150 ms rule drops it.
 - **Apps measured** are the ones the owner had open (see above).
 
+## OCR fallback (issue #5)
+
+Measured on 2026-12-23 with `src-tauri/src/vocabulary/ocr.rs`, in a debug build, on windows of the
+test's own (`cargo test --lib vocabulary::ocr -- --ignored --nocapture --test-threads=1`). No real
+window of the owner's was read. Windows' OCR here has only the Spanish recognizer (the display
+language); it reads Latin script, so English names come through.
+
+| Check                                                                        | Result                                                                           |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Synthetic 1920x1080 editor image, Consolas 12 / 14 / 16 px, 12 planted names | 11 / 12 / 12 of 12; 93–137 ms per OCR (PowerShell, WinRT directly)               |
+| Test window, 11 px system text, as copied                                    | 8 of 10 names ("Okonküo", "Marianovic"), about 25 ms                             |
+| The same window enlarged twice (halftone)                                    | 10 of 10 names in 14 of 15 runs, about 30 ms; once only 3 lines (not reproduced) |
+| Screen words picked from that text                                           | all 8 names that aren't compounds of common words, plus 2–3 others               |
+| A window of other text laid over it                                          | none of the cover's words read                                                   |
+| A full-HD window, enlarged twice                                             | about 130 ms (64 ms copying and enlarging)                                       |
+| A capture with only the title, through `begin_with` to the ticket            | 8 names among the screen words 95–185 ms after the press                         |
+
+Before GDI did the enlarging, a bilinear loop in Rust took 864 ms of a full-HD window's 930 ms in
+the debug build. Not measured: Chromium and Electron windows (Cursor) through `PrintWindow`, which
+would need a real app's window; `PW_RENDERFULLCONTENT` is the flag for GPU-drawn windows.
+
 ## S4 learning replay
 
 Spec 7.6 S4: replaying the near-collision clips 5 times with the colliding term on screen must learn nothing. `learning_replay_on_device` runs every clip that says none of its listed terms. That is 127 clips over all halves, of class near_collision, unlisted_rare and digits.
