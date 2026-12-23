@@ -1108,9 +1108,37 @@ These need the owner's windows, voice or an away session, and are not done:
 1. **Real-window term lists** for S2's junk rate on 5 real pages, and the over-correction corpus with lists from real captures (`capture_terms_to_file_on_device`, then `overcorrection_on_device` with `LOCAL_VOICE_VOCAB_LISTS`). It reads term lists from the owner's own windows, so it needs consent.
 2. **Real incognito and InPrivate titles.** The title markers and the toolbar scan are written and unit-tested; no real private window was opened (it would take focus), so the markers and the profile button's position (the 29th of 40 elements in a normal Chrome window) are not confirmed on a real private window.
 3. **A clean Chrome memory measurement.** Run 1 showed +333 MB, over the 300 MB line, on a Chrome the owner was using; the others were -501, +0 and +2 MB. A fresh Chrome with a fixed set of tabs gives a figure that is not noise.
-4. **Real-voice clips (spec 7.5):** 30 to 50 clips of real speakers reading prepared sentences. They are the evidence that decides S1 and re-evaluates the onset and short-key rules.
+4. **Real-voice clips (spec 7.5):** 30 to 50 clips of real speakers reading prepared sentences. They are the evidence that decides S1 and re-evaluates the onset and short-key rules. The kit is ready: see [Recording real voices](#recording-real-voices).
 5. **The live end to end run, while the owner is away (spec 7.8, Task 13 Step 3).** Fixture audio through the microphone loopback into Notepad with `HoldTrial` (`scripts/ondevice/OnDevice.cs`) and the screen switch on. It injects keys and plays audio, so it was not run. It also covers starting the GUI under a malformed `vocabulary.json` and a read-only data directory.
 6. **Capture time and accessibility cost in Edge, VS Code, Notepad, Explorer, Word, Slack and Discord.** None had a window open. Cursor stands in for VS Code, and the test windows for Notepad's EDIT control.
+
+### Recording real voices
+
+`scripts/vocab_real_voice.json` lists 40 holdout2 sentences, spread evenly over its classes: 16 term
+clips (8 English, 8 Spanish), 6 Spanish with an English term, 8 near collisions, 4 controls, 3 unlisted
+rare names and 3 with digits. To record them, from the repository root:
+
+```text
+powershell -ExecutionPolicy Bypass -File scripts\record_real_voice.ps1 -Speaker owner
+```
+
+It shows one sentence at a time and records it from the default microphone, Enter to start and Enter
+to stop, `r` to record it again. The files are 16 kHz mono 16-bit WAV, saved as
+`.bench/vocab/clips/real_<speaker>_<clip>.wav` (git-ignored: recordings stay on the machine). Stopping
+and running it again goes on where it stopped. A second speaker uses another `-Speaker` name (letters
+and digits).
+
+The bench finds the recordings by name and makes them the half `real`. Each recording says what its
+holdout2 clip says and gets that clip's lists, so the two compare like for like. `all` stays the
+synthetic clips, so earlier results reproduce. With recordings in place:
+
+```text
+LOCAL_VOICE_VOCAB_HALF=real cargo test --lib vocabulary_bench_on_device -- --ignored --nocapture
+LOCAL_VOICE_VOCAB_HALF=real cargo test --lib vocabulary_pipeline_on_device -- --ignored --nocapture
+```
+
+Then the corrector's rev 4 relaxations (issue #9) are compared on and off on the same clips, and any
+that inserts on real voices is tightened.
 
 ## Caveats
 
