@@ -26,15 +26,14 @@ const note = (state, text = null) => ({
 });
 
 export const CARDS = {
-  saving: { note: note({ state: "saving" }), scrollPx: 0 },
+  saving: { note: note({ state: "saving" }), scroll: 0 },
   transcribing: {
     note: note({ state: "transcribing", percent: 62 }),
-    scrollPx: 0,
+    scroll: 0,
   },
-  "done-60": { note: note({ state: "done" }, words(60)), scrollPx: 0 },
-  "done-300-top": { note: note({ state: "done" }, words(300)), scrollPx: 0 },
-  // JSON has no Infinity, so the end is a number no card reaches.
-  "done-300-end": { note: note({ state: "done" }, words(300)), scrollPx: 1e6 },
+  "done-60": { note: note({ state: "done" }, words(60)), scroll: 0 },
+  "done-300-top": { note: note({ state: "done" }, words(300)), scroll: 0 },
+  "done-300-end": { note: note({ state: "done" }, words(300)), scroll: 1 },
 };
 
 const BARS = [0.15, 0.4, 0.8, 0.65, 0.35, 0.75, 1, 0.55, 0.3];

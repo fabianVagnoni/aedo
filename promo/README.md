@@ -9,6 +9,8 @@ bun install            # once, here and in the repository root
 bun run studio         # live preview in the browser
 bun run compare card   # is the card in the films the app's card, to the pixel?
 bun run compare pill   # the same for the recording pill
+bun run check:layout   # one still per shot in out/stills/, with its text checked
+bun run sheet          # those stills on one page per film
 bun run typecheck
 bun run test
 ```

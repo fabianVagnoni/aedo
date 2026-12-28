@@ -25,10 +25,17 @@ export type AppPillProps = {
   lang: "es" | "en";
   /** Times real size. */
   scale: number;
+  /** Where it grows from when it is enlarged. */
+  anchor?: "top left" | "bottom center";
 };
 
 /** Aedo's real recording pill, showing exactly `state`. */
-export const AppPill: React.FC<AppPillProps> = ({ state, lang, scale }) => {
+export const AppPill: React.FC<AppPillProps> = ({
+  state,
+  lang,
+  scale,
+  anchor = "top left",
+}) => {
   const rootRef = useRef<HTMLDivElement>(null);
   // Before the pill mounts: it reads its words and starts listening at once.
   useState(() => {
@@ -66,7 +73,7 @@ export const AppPill: React.FC<AppPillProps> = ({ state, lang, scale }) => {
         position: "relative",
         ...(state.mode === "reading" ? SMALL_WINDOW : LIVE_WINDOW),
         transform: `scale(${scale})`,
-        transformOrigin: "0 0",
+        transformOrigin: anchor,
         ["--ov-open-w" as string]: `${width}px`,
       }}
     >

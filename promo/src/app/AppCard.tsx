@@ -20,8 +20,10 @@ export type AppCardProps = {
   lang: "es" | "en";
   /** Times real size. */
   scale: number;
-  /** How far the text is scrolled, in the card's own px. Past the end means the end. */
-  scrollPx: number;
+  /** 0 is the start of the text, 1 the end. */
+  scroll: number;
+  /** The edge that stays put as the card grows. In the app, the bottom. */
+  anchor?: "top" | "bottom";
 };
 
 /** Aedo's real voice-message card, showing exactly `note`. */
@@ -29,7 +31,8 @@ export const AppCard: React.FC<AppCardProps> = ({
   note,
   lang,
   scale,
-  scrollPx,
+  scroll,
+  anchor = "top",
 }) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const [thumb, setThumb] = useState<Thumb | null>(null);
@@ -54,7 +57,7 @@ export const AppCard: React.FC<AppCardProps> = ({
           "--card-height",
           `${cardHeight(scale * canvasScale)}px`,
         );
-        setThumb(scroll(root, scrollPx));
+        setThumb(scrollTo(root, scroll));
       }
       continueRender(handle);
     });
@@ -62,7 +65,7 @@ export const AppCard: React.FC<AppCardProps> = ({
       current = false;
       continueRender(handle);
     };
-  }, [key, scale, canvasScale, scrollPx]);
+  }, [key, scale, canvasScale, scroll]);
 
   return (
     <div
@@ -72,7 +75,7 @@ export const AppCard: React.FC<AppCardProps> = ({
         position: "relative",
         width: CARD_WIDTH,
         transform: `scale(${scale})`,
-        transformOrigin: "0 0",
+        transformOrigin: anchor === "top" ? "0 0" : "0 100%",
       }}
     >
       <VoiceNoteCard />
@@ -82,11 +85,11 @@ export const AppCard: React.FC<AppCardProps> = ({
 };
 
 /** Scrolls the card's text and says where the app would draw the thumb. */
-function scroll(root: HTMLElement, scrollPx: number): Thumb | null {
+function scrollTo(root: HTMLElement, part: number): Thumb | null {
   const box = root.querySelector<HTMLElement>(".overflow-y-auto");
   if (!box || box.scrollHeight <= box.clientHeight) return null;
   root.classList.add("scrolls");
-  box.scrollTop = scrollPx;
+  box.scrollTop = part * (box.scrollHeight - box.clientHeight);
   const track = box.clientHeight;
   const height = Math.max(THUMB_MIN, (track * track) / box.scrollHeight);
   const travel = box.scrollTop / (box.scrollHeight - track);

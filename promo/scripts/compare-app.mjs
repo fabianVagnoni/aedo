@@ -43,7 +43,7 @@ const KINDS = {
       note: f.note,
       lang: "es",
       scale: SCALE,
-      scrollPx: f.scrollPx,
+      scroll: f.scroll,
     }),
     viewport: () => ({ width: 360, height: 360 }),
     // Runs in the app's page. Returns the window height the app asks for.
@@ -53,7 +53,7 @@ const KINDS = {
     },
     settle: (f) => {
       const scroller = document.querySelector(".overflow-y-auto");
-      scroller.scrollTop = f.scrollPx;
+      scroller.scrollTop = f.scroll * scroller.scrollHeight;
     },
     order: "AppCardOrder",
   },

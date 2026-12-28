@@ -2,8 +2,10 @@ import { Composition, useCurrentFrame } from "remotion";
 import type { VoiceNote } from "@/bindings";
 import { AppCard } from "./app/AppCard";
 import { AppPill } from "./app/AppPill";
+import { ReciterStill, Still, type StillProps } from "./films/Still";
 
 const FPS = 60;
+const WIDE = { width: 1920, height: 1080 };
 
 const TRANSCRIBING: VoiceNote = {
   id: 1,
@@ -25,7 +27,7 @@ const AppCardOrder = () => {
       note={{ ...TRANSCRIBING, state: { state: "transcribing", percent } }}
       lang="es"
       scale={2}
-      scrollPx={0}
+      scroll={0}
     />
   );
 };
@@ -53,6 +55,8 @@ const AppPillOrder = () => {
   );
 };
 
+const WideStill = (props: StillProps) => <Still {...props} {...WIDE} />;
+
 export const Root = () => (
   <>
     <Composition
@@ -66,7 +70,7 @@ export const Root = () => (
         note: TRANSCRIBING,
         lang: "es" as const,
         scale: 4,
-        scrollPx: 0,
+        scroll: 0,
       }}
     />
     <Composition
@@ -97,6 +101,27 @@ export const Root = () => (
       height={240}
       fps={FPS}
       durationInFrames={60}
+    />
+    <Composition
+      id="Still"
+      component={WideStill}
+      {...WIDE}
+      fps={FPS}
+      durationInFrames={1}
+      defaultProps={{
+        film: "a" as const,
+        id: "arrive",
+        words: null,
+        probe: false,
+      }}
+    />
+    <Composition
+      id="ReciterStill"
+      component={ReciterStill}
+      {...WIDE}
+      fps={FPS}
+      durationInFrames={1}
+      defaultProps={WIDE}
     />
   </>
 );

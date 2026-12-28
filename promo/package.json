@@ -8,6 +8,8 @@
     "still": "remotion still src/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
+    "check:layout": "node scripts/check-layout.mjs",
+    "sheet": "node scripts/sheet.mjs",
     "compare": "node scripts/compare-app.mjs"
   },
   "dependencies": {

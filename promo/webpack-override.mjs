@@ -1,10 +1,11 @@
 // How Remotion bundles the app's own code. Used by the CLI (remotion.config.ts)
 // and by the scripts that render through @remotion/renderer.
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { enableTailwind } from "@remotion/tailwind-v4";
 
-const here = dirname(fileURLToPath(import.meta.url));
+// Everything runs from promo/. The CLI bundles this file, which breaks
+// import.meta.url.
+const here = process.cwd();
 
 export const webpackOverride = (config) => {
   const withTailwind = enableTailwind(config);
