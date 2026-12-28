@@ -6,6 +6,8 @@
     "studio": "remotion studio src/index.ts",
     "render": "remotion render src/index.ts",
     "still": "remotion still src/index.ts",
+    "sfx": "node scripts/gen-sfx.mjs",
+    "check:audio": "node scripts/check-audio.mjs",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "check:layout": "node scripts/check-layout.mjs",

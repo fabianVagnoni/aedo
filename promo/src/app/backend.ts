@@ -154,18 +154,27 @@ export async function drivePill(state: PillState): Promise<void> {
     for (let i = 0; i < SETTLE_EVENTS; i++) await emit("mic-level", levels);
   }
   const { committed, tentative } = state;
+  if (!committed && !tentative) {
+    // The words are how we know the levels above are drawn. Silence has none,
+    // so say something and take it back.
+    await emit("stream-text-event", { committed, tentative: "…" });
+    await until("a word", () => find(".tentative")?.textContent === "…");
+  }
   await emit("stream-text-event", { committed, tentative });
   if (state.mode === "working") {
     await emit("stream-phase-event", { phase: "working", kind: state.kind });
   }
 
+  // The pill shows its clock once it has opened for the first words.
   const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   await until("the pill's words", () => {
     const shown =
       find(".committed")?.textContent === (committed ? `${committed} ` : "") &&
       find(".tentative")?.textContent === tentative;
     return state.mode === "live"
-      ? shown && find(".stimer")?.textContent === clock
+      ? shown &&
+          find(".stimer")?.textContent ===
+            (committed || tentative ? clock : undefined)
       : shown && find(".sspinner");
   });
 }

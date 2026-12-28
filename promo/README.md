@@ -11,6 +11,8 @@ bun run compare card   # is the card in the films the app's card, to the pixel?
 bun run compare pill   # the same for the recording pill
 bun run check:layout   # one still per shot in out/stills/, with its text checked
 bun run sheet          # those stills on one page per film
+bun run sfx            # makes every sound again, into public/sfx/
+bun run check:audio a  # does every sound start on its frame, and how loud is it? (a or b)
 bun run typecheck
 bun run test
 ```

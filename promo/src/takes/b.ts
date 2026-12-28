@@ -69,9 +69,5 @@ export const B: TakeB = {
   closingText: CLOSING,
   closingWords: spread(CLOSING, 0, 3000),
   closingEndMs: 3200,
-  audio: {
-    voice: "takes/b-voice.wav",
-    read: "takes/b-read.wav",
-    closing: "takes/b-closing.wav",
-  },
+  audio: { voice: null, read: null, closing: null },
 };

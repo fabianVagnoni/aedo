@@ -38,8 +38,9 @@ export type TakeB = {
   /** Zero is the start of the voice. */
   closingWords: TimedWord[];
   closingEndMs: number;
-  /** Files in public/. */
-  audio: { voice: string; read: string; closing: string };
+  /** Files in public/, null until they are recorded. `voice` starts when the
+   *  keys go down, the other two with the voice. */
+  audio: { voice: string | null; read: string | null; closing: string | null };
 };
 
 const FILLERS = new Set(["um", "umm", "uh", "uhh", "uhm", "er", "erm", "hmm"]);
@@ -71,6 +72,9 @@ export function checkTakeB(t: TakeB): string[] {
     "closingWords",
   ] as const) {
     problems.push(...checkOrder(list, t[list]));
+  }
+  for (const [name, file] of Object.entries(t.audio)) {
+    if (t.final && !file) problems.push(`final take without its ${name} file`);
   }
   if (!sameWords(textOf(t.readWords), t.samText)) {
     problems.push("readWords do not match samText");

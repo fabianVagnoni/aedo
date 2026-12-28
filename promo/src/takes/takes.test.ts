@@ -62,3 +62,9 @@ test("the words read out are the words on screen", () => {
     "closingWords do not match closingText",
   );
 });
+
+test("a final take has its voices", () => {
+  expect(
+    checkTakeB({ ...B, final: true, audio: { ...B.audio, read: null } }),
+  ).toContain("final take without its read file");
+});

@@ -167,7 +167,13 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
       case "safe":
         return (
           <>
-            <Strings {...frame} xs={LINE_STRINGS} ms={ms} plucks={[]} />
+            <Strings
+              {...frame}
+              xs={LINE_STRINGS}
+              ms={ms}
+              pull={30}
+              plucks={[{ string: 2, atMs: beats.lastString }]}
+            />
             <BigLine x={120} y={318} size={128} style={{ lineHeight: 1.16 }}>
               Gratis. Sin cuenta.
               <br />

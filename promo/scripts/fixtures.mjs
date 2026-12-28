@@ -39,6 +39,16 @@ export const CARDS = {
 const BARS = [0.15, 0.4, 0.8, 0.65, 0.35, 0.75, 1, 0.55, 0.3];
 
 export const PILLS = {
+  // Listening, before the first word: small, and with no text at all.
+  "live-silent": {
+    mode: "live",
+    committed: "",
+    tentative: "",
+    bars: BARS,
+    elapsedS: 0,
+    openness: 0,
+    sinceMs: 600,
+  },
   live: {
     mode: "live",
     committed: "Pick up milk and eggs",

@@ -38,6 +38,7 @@ export function beatsA(take: TakeA) {
     typing,
     send: typing[typing.length - 1] + SEND_AFTER_MS,
     slowNotes: [0, 1, 2].map((i) => at("line") + i * SLOW_NOTE_MS),
+    lastString: at("safe"),
     signature: at("card") + SIGNATURE_AFTER_MS,
   };
 }

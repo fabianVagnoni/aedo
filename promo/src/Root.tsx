@@ -2,7 +2,16 @@ import { Composition, useCurrentFrame } from "remotion";
 import type { VoiceNote } from "@/bindings";
 import { AppCard } from "./app/AppCard";
 import { AppPill } from "./app/AppPill";
+import { FilmA } from "./films/a/Film";
+import { cuesA } from "./films/a/sound";
+import { timelineA } from "./films/a/timeline";
+import { FilmB } from "./films/b/Film";
+import { cuesB } from "./films/b/sound";
+import { timelineB } from "./films/b/timeline";
 import { Still, type StillProps } from "./films/Still";
+import { Mix } from "./kit/Mix";
+import { A } from "./takes/a";
+import { B } from "./takes/b";
 
 const FPS = 60;
 const WIDE = { width: 1920, height: 1080 };
@@ -54,6 +63,8 @@ const AppPillOrder = () => {
     />
   );
 };
+
+const frames = (ms: number) => Math.round((ms / 1000) * FPS);
 
 const WideStill = (props: StillProps) => <Still {...props} {...WIDE} />;
 
@@ -114,6 +125,39 @@ export const Root = () => (
         words: null,
         probe: false,
       }}
+    />
+    <Composition
+      id="FilmA"
+      component={FilmA}
+      {...WIDE}
+      fps={FPS}
+      durationInFrames={frames(timelineA(A).totalMs)}
+      defaultProps={{ take: A }}
+    />
+    <Composition
+      id="FilmB"
+      component={FilmB}
+      {...WIDE}
+      fps={FPS}
+      durationInFrames={frames(timelineB(B).totalMs)}
+      defaultProps={{ take: B }}
+    />
+    {/* The sound alone, for check-audio.mjs. */}
+    <Composition
+      id="SoundA"
+      component={Mix}
+      {...WIDE}
+      fps={FPS}
+      durationInFrames={frames(timelineA(A).totalMs)}
+      defaultProps={{ cues: cuesA(A) }}
+    />
+    <Composition
+      id="SoundB"
+      component={Mix}
+      {...WIDE}
+      fps={FPS}
+      durationInFrames={frames(timelineB(B).totalMs)}
+      defaultProps={{ cues: cuesB(B) }}
     />
   </>
 );

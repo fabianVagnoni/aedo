@@ -26,3 +26,15 @@ export function shot(t: Timeline, id: string): Shot {
   if (!found) throw new Error(`No shot called ${id}`);
   return found;
 }
+
+/** The shot on screen at a moment. The last one also holds the very end. */
+export function shotAt(t: Timeline, ms: number): Shot {
+  const last = t.shots[t.shots.length - 1];
+  return t.shots.find((s) => ms < s.toMs) ?? last;
+}
+
+/** When a frame is shown, to the microsecond: 60ths of a second don't come out
+ *  whole, and a shot must not start a hair before its zero. */
+export function frameMs(frame: number, fps: number): number {
+  return Math.round((frame / fps) * 1e6) / 1e3;
+}
