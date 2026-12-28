@@ -1,8 +1,4 @@
-import { BigLine } from "../kit/BigLine";
-import { CLAY } from "../kit/brand";
-import { Ground } from "../kit/Ground";
 import { LayoutProbe } from "../kit/LayoutProbe";
-import { Reciter } from "../kit/Reciter";
 import { shot } from "../kit/timing";
 import { A } from "../takes/a";
 import { B } from "../takes/b";
@@ -21,12 +17,12 @@ const BEST_A: Record<ShotIdA, number> = {
   land: 0,
   end: -1,
   reply: -1,
-  line: 900,
+  line: 1000,
   safe: 0,
   card: 0,
 };
 const BEST_B: Record<ShotIdB, number> = {
-  select: -200,
+  select: -300,
   read: 1000,
   lineRead: 0,
   answer: -1000,
@@ -79,17 +75,3 @@ function lengthen({ text }: TakeA, count: number): string {
   );
   return [...body, ...tail].join(" ");
 }
-
-/** The big line said by the reciter, to decide whether he stays. */
-export const ReciterStill: React.FC<{ width: number; height: number }> = (
-  frame,
-) => (
-  <Ground color={CLAY} {...frame}>
-    <Reciter x={50} height={frame.height} />
-    <BigLine x={780} y={440} size={148} style={{ lineHeight: 1.1 }}>
-      No lo escuches.
-      <br />
-      Léelo.
-    </BigLine>
-  </Ground>
-);

@@ -50,11 +50,16 @@ const CUTS = [
   "M596 842C620 910 618 990 594 1080",
 ];
 
+const WORD = "ΑΟΙΔΟΣ";
+export const WORD_LETTERS = WORD.length;
+
 /** Fills a box 660 wide and 1080 tall, at real size, from the frame's foot. */
-export const Reciter: React.FC<{ x: number; height: number }> = ({
-  x,
-  height,
-}) => (
+export const Reciter: React.FC<{
+  x: number;
+  height: number;
+  /** How many letters have left his mouth. */
+  letters: number;
+}> = ({ x, height, letters }) => (
   <svg
     width={1080}
     height={1080}
@@ -159,7 +164,7 @@ export const Reciter: React.FC<{ x: number; height: number }> = ({
       fontSize={46}
       letterSpacing={14}
     >
-      <textPath href="#reciter-breath">ΑΟΙΔΟΣ</textPath>
+      <textPath href="#reciter-breath">{WORD.slice(0, letters)}</textPath>
     </text>
   </svg>
 );

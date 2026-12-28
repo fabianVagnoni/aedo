@@ -2,7 +2,7 @@ import { Composition, useCurrentFrame } from "remotion";
 import type { VoiceNote } from "@/bindings";
 import { AppCard } from "./app/AppCard";
 import { AppPill } from "./app/AppPill";
-import { ReciterStill, Still, type StillProps } from "./films/Still";
+import { Still, type StillProps } from "./films/Still";
 
 const FPS = 60;
 const WIDE = { width: 1920, height: 1080 };
@@ -114,14 +114,6 @@ export const Root = () => (
         words: null,
         probe: false,
       }}
-    />
-    <Composition
-      id="ReciterStill"
-      component={ReciterStill}
-      {...WIDE}
-      fps={FPS}
-      durationInFrames={1}
-      defaultProps={WIDE}
     />
   </>
 );

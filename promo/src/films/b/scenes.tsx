@@ -8,10 +8,10 @@ import { keyCentres, Keycaps } from "../../kit/Keycaps";
 import { MailWindow } from "../../kit/MailWindow";
 import { Pointer } from "../../kit/Pointer";
 import { Strings } from "../../kit/Strings";
-import { shot } from "../../kit/timing";
 import type { TakeB } from "../../takes/types";
 import type { SceneProps } from "../a/scenes";
-import { CLOSING_KEYS_MS, LINES_B, timelineB, type ShotIdB } from "./timeline";
+import { beatsB } from "./beats";
+import { LINES_B, type ShotIdB } from "./timeline";
 
 const READ_KEYS = ["Alt", "Win"];
 const TALK_KEYS = ["Ctrl", "Win"];
@@ -19,7 +19,6 @@ const KEY = 140;
 const KEYS_Y = 857;
 const READ_KEYS_X = 1800 - 2 * KEY - 22;
 const TALK_KEYS_X = 120;
-const SECOND_KEY_MS = 70;
 
 /** The message stays at the top. Under it, the film speaks. */
 const CAPTION_Y = 396;
@@ -44,49 +43,33 @@ export const SceneB: React.FC<SceneProps<ShotIdB, TakeB>> = ({
   width,
   height,
 }) => {
-  const timeline = timelineB(take);
-  const { fromMs, toMs } = shot(timeline, id);
-  const since = ms - fromMs;
+  const beats = beatsB(take);
   const frame = { width, height };
-  const answerMs = shot(timeline, "answer").fromMs;
-  const pressedMs = toMs - fromMs - take.readDelayMs;
 
   const scene = () => {
     switch (id) {
       case "select":
         return (
           <>
-            <Strings
+            <ReadKeys
               {...frame}
-              xs={keyCentres(READ_KEYS_X, 2, KEY)}
-              toY={KEYS_Y + 14}
-              ms={since}
-              plucks={[
-                { string: 0, atMs: pressedMs },
-                { string: 1, atMs: pressedMs + SECOND_KEY_MS },
-              ]}
+              ms={ms}
+              downAt={beats.readKeys}
+              upAt={beats.readTap}
             />
             <MailWindow sam={take.samText} selected={1} />
-            {since > pressedMs + SECOND_KEY_MS && (
-              <Reading {...frame} sinceMs={since - pressedMs} />
+            {ms >= beats.readTap && (
+              <Reading {...frame} sinceMs={ms - beats.readTap} />
             )}
-            <Keycaps
-              names={READ_KEYS}
-              x={READ_KEYS_X}
-              y={KEYS_Y}
-              size={KEY}
-              ms={since}
-              downAt={[pressedMs, pressedMs + SECOND_KEY_MS]}
-            />
             <Pointer {...AFTER_SAM} />
           </>
         );
       case "read":
         return (
           <>
-            <Caption take={take} ms={since} />
+            <Caption take={take} ms={ms - beats.readVoice} />
             <MailWindow sam={take.samText} selected={1} />
-            <Reading {...frame} sinceMs={since + take.readDelayMs} />
+            <Reading {...frame} sinceMs={ms - beats.readTap} />
             <Pointer {...AFTER_SAM} />
             <Label x={120} y={960}>
               AI voice: Aedo itself, on a laptop with an RTX 5070
@@ -110,42 +93,36 @@ export const SceneB: React.FC<SceneProps<ShotIdB, TakeB>> = ({
               {...frame}
               xs={keyCentres(TALK_KEYS_X, 2, KEY)}
               toY={KEYS_Y + 14}
-              ms={since}
+              ms={ms}
               hum={id === "answer" ? 0.25 : 0}
-              plucks={
-                id === "answer"
-                  ? [
-                      { string: 0, atMs: -SECOND_KEY_MS },
-                      { string: 1, atMs: 0 },
-                    ]
-                  : [
-                      { string: 0, atMs: 0 },
-                      { string: 1, atMs: 40 },
-                    ]
-              }
+              plucks={[
+                ...beats.talkKeys.map((atMs, string) => ({ string, atMs })),
+                { string: 0, atMs: beats.release },
+                { string: 1, atMs: beats.release + 40 },
+              ]}
             />
             <MailWindow sam={take.samText} reply="" />
             <Pill
               {...frame}
               left={width - 120 - (LIVE_WIDTH - 4) * PILL}
               windowWidth={LIVE_WIDTH}
-              state={dictationAt(take, ms - answerMs)}
+              state={dictationAt(take, ms - beats.talkKeys[1])}
             />
             <Keycaps
               names={TALK_KEYS}
               x={TALK_KEYS_X}
               y={KEYS_Y}
               size={KEY}
-              ms={since}
-              downAt={id === "answer" ? [-SECOND_KEY_MS, 0] : [-1000, -1000]}
-              upAt={id === "working" ? 0 : undefined}
+              ms={ms}
+              downAt={beats.talkKeys}
+              upAt={beats.release}
             />
           </>
         );
       case "written":
         return (
           <>
-            <Said take={take} ms={since} />
+            <Said take={take} ms={ms} falls={beats.falls} />
             <MailWindow sam={take.samText} reply={take.reply} />
           </>
         );
@@ -160,10 +137,20 @@ export const SceneB: React.FC<SceneProps<ShotIdB, TakeB>> = ({
         );
       case "card":
       case "closing": {
-        const selected =
-          id === "closing" ? Math.min(1, Math.max(0, (since - 700) / 500)) : 0;
+        const selected = Math.min(
+          1,
+          Math.max(0, (ms - beats.dragFrom) / (beats.dragTo - beats.dragFrom)),
+        );
         return (
           <>
+            {id === "closing" && (
+              <ReadKeys
+                {...frame}
+                ms={ms}
+                downAt={beats.closingKeys}
+                upAt={beats.closingTap}
+              />
+            )}
             <EndCard
               width={width}
               smallPrint={[
@@ -174,32 +161,64 @@ export const SceneB: React.FC<SceneProps<ShotIdB, TakeB>> = ({
                 <Closing text={take.closingText} part={selected} />
               </span>
             </EndCard>
-            {id === "closing" && since > CLOSING_KEYS_MS && (
+            {id === "closing" && (
+              <>
+                <Pointer x={260 + (1722 - 260) * selected} y={506} />
+              </>
+            )}
+            {ms >= beats.closingTap && (
               <Reading
                 {...frame}
                 bottom={880}
-                sinceMs={since - CLOSING_KEYS_MS}
+                sinceMs={ms - beats.closingTap}
               />
             )}
-            {id === "closing" && <Pointer x={1722} y={506} />}
           </>
         );
       }
     }
   };
   return (
-    <Ground color={groundAt(id, since)} {...frame}>
+    <Ground color={groundAt(id, ms >= beats.closingTap)} {...frame}>
       {scene()}
     </Ground>
   );
 };
 
 /** Near-black while text becomes a voice, clay while a voice becomes text. */
-function groundAt(id: ShotIdB, since: number): string {
+function groundAt(id: ShotIdB, closingRead: boolean): string {
   if (id === "select" || id === "read" || id === "lineRead") return BLACK;
-  if (id === "closing" && since >= CLOSING_KEYS_MS) return BLACK;
+  if (closingRead) return BLACK;
   return CLAY;
 }
+
+/** Alt and Win, and their strings while they ring. */
+const ReadKeys: React.FC<{
+  width: number;
+  height: number;
+  ms: number;
+  downAt: number[];
+  upAt: number;
+}> = ({ width, height, ms, downAt, upAt }) => (
+  <>
+    <Strings
+      {...{ width, height }}
+      xs={keyCentres(READ_KEYS_X, 2, KEY).filter((_, i) => ms >= downAt[i])}
+      toY={KEYS_Y + 14}
+      ms={ms}
+      plucks={downAt.map((atMs, string) => ({ string, atMs }))}
+    />
+    <Keycaps
+      names={READ_KEYS}
+      x={READ_KEYS_X}
+      y={KEYS_Y}
+      size={KEY}
+      ms={ms}
+      downAt={downAt}
+      upAt={upAt}
+    />
+  </>
+);
 
 const Pill: React.FC<{
   left: number;
@@ -259,26 +278,25 @@ const Caption: React.FC<{ take: TakeB; ms: number }> = ({ take, ms }) => {
   );
 };
 
-const FALL_AT_MS = 900;
-const FALL_GAP_MS = 250;
 const FALL_MS = 400;
 
 /** What was really said. The words Aedo leaves out fall off the line. */
-const Said: React.FC<{ take: TakeB; ms: number }> = ({ take, ms }) => {
+const Said: React.FC<{ take: TakeB; ms: number; falls: number[] }> = ({
+  take,
+  ms,
+  falls,
+}) => {
   const stop = take.spoken.findIndex((w) => /[.?!]$/.test(w.text));
   const words = take.spoken.slice(0, stop + 1);
-  const falls = words.flatMap((w, i) => (w.dropped ? i : []));
+  const dropped = words.flatMap((w, i) => (w.dropped ? i : []));
   return (
     <BigLine x={120} y={748} size={84}>
       {words.map((word, i) => {
-        const order = falls.indexOf(i);
+        const order = dropped.indexOf(i);
         const part =
           order < 0
             ? 0
-            : Math.min(
-                1,
-                Math.max(0, (ms - FALL_AT_MS - order * FALL_GAP_MS) / FALL_MS),
-              );
+            : Math.min(1, Math.max(0, (ms - falls[order]) / FALL_MS));
         return (
           <span key={i}>
             <span

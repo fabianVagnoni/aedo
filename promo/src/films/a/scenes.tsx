@@ -7,10 +7,11 @@ import { EndCard } from "../../kit/EndCard";
 import { Ground } from "../../kit/Ground";
 import { keyCentres, Keycaps } from "../../kit/Keycaps";
 import { Pointer } from "../../kit/Pointer";
+import { Reciter, WORD_LETTERS } from "../../kit/Reciter";
 import { Strings } from "../../kit/Strings";
-import { shot } from "../../kit/timing";
 import type { TakeA } from "../../takes/types";
-import { LINES_A, timelineA, type ShotIdA } from "./timeline";
+import { beatsA } from "./beats";
+import { LINES_A, type ShotIdA } from "./timeline";
 
 export type SceneProps<Id, Take> = {
   id: Id;
@@ -24,8 +25,6 @@ export type SceneProps<Id, Take> = {
 const KEYS = ["Alt", "Win", "V"];
 const KEYS_AT = { x: 80, y: 850 };
 const KEY_STRINGS = keyCentres(KEYS_AT.x, KEYS.length);
-/** The keys go down one just after the other, as fingers do. */
-const PRESSES = [0, 70, 150];
 const LINE_STRINGS = [1620, 1716, 1812];
 
 /** Beside the message, and big enough to see what it is. */
@@ -33,9 +32,10 @@ const SMALL_CARD = 1.8;
 /** Big enough to read on a phone. */
 const BIG_CARD = 4.4;
 const BIG_CARD_LEFT = 168;
+/** From the last key to the card. */
+const CARD_OPENS_MS = 120;
 /** The gap the app leaves beside the message (voice_notes/card.rs). */
 const CARD_GAP = 8;
-const SCROLL_MS = 1200;
 
 export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
   id,
@@ -44,12 +44,9 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
   width,
   height,
 }) => {
-  const timeline = timelineA(take);
-  const keysMs = shot(timeline, "press").fromMs;
-  const { fromMs } = shot(timeline, id);
-  const since = ms - fromMs;
+  const beats = beatsA(take);
   const frame = { width, height };
-  const note = noteAt(take, ms - keysMs);
+  const note = noteAt(take, ms - beats.keys[2]);
 
   const scene = () => {
     switch (id) {
@@ -57,15 +54,13 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
       case "press":
         return (
           <>
-            {id === "press" && (
-              <Strings
-                {...frame}
-                xs={KEY_STRINGS}
-                toY={KEYS_AT.y + 14}
-                ms={since}
-                plucks={PRESSES.map((atMs, string) => ({ string, atMs }))}
-              />
-            )}
+            <Strings
+              {...frame}
+              xs={KEY_STRINGS.filter((_, i) => ms >= beats.keys[i])}
+              toY={KEYS_AT.y + 14}
+              ms={ms}
+              plucks={beats.keys.map((atMs, string) => ({ string, atMs }))}
+            />
             {id === "arrive" && (
               <BigLine x={80} y={140} size={98}>
                 Ahora
@@ -76,7 +71,7 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
               </BigLine>
             )}
             <ChatWindow {...frame} />
-            {id === "press" && since > PRESSES[2] + 60 && (
+            {ms > beats.keys[2] + CARD_OPENS_MS && (
               <div
                 data-small
                 style={{
@@ -95,12 +90,7 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
               </div>
             )}
             <Pointer x={780} y={672} />
-            <Keycaps
-              names={KEYS}
-              {...KEYS_AT}
-              ms={since}
-              downAt={id === "press" ? PRESSES : []}
-            />
+            <Keycaps names={KEYS} {...KEYS_AT} ms={ms} downAt={beats.keys} />
           </>
         );
       case "wait":
@@ -125,40 +115,59 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
           <BigCard
             bottom={894}
             {...{ height, note }}
-            scroll={easeInOut(since / SCROLL_MS)}
+            scroll={easeInOut(
+              (ms - beats.scrollFrom) / (beats.scrollTo - beats.scrollFrom),
+            )}
+            underline={easeInOut(
+              (ms - beats.underlineFrom) /
+                (beats.underlineTo - beats.underlineFrom),
+            )}
           />
         );
       case "reply":
         return (
           <>
-            <Strings {...frame} xs={KEY_STRINGS} ms={since} plucks={[]} />
-            <ChatWindow {...frame} sent={LINES_A.reply} />
-          </>
-        );
-      case "line":
-        return (
-          <>
             <Strings
               {...frame}
-              xs={LINE_STRINGS}
-              ms={since}
-              pull={30}
-              plucks={[0, 1, 2].map((string) => ({
-                string,
-                atMs: string * 420,
-              }))}
+              xs={KEY_STRINGS}
+              ms={ms}
+              plucks={[{ string: 2, atMs: beats.send }]}
             />
-            <BigLine x={120} y={318} size={196}>
+            <ChatWindow
+              {...frame}
+              typed={
+                ms < beats.send
+                  ? LINES_A.reply.slice(
+                      0,
+                      beats.typing.filter((atMs) => atMs <= ms).length,
+                    )
+                  : ""
+              }
+              sent={ms >= beats.send ? LINES_A.reply : undefined}
+            />
+          </>
+        );
+      case "line": {
+        const notes = beats.slowNotes.filter((atMs) => atMs <= ms).length;
+        return (
+          <>
+            <Reciter
+              x={50}
+              {...{ height }}
+              letters={(notes * WORD_LETTERS) / beats.slowNotes.length}
+            />
+            <BigLine x={780} y={440} size={148} style={{ lineHeight: 1.1 }}>
               No lo escuches.
               <br />
               Léelo.
             </BigLine>
           </>
         );
+      }
       case "safe":
         return (
           <>
-            <Strings {...frame} xs={LINE_STRINGS} ms={since} plucks={[]} />
+            <Strings {...frame} xs={LINE_STRINGS} ms={ms} plucks={[]} />
             <BigLine x={120} y={318} size={128} style={{ lineHeight: 1.16 }}>
               Gratis. Sin cuenta.
               <br />
@@ -197,7 +206,8 @@ const BigCard: React.FC<{
   height: number;
   note: VoiceNote;
   scroll: number;
-}> = ({ bottom, height, note, scroll }) => (
+  underline?: number;
+}> = ({ bottom, height, note, scroll, underline }) => (
   <div
     style={{
       position: "absolute",
@@ -210,6 +220,7 @@ const BigCard: React.FC<{
       lang="es"
       scale={BIG_CARD}
       scroll={scroll}
+      underline={underline}
       anchor="bottom"
     />
   </div>

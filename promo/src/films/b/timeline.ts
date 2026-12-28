@@ -22,7 +22,7 @@ export type ShotIdB =
   | "closing";
 
 /** Quiet after a voice, before the picture changes. */
-const AIR_MS = 400;
+export const AIR_MS = 400;
 /** In the last shot: the pointer selects the line, then the keys go down. */
 export const CLOSING_KEYS_MS = 1500;
 /** The three notes at the very end. */
