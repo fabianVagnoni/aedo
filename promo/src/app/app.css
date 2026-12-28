@@ -24,3 +24,21 @@
   border-radius: 20px;
   background: var(--scrollbar-thumb);
 }
+
+/* The pill's own page doesn't load App.css, whose resets the card brings in.
+   Back to what the browser does without them. */
+.aedo-pill {
+  font-size: 16px;
+  line-height: normal;
+  text-rendering: auto;
+}
+.aedo-pill *:not(.sdot) {
+  box-sizing: content-box;
+}
+/* Its window is 120px tall, not the film's height (RecordingOverlay.css). */
+.aedo-pill .stext-cap {
+  max-height: min(
+    var(--ov-cap-max-h),
+    calc(120px - var(--ov-base-h) - 20px)
+  ) !important;
+}

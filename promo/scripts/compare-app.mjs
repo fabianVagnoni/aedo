@@ -26,7 +26,7 @@ import { build } from "esbuild";
 import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
 import { webpackOverride } from "../webpack-override.mjs";
-import { CARDS } from "./fixtures.mjs";
+import { CARDS, PILLS } from "./fixtures.mjs";
 
 const SCALE = 4;
 // The card matches to the pixel, so this only leaves room for rounding.
@@ -56,6 +56,21 @@ const KINDS = {
       scroller.scrollTop = f.scrollPx;
     },
     order: "AppCardOrder",
+  },
+  pill: {
+    page: "/src/overlay/index.html",
+    fixtures: PILLS,
+    composition: "AppPill",
+    props: (state) => ({ state, lang: "en", scale: SCALE }),
+    // The overlay's window sizes (src-tauri/src/overlay.rs).
+    viewport: (state) =>
+      state.mode === "reading"
+        ? { width: 266, height: 50 }
+        : { width: 400, height: 120 },
+    drive: (state) => window.promo.drivePill(state),
+    settle: (state) =>
+      window.promo.seekAnimations(document.body, state.sinceMs),
+    order: "AppPillOrder",
   },
 };
 
@@ -162,6 +177,7 @@ async function appPages() {
           viewport: kind.viewport(fixture),
           deviceScaleFactor: SCALE,
         });
+        page.setDefaultTimeout(10_000);
         page.on("pageerror", (e) =>
           console.log(`app page, ${name}: ${e.message}`),
         );
@@ -169,7 +185,7 @@ async function appPages() {
         await page.goto(
           `http://127.0.0.1:${server.address().port}${kind.page}`,
         );
-        await page.waitForFunction(() => window.promo.ready());
+        await page.waitForFunction((k) => window.promo.ready(k), kindName);
         const height = await page.evaluate(kind.drive, fixture);
         if (height)
           await page.setViewportSize({ ...kind.viewport(fixture), height });

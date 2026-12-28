@@ -15,6 +15,12 @@ let language = "en";
 let notes: VoiceNote[] = [];
 let reportedHeight = 0;
 let onHeight: (() => void) | null = null;
+/** The events the mounted component listens to. */
+let listening = new Set<string>();
+
+type Internals = {
+  invoke: (cmd: string, args?: unknown, options?: unknown) => Promise<unknown>;
+};
 
 export function installBackend(): void {
   mockIPC(
@@ -38,15 +44,28 @@ export function installBackend(): void {
     },
     { shouldMockEvents: true },
   );
+  listening = new Set();
+  const internals = (window as unknown as { __TAURI_INTERNALS__: Internals })
+    .__TAURI_INTERNALS__;
+  const invoke = internals.invoke;
+  internals.invoke = (cmd, args, options) => {
+    if (cmd === "plugin:event|listen") {
+      listening.add((args as { event: string }).event);
+    }
+    return invoke(cmd, args, options);
+  };
 }
 
 export function setLanguage(lang: string): void {
   language = lang;
 }
 
-/** True once a page's component has mounted and reported to the backend. */
-export function ready(): boolean {
-  return reportedHeight > 0;
+/** True once a page's component has mounted and can be driven. */
+export function ready(kind: "card" | "pill"): boolean {
+  // The pill listens to this one last (RecordingOverlay.tsx).
+  return kind === "card"
+    ? reportedHeight > 0
+    : listening.has("model-state-changed");
 }
 
 /** What the card shows if it asks before the first event. */
@@ -75,4 +94,120 @@ export function cardHeight(drawnScale = 1): number {
   // The app rounds up; the small slack undoes rounding already done larger.
   const height = Math.ceil(content - 0.01) + CARD_BORDERS;
   return Math.min(CARD_MAX_HEIGHT, Math.max(CARD_MIN_HEIGHT, height));
+}
+
+export type PillState =
+  | {
+      mode: "live";
+      /** Words that won't change any more, and words that still can. */
+      committed: string;
+      tentative: string;
+      /** Nine levels from 0 to 1. */
+      bars: number[];
+      elapsedS: number;
+      /** 0 is the small pill, 1 the open panel. */
+      openness: number;
+      /** Since the pill appeared. */
+      sinceMs: number;
+    }
+  | {
+      mode: "working";
+      kind: "transcribing" | "polishing";
+      committed: string;
+      tentative: string;
+      sinceMs: number;
+    }
+  | { mode: "reading"; sinceMs: number };
+
+/** Each level event moves the bars 30% of the way (RecordingOverlay.tsx), so
+ *  this many leave them where the levels are. */
+const SETTLE_EVENTS = 40;
+const SECOND = 1000;
+
+/** Shows `state` on the mounted pill. Resolves when the pill has drawn it. */
+export async function drivePill(state: PillState): Promise<void> {
+  await until("the pill to listen", () => ready("pill"));
+  if (state.mode === "reading") {
+    await emit("show-overlay", "reading");
+    await until("the reading pill", () => find(".sread"));
+    return;
+  }
+
+  const before = find(".scard");
+  const tick = catchSecondTimer();
+  try {
+    await emit("show-overlay", "streaming");
+    // Every session gets a new element.
+    await until("a new session", () => {
+      const now = find(".scard");
+      return now && now !== before;
+    });
+    await emit("recording-ready");
+    await until("the pill's clock", () => tick.caught());
+  } finally {
+    tick.release();
+  }
+  const seconds = state.mode === "live" ? state.elapsedS : 0;
+  for (let i = 0; i < seconds; i++) tick.run();
+  if (state.mode === "live") {
+    const levels = [...state.bars, ...Array(16 - state.bars.length).fill(0)];
+    for (let i = 0; i < SETTLE_EVENTS; i++) await emit("mic-level", levels);
+  }
+  const { committed, tentative } = state;
+  await emit("stream-text-event", { committed, tentative });
+  if (state.mode === "working") {
+    await emit("stream-phase-event", { phase: "working", kind: state.kind });
+  }
+
+  const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  await until("the pill's words", () => {
+    const shown =
+      find(".committed")?.textContent === (committed ? `${committed} ` : "") &&
+      find(".tentative")?.textContent === tentative;
+    return state.mode === "live"
+      ? shown && find(".stimer")?.textContent === clock
+      : shown && find(".sspinner");
+  });
+}
+
+/** Puts every CSS animation under `root` at `ms` and stops it there. */
+export function seekAnimations(root: Element, ms: number): void {
+  for (const animation of root.getAnimations({ subtree: true })) {
+    if (animation instanceof CSSTransition) {
+      animation.finish();
+    } else {
+      animation.pause();
+      animation.currentTime = ms;
+    }
+  }
+}
+
+const find = (selector: string) => document.querySelector(selector);
+
+/** Waits for React to draw: it commits a little after each event. */
+async function until(what: string, done: () => unknown): Promise<void> {
+  for (let tries = 0; tries < 500; tries++) {
+    if (done()) return;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  throw new Error(`Gave up waiting for ${what}`);
+}
+
+/** The pill counts its seconds with a one-second interval. Takes that interval's
+ *  place until `release`, so the film can count them instead. */
+function catchSecondTimer() {
+  const real = window.setInterval;
+  let callback: (() => void) | null = null;
+  window.setInterval = ((handler: () => void, ms?: number, ...rest: []) => {
+    if (ms !== SECOND) return real(handler, ms, ...rest);
+    callback = handler;
+    return 0;
+  }) as typeof window.setInterval;
+  return {
+    caught: () => callback !== null,
+    release: () => {
+      window.setInterval = real;
+    },
+    run: () => callback?.(),
+  };
 }

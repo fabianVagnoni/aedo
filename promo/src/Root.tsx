@@ -1,6 +1,7 @@
 import { Composition, useCurrentFrame } from "remotion";
 import type { VoiceNote } from "@/bindings";
 import { AppCard } from "./app/AppCard";
+import { AppPill } from "./app/AppPill";
 
 const FPS = 60;
 
@@ -29,6 +30,29 @@ const AppCardOrder = () => {
   );
 };
 
+/** For compare-app.mjs pill --order: clock, bars, words and animations all move. */
+const AppPillOrder = () => {
+  const frame = useCurrentFrame();
+  return (
+    <AppPill
+      state={{
+        mode: "live",
+        committed: "Hi Sam, the train gets in".slice(0, 6 + (frame % 20)),
+        tentative: "at six",
+        bars: Array.from(
+          { length: 9 },
+          (_, i) => ((frame * 7 + i * 3) % 10) / 10,
+        ),
+        elapsedS: Math.floor(frame / 10),
+        openness: Math.min(1, frame / 20),
+        sinceMs: (frame / FPS) * 1000,
+      }}
+      lang="en"
+      scale={2}
+    />
+  );
+};
+
 export const Root = () => (
   <>
     <Composition
@@ -50,6 +74,27 @@ export const Root = () => (
       component={AppCardOrder}
       width={720}
       height={720}
+      fps={FPS}
+      durationInFrames={60}
+    />
+    <Composition
+      id="AppPill"
+      component={AppPill}
+      width={1600}
+      height={480}
+      fps={FPS}
+      durationInFrames={1}
+      defaultProps={{
+        state: { mode: "reading" as const, sinceMs: 1000 },
+        lang: "en" as const,
+        scale: 4,
+      }}
+    />
+    <Composition
+      id="AppPillOrder"
+      component={AppPillOrder}
+      width={800}
+      height={240}
       fps={FPS}
       durationInFrames={60}
     />

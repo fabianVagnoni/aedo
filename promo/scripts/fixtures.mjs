@@ -36,3 +36,36 @@ export const CARDS = {
   // JSON has no Infinity, so the end is a number no card reaches.
   "done-300-end": { note: note({ state: "done" }, words(300)), scrollPx: 1e6 },
 };
+
+const BARS = [0.15, 0.4, 0.8, 0.65, 0.35, 0.75, 1, 0.55, 0.3];
+
+export const PILLS = {
+  live: {
+    mode: "live",
+    committed: "Pick up milk and eggs",
+    tentative: "on the way home",
+    bars: BARS,
+    elapsedS: 1,
+    openness: 1,
+    sinceMs: 1000,
+  },
+  // Longer than the pill shows: it keeps the newest lines and fades the oldest.
+  "live-long": {
+    mode: "live",
+    committed:
+      "Hi Sam, um, the the train gets in at six. Could you make it a window seat? I would like to look at the sea for a while",
+    tentative: "before we get there",
+    bars: BARS,
+    elapsedS: 72,
+    openness: 1,
+    sinceMs: 1000,
+  },
+  working: {
+    mode: "working",
+    kind: "transcribing",
+    committed: "Pick up milk and eggs on the way home",
+    tentative: "",
+    sinceMs: 1000,
+  },
+  reading: { mode: "reading", sinceMs: 1000 },
+};

@@ -8,6 +8,7 @@ The interface in the films is the app's own: `src/app/` runs the real React comp
 bun install            # once, here and in the repository root
 bun run studio         # live preview in the browser
 bun run compare card   # is the card in the films the app's card, to the pixel?
+bun run compare pill   # the same for the recording pill
 bun run typecheck
 ```
 
