@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["ES2022", "ES2021.Intl", "DOM", "DOM.Iterable"],
+    "lib": ["ES2023", "ES2021.Intl", "DOM", "DOM.Iterable"],
     "types": [],
     "module": "ESNext",
     "skipLibCheck": true,

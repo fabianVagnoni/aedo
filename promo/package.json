@@ -7,6 +7,7 @@
     "render": "remotion render src/index.ts",
     "still": "remotion still src/index.ts",
     "typecheck": "tsc --noEmit",
+    "test": "bun test",
     "compare": "node scripts/compare-app.mjs"
   },
   "dependencies": {
