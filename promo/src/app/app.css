@@ -1,0 +1,26 @@
+/* Around the app's own components. Remotion draws one frame at a time, so
+   nothing may move by itself. */
+.aedo-app *,
+.aedo-app *::before,
+.aedo-app *::after {
+  transition: none !important;
+  /* Would draw the text at real size and enlarge the picture of it. */
+  will-change: auto !important;
+}
+
+/* The card fills its window (100vh). Here the window is this box. */
+.aedo-app .h-screen {
+  height: var(--card-height) !important;
+}
+
+/* Remotion hides scrollbars; the app shows its own (App.css), 14px wide. */
+.aedo-app.scrolls .overflow-y-auto {
+  padding-inline-end: 14px;
+}
+.aedo-app .film-thumb {
+  position: absolute;
+  width: 7px;
+  right: 5px;
+  border-radius: 20px;
+  background: var(--scrollbar-thumb);
+}
