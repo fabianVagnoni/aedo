@@ -177,7 +177,7 @@ impl<'a> ChunkedDecode<'a> {
             let started = Instant::now();
             match self
                 .tm
-                .run_batch(self.mark, chunk, &run_options, &echo_words, &self.model_id)
+                .run_checked(self.mark, chunk, &run_options, &echo_words, &self.model_id)
             {
                 Ok(transcript) => {
                     if let Some(preview) = &mut self.preview {

@@ -27,6 +27,7 @@ This repository is **Aedo**, a Windows-first fork of [Handy](https://github.com/
 - `src/components/panel/` - the panel's pages, back navigation and Esc
 - `src-tauri/src/managers/gpu_pick.rs` - the discrete GPU for speech-to-text under Auto, and the notice when dictation runs on the CPU
 - `src-tauri/src/managers/transcription/preview.rs` - live preview for models that don't stream
+- `src-tauri/src/managers/transcription/skipped.rs` - speech Parakeet skipped, found where the voice detector hears speech and no word came out, and decoded again
 - `src-tauri/src/engine_supervisor/warm_up.rs` - one throwaway decode after a model loads, so the first dictation is fast
 - `src-tauri/src/engine_supervisor/threads.rs` - few CPU threads for a speech session on a GPU, so a busy CPU doesn't slow every decode
 - `src-tauri/src/denoise.rs` - steady background noise turned down before a file or voice message is transcribed, so Parakeet keeps to the language spoken
