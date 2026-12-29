@@ -80,6 +80,7 @@ Fork features sit in new files and directories so upstream merges rarely touch t
 - `src/components/panel/` - the panel's pages, back navigation and Esc
 - `src-tauri/src/managers/gpu_pick.rs` - the discrete GPU for speech-to-text under Auto, and the notice when dictation runs on the CPU
 - `src-tauri/src/managers/transcription/preview.rs` - live preview for models that don't stream
+- `src-tauri/src/managers/transcription/skipped.rs` - speech Parakeet skipped, found and decoded again
 - `src-tauri/src/engine_supervisor/warm_up.rs` - one throwaway decode after a model loads, so the first dictation is fast
 - `src-tauri/src/denoise.rs` - steady background noise turned down before a file job is transcribed
 - `src/components/home/` - the panel's home page: setup status and downloads
@@ -523,6 +524,17 @@ Stickers, videos, Instagram voice messages, listening, the volume guard and desc
 It is spectral subtraction, the SciPy prototype the benchmark measured: 512-sample periodic Hann frames every 128 samples, zero-padded at both ends; each frequency's noise is the 10th percentile of its magnitude over the clip; each bin is scaled by `max(1 - 1.5 × noise / magnitude, 0.1)`; the frames are overlap-added back. Two departures: frames of digital silence (all samples zero in 16-bit) are left out of the estimate, because a capture's silence before playback would otherwise be read as the noise and turn the filter off; and a clip over about 160 s estimates from an even spread of 20,000 frames. It filters the clip in place, writing each output sample back once no later frame reads the input under it, so beyond the clip itself it needs at most about 20 MB, for the estimate, whatever the clip's length. A clip shorter than one frame, or with a sample that isn't finite, is left as it is. It logs only the audio's length and its own time.
 
 The hook is a few lines in `run_job` (`transcription_jobs.rs`), after the recording is read and only for an entry with a source file name (`source_name`), so "transcribe again" on a dictation decodes as the dictation did. The recording in History keeps the original sound. It runs whatever the speech model, though only Parakeet was measured. Dictation itself is not filtered.
+
+## Skipped speech
+
+`src-tauri/src/managers/transcription/skipped.rs` finds speech that Parakeet left out and decodes it again. Parakeet TDT 0.6B v3 sometimes skips whole sentences and gives no sign of it, mostly when the language changes inside a piece. Measured in [docs/benchmarks/skipped-speech.md](benchmarks/skipped-speech.md).
+
+- **Finding it.** The words come with their times. A gap is a stretch of at least 0.8 s with no word within 0.3 s; the voice detector scores only the gaps, and a hole is at least 0.8 s of speech in one. A recording has its long silences cut out, so an ordinary dictation has no gap and the detector isn't even loaded.
+- **Decoding it.** Each hole is decoded alone, with 0.25 s on each side, and its words go between their neighbours by time. What comes back is checked for holes once more. With nothing found, the text is exactly what the model wrote.
+- **Not inventing.** Background talk and laughter are speech to the detector too, and the model writes something for them, so a stretch counts only at a mean token confidence of 0.95 or more. One refused stays skipped, as before.
+- **Hook.** `run_checked` replaces `run_batch` in `ChunkedDecode::decode` (dictation, clips), in `transcribe_in_chunks` (files, voice notes) and for a clip decoded in one run. The live preview's dim text keeps `run_batch`; the chunk's own text replaces it.
+- **When it does nothing.** For any model but Parakeet's non-streaming ones, and when the words don't rebuild the text exactly, because then there is no telling where a word goes. A cancel stops it like any run; any other failure keeps the first text.
+- **Logs.** How many stretches were decoded again, their seconds, and how many words were found. Never the text.
 
 ## Paste last
 
