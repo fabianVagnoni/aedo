@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { formatLength } from "@/voicenote/voiceNote";
 import { CLAY, HAIRLINE, INK_2, IVORY, SAND } from "./brand";
 
 type Box = { left: number; top: number; width: number; height: number };
@@ -12,6 +13,8 @@ export type ChatLayout = {
   voice: Box;
   /** Bars in the voice message. */
   bars: number;
+  /** Of the messages you sent. */
+  textSize: number;
   replyBox: Box | null;
 };
 
@@ -24,10 +27,12 @@ const RIGHT = 50;
 export const ChatWindow: React.FC<{
   at: ChatLayout;
   width: number;
+  /** How long the voice message is. */
+  lengthSecs: number;
   /** What is typed in the box so far, and what has been sent. */
   typed?: string;
   sent?: string;
-}> = ({ at, width, typed = "", sent }) => (
+}> = ({ at, width, lengthSecs, typed = "", sent }) => (
   <>
     <div
       style={{
@@ -79,12 +84,12 @@ export const ChatWindow: React.FC<{
       Marta
     </div>
 
-    <Sent y={at.top + 180} clock="13:40">
+    <Sent y={at.top + 180} clock="13:40" size={at.textSize}>
       ¿A qué hora era la cena?
     </Sent>
-    <VoiceMessage at={at.voice} bars={at.bars} />
+    <VoiceMessage at={at.voice} bars={at.bars} {...{ lengthSecs }} />
     {sent && (
-      <Sent y={at.voice.top + 226} clock="13:44" size={56}>
+      <Sent y={at.voice.top + 226} clock="13:44" size={at.textSize}>
         {sent}
       </Sent>
     )}
@@ -114,9 +119,9 @@ export const ChatWindow: React.FC<{
 const Sent: React.FC<{
   y: number;
   clock: string;
-  size?: number;
+  size: number;
   children: ReactNode;
-}> = ({ y, clock, size = 42, children }) => (
+}> = ({ y, clock, size, children }) => (
   <div
     style={{
       position: "absolute",
@@ -146,7 +151,11 @@ const Sent: React.FC<{
   </div>
 );
 
-const VoiceMessage: React.FC<{ at: Box; bars: number }> = ({ at, bars }) => (
+const VoiceMessage: React.FC<{
+  at: Box;
+  bars: number;
+  lengthSecs: number;
+}> = ({ at, bars, lengthSecs }) => (
   <>
     <div
       style={{
@@ -187,7 +196,7 @@ const VoiceMessage: React.FC<{ at: Box; bars: number }> = ({ at, bars }) => (
         data-line
         style={{ fontSize: 42, fontVariantNumeric: "tabular-nums" }}
       >
-        2:04
+        {formatLength(lengthSecs)}
       </span>
     </div>
     <div

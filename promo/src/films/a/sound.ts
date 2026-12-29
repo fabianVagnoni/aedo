@@ -48,6 +48,7 @@ export function cuesA(take: TakeA, cut: Cut = "film"): Cue[] {
   beats.typing.forEach((atMs, i) =>
     cue(atMs, `type-${1 + ((i * 2) % 3)}`, 0.13 + 0.03 * (i % 2), "typing"),
   );
+  cue(beats.send, "key-down", 0.28, "Intro");
   cue(beats.send, "pluck-3", 0.5, "sent");
   beats.slowNotes.forEach((atMs, i) =>
     cue(atMs, `pluck-${i + 1}`, 0.62 + 0.06 * i, `slow note ${i + 1}`),

@@ -15,16 +15,16 @@ const draftB = {
   closingEndMs: 3200,
 };
 
-test("A follows the storyboard", () => {
+test("A keeps the storyboard's order, tightened after its first review", () => {
   const t = timelineA(draftA);
   expect(t.shots.map((s) => s.fromMs)).toEqual([
-    0, 2500, 3500, 7500, 11000, 15000, 18500, 21500, 25000,
+    0, 2500, 3500, 7500, 10300, 14500, 18000, 20400, 23200,
   ]);
-  expect(t.totalMs).toBe(30000);
+  expect(t.totalMs).toBe(29000);
 });
 
 test("a longer real wait makes A longer", () => {
-  expect(timelineA({ ...draftA, waitMs: 7000 }).totalMs).toBe(32000);
+  expect(timelineA({ ...draftA, waitMs: 7000 }).totalMs).toBe(31000);
 });
 
 test("a wait over 6 s on screen stops the build", () => {

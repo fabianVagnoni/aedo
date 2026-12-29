@@ -15,8 +15,11 @@ const THUMB_MIN = 32;
 const THUMB_ENDS = 3;
 
 type Thumb = { top: number; height: number };
-/** One stretch of underline, in the card's own px. */
-type Stroke = { x: number; y: number; width: number };
+/** One stretch of underline, in the card's own px, and the top of its line. */
+type Stroke = { x: number; y: number; width: number; top: number };
+type Box = { x: number; y: number; width: number; height: number };
+/** How much the rest of the text steps back behind the underlined sentence. */
+const STEP_BACK = 0.6;
 
 export type AppCardProps = {
   note: VoiceNote;
@@ -43,6 +46,7 @@ export const AppCard: React.FC<AppCardProps> = ({
   const rootRef = useRef<HTMLDivElement>(null);
   const [thumb, setThumb] = useState<Thumb | null>(null);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
+  const [rest, setRest] = useState<Box[]>([]);
   const canvasScale = useCurrentScale();
   // Before the card mounts: it calls the backend and reads its words at once.
   useState(() => {
@@ -65,8 +69,11 @@ export const AppCard: React.FC<AppCardProps> = ({
           `${cardHeight(scale * canvasScale)}px`,
         );
         setThumb(scrollTo(root, scroll));
-        setStrokes(
-          underline > 0 ? underLastSentence(root, scale * canvasScale) : [],
+        const found =
+          underline > 0 ? underLastSentence(root, scale * canvasScale) : [];
+        setStrokes(found);
+        setRest(
+          found.length ? before(found[0], root, scale * canvasScale) : [],
         );
       }
       continueRender(handle);
@@ -94,6 +101,14 @@ export const AppCard: React.FC<AppCardProps> = ({
           enlarged, and no two lines would be as thick. */}
       {strokes.length > 0 && (
         <svg className="film-underline">
+          {rest.map((box) => (
+            <rect
+              key={box.y}
+              {...box}
+              fill="var(--color-background)"
+              opacity={STEP_BACK * underline}
+            />
+          ))}
           <path
             d={drawn(strokes, underline)
               .map(({ x, y, width }) => `M${x} ${y}h${width}`)
@@ -142,9 +157,30 @@ function underLastSentence(root: HTMLElement, drawnScale: number): Stroke[] {
     const y = (box.bottom - origin.top) / drawnScale;
     const line = lines.find((l) => Math.abs(l.y - y) < 1);
     if (line) line.width = x + box.width / drawnScale - line.x;
-    else lines.push({ x, y, width: box.width / drawnScale });
+    else {
+      const top = (box.top - origin.top) / drawnScale;
+      lines.push({ x, y, width: box.width / drawnScale, top });
+    }
   }
   return lines;
+}
+
+/** The text before the last sentence: the lines above it, and what comes before
+ *  it on its own first line. */
+function before(first: Stroke, root: HTMLElement, drawnScale: number): Box[] {
+  const box = root.querySelector(".overflow-y-auto");
+  const text = [...(box?.querySelectorAll("p") ?? [])].at(-1);
+  if (!box || !text) return [];
+  const origin = root.getBoundingClientRect();
+  const words = text.getBoundingClientRect();
+  const x = (words.left - origin.left) / drawnScale;
+  const top = Math.max(words.top, box.getBoundingClientRect().top);
+  const y = (top - origin.top) / drawnScale;
+  return [
+    { x, y, width: words.width / drawnScale, height: first.top - y },
+    // Up to the space, or it would touch the sentence's first letter.
+    { x, y: first.top, width: first.x - x - 1, height: first.y - first.top },
+  ].filter(({ width, height }) => width > 0 && height > 0);
 }
 
 /** The first `part` of the strokes, as a pen would leave them. */

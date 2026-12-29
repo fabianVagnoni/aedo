@@ -7,11 +7,12 @@ const URL = "fabianvagnoni.github.io/aedo";
 const PLATFORM = { en: "For Windows, at", es: "Para Windows, en" };
 
 /** Where the logo starts, in frame px, and under that how far down the line and
- *  the address are. `broken` puts the address on a line of its own. */
+ *  the address and what it needs are. `broken` puts the address on a line of its own. */
 export type EndCardLayout = {
   top: number;
   line: number;
   address: number;
+  needs?: number;
   smallPrint: number;
   broken: boolean;
 };
@@ -21,11 +22,13 @@ export const EndCard: React.FC<{
   width: number;
   lang: "en" | "es";
   children: ReactNode;
+  /** What has to be true for the viewer, too important for the small print. */
+  needs?: string;
   smallPrint: string[];
   at: EndCardLayout;
   /** Since the three closing notes started. */
   signatureMs?: number;
-}> = ({ width, lang, children, smallPrint, at, signatureMs }) => {
+}> = ({ width, lang, children, needs, smallPrint, at, signatureMs }) => {
   const middle = width / 2;
   const { top } = at;
   return (
@@ -42,6 +45,13 @@ export const EndCard: React.FC<{
           <b style={{ fontWeight: 600 }}>{URL}</b>
         </span>
       </Centred>
+      {needs && at.needs !== undefined && (
+        <Centred y={top + at.needs} width={width}>
+          <span data-line style={{ fontSize: 42 }}>
+            {needs}
+          </span>
+        </Centred>
+      )}
       <Centred y={at.smallPrint} width={width}>
         <div data-small style={{ fontSize: 30, lineHeight: 1.55 }}>
           {smallPrint.map((line) => (

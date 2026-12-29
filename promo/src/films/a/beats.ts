@@ -6,9 +6,15 @@ import { LINES_A, timelineA, type ShotIdA } from "./timeline";
  *  acts on the third. */
 const KEYS_BEFORE_MS = [150, 75, 0];
 const CAMERA_MS = 500;
-/** The film opens with the pointer already on its way to the message. It is
- *  there this early, or this long before the first key. */
-const POINTER_MS = { takes: 1100, there: 900, beforeKeys: 150 };
+/** When the pointer is on the message, or this long before the first key if
+ *  that is sooner. The short cuts open with it already on its way. The film
+ *  leaves the question alone first: the answer means nothing without it. */
+const POINTER_MS = {
+  takes: 1100,
+  there: { film: 1900, tall: 900, loop: 900 },
+  beforeKeys: 150,
+};
+const NOW_LEAVES_MS = 100;
 const SCROLL_MS = { film: 1200, tall: 900, loop: 900 };
 const UNDERLINE_MS = { after: 200, takes: 500 };
 /** The pointer's way to the reply box, then the typing. */
@@ -32,11 +38,16 @@ export function beatsA(take: TakeA, cut: Cut = "film") {
   );
   const scrollTo = at("end") + SCROLL_MS[cut];
   const keys = KEYS_BEFORE_MS.map((ms) => at("press") - ms);
-  const pointerTo = Math.min(POINTER_MS.there, keys[0] - POINTER_MS.beforeKeys);
+  const pointerTo = Math.min(
+    POINTER_MS.there[cut],
+    keys[0] - POINTER_MS.beforeKeys,
+  );
   return {
     pointerFrom: pointerTo - POINTER_MS.takes,
     pointerTo,
     keys,
+    // The first string would run through the opening line.
+    nowLeaves: { fromMs: keys[0] - NOW_LEAVES_MS, toMs: keys[0] },
     // From the chat to the card.
     cameraFrom: at("wait") - CAMERA_MS,
     cameraTo: at("wait"),
@@ -45,6 +56,7 @@ export function beatsA(take: TakeA, cut: Cut = "film") {
     scrollTo,
     underlineFrom: scrollTo + UNDERLINE_MS.after,
     underlineTo: scrollTo + UNDERLINE_MS.after + UNDERLINE_MS.takes,
+    toBoxFrom: at("reply"),
     click,
     typing,
     send: typing[typing.length - 1] + SEND_AFTER_MS,

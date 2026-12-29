@@ -9,7 +9,7 @@ export const LINES_A = {
   reply: "A las nueve, perfecto.",
   line: "No lo escuches. Léelo.",
   safe: "Gratis. Sin cuenta. Todo ocurre en tu ordenador.",
-  card: "También escribe lo que dices y lee lo que seleccionas. fabianvagnoni.github.io/aedo",
+  card: "También escribe lo que dictas y te lee lo que seleccionas. fabianvagnoni.github.io/aedo Mensajes de WhatsApp Web, en Chrome y Edge.",
 };
 
 /** The same for the tall cut. Its card also says what `safe` says. */
@@ -50,18 +50,18 @@ export function timelineA(take: TakeA, cut: Cut = "film"): Timeline {
     arrive: 2500,
     press: PRESS_MS,
     wait,
-    land: 3500,
-    end: 4000,
+    land: 2800,
+    end: 4200,
     reply: 3500,
-    line: 3000,
-    safe: 3500,
-    card: 5000,
+    line: 2400,
+    safe: 2800,
+    card: 5800,
   };
   const tall: Partial<typeof film> = {
-    arrive: 1800,
+    arrive: 2050,
     press: PRESS_MS,
     wait,
-    land: 2600,
+    land: 2550,
     end: 3700,
     line: 1900,
     card: 3300,

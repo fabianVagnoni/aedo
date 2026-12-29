@@ -5,7 +5,7 @@ import { A } from "../takes/a";
 import { B } from "../takes/b";
 import { beatsA } from "./a/beats";
 import { cuesA } from "./a/sound";
-import { LINES_A_TALL, timelineA } from "./a/timeline";
+import { LINES_A, LINES_A_TALL, timelineA } from "./a/timeline";
 import { beatsB } from "./b/beats";
 import { cuesB } from "./b/sound";
 import { LINES_B_TALL, timelineB } from "./b/timeline";
@@ -107,13 +107,21 @@ test("the camera reaches the card as the wait begins", () => {
   }
 });
 
-test("A opens with the pointer on its way to the message", () => {
-  for (const cut of ["film", "tall", "loop"] as const) {
+test("A's short cuts open with the pointer on its way to the message", () => {
+  for (const cut of ["tall", "loop"] as const) {
     const { pointerFrom, pointerTo, keys } = beatsA(A, cut);
     expect(pointerFrom).toBeLessThan(0);
     expect(pointerTo).toBeGreaterThan(0);
     // The keys act on the message under it, so it is there first.
     expect(keys[0] - pointerTo).toBeGreaterThanOrEqual(100);
+  }
+});
+
+test("the opening line is read, and gone, before a string crosses it", () => {
+  for (const cut of ["film", "tall"] as const) {
+    const { nowLeaves, keys } = beatsA(A, cut);
+    expect(nowLeaves.fromMs).toBeGreaterThanOrEqual(readMs(LINES_A.arrive));
+    expect(nowLeaves.toMs).toBeLessThanOrEqual(keys[0]);
   }
 });
 

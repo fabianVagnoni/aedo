@@ -28,6 +28,7 @@ export type SceneProps<Id, Take> = {
 };
 
 const KEYS = ["Alt", "Win", "V"];
+const NEEDS = "Mensajes de WhatsApp Web, en Chrome y Edge.";
 const LINE_STRINGS = [1620, 1716, 1812];
 
 /** From the last key to the card. */
@@ -38,6 +39,7 @@ const CARD_GAP = 8;
  *  settle on the card's new upper edge. */
 const SETTLE_MS = 400;
 const STRINGS_GO_MS = 300;
+const INTRO_HELD_MS = 140;
 
 export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
   id,
@@ -90,14 +92,25 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
                 top: drop,
               }}
             >
-              <ChatWindow at={at.chat} width={width} />
+              <ChatWindow
+                at={at.chat}
+                width={width}
+                lengthSecs={take.lengthSecs}
+              />
               <Pointer
                 x={along(at.pointer.from.x, at.pointer.to.x, reach)}
                 y={along(at.pointer.from.y, at.pointer.to.y, reach)}
               />
             </div>
-            {id === "arrive" && cut !== "loop" && (
-              <BigLine {...at.now}>
+            {id === "arrive" && cut !== "loop" && ms < beats.nowLeaves.toMs && (
+              <BigLine
+                {...at.now}
+                style={{
+                  opacity:
+                    1 -
+                    between(ms, beats.nowLeaves.fromMs, beats.nowLeaves.toMs),
+                }}
+              >
                 {at.now.lines.map((line) => (
                   <div key={line}>{line}</div>
                 ))}
@@ -133,7 +146,9 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
         return (
           <>
             <Card note={note} {...card} y={card.waitTop} />
-            <Label {...at.label}>En tiempo real, portátil con RTX 5070</Label>
+            <Label {...at.label}>
+              Sin acelerar, en un portátil con RTX 5070
+            </Label>
           </>
         );
       case "land":
@@ -163,18 +178,36 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
           />
         );
       }
-      case "reply":
+      case "reply": {
+        const reach = easeInOut(between(ms, beats.toBoxFrom, beats.click));
+        const { to } = at.pointer;
+        const box = at.inBox ?? to;
         return (
           <>
-            <Strings
-              {...frame}
-              xs={keyStrings}
-              ms={ms}
-              plucks={[{ string: 2, atMs: beats.send }]}
-            />
+            {at.intro && (
+              <>
+                {ms >= beats.send && (
+                  <Strings
+                    {...frame}
+                    xs={keyCentres(at.intro.x, 1, at.intro.size)}
+                    toY={at.intro.y + 14}
+                    ms={ms}
+                    plucks={[{ string: 0, atMs: beats.send }]}
+                  />
+                )}
+                <Keycaps
+                  names={["Intro"]}
+                  {...at.intro}
+                  ms={ms}
+                  downAt={[beats.send]}
+                  upAt={beats.send + INTRO_HELD_MS}
+                />
+              </>
+            )}
             <ChatWindow
               at={at.chat}
               width={width}
+              lengthSecs={take.lengthSecs}
               typed={
                 ms < beats.send
                   ? LINES_A.reply.slice(
@@ -185,8 +218,13 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
               }
               sent={ms >= beats.send ? LINES_A.reply : undefined}
             />
+            <Pointer
+              x={along(to.x, box.x, reach)}
+              y={along(to.y, box.y, reach)}
+            />
           </>
         );
+      }
       case "line": {
         const notes = beats.slowNotes.filter((atMs) => atMs <= ms).length;
         return (
@@ -230,8 +268,10 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
             lang="es"
             at={at.end}
             signatureMs={ms - beats.signature}
+            // The tall card's small print is big enough on a phone.
+            needs={cut === "tall" ? undefined : NEEDS}
             smallPrint={[
-              "Mensajes de WhatsApp Web, en Chrome y Edge.",
+              ...(cut === "tall" ? [NEEDS] : []),
               "Basado en Handy (MIT). Sin relación con WhatsApp ni Meta.",
             ]}
           >
@@ -243,7 +283,7 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
               </div>
             ) : (
               <span data-line style={{ fontSize: 50 }}>
-                También escribe lo que dices y lee lo que seleccionas.
+                También escribe lo que dictas y te lee lo que seleccionas.
               </span>
             )}
           </EndCard>
@@ -252,7 +292,7 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
   };
   return (
     <Ground color={CLAY} {...frame}>
-      {at.mark && id !== "card" && <Mark {...at.mark} />}
+      {id !== "card" && <Mark {...at.mark} />}
       {scene()}
     </Ground>
   );

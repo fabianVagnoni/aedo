@@ -39,18 +39,19 @@ export const BigLine: React.FC<{
 );
 
 /** A fact about how the film was made. */
-export const Label: React.FC<{ x: number; y: number; children: ReactNode }> = ({
-  x,
-  y,
-  children,
-}) => (
+export const Label: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  children: ReactNode;
+}> = ({ x, y, size = 40, children }) => (
   <div
     data-line
     style={{
       position: "absolute",
       left: x,
       top: y,
-      fontSize: 40,
+      fontSize: size,
       lineHeight: 1.2,
       whiteSpace: "nowrap",
       color: IVORY,

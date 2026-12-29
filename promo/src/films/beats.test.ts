@@ -3,6 +3,7 @@ import { readMs, shot } from "../kit/timing";
 import { A } from "../takes/a";
 import { B } from "../takes/b";
 import { beatsA } from "./a/beats";
+import { WIDE_A } from "./a/layout";
 import { timelineA } from "./a/timeline";
 import { beatsB } from "./b/beats";
 import { CARD_B, LINES_B, timelineB } from "./b/timeline";
@@ -31,6 +32,26 @@ test("the answer is typed, sent, and left long enough to read", () => {
   expect(typing[0]).toBeGreaterThan(click);
   expect(send).toBeGreaterThan(typing.at(-1)!);
   expect(reply.toMs - send).toBeGreaterThanOrEqual(1500);
+});
+
+test("the question is seen before the pointer pulls the eye away", () => {
+  const { pointerFrom, pointerTo, keys } = beatsA(A);
+  expect(pointerFrom).toBeGreaterThanOrEqual(600);
+  // The keys act on the message under it, so it is there first.
+  expect(keys[0] - pointerTo).toBeGreaterThanOrEqual(100);
+});
+
+test("the pointer is on the reply box when it clicks", () => {
+  const { replyBox } = WIDE_A.chat;
+  const { inBox } = WIDE_A;
+  if (!replyBox || !inBox) throw new Error("the wide film has a reply");
+  expect(inBox.x).toBeGreaterThan(replyBox.left + replyBox.width / 2);
+  expect(inBox.x).toBeLessThan(replyBox.left + replyBox.width);
+  expect(inBox.y).toBeGreaterThan(replyBox.top);
+  expect(inBox.y).toBeLessThan(replyBox.top + replyBox.height);
+  const { toBoxFrom, click } = beatsA(A);
+  expect(toBoxFrom).toBe(shot(timelineA(A), "reply").fromMs);
+  expect(click - toBoxFrom).toBe(500);
 });
 
 test("Aedo starts to read as long after the tap as it really did", () => {

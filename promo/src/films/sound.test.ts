@@ -42,6 +42,15 @@ test("one string for each key", () => {
   expect(plucksAt(cuesB(B), beatsB(B).closingKeys)).toEqual([1, 1]);
 });
 
+test("the answer goes with a key and its string, like the shortcut", () => {
+  const { send } = beatsA(A);
+  const heard = cuesA(A).filter((c) => c.atMs === send);
+  expect(heard.map((c) => c.file).sort()).toEqual([
+    "sfx/key-down.wav",
+    "sfx/pluck-3.wav",
+  ]);
+});
+
 test("nothing but the room is heard while the text is read", () => {
   const { landMs, scrollFrom, scrollTo, click } = beatsA(A);
   const heard = cuesA(A).filter((c) => !c.file.includes("room"));
