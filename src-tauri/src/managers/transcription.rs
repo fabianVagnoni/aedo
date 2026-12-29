@@ -42,6 +42,7 @@ mod job;
 mod live;
 pub mod policy;
 mod preview;
+mod skipped;
 
 pub use job::ChunkControl;
 
@@ -1241,7 +1242,7 @@ impl TranscriptionManager {
                 .map_err(engine_error)?,
                 BatchDecode::Whole => {
                     let transcript = self
-                        .run_batch(
+                        .run_checked(
                             mark,
                             audio,
                             &setup.run_options,

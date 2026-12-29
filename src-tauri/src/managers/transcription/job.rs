@@ -90,7 +90,7 @@ impl TranscriptionManager {
                     // the chunk it caught, which is then tried again.
                     let mark = self.engine.cancel_mark();
                     let (options, echo) = (&setup.run_options, &setup.echo_words);
-                    match self.run_batch(mark, chunk.clone(), options, echo, &active_model) {
+                    match self.run_checked(mark, chunk.clone(), options, echo, &active_model) {
                         Ok(transcript) => break transcript,
                         Err(EngineError::Cancelled) if attempts < MAX_CHUNK_ATTEMPTS => {
                             warn!("A background chunk was cancelled; trying it again");
