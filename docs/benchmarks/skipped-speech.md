@@ -53,7 +53,7 @@ laughter gain no word. The check is `src-tauri/src/managers/transcription/skippe
 
 The words recovered are about as good as the others: over the eleven meetings that change, wrong words
 go from 1,036 to 1,118 and extra ones from 185 to 257, for 1,424 words recovered. What the model wrote in the
-first run is never changed, and nothing is written twice (checked in two of the last three).
+first run is never changed, and nothing is written twice (checked in all 139 clips).
 
 **Time.** Six repeats of one 30 s clip, one app at a time, medians after the first run: 0.32 s before
 and 0.33 s after without a hole; 0.30 s and 0.36 s with a sentence recovered; 0.14 s and 0.36 s with
