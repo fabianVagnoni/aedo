@@ -15,6 +15,8 @@ let language = "en";
 let notes: VoiceNote[] = [];
 let reportedHeight = 0;
 let onHeight: (() => void) | null = null;
+/** The note the mounted card read last, null while it has read none. */
+let drawnNote: string | null = null;
 /** The events the mounted component listens to. */
 let listening = new Set<string>();
 
@@ -45,6 +47,7 @@ export function installBackend(): void {
     { shouldMockEvents: true },
   );
   listening = new Set();
+  drawnNote = null;
   const internals = (window as unknown as { __TAURI_INTERNALS__: Internals })
     .__TAURI_INTERNALS__;
   const invoke = internals.invoke;
@@ -68,30 +71,32 @@ export function ready(kind: "card" | "pill"): boolean {
     : listening.has("model-state-changed");
 }
 
+/** The note, telling when the card reads it to draw it. */
+function watched(note: VoiceNote): VoiceNote {
+  return {
+    ...note,
+    get state() {
+      drawnNote = JSON.stringify(note);
+      return note.state;
+    },
+  };
+}
+
 /** What the card shows if it asks before the first event. */
 export function primeCard(note: VoiceNote): void {
-  notes = [note];
+  notes = [watched(note)];
 }
 
 /** Shows `note` on the mounted card. Resolves when the card has drawn it: it
  *  reports its height from a layout effect on every new list. It also reports
- *  at other times, sometimes with the old list still on it, so only a height
- *  that comes after it has read the new note counts. */
+ *  at other times, sometimes with the old list still on it or none at all, so
+ *  only a height that comes after it has read this note counts. */
 export async function driveCard(note: VoiceNote): Promise<void> {
-  let read = false;
   // A new array each time, or React would skip an unchanged state.
-  notes = [
-    {
-      ...note,
-      get state() {
-        read = true;
-        return note.state;
-      },
-    },
-  ];
+  notes = [watched(note)];
   const drawn = new Promise<void>((resolve) => {
     onHeight = () => {
-      if (read) resolve();
+      if (drawnNote === JSON.stringify(note)) resolve();
     };
   });
   await emit("voice-notes-changed", { notes });

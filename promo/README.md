@@ -14,7 +14,9 @@ bun run sheet          # those stills on one page per film
 bun run review FilmB   # a whole film, 5 frames a second, on pages in out/review/
                        # also VerticalA, VerticalB (9:16), LoopA and LoopB (silent)
 bun run sfx            # makes every sound again, into public/sfx/
-bun run check:audio a  # does every sound start on its frame, and how loud is it? (a or b)
+bun run check:audio a  # does every sound start on its frame, and how loud is it? (a or b, or a tall)
+bun run master FilmB   # the finished file, in out/masters/. Refuses while the take is a draft
+                       # --draft makes one to watch, in out/drafts/
 bun run typecheck
 bun run test
 ```

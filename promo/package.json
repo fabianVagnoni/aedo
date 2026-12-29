@@ -8,6 +8,7 @@
     "still": "remotion still src/index.ts",
     "sfx": "node scripts/gen-sfx.mjs",
     "review": "node scripts/review.mjs",
+    "master": "node scripts/master.mjs",
     "check:audio": "node scripts/check-audio.mjs",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
