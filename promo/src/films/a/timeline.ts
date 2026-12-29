@@ -1,11 +1,9 @@
-import { inOrder, type Cut, type Timeline } from "../../kit/timing";
+import { inOrder, readMs, type Cut, type Timeline } from "../../kit/timing";
 import type { TakeA } from "../../takes/types";
 
-/** What the viewer has to read in each shot. */
+/** What the film itself says in each shot. */
 export const LINES_A = {
   arrive: "Ahora no puedes escucharlo.",
-  land: "Hola, perdona que te mande un audio",
-  end: "Total, que la cena es a las nueve.",
   reply: "A las nueve, perfecto.",
   line: "No lo escuches. Léelo.",
   safe: "Gratis. Sin cuenta. Todo ocurre en tu ordenador.",
@@ -13,13 +11,23 @@ export const LINES_A = {
 };
 
 /** The same for the tall cut. Its card also says what `safe` says. */
-export const LINES_A_TALL = {
+const LINES_A_TALL = {
   arrive: LINES_A.arrive,
-  land: LINES_A.land,
-  end: LINES_A.end,
   line: LINES_A.line,
   card: "Gratis. Todo ocurre en tu ordenador. Para Windows, en fabianvagnoni.github.io/aedo",
 };
+
+/** Enough of the message to see what it is. */
+const OPENING_WORDS = 7;
+
+/** What the viewer has to read in each shot, with the message's own words. */
+export function linesA(take: TakeA, cut: "film" | "tall" = "film") {
+  return {
+    ...(cut === "tall" ? LINES_A_TALL : LINES_A),
+    land: take.text.split(/\s+/).slice(0, OPENING_WORDS).join(" "),
+    end: take.answer,
+  };
+}
 
 export type ShotIdA =
   | "arrive"
@@ -32,12 +40,16 @@ export type ShotIdA =
   | "safe"
   | "card";
 
-/** The part of the wait that the chat still shows. */
-const PRESS_MS = 1000;
+/** The chat stays this long once the card has opened beside the message. */
+const CARD_SEEN_MS = 880;
+/** In `end`, before the answer can be read. */
+export const SCROLL_MS = { film: 1200, tall: 900, loop: 900 };
 const LONGEST_WAIT_MS = 6000;
 
 export function timelineA(take: TakeA, cut: Cut = "film"): Timeline {
-  const wait = take.waitMs - PRESS_MS;
+  const press = take.cardMs + CARD_SEEN_MS;
+  const wait = take.waitMs - press;
+  const answerMs = readMs(take.answer);
   if (wait > LONGEST_WAIT_MS) {
     throw new Error(
       `The wait takes ${wait / 1000} s on screen, over ${LONGEST_WAIT_MS / 1000}: record it again warm. If it stays this long, cut it and say so in the film.`,
@@ -48,10 +60,10 @@ export function timelineA(take: TakeA, cut: Cut = "film"): Timeline {
   }
   const film: Record<ShotIdA, number> = {
     arrive: 2500,
-    press: PRESS_MS,
+    press,
     wait,
     land: 2800,
-    end: 4200,
+    end: SCROLL_MS.film + Math.max(3000, answerMs),
     reply: 3500,
     line: 2400,
     safe: 2800,
@@ -59,17 +71,17 @@ export function timelineA(take: TakeA, cut: Cut = "film"): Timeline {
   };
   const tall: Partial<typeof film> = {
     arrive: 2050,
-    press: PRESS_MS,
+    press,
     wait,
     land: 2550,
-    end: 3700,
+    end: SCROLL_MS.tall + Math.max(2800, answerMs),
     line: 1900,
     card: 3300,
   };
   // Seen again and again, so it need not leave time to read everything.
   const loop: Partial<typeof film> = {
     arrive: 400,
-    press: PRESS_MS,
+    press,
     wait,
     land: 2000,
     end: 3000,

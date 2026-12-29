@@ -31,6 +31,11 @@ export type ShotIdB =
   | "card"
   | "closing";
 
+/** The first drag ends and the keys go down and up, before Aedo starts. */
+const TO_TAP_MS = 1100;
+/** A voice that takes longer than this to start is a cold one. */
+const LONGEST_DELAY_MS = 1500;
+
 /** Quiet after a voice, before the picture changes. */
 export const AIR_MS = 400;
 /** The talk keys come in, and wait to be pressed. */
@@ -45,9 +50,14 @@ export const closingVoiceMs = (take: TakeB) =>
   CLOSING_KEYS_MS + take.readDelayMs;
 
 export function timelineB(take: TakeB, cut: Cut = "film"): Timeline {
+  if (take.readDelayMs > LONGEST_DELAY_MS) {
+    throw new Error(
+      `The voice takes ${take.readDelayMs / 1000} s to start, over ${LONGEST_DELAY_MS / 1000}: record it again warm.`,
+    );
+  }
   const said = { answer: take.releaseMs, working: take.workingMs };
   const film: Record<ShotIdB, number> = {
-    select: 1500,
+    select: TO_TAP_MS + take.readDelayMs,
     read: Math.max(6000, take.readEndMs + AIR_MS),
     // The line, then the next keys come in.
     lineRead: 2600,

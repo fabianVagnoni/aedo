@@ -7,7 +7,11 @@ export type TakeA = {
   final: boolean;
   source: Source | null;
   text: string;
+  /** The sentence that matters, word for word as it is in `text`. */
+  answer: string;
   lengthSecs: number;
+  /** From the keys going down to the card opening. */
+  cardMs: number;
   /** From the keys going down to the text on the card. */
   waitMs: number;
   /** From the keys going down. */
@@ -47,11 +51,31 @@ const FILLERS = new Set(["um", "umm", "uh", "uhh", "uhm", "er", "erm", "hmm"]);
 /** The pill's bars (RecordingOverlay.tsx). */
 const BARS = 9;
 
+/** After the answer, as many words as still leave it in sight at the end. */
+const GOODBYE_WORDS = 8;
+
 /** Problems with a take, none when it is good. */
 export function checkTakeA(t: TakeA): string[] {
   const problems = checkSource(t);
   if (!t.text.trim()) problems.push("no text");
+  const answerAt = t.answer ? t.text.lastIndexOf(t.answer) : -1;
+  if (answerAt < 0) problems.push("the answer is not in the text");
+  else {
+    const after = wordsOf(t.text.slice(answerAt + t.answer.length)).length;
+    if (after > GOODBYE_WORDS) {
+      problems.push(
+        `${after} words come after the answer: end the message with it`,
+      );
+    }
+  }
   if (!(t.lengthSecs > 0)) problems.push("no length");
+  if (!(t.cardMs > 0)) {
+    problems.push("no cardMs: the wait would not count from the keys");
+  }
+  if (!t.progress.length) problems.push("no progress");
+  if (t.progress.some((p) => p.atMs < t.cardMs)) {
+    problems.push("progress starts before the card opens");
+  }
   problems.push(...checkOrder("progress", t.progress));
   if (t.progress.some((p) => p.percent < 0 || p.percent > 100)) {
     problems.push("progress outside 0 to 100");
@@ -72,6 +96,13 @@ export function checkTakeB(t: TakeB): string[] {
     "closingWords",
   ] as const) {
     problems.push(...checkOrder(list, t[list]));
+  }
+  if (!t.live.length) {
+    problems.push("no live words: set Aedo's overlay to Live");
+  }
+  if (!t.bars.length) problems.push("no bars: set Aedo's overlay to Live");
+  if (!(t.workingMs > 0)) {
+    problems.push("no time between the keys and the text");
   }
   for (const [name, file] of Object.entries(t.audio)) {
     if (t.final && !file) problems.push(`final take without its ${name} file`);

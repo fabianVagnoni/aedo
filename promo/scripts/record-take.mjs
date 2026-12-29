@@ -2,10 +2,16 @@
 //   node scripts/record-take.mjs a    voice messages in WhatsApp Web
 //   node scripts/record-take.mjs b    reading aloud and dictation
 // Aedo must run with its debugging port open; the README has the steps.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const PORT = 9333;
+/** Aedo writes here how long after the keys each thing began. */
+const LOG = join(
+  process.env.LOCALAPPDATA ?? "",
+  "com.localvoice.app/logs/handy.log",
+);
 const PAGES = {
   a: { url: "voicenote", events: ["voice-notes-changed"], shape: shapeA },
   b: {
@@ -21,8 +27,24 @@ const PAGES = {
   },
 };
 
+/** What the log says, in order: from the keys to each card, and from the keys
+ *  to each voice. Its other lines are nobody's business. */
+export function timesIn(log) {
+  const all = (pattern) =>
+    [...log.matchAll(pattern)].map(([, ms]) => Number(ms));
+  return {
+    cards: all(/voice notes: pick saved, (\d+) ms/g),
+    voices: all(/\[read-aloud\] first audio (\d+) ms/g),
+  };
+}
+
+/** The log's times for these, in order. None when it has more or fewer, since
+ *  nothing says which is whose. */
+const paired = (list, times) => (i) =>
+  list.length === times.length && i >= 0 ? times[i] : null;
+
 /** One take per voice message that got its text. */
-export function shapeA(events) {
+export function shapeA(events, { cards } = { cards: [] }) {
   const takes = new Map();
   for (const { at, payload } of events) {
     for (const note of payload.notes) {
@@ -32,6 +54,8 @@ export function shapeA(events) {
         done: null,
         // There before anyone pressed the keys.
         old: note.state.state === "done",
+        // Only a press opens a card that is still saving.
+        pressed: note.state.state === "saving",
       };
       takes.set(note.id, take);
       if (take.done || take.old) continue;
@@ -46,6 +70,7 @@ export function shapeA(events) {
           final: false,
           source: null,
           text: note.text,
+          answer: "",
           lengthSecs: note.length_secs,
           waitMs: at - take.start,
           progress: take.progress,
@@ -53,12 +78,26 @@ export function shapeA(events) {
       }
     }
   }
-  return [...takes.values()].flatMap((take) => take.done ?? []);
+  const pressed = [...takes.values()].filter((take) => take.pressed);
+  const cardAt = paired(pressed, cards);
+  return [...takes.values()].flatMap((take) => {
+    if (!take.done) return [];
+    const cardMs = cardAt(pressed.indexOf(take));
+    // The page can't see the keys: its times count from the card.
+    const fromKeys = (ms) => ms + (cardMs ?? 0);
+    const { waitMs, progress, ...rest } = take.done;
+    return {
+      ...rest,
+      cardMs,
+      waitMs: fromKeys(waitMs),
+      progress: progress.map((p) => ({ ...p, atMs: fromKeys(p.atMs) })),
+    };
+  });
 }
 
 /** One entry per time the pill came up. What was said, and when each word was
  *  read, can only come from the sound. */
-export function shapeB(events) {
+export function shapeB(events, { voices } = { voices: [] }) {
   const sessions = [];
   let now = null;
   for (const { event, at, payload } of events) {
@@ -89,11 +128,17 @@ export function shapeB(events) {
     }
     if (event === "hide-overlay") now.endMs ??= atMs;
   }
+  const readings = sessions.filter((s) => s.kind === "reading");
+  const voiceAt = paired(readings, voices);
   return sessions
     .filter((s) => s.endMs !== undefined)
     .map((s) =>
       s.kind === "reading"
-        ? { kind: "reading", shownMs: s.endMs }
+        ? {
+            kind: "reading",
+            delayMs: voiceAt(readings.indexOf(s)),
+            shownMs: s.endMs,
+          }
         : {
             kind: "dictation",
             live: s.live,
@@ -103,6 +148,19 @@ export function shapeB(events) {
             workingKind: s.workingKind ?? null,
           },
     );
+}
+
+/** One event as the terminal shows it, without anybody's words: the terminal
+ *  may be in the recording. */
+export function said({ event, payload }) {
+  const states = payload?.notes?.map(({ state }) =>
+    [state.state, state.percent].filter((v) => v !== undefined).join(" "),
+  );
+  const what =
+    states?.join(", ") ??
+    payload?.phase ??
+    (typeof payload === "string" ? payload : "");
+  return `${event} ${what}`.trim();
 }
 
 async function main(kind) {
@@ -120,19 +178,9 @@ async function main(kind) {
     const { method, params } = JSON.parse(data);
     if (method !== "Runtime.bindingCalled") return;
     const seen = JSON.parse(params.payload);
-    if (!events.length) {
-      const time = new Date(seen.at).toISOString().slice(11, 23);
-      console.log(
-        `First change at ${time} UTC. Line it up with the recording.`,
-      );
-    }
     events.push(seen);
     if (seen.event !== "mic-level") {
-      console.log(
-        seen.at - events[0].at,
-        seen.event,
-        JSON.stringify(seen.payload),
-      );
+      console.log(seen.at - events[0].at, said(seen));
     }
   };
   await new Promise((resolve, reject) => {
@@ -146,19 +194,38 @@ async function main(kind) {
   send(3, "Runtime.evaluate", {
     expression: `(${listenInPage})(${JSON.stringify(page.events)})`,
   });
+  const logged = logSize();
   console.log("Listening.");
 
   const finish = () => {
-    const takes = page.shape(events);
+    const takes = page.shape(events, timesIn(logSince(logged)));
     mkdirSync("out/takes", { recursive: true });
     const stamp = new Date().toISOString().slice(0, 19).replaceAll(":", "-");
     const file = `out/takes/${kind}-${stamp}.json`;
     writeFileSync(file, JSON.stringify({ takes, events }, null, 2));
     console.log(`\n${takes.length} takes in ${file}`);
+    if (takes.some((t) => t.cardMs === null || t.delayMs === null)) {
+      console.log(
+        "Some have no time from the keys: Aedo's log doesn't match what was seen. Don't use those.",
+      );
+    }
     process.exit(0);
   };
   process.on("SIGINT", finish);
   socket.onclose = finish;
+}
+
+const logSize = () => statSync(LOG, { throwIfNoEntry: false })?.size ?? 0;
+
+/** What the log has gained since it was that long. */
+function logSince(size) {
+  const now = logSize();
+  // Shorter than it was: Aedo has started a new one.
+  return now
+    ? readFileSync(LOG)
+        .subarray(now < size ? 0 : size)
+        .toString()
+    : "";
 }
 
 /** The window may only exist after its first use. */
@@ -173,8 +240,11 @@ async function findPage(url) {
   }
 }
 
-/** Runs inside Aedo's window: listens to what its own card or pill listens to. */
-function listenInPage(names) {
+/** Runs inside Aedo's window: listens to what its own card or pill listens to.
+ *  Once: what an earlier run left there still reports, to this one now. */
+export function listenInPage(names) {
+  if (window.takeListening) return;
+  window.takeListening = true;
   const tauri = window.__TAURI_INTERNALS__;
   for (const event of names) {
     tauri.invoke("plugin:event|listen", {

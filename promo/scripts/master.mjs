@@ -36,6 +36,19 @@ export function refusals(film, { final, problems }, missingFonts) {
   ];
 }
 
+/** The films' own tests, which the takes have to pass too: every line can be
+ *  read, no key goes down before the film starts. Their names when they fail. */
+export function brokenRules(folders) {
+  const { status, stderr } = spawnSync("bun", ["test", ...folders], {
+    encoding: "utf8",
+  });
+  if (status === 0) return [];
+  const failed = [...(stderr ?? "").matchAll(/^\(fail\) (.+?)(?: \[.*\])?$/gm)];
+  return failed.length
+    ? failed.map(([, name]) => name)
+    : ["bun test could not check the films' rules"];
+}
+
 export const outputFor = (id, draft) =>
   draft ? `out/drafts/${id}-draft.mp4` : `out/masters/${id}.mp4`;
 
@@ -85,6 +98,13 @@ async function main(args) {
   );
   if (against.length) {
     for (const problem of against) console.error(problem);
+    process.exit(1);
+  }
+
+  const broken = draft ? [] : brokenRules(["src/films", "src/takes"]);
+  if (broken.length) {
+    for (const rule of broken)
+      console.error(`not true with these takes: ${rule}`);
     process.exit(1);
   }
 

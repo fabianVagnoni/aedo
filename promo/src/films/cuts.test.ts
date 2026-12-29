@@ -5,10 +5,13 @@ import { A } from "../takes/a";
 import { B } from "../takes/b";
 import { beatsA } from "./a/beats";
 import { cuesA } from "./a/sound";
-import { LINES_A, LINES_A_TALL, timelineA } from "./a/timeline";
+import { LINES_A, linesA, timelineA } from "./a/timeline";
 import { beatsB } from "./b/beats";
 import { cuesB } from "./b/sound";
 import { LINES_B_TALL, timelineB } from "./b/timeline";
+
+/** The lengths below belong to these waits, whatever the takes say later. */
+const draftA = { ...A, cardMs: 120, waitMs: 5000, answer: "A las nueve." };
 
 const ids = (t: ReturnType<typeof timelineA>) => t.shots.map((s) => s.id);
 const long = (t: ReturnType<typeof timelineA>, id: string) => {
@@ -17,7 +20,7 @@ const long = (t: ReturnType<typeof timelineA>, id: string) => {
 };
 
 test("the tall cut of A: message, keys, card, last line, big line, address", () => {
-  const t = timelineA(A, "tall");
+  const t = timelineA(draftA, "tall");
   expect(ids(t)).toEqual([
     "arrive",
     "press",
@@ -31,7 +34,7 @@ test("the tall cut of A: message, keys, card, last line, big line, address", () 
 });
 
 test("A's loop goes from the keys to the last line, in about 10 s", () => {
-  const t = timelineA(A, "loop");
+  const t = timelineA(draftA, "loop");
   expect(ids(t)).toEqual(["arrive", "press", "wait", "land", "end"]);
   expect(Math.abs(t.totalMs - 10000)).toBeLessThanOrEqual(500);
 });
@@ -66,17 +69,29 @@ test("no cut shortens what really took time", () => {
 
 test("every line of the tall cuts can be read", () => {
   for (const [t, lines] of [
-    [timelineA(A, "tall"), LINES_A_TALL],
+    [timelineA(A, "tall"), linesA(A, "tall")],
     [timelineB(B, "tall"), LINES_B_TALL],
   ] as const) {
     for (const [id, line] of Object.entries(lines)) {
       expect(long(t, id)).toBeGreaterThanOrEqual(readMs(line));
     }
   }
-  const { scrollTo } = beatsA(A, "tall");
-  expect(
-    shot(timelineA(A, "tall"), "end").toMs - scrollTo,
-  ).toBeGreaterThanOrEqual(readMs(LINES_A_TALL.end));
+});
+
+test("the answer can be read once the scroll stops, however long it is", () => {
+  const long = {
+    ...A,
+    answer:
+      "Total, que al final la cena es a las nueve y cuarto en el de la esquina.",
+  };
+  for (const take of [A, long]) {
+    for (const cut of ["film", "tall"] as const) {
+      const { scrollTo } = beatsA(take, cut);
+      expect(
+        shot(timelineA(take, cut), "end").toMs - scrollTo,
+      ).toBeGreaterThanOrEqual(readMs(take.answer));
+    }
+  }
 });
 
 test("every key goes down inside its cut", () => {
@@ -103,7 +118,7 @@ test("the camera reaches the card as the wait begins", () => {
     expect(cameraTo).toBe(shot(timelineA(A, cut), "wait").fromMs);
     expect(cameraTo - cameraFrom).toBe(500);
     // The chat is there long enough to see the card open beside the message.
-    expect(cameraFrom - keys[2]).toBeGreaterThanOrEqual(400);
+    expect(cameraFrom - keys[2] - A.cardMs).toBeGreaterThanOrEqual(350);
   }
 });
 

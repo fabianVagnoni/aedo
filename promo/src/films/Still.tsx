@@ -66,13 +66,15 @@ export const Still: React.FC<
   );
 };
 
-/** The same message, cut or repeated to a number of words, with its own end. */
-function lengthen({ text }: TakeA, count: number): string {
-  const words = text.split(" ");
-  const tail = words.slice(-8);
+/** The same message, cut or repeated to a number of words, with its own end
+ *  from the answer on. */
+function lengthen({ text, answer }: TakeA, count: number): string {
+  const end = text.lastIndexOf(answer);
+  const words = text.slice(0, end).trim().split(/\s+/);
+  const tail = text.slice(end).split(/\s+/);
   const body = Array.from(
     { length: count - tail.length },
-    (_, i) => words[i % (words.length - tail.length)],
+    (_, i) => words[i % words.length],
   );
   return [...body, ...tail].join(" ");
 }

@@ -1,5 +1,5 @@
 import type { VoiceNote } from "@/bindings";
-import { AppCard } from "../../app/AppCard";
+import { AppCard, type AppCardProps } from "../../app/AppCard";
 import { BigLine, Label } from "../../kit/BigLine";
 import { CLAY, SERIF } from "../../kit/brand";
 import { ChatWindow } from "../../kit/ChatWindow";
@@ -31,8 +31,6 @@ const KEYS = ["Alt", "Win", "V"];
 const NEEDS = "Mensajes de WhatsApp Web, en Chrome y Edge.";
 const LINE_STRINGS = [1620, 1716, 1812];
 
-/** From the last key to the card. */
-const CARD_OPENS_MS = 120;
 /** The gap the app leaves beside the message (voice_notes/card.rs). */
 const CARD_GAP = 8;
 /** The app opens the text all at once, upwards. The camera takes this long to
@@ -124,7 +122,7 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
               ms={ms}
               downAt={beats.keys}
             />
-            {ms > beats.keys[2] + CARD_OPENS_MS && (
+            {ms > beats.keys[2] + take.cardMs && (
               <div data-small>
                 <Card
                   note={note}
@@ -172,9 +170,12 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
             y={along(card.landTop, card.endBottom, part)}
             hang={part}
             scroll={part}
-            underline={easeInOut(
-              between(ms, beats.underlineFrom, beats.underlineTo),
-            )}
+            mark={{
+              text: take.answer,
+              part: easeInOut(
+                between(ms, beats.underlineFrom, beats.underlineTo),
+              ),
+            }}
           />
         );
       }
@@ -307,8 +308,8 @@ const Card: React.FC<{
   hang?: number;
   scale: number;
   scroll?: number;
-  underline?: number;
-}> = ({ note, x, y, hang = 0, scale, scroll = 0, underline }) => (
+  mark?: AppCardProps["mark"];
+}> = ({ note, x, y, hang = 0, scale, scroll = 0, mark }) => (
   <div
     style={{
       position: "absolute",
@@ -317,7 +318,7 @@ const Card: React.FC<{
       transform: `translateY(${-100 * scale * hang}%)`,
     }}
   >
-    <AppCard lang="es" {...{ note, scale, scroll, underline }} />
+    <AppCard lang="es" {...{ note, scale, scroll, mark }} />
   </div>
 );
 

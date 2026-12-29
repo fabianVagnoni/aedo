@@ -4,7 +4,7 @@ import { A } from "../takes/a";
 import { B } from "../takes/b";
 import { beatsA } from "./a/beats";
 import { WIDE_A } from "./a/layout";
-import { timelineA } from "./a/timeline";
+import { LINES_A, timelineA } from "./a/timeline";
 import { beatsB } from "./b/beats";
 import { CARD_B, LINES_B, timelineB } from "./b/timeline";
 
@@ -39,6 +39,23 @@ test("the question is seen before the pointer pulls the eye away", () => {
   expect(pointerFrom).toBeGreaterThanOrEqual(600);
   // The keys act on the message under it, so it is there first.
   expect(keys[0] - pointerTo).toBeGreaterThanOrEqual(100);
+});
+
+test("the reply gives back the hour in the message", () => {
+  // Typed by the film, so nothing else would notice another hour.
+  const [hour] = LINES_A.reply.toLowerCase().split(",");
+  expect(A.answer.toLowerCase()).toContain(hour);
+});
+
+test("the selection is done before the keys go down, however slow the voice", () => {
+  for (const readDelayMs of [250, 750, 1370]) {
+    const { selectTo, readKeys, readTap, readVoice } = beatsB({
+      ...B,
+      readDelayMs,
+    });
+    expect(readKeys[0]).toBeGreaterThan(selectTo + 200);
+    expect(readVoice - readTap).toBe(readDelayMs);
+  }
 });
 
 test("the pointer is on the reply box when it clicks", () => {

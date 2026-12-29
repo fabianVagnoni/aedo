@@ -28,7 +28,15 @@ Rules:
 
 ## Recording a take
 
-`src/takes/` holds what Aedo really did in one recording: its words, its voice and its waits. While `final` is `false` they are a draft.
+`src/takes/` holds what Aedo really did in one recording: its words, its voice and its waits. While `final` is `false` they are a draft, and `bun run master` refuses.
+
+### Before
+
+- In Aedo's settings, set the overlay's style to **Live** and leave **Clean up my dictation** on. Without them there are no live words, and the "um" stays in.
+- Each voice message you transcribe is kept, and Aedo keeps the last ten. Star the older ones you want to keep.
+- Close every chat and window you wouldn't show. The recorder writes down everything Aedo's card or pill shows while it runs, in `out/takes/`, which is not in git.
+
+### Every time
 
 1. Close Aedo from its tray icon. Then start it from PowerShell with its debugging port open:
 
@@ -37,12 +45,51 @@ Rules:
    & "$env:LOCALAPPDATA\Aedo\handy.exe"
    ```
 
-2. Record the screen at 60 fps, with the system's sound and the microphone on separate tracks.
-3. In another PowerShell, in this folder, start `node scripts/record-take.mjs a` or `b`, and do the steps below. Ctrl + C writes the file to `out/takes/`.
-4. Close Aedo and start it the normal way. While the port is open, any program on the PC can read Aedo's windows.
+2. Warm it up, or the waits will be those of a cold start: wait 30 seconds, dictate a sentence and have another one read aloud. For a, also press Win + Alt + V on the message once and wait for its text: the recorder can only listen to a card that has been open before.
+3. In another PowerShell, in this folder, start `node scripts/record-take.mjs a` or `b`.
+4. Record the screen at 60 fps, with the system's sound and the microphone on separate tracks. Do the steps below.
+5. Ctrl + C in the recorder writes the file to `out/takes/`. If it says that some have no time from the keys, don't use those.
+6. Close Aedo and start it the normal way. While the port is open, any program on the PC can read Aedo's windows.
 
-**a, a voice message.** Open WhatsApp Web on a chat of your own that has the two-minute message. Point at the message and press Win + Alt + V. Wait for the text. Do it three times; the first one is slower because the model has to load. The file keeps everything the card shows, so don't open other people's messages while it records.
+### a, a voice message
 
-**b, reading and dictation.** With the email text on screen, select Sam's message and tap Alt + Win. Then click in the reply, hold Ctrl + Win and say the sentence with an "um" and a doubled "the", three times. Last, select the closing line and tap Alt + Win.
+The message is Spanish, about two minutes long, on any subject you'd show, and it ends with a short sentence that gives the answer: "Total, que la cena es a las nueve." A goodbye of up to eight words after it is fine. The film answers "A las nueve, perfecto.", so for another hour change `reply` in `src/films/a/timeline.ts`.
+
+Open WhatsApp Web on a chat of your own that has it. Point at the message, press Win + Alt + V and wait for the text. Do it three times and use the second or the third.
+
+### b, reading and dictation
+
+Put these two texts on screen, in a new email for example:
+
+> Are you still coming tonight? Tell me when your train gets in, and I’ll keep you a seat.
+
+> Free. No account. Your voice never leaves your PC.
+
+1. Select the first, tap Alt + Win and let Aedo finish. Three times.
+2. Click in an empty reply, hold Ctrl + Win and say: "Hi Sam, um, the the train gets in at six. Could you make it a window seat?" Three times. **Keep the text Aedo types each time**: the recorder can't see it.
+3. Select the second text, tap Alt + Win and let Aedo finish. Three times.
+
+### From the file to the film
+
+Pick one take of each and copy it into `src/takes/a.ts` or `b.ts`.
+
+| Field                                                    | Where it comes from                                                                                                    |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `text`, `lengthSecs`, `cardMs`, `waitMs`, `progress`     | the file (a)                                                                                                           |
+| `answer`                                                 | the sentence that gives the answer, copied from `text` letter by letter                                                |
+| `live`, `bars`, `releaseMs`, `workingMs`, `workingKind`  | the file (b), from the dictation                                                                                       |
+| `readDelayMs`                                            | the file (b), `delayMs` of the reading you picked                                                                      |
+| `samText`, `closingText`                                 | the two texts above                                                                                                    |
+| `reply`                                                  | the text Aedo typed                                                                                                    |
+| `spoken`                                                 | the microphone's track: each word, when it starts, and `dropped: true` for the ones that aren't in `reply`             |
+| `readWords`, `readEndMs`, `closingWords`, `closingEndMs` | the system's track: when each word starts and when the voice ends, counted from the start of the voice                 |
+| `audio`                                                  | those three stretches as WAV files in `public/takes/`: `voice` starts when the keys go down, the others with the voice |
+| `source`                                                 | Aedo's version, the graphics card and the day                                                                          |
+
+Then set `final: true` and run `bun run test`, `bun run check:layout` and `bun run check:audio a` or `b`. They say what doesn't fit.
+
+`cardMs` comes from Aedo's log, a few hundredths of a second short. Check it against the screen recording: from the frame where the last key goes down to the one where the card opens. If they are more than three frames apart, add the difference to `cardMs`, `waitMs` and every `progress` time.
+
+The films say "RTX 5070" in three places. On another computer, change them in `src/films/a/scenes.tsx` and `src/films/b/scenes.tsx`.
 
 `out/` is not in git. Only the voice files chosen for a film go into `public/takes/`.

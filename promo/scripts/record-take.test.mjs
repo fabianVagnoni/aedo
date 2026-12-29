@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { shapeA, shapeB } from "./record-take.mjs";
+import { listenInPage, said, shapeA, shapeB, timesIn } from "./record-take.mjs";
 
 const note = (id, state, text = null) => ({
   id,
@@ -32,7 +32,9 @@ test("each press becomes a take, counted from its first change", () => {
       final: false,
       source: null,
       text: "Hola.",
+      answer: "",
       lengthSecs: 124,
+      cardMs: null,
       waitMs: 4200,
       progress: [
         { atMs: 900, percent: 0 },
@@ -43,7 +45,9 @@ test("each press becomes a take, counted from its first change", () => {
       final: false,
       source: null,
       text: "Adiós.",
+      answer: "",
       lengthSecs: 124,
+      cardMs: null,
       waitMs: 3000,
       progress: [{ atMs: 500, percent: 10 }],
     },
@@ -94,7 +98,7 @@ test("a reading keeps how long the pill was up", () => {
       { event: "show-overlay", at: 100, payload: "reading" },
       { event: "hide-overlay", at: 5100, payload: null },
     ]),
-  ).toEqual([{ kind: "reading", shownMs: 5000 }]);
+  ).toEqual([{ kind: "reading", delayMs: null, shownMs: 5000 }]);
 });
 
 test("a message that was already on the card is not a take", () => {
@@ -105,4 +109,85 @@ test("a message that was already on the card is not a take", () => {
       changed(4000, note(2, { state: "done" }, "Hoy."), old),
     ]).map((t) => t.text),
   ).toEqual(["Hoy."]);
+});
+
+const LOG = [
+  "[2026-12-28][09:34:09][handy_app_lib::voice_notes][INFO] voice notes: pick saved, 127 ms",
+  "[2026-12-28][09:34:09][handy_app_lib::voice_notes][INFO] voice notes: claim opened",
+  "[2026-12-28][09:35:00][handy_app_lib::tts::read_aloud][INFO] [read-aloud] first audio 412 ms after the shortcut's release",
+  "[2026-12-28][09:37:03][handy_app_lib::voice_notes][INFO] voice notes: pick saved, 450 ms",
+].join("\r\n");
+
+test("the app's log says how long after the keys things began", () => {
+  expect(timesIn(LOG)).toEqual({ cards: [127, 450], voices: [412] });
+});
+
+test("the wait counts from the keys, not from the card", () => {
+  const events = [
+    changed(450, note(1, { state: "saving" })),
+    changed(1350, note(1, { state: "transcribing", percent: 0 })),
+    changed(5000, note(1, { state: "done" }, "Hola.")),
+  ];
+  const [take] = shapeA(events, { cards: [450], voices: [] });
+  expect(take.cardMs).toBe(450);
+  expect(take.waitMs).toBe(5000);
+  expect(take.progress).toEqual([{ atMs: 1350, percent: 0 }]);
+});
+
+test("a card the log can't place says so instead of guessing", () => {
+  const events = [
+    changed(0, note(1, { state: "saving" })),
+    changed(4000, note(1, { state: "done" }, "Hola.")),
+  ];
+  expect(
+    shapeA(events, { cards: [120, 130], voices: [] })[0].cardMs,
+  ).toBeNull();
+});
+
+test("a message saved by hand while recording has no keys to count from", () => {
+  const events = [
+    changed(0, note(1, { state: "waiting" })),
+    changed(900, note(1, { state: "done" }, "Sin teclas.")),
+    changed(2000, note(2, { state: "saving" })),
+    changed(6000, note(2, { state: "done" }, "Con teclas.")),
+  ];
+  const takes = shapeA(events, { cards: [130], voices: [] });
+  expect(takes.map((t) => t.cardMs)).toEqual([null, 130]);
+});
+
+test("each reading has its own wait for the voice", () => {
+  const reading = (at) => [
+    { event: "show-overlay", at, payload: "reading" },
+    { event: "hide-overlay", at: at + 5000, payload: null },
+  ];
+  const events = [...reading(0), ...reading(9000)];
+  expect(
+    shapeB(events, { cards: [], voices: [900, 410] }).map((r) => r.delayMs),
+  ).toEqual([900, 410]);
+});
+
+test("starting the recorder again doesn't hear everything twice", () => {
+  const listens = [];
+  globalThis.window = {
+    __TAURI_INTERNALS__: {
+      invoke: (_, { event }) => listens.push(event),
+      transformCallback: (f) => f,
+    },
+  };
+  listenInPage(["mic-level", "hide-overlay"]);
+  listenInPage(["mic-level", "hide-overlay"]);
+  delete globalThis.window;
+  expect(listens).toEqual(["mic-level", "hide-overlay"]);
+});
+
+test("what it prints never has the words in it", () => {
+  const lines = [
+    said(changed(0, note(1, { state: "done" }, "Un secreto."))),
+    said({
+      event: "stream-text-event",
+      payload: { committed: "Un secreto", tentative: "más" },
+    }),
+  ];
+  expect(lines.join(" ")).not.toContain("secreto");
+  expect(lines[0]).toContain("done");
 });

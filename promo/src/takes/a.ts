@@ -16,7 +16,9 @@ export const A: TakeA = {
     "Y se pone a mirar la agenda, y yo ahí esperando, con un frío.",
     "Total, que la cena es a las nueve.",
   ].join(" "),
+  answer: "Total, que la cena es a las nueve.",
   lengthSecs: 124,
+  cardMs: 120,
   waitMs: 5000,
   progress: [
     { atMs: 900, percent: 0 },

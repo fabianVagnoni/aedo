@@ -2,13 +2,14 @@ import { expect, test } from "bun:test";
 import { readMs, shot } from "../kit/timing";
 import { A } from "../takes/a";
 import { B } from "../takes/b";
-import { LINES_A, timelineA } from "./a/timeline";
+import { linesA, timelineA } from "./a/timeline";
 import { LINES_B, timelineB } from "./b/timeline";
 
 // The storyboard's numbers belong to these waits, whatever the takes say later.
-const draftA = { ...A, waitMs: 5000 };
+const draftA = { ...A, cardMs: 120, waitMs: 5000, answer: "A las nueve." };
 const draftB = {
   ...B,
+  readDelayMs: 400,
   readEndMs: 5500,
   releaseMs: 7000,
   workingMs: 1000,
@@ -49,6 +50,22 @@ test("B's keys come up when they really did, and work takes what it took", () =>
   expect(working.toMs - working.fromMs).toBe(420);
 });
 
+test("a slow card is still seen before the camera leaves", () => {
+  const press = shot(timelineA({ ...draftA, cardMs: 600 }), "press");
+  expect(press.toMs - press.fromMs).toBe(1480);
+});
+
+test("a voice slow to start gets its whole wait, with the selection done", () => {
+  const select = shot(timelineB({ ...draftB, readDelayMs: 1370 }), "select");
+  expect(select.toMs).toBe(2470);
+});
+
+test("a voice slower than that has to be recorded again", () => {
+  expect(() => timelineB({ ...draftB, readDelayMs: 1501 })).toThrow(
+    /record it again warm/,
+  );
+});
+
 test("a voice is never cut off", () => {
   const t = timelineB({ ...draftB, readEndMs: 7300, closingEndMs: 9000 });
   const read = shot(t, "read");
@@ -59,9 +76,9 @@ test("a voice is never cut off", () => {
 
 test("no gaps, and every line can be read", () => {
   for (const [t, lines] of [
-    [timelineA(draftA), LINES_A],
+    [timelineA(draftA), linesA(draftA)],
     [timelineB(draftB), LINES_B],
-    [timelineA(A), LINES_A],
+    [timelineA(A), linesA(A)],
     [timelineB(B), LINES_B],
   ] as const) {
     expect(

@@ -1,6 +1,6 @@
 import { startOf, type Cut } from "../../kit/timing";
 import type { TakeA } from "../../takes/types";
-import { LINES_A, timelineA, type ShotIdA } from "./timeline";
+import { LINES_A, SCROLL_MS, timelineA, type ShotIdA } from "./timeline";
 
 /** The first two keys go down just before the third, as fingers do. The app
  *  acts on the third. */
@@ -15,7 +15,6 @@ const POINTER_MS = {
   beforeKeys: 150,
 };
 const NOW_LEAVES_MS = 100;
-const SCROLL_MS = { film: 1200, tall: 900, loop: 900 };
 const UNDERLINE_MS = { after: 200, takes: 500 };
 /** The pointer's way to the reply box, then the typing. */
 const TO_BOX_MS = 500;

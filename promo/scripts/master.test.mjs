@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gainFor, outputFor, refusals } from "./master.mjs";
+import { brokenRules, gainFor, outputFor, refusals } from "./master.mjs";
 
 const run = (args, env = {}) =>
   spawnSync("node", ["scripts/master.mjs", ...args], {
@@ -56,4 +56,22 @@ test("peaks stay under -1 dB, and it says why the mix is quieter", () => {
 
 test("a mix that is too loud comes down", () => {
   expect(gainFor({ loudness: -10, peak: -0.2 }).gainDb).toBeCloseTo(-4, 5);
+});
+
+test("a take that breaks one of the films' rules makes no master", () => {
+  const folder = mkdtempSync(join(tmpdir(), "rules-"));
+  const rule = (name, holds) =>
+    writeFileSync(
+      join(folder, `${name}.test.js`),
+      `import { expect, test } from "bun:test";
+      test("${name} holds", () => expect(${holds}).toBe(true));`,
+    );
+  rule("good", true);
+  expect(brokenRules([folder])).toEqual([]);
+  rule("bad", false);
+  expect(brokenRules([folder])).toEqual(["bad holds"]);
+});
+
+test("rules that can't be checked count as broken", () => {
+  expect(brokenRules([join(tmpdir(), "no-such-rules")])).toHaveLength(1);
 });

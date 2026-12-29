@@ -8,6 +8,7 @@ import "../../../src/voicenote/voiceNote.css";
 import { CLAY } from "../kit/brand";
 import "./app.css";
 import { cardHeight, driveCard, installBackend, primeCard } from "./backend";
+import { restOf, sentenceIn, type Box, type Stroke } from "./marks";
 
 const CARD_WIDTH = 360;
 /** The least a scrollbar thumb measures, and its clear ends (App.css). */
@@ -15,9 +16,6 @@ const THUMB_MIN = 32;
 const THUMB_ENDS = 3;
 
 type Thumb = { top: number; height: number };
-/** One stretch of underline, in the card's own px, and the top of its line. */
-type Stroke = { x: number; y: number; width: number; top: number };
-type Box = { x: number; y: number; width: number; height: number };
 /** How much the rest of the text steps back behind the underlined sentence. */
 const STEP_BACK = 0.6;
 
@@ -30,8 +28,9 @@ export type AppCardProps = {
   scroll: number;
   /** The edge that stays put as the card grows. In the app, the bottom. */
   anchor?: "top" | "bottom";
-  /** The film's own mark under the last sentence, drawn from 0 to 1. */
-  underline?: number;
+  /** The film's own mark: this sentence underlined, from 0 to 1, while the rest
+   *  steps back. */
+  mark?: { text: string; part: number };
 };
 
 /** Aedo's real voice-message card, showing exactly `note`. */
@@ -41,13 +40,14 @@ export const AppCard: React.FC<AppCardProps> = ({
   scale,
   scroll,
   anchor = "top",
-  underline = 0,
+  mark,
 }) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const [thumb, setThumb] = useState<Thumb | null>(null);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [rest, setRest] = useState<Box[]>([]);
   const canvasScale = useCurrentScale();
+  const underline = mark?.part ?? 0;
   // Before the card mounts: it calls the backend and reads its words at once.
   useState(() => {
     installBackend();
@@ -69,12 +69,13 @@ export const AppCard: React.FC<AppCardProps> = ({
           `${cardHeight(scale * canvasScale)}px`,
         );
         setThumb(scrollTo(root, scroll));
+        const drawnScale = scale * canvasScale;
         const found =
-          underline > 0 ? underLastSentence(root, scale * canvasScale) : [];
+          mark && underline > 0
+            ? strokesUnder(mark.text, root, drawnScale)
+            : [];
         setStrokes(found);
-        setRest(
-          found.length ? before(found[0], root, scale * canvasScale) : [],
-        );
+        setRest(found.length ? restOf(textBox(root, drawnScale), found) : []);
       }
       continueRender(handle);
     });
@@ -82,7 +83,7 @@ export const AppCard: React.FC<AppCardProps> = ({
       current = false;
       continueRender(handle);
     };
-  }, [key, scale, canvasScale, scroll, underline > 0]);
+  }, [key, scale, canvasScale, scroll, mark?.text, underline > 0]);
 
   return (
     <div
@@ -138,20 +139,27 @@ function scrollTo(root: HTMLElement, part: number): Thumb | null {
   };
 }
 
-/** Where the text's last sentence is, one stretch per line. */
-function underLastSentence(root: HTMLElement, drawnScale: number): Stroke[] {
-  const node = [...root.querySelectorAll(".overflow-y-auto p")].at(
-    -1,
-  )?.lastChild;
+/** The message's words, the last paragraph on the card. */
+const wordsOn = (root: HTMLElement) =>
+  [...root.querySelectorAll(".overflow-y-auto p")].at(-1);
+
+/** Where a sentence is on the card, one stretch per line. */
+function strokesUnder(
+  sentence: string,
+  root: HTMLElement,
+  drawnScale: number,
+): Stroke[] {
+  const node = wordsOn(root)?.lastChild;
   if (!(node instanceof Text)) return [];
-  const from = node.data.search(/[^.?!…]+[.?!…]*\s*$/);
+  const found = sentenceIn(node.data, sentence);
+  if (!found) throw new Error(`The card doesn't say "${sentence}"`);
   const origin = root.getBoundingClientRect();
   const lines: Stroke[] = [];
   // Word by word: a whole line's box would include the space after it.
-  for (const { 0: word, index } of node.data.slice(from).matchAll(/\S+/g)) {
+  for (const { 0: word, index } of sentence.matchAll(/\S+/g)) {
     const range = document.createRange();
-    range.setStart(node, from + index);
-    range.setEnd(node, from + index + word.length);
+    range.setStart(node, found.from + index);
+    range.setEnd(node, found.from + index + word.length);
     const box = range.getBoundingClientRect();
     const x = (box.left - origin.left) / drawnScale;
     const y = (box.bottom - origin.top) / drawnScale;
@@ -165,22 +173,20 @@ function underLastSentence(root: HTMLElement, drawnScale: number): Stroke[] {
   return lines;
 }
 
-/** The text before the last sentence: the lines above it, and what comes before
- *  it on its own first line. */
-function before(first: Stroke, root: HTMLElement, drawnScale: number): Box[] {
-  const box = root.querySelector(".overflow-y-auto");
-  const text = [...(box?.querySelectorAll("p") ?? [])].at(-1);
-  if (!box || !text) return [];
+/** The part of the message's words that the card's window shows. */
+function textBox(root: HTMLElement, drawnScale: number): Box {
   const origin = root.getBoundingClientRect();
-  const words = text.getBoundingClientRect();
-  const x = (words.left - origin.left) / drawnScale;
-  const top = Math.max(words.top, box.getBoundingClientRect().top);
-  const y = (top - origin.top) / drawnScale;
-  return [
-    { x, y, width: words.width / drawnScale, height: first.top - y },
-    // Up to the space, or it would touch the sentence's first letter.
-    { x, y: first.top, width: first.x - x - 1, height: first.y - first.top },
-  ].filter(({ width, height }) => width > 0 && height > 0);
+  const window = root
+    .querySelector(".overflow-y-auto")!
+    .getBoundingClientRect();
+  const words = wordsOn(root)!.getBoundingClientRect();
+  const top = Math.max(words.top, window.top);
+  return {
+    x: (words.left - origin.left) / drawnScale,
+    y: (top - origin.top) / drawnScale,
+    width: words.width / drawnScale,
+    height: (Math.min(words.bottom, window.bottom) - top) / drawnScale,
+  };
 }
 
 /** The first `part` of the strokes, as a pen would leave them. */
