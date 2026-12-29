@@ -1,5 +1,5 @@
 import { LayoutProbe } from "../kit/LayoutProbe";
-import { shot } from "../kit/timing";
+import { shot, type Cut } from "../kit/timing";
 import { A } from "../takes/a";
 import { B } from "../takes/b";
 import type { TakeA } from "../takes/types";
@@ -12,7 +12,7 @@ import { timelineB, type ShotIdB } from "./b/timeline";
  *  when negative. */
 const BEST_A: Record<ShotIdA, number> = {
   arrive: 0,
-  press: 600,
+  press: 450,
   wait: 2300,
   land: 0,
   end: -1,
@@ -35,6 +35,7 @@ const BEST_B: Record<ShotIdB, number> = {
 
 export type StillProps = {
   film: "a" | "b";
+  cut: Cut;
   id: string;
   /** Film A with a message of this many words. Null keeps the take's. */
   words: number | null;
@@ -44,21 +45,21 @@ export type StillProps = {
 /** One finished frame of one shot. */
 export const Still: React.FC<
   StillProps & { width: number; height: number }
-> = ({ film, id, words, probe, width, height }) => {
+> = ({ film, cut, id, words, probe, width, height }) => {
   const frame = { width, height };
   const take = words ? { ...A, text: lengthen(A, words) } : A;
   const best = film === "a" ? BEST_A[id as ShotIdA] : BEST_B[id as ShotIdB];
   const { fromMs, toMs } = shot(
-    film === "a" ? timelineA(take) : timelineB(B),
+    film === "a" ? timelineA(take, cut) : timelineB(B, cut),
     id,
   );
   const ms = best < 0 ? toMs + best : fromMs + best;
   return (
     <div style={{ position: "absolute", ...frame }}>
       {film === "a" ? (
-        <SceneA id={id as ShotIdA} ms={ms} take={take} {...frame} />
+        <SceneA id={id as ShotIdA} ms={ms} take={take} cut={cut} {...frame} />
       ) : (
-        <SceneB id={id as ShotIdB} ms={ms} take={B} {...frame} />
+        <SceneB id={id as ShotIdB} ms={ms} take={B} cut={cut} {...frame} />
       )}
       {probe && <LayoutProbe {...frame} />}
     </div>

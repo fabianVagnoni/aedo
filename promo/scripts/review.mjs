@@ -1,7 +1,7 @@
 // Draws a whole film small, a few frames a second, on timestamped pages, so it
 // is judged frame by frame and not from a few chosen stills. Also says where
 // nothing moves for over a second: fine while there is text to read.
-//   node scripts/review.mjs FilmA|FilmB [frames per second]
+//   node scripts/review.mjs <composition> [frames per second]
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -10,13 +10,12 @@ import { renderFrames, selectComposition } from "@remotion/renderer";
 import { webpackOverride } from "../webpack-override.mjs";
 
 const PER_SHEET = 30;
-const COLUMNS = 5;
 const STILL_S = 1;
 
 const id = process.argv[2];
 const perSecond = Number(process.argv[3] ?? 5);
 if (!id) {
-  console.error("usage: review.mjs FilmA|FilmB [frames per second]");
+  console.error("usage: review.mjs <composition> [frames per second]");
   process.exit(2);
 }
 const out = `out/review/${id}`;
@@ -26,6 +25,8 @@ mkdirSync(frames, { recursive: true });
 
 const serveUrl = await bundle({ entryPoint: "src/index.ts", webpackOverride });
 const composition = await selectComposition({ serveUrl, id });
+/** Tall frames fit twice as many in a row. */
+const columns = composition.height > composition.width ? 10 : 5;
 const step = Math.round(composition.fps / perSecond);
 await renderFrames({
   serveUrl,
@@ -70,7 +71,7 @@ for (let at = 0; at < images.length; at += PER_SHEET) {
         `<figure><img src="data:image/png;base64,${image.toString("base64")}"><figcaption>${second(at + i).toFixed(1)}</figcaption></figure>`,
     );
   await page.setContent(
-    `<style>body{margin:0;padding:10px;background:#dfe1e3;display:grid;grid-template-columns:repeat(${COLUMNS},1fr);gap:10px}figure{margin:0}img{width:100%;display:block}figcaption{font:20px Consolas}</style>${cells.join("")}`,
+    `<style>body{margin:0;padding:10px;background:#dfe1e3;display:grid;grid-template-columns:repeat(${columns},1fr);gap:10px}figure{margin:0}img{width:100%;display:block}figcaption{font:20px Consolas}</style>${cells.join("")}`,
   );
   await page.screenshot({
     path: `${out}/sheet-${++sheets}.png`,

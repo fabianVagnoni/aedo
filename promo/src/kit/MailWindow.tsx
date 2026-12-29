@@ -3,23 +3,41 @@ import { HAIRLINE, IVORY, SANS, SELECTION } from "./brand";
 import { charsTo } from "./selection";
 import { textWidth } from "./text";
 
-export const MAIL = { left: 120, top: 110, width: 1680 };
-/** One message, from the window's top or from the line under the last one. */
-const PART = 224;
-/** The words of a message, inside its part. */
-const TEXT = { left: 184, top: 32, width: 1440, size: 57, lineHeight: 80 };
+/** In frame px. */
+export type MailLayout = {
+  left: number;
+  top: number;
+  width: number;
+  /** One message's height. */
+  part: number;
+  /** Inside a message: how far in the sender is, and where the words are. */
+  avatar: number;
+  text: {
+    left: number;
+    top: number;
+    width: number;
+    size: number;
+    lineHeight: number;
+  };
+};
 
 /** How much of Sam's message a drag has selected when it gets to x, y. */
-export const samSelectedTo = (sam: string, x: number, y: number) =>
-  charsTo(sam, x - MAIL.left - TEXT.left, y - MAIL.top - TEXT.top, {
-    width: TEXT.width,
-    lineHeight: TEXT.lineHeight,
-    widthOf: (text) => textWidth(text, `${TEXT.size}px ${SANS}`),
+export const samSelectedTo = (
+  { left, top, text }: MailLayout,
+  sam: string,
+  x: number,
+  y: number,
+) =>
+  charsTo(sam, x - left - text.left, y - top - text.top, {
+    width: text.width,
+    lineHeight: text.lineHeight,
+    widthOf: (words) => textWidth(words, `${text.size}px ${SANS}`),
   });
 
 /** An email and, once you answer, your reply under it. Sam's half is the same
  *  pixels in every shot. */
 export const MailWindow: React.FC<{
+  at: MailLayout;
   sam: string;
   /** How many of its characters are selected. */
   selected?: number;
@@ -27,18 +45,20 @@ export const MailWindow: React.FC<{
   reply?: string;
   /** How far the reply has opened, 0 to 1. */
   open?: number;
-}> = ({ sam, selected = 0, reply, open = 1 }) => (
+}> = ({ at, sam, selected = 0, reply, open = 1 }) => (
   <div
     style={{
       position: "absolute",
-      ...MAIL,
-      height: PART * (reply === undefined ? 1 : 1 + open),
+      left: at.left,
+      top: at.top,
+      width: at.width,
+      height: at.part * (reply === undefined ? 1 : 1 + open),
       background: IVORY,
       borderRadius: 22,
       overflow: "hidden",
     }}
   >
-    <Message from="Sam" initial="S" tint="#cfc6bb" y={0}>
+    <Message at={at} from="Sam" initial="S" tint="#cfc6bb" y={0}>
       <Selectable text={sam} chars={selected} />
     </Message>
     {reply !== undefined && (
@@ -46,13 +66,13 @@ export const MailWindow: React.FC<{
         <div
           style={{
             position: "absolute",
-            top: PART - 1,
+            top: at.part - 1,
             width: "100%",
             height: 2,
             background: HAIRLINE,
           }}
         />
-        <Message from="You" initial="Y" tint="#ead9cb" y={PART}>
+        <Message at={at} from="You" initial="Y" tint="#ead9cb" y={at.part}>
           {reply}
         </Message>
       </>
@@ -61,18 +81,19 @@ export const MailWindow: React.FC<{
 );
 
 const Message: React.FC<{
+  at: MailLayout;
   from: string;
   initial: string;
   tint: string;
   y: number;
   children: ReactNode;
-}> = ({ from, initial, tint, y, children }) => (
+}> = ({ at: { avatar, text }, from, initial, tint, y, children }) => (
   <>
     <div
       data-small
       style={{
         position: "absolute",
-        left: 44,
+        left: avatar,
         top: y + 40,
         width: 96,
         textAlign: "center",
@@ -101,11 +122,11 @@ const Message: React.FC<{
       data-line
       style={{
         position: "absolute",
-        left: TEXT.left,
-        top: y + TEXT.top,
-        width: TEXT.width,
-        fontSize: TEXT.size,
-        lineHeight: `${TEXT.lineHeight}px`,
+        left: text.left,
+        top: y + text.top,
+        width: text.width,
+        fontSize: text.size,
+        lineHeight: `${text.lineHeight}px`,
       }}
     >
       {children}

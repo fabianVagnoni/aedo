@@ -1,4 +1,4 @@
-import { inOrder, type Timeline } from "../../kit/timing";
+import { inOrder, type Cut, type Timeline } from "../../kit/timing";
 import type { TakeB } from "../../takes/types";
 
 /** What the viewer has to read in each shot. */
@@ -7,6 +7,13 @@ export const LINES_B = {
   lineRead: "Select, and it’s read.",
   written: "Hi Sam, um, the the train gets in at six…",
   lineWrite: "Speak, and it’s written.",
+};
+
+/** The same for the tall cut, which has no big lines. */
+export const LINES_B_TALL = {
+  read: LINES_B.read,
+  written: LINES_B.written,
+  card: "Free. Your voice never leaves your PC. For Windows, at fabianvagnoni.github.io/aedo",
 };
 
 /** The end card's words, on screen from `card` to the end of the film. */
@@ -26,6 +33,8 @@ export type ShotIdB =
 
 /** Quiet after a voice, before the picture changes. */
 export const AIR_MS = 400;
+/** The talk keys come in, and wait to be pressed. */
+export const TALK_KEYS_COME_MS = 770;
 /** In the last shot: the pointer selects the line, then the keys go down. */
 export const CLOSING_KEYS_MS = 1500;
 /** The three notes at the very end, until the last has mostly rung out. */
@@ -35,15 +44,15 @@ const SIGNATURE_MS = 2500;
 export const closingVoiceMs = (take: TakeB) =>
   CLOSING_KEYS_MS + take.readDelayMs;
 
-export function timelineB(take: TakeB): Timeline {
-  const lengths: Record<ShotIdB, number> = {
+export function timelineB(take: TakeB, cut: Cut = "film"): Timeline {
+  const said = { answer: take.releaseMs, working: take.workingMs };
+  const film: Record<ShotIdB, number> = {
     select: 1500,
     read: Math.max(6000, take.readEndMs + AIR_MS),
     // The line, then the next keys come in.
     lineRead: 2600,
-    // The keys go down on its first frame and come up on its last.
-    answer: take.releaseMs,
-    working: take.workingMs,
+    // The keys go down on the first frame of `answer` and come up on its last.
+    ...said,
     written: 3300,
     lineWrite: 2500,
     card: 1900,
@@ -52,5 +61,19 @@ export function timelineB(take: TakeB): Timeline {
       closingVoiceMs(take) + take.closingEndMs + AIR_MS + SIGNATURE_MS,
     ),
   };
-  return inOrder(lengths);
+  const tall: Partial<typeof film> = {
+    select: film.select,
+    // The next keys come in once Aedo has finished.
+    read: take.readEndMs + AIR_MS + TALK_KEYS_COME_MS,
+    ...said,
+    written: film.written,
+    card: 3600,
+  };
+  const loop: Partial<typeof film> = {
+    // Still dark, with the keys coming in.
+    lineRead: 600,
+    ...said,
+    written: 3000,
+  };
+  return inOrder({ film, tall, loop }[cut]);
 }

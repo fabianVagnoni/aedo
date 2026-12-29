@@ -74,12 +74,25 @@ export function primeCard(note: VoiceNote): void {
 }
 
 /** Shows `note` on the mounted card. Resolves when the card has drawn it: it
- *  reports its height from a layout effect on every new list. */
+ *  reports its height from a layout effect on every new list. It also reports
+ *  at other times, sometimes with the old list still on it, so only a height
+ *  that comes after it has read the new note counts. */
 export async function driveCard(note: VoiceNote): Promise<void> {
+  let read = false;
   // A new array each time, or React would skip an unchanged state.
-  notes = [note];
+  notes = [
+    {
+      ...note,
+      get state() {
+        read = true;
+        return note.state;
+      },
+    },
+  ];
   const drawn = new Promise<void>((resolve) => {
-    onHeight = resolve;
+    onHeight = () => {
+      if (read) resolve();
+    };
   });
   await emit("voice-notes-changed", { notes });
   await drawn;

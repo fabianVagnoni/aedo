@@ -1,11 +1,15 @@
-import { shot } from "../../kit/timing";
+import { startOf, type Cut } from "../../kit/timing";
 import type { TakeA } from "../../takes/types";
-import { LINES_A, timelineA } from "./timeline";
+import { LINES_A, timelineA, type ShotIdA } from "./timeline";
 
 /** The first two keys go down just before the third, as fingers do. The app
  *  acts on the third. */
 const KEYS_BEFORE_MS = [150, 75, 0];
-const SCROLL_MS = 1200;
+const CAMERA_MS = 500;
+/** The film opens with the pointer already on its way to the message. It is
+ *  there this early, or this long before the first key. */
+const POINTER_MS = { takes: 1100, there: 900, beforeKeys: 150 };
+const SCROLL_MS = { film: 1200, tall: 900, loop: 900 };
 const UNDERLINE_MS = { after: 200, takes: 500 };
 /** The pointer's way to the reply box, then the typing. */
 const TO_BOX_MS = 500;
@@ -17,18 +21,25 @@ const SLOW_NOTE_MS = 420;
 const SIGNATURE_AFTER_MS = 350;
 
 /** Every moment something happens in film A, in ms from its start. Picture and
- *  sound both read these. */
-export function beatsA(take: TakeA) {
-  const timeline = timelineA(take);
-  const at = (id: string) => shot(timeline, id).fromMs;
+ *  sound both read these. In a cut without the shot, it never happens. */
+export function beatsA(take: TakeA, cut: Cut = "film") {
+  const timeline = timelineA(take, cut);
+  const at = (id: ShotIdA) => startOf(timeline, id);
   const click = at("reply") + TO_BOX_MS;
   const typing = Array.from(
     LINES_A.reply,
     (_, i) => click + TYPE_AFTER_MS + i * PER_LETTER_MS,
   );
-  const scrollTo = at("end") + SCROLL_MS;
+  const scrollTo = at("end") + SCROLL_MS[cut];
+  const keys = KEYS_BEFORE_MS.map((ms) => at("press") - ms);
+  const pointerTo = Math.min(POINTER_MS.there, keys[0] - POINTER_MS.beforeKeys);
   return {
-    keys: KEYS_BEFORE_MS.map((ms) => at("press") - ms),
+    pointerFrom: pointerTo - POINTER_MS.takes,
+    pointerTo,
+    keys,
+    // From the chat to the card.
+    cameraFrom: at("wait") - CAMERA_MS,
+    cameraTo: at("wait"),
     landMs: at("land"),
     scrollFrom: at("end"),
     scrollTo,

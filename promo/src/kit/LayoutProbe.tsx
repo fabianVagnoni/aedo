@@ -10,6 +10,11 @@ export type SeenText = {
   /** Marked with data-small: small print, or furniture nobody reads. */
   small: boolean;
   inFrame: boolean;
+  /** Runs over the frame's left or right edge. */
+  cutSideways: boolean;
+  /** Its upper and lower edges on the frame, in px. */
+  top: number;
+  bottom: number;
   /** Something else is drawn over part of it. */
   covered: boolean;
 };
@@ -77,11 +82,12 @@ function measure(frame: HTMLElement, width: number, height: number): Layout {
       continue;
     const range = document.createRange();
     range.selectNodeContents(node);
+    const line = owner.closest("[data-line]") !== null;
+    // A line to read counts even where all of it is outside the frame.
     const rects = [...range.getClientRects()].filter(
-      (r) => r.width > 0 && touches(r),
+      (r) => r.width > 0 && (line || touches(r)),
     );
     if (!rects.length) continue;
-    const line = owner.closest("[data-line]") !== null;
     texts.push({
       text: node.data.trim(),
       px:
@@ -89,6 +95,12 @@ function measure(frame: HTMLElement, width: number, height: number): Layout {
       line,
       small: owner.closest("[data-small]") !== null,
       inFrame: rects.every(shown),
+      cutSideways: rects.some(
+        (r) =>
+          r.left < origin.left - 1 || r.right > origin.left + width * zoom + 1,
+      ),
+      top: (Math.min(...rects.map((r) => r.top)) - origin.top) / zoom,
+      bottom: (Math.max(...rects.map((r) => r.bottom)) - origin.top) / zoom,
       covered: line && rects.some((r) => covered(r, owner)),
     });
   }

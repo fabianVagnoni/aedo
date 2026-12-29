@@ -1,6 +1,9 @@
 export type Shot = { id: string; fromMs: number; toMs: number };
 export type Timeline = { shots: Shot[]; totalMs: number };
 
+/** The whole film, its 9:16 cut with sound, or a short silent loop. */
+export type Cut = "film" | "tall" | "loop";
+
 const LOOK_MS = 800;
 const PER_WORD_MS = 250;
 
@@ -25,6 +28,11 @@ export function shot(t: Timeline, id: string): Shot {
   const found = t.shots.find((s) => s.id === id);
   if (!found) throw new Error(`No shot called ${id}`);
   return found;
+}
+
+/** When a shot starts. Never, in a cut that leaves it out. */
+export function startOf(t: Timeline, id: string): number {
+  return t.shots.find((s) => s.id === id)?.fromMs ?? Infinity;
 }
 
 /** The shot on screen at a moment. The last one also holds the very end. */

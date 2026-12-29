@@ -1,12 +1,13 @@
 import type { Cue } from "../../kit/Mix";
+import type { Cut } from "../../kit/timing";
 import type { TakeB } from "../../takes/types";
 import { beatsB } from "./beats";
 import { timelineB } from "./timeline";
 
 /** Every sound in film B. The voices are only there once they are recorded. */
-export function cuesB(take: TakeB): Cue[] {
-  const beats = beatsB(take);
-  const { totalMs } = timelineB(take);
+export function cuesB(take: TakeB, cut: Cut = "film"): Cue[] {
+  const beats = beatsB(take, cut);
+  const { totalMs } = timelineB(take, cut);
   const cues: Cue[] = [];
   const cue = (atMs: number, sound: string, volume: number, why: string) =>
     cues.push({ atMs, file: `sfx/${sound}.wav`, volume, sharp: true, why });
@@ -54,5 +55,5 @@ export function cuesB(take: TakeB): Cue[] {
   voice(beats.closingVoice, take.audio.closing, "Aedo reads its own line");
   cue(beats.deselect, "key-down", 0.12, "click, to let the line go");
   cue(beats.signature, "signature", 0.8, "signature");
-  return cues;
+  return cues.filter((c) => c.atMs < totalMs);
 }

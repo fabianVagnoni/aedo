@@ -1,4 +1,4 @@
-import { inOrder, type Timeline } from "../../kit/timing";
+import { inOrder, type Cut, type Timeline } from "../../kit/timing";
 import type { TakeA } from "../../takes/types";
 
 /** What the viewer has to read in each shot. */
@@ -10,6 +10,15 @@ export const LINES_A = {
   line: "No lo escuches. Léelo.",
   safe: "Gratis. Sin cuenta. Todo ocurre en tu ordenador.",
   card: "También escribe lo que dices y lee lo que seleccionas. fabianvagnoni.github.io/aedo",
+};
+
+/** The same for the tall cut. Its card also says what `safe` says. */
+export const LINES_A_TALL = {
+  arrive: LINES_A.arrive,
+  land: LINES_A.land,
+  end: LINES_A.end,
+  line: LINES_A.line,
+  card: "Gratis. Todo ocurre en tu ordenador. Para Windows, en fabianvagnoni.github.io/aedo",
 };
 
 export type ShotIdA =
@@ -27,7 +36,7 @@ export type ShotIdA =
 const PRESS_MS = 1000;
 const LONGEST_WAIT_MS = 6000;
 
-export function timelineA(take: TakeA): Timeline {
+export function timelineA(take: TakeA, cut: Cut = "film"): Timeline {
   const wait = take.waitMs - PRESS_MS;
   if (wait > LONGEST_WAIT_MS) {
     throw new Error(
@@ -37,7 +46,7 @@ export function timelineA(take: TakeA): Timeline {
   if (wait <= 0) {
     throw new Error("The text landed before the camera reached the card.");
   }
-  const lengths: Record<ShotIdA, number> = {
+  const film: Record<ShotIdA, number> = {
     arrive: 2500,
     press: PRESS_MS,
     wait,
@@ -48,5 +57,22 @@ export function timelineA(take: TakeA): Timeline {
     safe: 3500,
     card: 5000,
   };
-  return inOrder(lengths);
+  const tall: Partial<typeof film> = {
+    arrive: 1800,
+    press: PRESS_MS,
+    wait,
+    land: 2600,
+    end: 3700,
+    line: 1900,
+    card: 3300,
+  };
+  // Seen again and again, so it need not leave time to read everything.
+  const loop: Partial<typeof film> = {
+    arrive: 400,
+    press: PRESS_MS,
+    wait,
+    land: 2000,
+    end: 3000,
+  };
+  return inOrder({ film, tall, loop }[cut]);
 }

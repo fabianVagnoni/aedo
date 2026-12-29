@@ -1,6 +1,6 @@
 // Mixes one film's sound as Remotion will, then checks that every hit is there,
 // on its frame and at its volume, and says how loud the whole is.
-//   node scripts/check-audio.mjs a|b
+//   node scripts/check-audio.mjs a|b [tall]
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -21,20 +21,21 @@ const HIT_S = 0.05;
 const MOST_LEFT_DB = -6;
 
 const film = process.argv[2]?.toLowerCase();
-if (film !== "a" && film !== "b") {
-  console.error("usage: check-audio.mjs a|b");
+const cut = process.argv[3] ?? "film";
+if (!["a", "b"].includes(film) || !["film", "tall"].includes(cut)) {
+  console.error("usage: check-audio.mjs a|b [tall]");
   process.exit(2);
 }
 const Film = film.toUpperCase();
 mkdirSync(OUT, { recursive: true });
 
-const mixFile = join(OUT, `mix-${film}.wav`);
+const mixFile = join(OUT, `mix-${film}-${cut}.wav`);
 const [{ cues }] = await Promise.all([
   load(
-    `cues-${film}`,
+    `cues-${film}-${cut}`,
     `import { cues${Film} } from "./src/films/${film}/sound";
     import { ${Film} } from "./src/takes/${film}";
-    export const cues = cues${Film}(${Film});`,
+    export const cues = cues${Film}(${Film}, "${cut}");`,
   ),
   mix(),
 ]);
@@ -93,7 +94,10 @@ async function mix() {
     entryPoint: "src/index.ts",
     webpackOverride,
   });
-  const composition = await selectComposition({ serveUrl, id: `Sound${Film}` });
+  const composition = await selectComposition({
+    serveUrl,
+    id: `Sound${cut === "tall" ? "Vertical" : "Film"}${Film}`,
+  });
   await renderMedia({
     serveUrl,
     composition,

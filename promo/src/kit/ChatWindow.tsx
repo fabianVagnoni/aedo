@@ -1,29 +1,41 @@
 import type { ReactNode } from "react";
 import { CLAY, HAIRLINE, INK_2, IVORY, SAND } from "./brand";
 
-/** Inside the chat, in frame px. The card opens beside the voice message. */
-export const CHAT = { left: 606, top: 96 };
-export const VOICE = { left: 650, top: 548, width: 540, height: 164 };
-export const REPLY_BOX = { left: 650, top: 944, width: 1220, height: 92 };
+type Box = { left: number; top: number; width: number; height: number };
+
+/** In frame px. The chat runs off the frame's right edge, and Aedo's card opens
+ *  beside the voice message. */
+export type ChatLayout = {
+  left: number;
+  top: number;
+  bottom: number;
+  voice: Box;
+  /** Bars in the voice message. */
+  bars: number;
+  replyBox: Box | null;
+};
+
+/** From the chat's left edge to what is in it. */
+const INSET = 44;
 /** From the frame's right edge to the messages you sent. */
 const RIGHT = 50;
 
 /** A chat that belongs to nobody: no brand, no brand's colours. */
 export const ChatWindow: React.FC<{
+  at: ChatLayout;
   width: number;
-  height: number;
   /** What is typed in the box so far, and what has been sent. */
   typed?: string;
   sent?: string;
-}> = ({ width, height, typed = "", sent }) => (
+}> = ({ at, width, typed = "", sent }) => (
   <>
     <div
       style={{
         position: "absolute",
-        left: CHAT.left,
-        top: CHAT.top,
-        width: width - CHAT.left + 40,
-        height: height - CHAT.top + 40,
+        left: at.left,
+        top: at.top,
+        width: width - at.left + 40,
+        height: at.bottom - at.top,
         background: IVORY,
         borderRadius: 22,
       }}
@@ -31,9 +43,9 @@ export const ChatWindow: React.FC<{
     <div
       style={{
         position: "absolute",
-        left: CHAT.left,
-        top: CHAT.top + 112,
-        width: width - CHAT.left,
+        left: at.left,
+        top: at.top + 112,
+        width: width - at.left,
         height: 2,
         background: HAIRLINE,
       }}
@@ -42,8 +54,8 @@ export const ChatWindow: React.FC<{
       data-small
       style={{
         position: "absolute",
-        left: 650,
-        top: 118,
+        left: at.left + INSET,
+        top: at.top + 22,
         display: "flex",
         alignItems: "center",
         gap: 22,
@@ -67,33 +79,35 @@ export const ChatWindow: React.FC<{
       Marta
     </div>
 
-    <Sent y={276} clock="13:40">
+    <Sent y={at.top + 180} clock="13:40">
       ¿A qué hora era la cena?
     </Sent>
-    <VoiceMessage />
+    <VoiceMessage at={at.voice} bars={at.bars} />
     {sent && (
-      <Sent y={774} clock="13:44" size={56}>
+      <Sent y={at.voice.top + 226} clock="13:44" size={56}>
         {sent}
       </Sent>
     )}
 
-    <div
-      data-small={typed ? undefined : true}
-      style={{
-        position: "absolute",
-        ...REPLY_BOX,
-        border: `2px solid ${HAIRLINE}`,
-        borderRadius: 46,
-        background: "#fff",
-        padding: "0 38px",
-        display: "flex",
-        alignItems: "center",
-        fontSize: typed ? 44 : 36,
-        color: typed ? undefined : INK_2,
-      }}
-    >
-      {typed || "Escribe un mensaje"}
-    </div>
+    {at.replyBox && (
+      <div
+        data-small={typed ? undefined : true}
+        style={{
+          position: "absolute",
+          ...at.replyBox,
+          border: `2px solid ${HAIRLINE}`,
+          borderRadius: 46,
+          background: "#fff",
+          padding: "0 38px",
+          display: "flex",
+          alignItems: "center",
+          fontSize: typed ? 44 : 36,
+          color: typed ? undefined : INK_2,
+        }}
+      >
+        {typed || "Escribe un mensaje"}
+      </div>
+    )}
   </>
 );
 
@@ -132,14 +146,12 @@ const Sent: React.FC<{
   </div>
 );
 
-const BARS = 34;
-
-const VoiceMessage: React.FC = () => (
+const VoiceMessage: React.FC<{ at: Box; bars: number }> = ({ at, bars }) => (
   <>
     <div
       style={{
         position: "absolute",
-        ...VOICE,
+        ...at,
         background: "#fff",
         border: `2px solid ${HAIRLINE}`,
         borderRadius: "26px 26px 26px 6px",
@@ -159,7 +171,7 @@ const VoiceMessage: React.FC = () => (
         />
       </svg>
       <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 4.5 }}>
-        {Array.from({ length: BARS }, (_, i) => (
+        {Array.from({ length: bars }, (_, i) => (
           <i
             key={i}
             style={{
@@ -182,8 +194,8 @@ const VoiceMessage: React.FC = () => (
       data-small
       style={{
         position: "absolute",
-        left: VOICE.left + 6,
-        top: VOICE.top + VOICE.height + 10,
+        left: at.left + 6,
+        top: at.top + at.height + 10,
         fontSize: 28,
         color: INK_2,
         display: "flex",

@@ -1,4 +1,5 @@
 import type { Cue } from "../../kit/Mix";
+import type { Cut } from "../../kit/timing";
 import type { TakeA } from "../../takes/types";
 import { beatsA } from "./beats";
 import { timelineA } from "./timeline";
@@ -6,9 +7,9 @@ import { timelineA } from "./timeline";
 const TICKS = 9;
 
 /** Every sound in film A. The voice message is not one of them. */
-export function cuesA(take: TakeA): Cue[] {
-  const beats = beatsA(take);
-  const { totalMs } = timelineA(take);
+export function cuesA(take: TakeA, cut: Cut = "film"): Cue[] {
+  const beats = beatsA(take, cut);
+  const { totalMs } = timelineA(take, cut);
   const cues: Cue[] = [];
   const cue = (atMs: number, sound: string, volume: number, why: string) =>
     cues.push({
@@ -53,7 +54,7 @@ export function cuesA(take: TakeA): Cue[] {
   );
   cue(beats.lastString, "pluck-3", 0.34, "the last string rings");
   cue(beats.signature, "signature", 0.8, "signature");
-  return cues;
+  return cues.filter((c) => c.atMs < totalMs);
 }
 
 /** A tick each time the text has moved as far again: slow, fast, slow. */

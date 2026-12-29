@@ -1,16 +1,20 @@
 import type { VoiceNote } from "@/bindings";
 import { AppCard } from "../../app/AppCard";
 import { BigLine, Label } from "../../kit/BigLine";
-import { CLAY } from "../../kit/brand";
-import { ChatWindow, VOICE } from "../../kit/ChatWindow";
+import { CLAY, SERIF } from "../../kit/brand";
+import { ChatWindow } from "../../kit/ChatWindow";
 import { EndCard } from "../../kit/EndCard";
 import { Ground } from "../../kit/Ground";
 import { keyCentres, Keycaps } from "../../kit/Keycaps";
+import { Mark } from "../../kit/Logo";
+import { along, between, easeIn, easeInOut, easeOut } from "../../kit/motion";
 import { Pointer } from "../../kit/Pointer";
 import { Reciter, WORD_LETTERS } from "../../kit/Reciter";
 import { Strings } from "../../kit/Strings";
+import type { Cut } from "../../kit/timing";
 import type { TakeA } from "../../takes/types";
 import { beatsA } from "./beats";
+import { TALL_A, WIDE_A } from "./layout";
 import { LINES_A, type ShotIdA } from "./timeline";
 
 export type SceneProps<Id, Take> = {
@@ -18,123 +22,159 @@ export type SceneProps<Id, Take> = {
   /** From the start of the film. */
   ms: number;
   take: Take;
+  cut: Cut;
   width: number;
   height: number;
 };
 
 const KEYS = ["Alt", "Win", "V"];
-const KEYS_AT = { x: 80, y: 850 };
-const KEY_STRINGS = keyCentres(KEYS_AT.x, KEYS.length);
 const LINE_STRINGS = [1620, 1716, 1812];
 
-/** Beside the message, and big enough to see what it is. */
-const SMALL_CARD = 1.8;
-/** Big enough to read on a phone. */
-const BIG_CARD = 4.4;
-const BIG_CARD_LEFT = 168;
 /** From the last key to the card. */
 const CARD_OPENS_MS = 120;
 /** The gap the app leaves beside the message (voice_notes/card.rs). */
 const CARD_GAP = 8;
+/** The app opens the text all at once, upwards. The camera takes this long to
+ *  settle on the card's new upper edge. */
+const SETTLE_MS = 400;
+const STRINGS_GO_MS = 300;
 
 export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
   id,
   ms,
   take,
+  cut,
   width,
   height,
 }) => {
-  const beats = beatsA(take);
+  const beats = beatsA(take, cut);
+  const at = height > width ? TALL_A : WIDE_A;
   const frame = { width, height };
   const note = noteAt(take, ms - beats.keys[2]);
+  const keyStrings = keyCentres(at.keys.x, KEYS.length, at.keys.size);
+  const { card } = at;
 
   const scene = () => {
     switch (id) {
       case "arrive":
-      case "press":
+      case "press": {
+        // The camera goes to the card, and the chat and the keys drop away.
+        const move = between(ms, beats.cameraFrom, beats.cameraTo);
+        const near = easeInOut(move);
+        const drop = easeIn(move) * (height - at.chat.top);
+        const reach = easeInOut(
+          between(ms, beats.pointerFrom, beats.pointerTo),
+        );
+        const { voice } = at.chat;
         return (
           <>
             <Strings
               {...frame}
-              xs={KEY_STRINGS.filter((_, i) => ms >= beats.keys[i])}
-              toY={KEYS_AT.y + 14}
+              xs={keyStrings.filter((_, i) => ms >= beats.keys[i])}
+              toY={at.keys.y + 14}
               ms={ms}
               plucks={beats.keys.map((atMs, string) => ({ string, atMs }))}
+              opacity={
+                1 -
+                between(
+                  ms,
+                  beats.cameraFrom - STRINGS_GO_MS / 2,
+                  beats.cameraFrom + STRINGS_GO_MS / 2,
+                )
+              }
             />
-            {id === "arrive" && (
-              <BigLine x={80} y={140} size={98}>
-                Ahora
-                <br />
-                no puedes
-                <br />
-                escucharlo.
+            <div
+              style={{
+                position: "absolute",
+                ...frame,
+                top: drop,
+              }}
+            >
+              <ChatWindow at={at.chat} width={width} />
+              <Pointer
+                x={along(at.pointer.from.x, at.pointer.to.x, reach)}
+                y={along(at.pointer.from.y, at.pointer.to.y, reach)}
+              />
+            </div>
+            {id === "arrive" && cut !== "loop" && (
+              <BigLine {...at.now}>
+                {at.now.lines.map((line) => (
+                  <div key={line}>{line}</div>
+                ))}
               </BigLine>
             )}
-            <ChatWindow {...frame} />
+            <Keycaps
+              names={KEYS}
+              x={at.keys.x}
+              y={at.keys.y + drop}
+              size={at.keys.size}
+              ms={ms}
+              downAt={beats.keys}
+            />
             {ms > beats.keys[2] + CARD_OPENS_MS && (
-              <div
-                data-small
-                style={{
-                  position: "absolute",
-                  left: VOICE.left + VOICE.width + CARD_GAP * SMALL_CARD,
-                  bottom: height - VOICE.top - VOICE.height,
-                }}
-              >
-                <AppCard
+              <div data-small>
+                <Card
                   note={note}
-                  lang="es"
-                  scale={SMALL_CARD}
-                  scroll={0}
-                  anchor="bottom"
+                  x={along(
+                    voice.left + voice.width + CARD_GAP * at.smallCard,
+                    card.x,
+                    near,
+                  )}
+                  y={along(voice.top + voice.height, card.waitTop, near)}
+                  hang={1 - near}
+                  scale={along(at.smallCard, card.scale, near)}
                 />
               </div>
             )}
-            <Pointer x={780} y={672} />
-            <Keycaps names={KEYS} {...KEYS_AT} ms={ms} downAt={beats.keys} />
           </>
         );
+      }
       case "wait":
         return (
           <>
-            <BigCard bottom={760} height={height} note={note} scroll={0} />
-            <Label x={BIG_CARD_LEFT} y={950}>
-              En tiempo real, portátil con RTX 5070
-            </Label>
+            <Card note={note} {...card} y={card.waitTop} />
+            <Label {...at.label}>En tiempo real, portátil con RTX 5070</Label>
           </>
         );
       case "land":
         return (
-          <BigCard
-            bottom={84 + 360 * BIG_CARD}
-            {...{ height, note }}
-            scroll={0}
+          <Card
+            note={note}
+            {...card}
+            y={along(
+              card.waitTop,
+              card.landTop,
+              easeOut(between(ms, beats.landMs, beats.landMs + SETTLE_MS)),
+            )}
           />
         );
-      case "end":
+      case "end": {
+        const part = easeInOut(between(ms, beats.scrollFrom, beats.scrollTo));
         return (
-          <BigCard
-            bottom={894}
-            {...{ height, note }}
-            scroll={easeInOut(
-              (ms - beats.scrollFrom) / (beats.scrollTo - beats.scrollFrom),
-            )}
+          <Card
+            note={note}
+            {...card}
+            y={along(card.landTop, card.endBottom, part)}
+            hang={part}
+            scroll={part}
             underline={easeInOut(
-              (ms - beats.underlineFrom) /
-                (beats.underlineTo - beats.underlineFrom),
+              between(ms, beats.underlineFrom, beats.underlineTo),
             )}
           />
         );
+      }
       case "reply":
         return (
           <>
             <Strings
               {...frame}
-              xs={KEY_STRINGS}
+              xs={keyStrings}
               ms={ms}
               plucks={[{ string: 2, atMs: beats.send }]}
             />
             <ChatWindow
-              {...frame}
+              at={at.chat}
+              width={width}
               typed={
                 ms < beats.send
                   ? LINES_A.reply.slice(
@@ -152,11 +192,11 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
         return (
           <>
             <Reciter
-              x={50}
+              x={at.reciterX}
               {...{ height }}
               letters={(notes * WORD_LETTERS) / beats.slowNotes.length}
             />
-            <BigLine x={780} y={440} size={148} style={{ lineHeight: 1.1 }}>
+            <BigLine {...at.motto} style={{ lineHeight: 1.1 }}>
               No lo escuches.
               <br />
               Léelo.
@@ -188,49 +228,56 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
           <EndCard
             width={width}
             lang="es"
-            top={176}
+            at={at.end}
             signatureMs={ms - beats.signature}
             smallPrint={[
               "Mensajes de WhatsApp Web, en Chrome y Edge.",
               "Basado en Handy (MIT). Sin relación con WhatsApp ni Meta.",
             ]}
           >
-            <span data-line style={{ fontSize: 50 }}>
-              También escribe lo que dices y lee lo que seleccionas.
-            </span>
+            {cut === "tall" ? (
+              <div data-line style={{ fontFamily: SERIF, fontSize: 70 }}>
+                Gratis. Todo ocurre
+                <br />
+                en tu ordenador.
+              </div>
+            ) : (
+              <span data-line style={{ fontSize: 50 }}>
+                También escribe lo que dices y lee lo que seleccionas.
+              </span>
+            )}
           </EndCard>
         );
     }
   };
   return (
     <Ground color={CLAY} {...frame}>
+      {at.mark && id !== "card" && <Mark {...at.mark} />}
       {scene()}
     </Ground>
   );
 };
 
-const BigCard: React.FC<{
-  bottom: number;
-  height: number;
+/** Aedo's card. `y` is its upper edge when `hang` is 0 and its lower edge when
+ *  it is 1, however tall the message makes it. */
+const Card: React.FC<{
   note: VoiceNote;
-  scroll: number;
+  x: number;
+  y: number;
+  hang?: number;
+  scale: number;
+  scroll?: number;
   underline?: number;
-}> = ({ bottom, height, note, scroll, underline }) => (
+}> = ({ note, x, y, hang = 0, scale, scroll = 0, underline }) => (
   <div
     style={{
       position: "absolute",
-      left: BIG_CARD_LEFT,
-      bottom: height - bottom,
+      left: x,
+      top: y,
+      transform: `translateY(${-100 * scale * hang}%)`,
     }}
   >
-    <AppCard
-      note={note}
-      lang="es"
-      scale={BIG_CARD}
-      scroll={scroll}
-      underline={underline}
-      anchor="bottom"
-    />
+    <AppCard lang="es" {...{ note, scale, scroll, underline }} />
   </div>
 );
 
@@ -263,9 +310,4 @@ function percentAt({ progress }: TakeA, ms: number): number {
   const before = progress[i - 1]?.percent ?? progress[i].percent;
   const part = Math.min(1, (ms - progress[i].atMs) / BAR_MS);
   return before + (progress[i].percent - before) * easeInOut(part);
-}
-
-function easeInOut(part: number): number {
-  const t = Math.min(1, Math.max(0, part));
-  return t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
 }

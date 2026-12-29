@@ -6,31 +6,43 @@ const URL = "fabianvagnoni.github.io/aedo";
 /** The one thing to know before going there. */
 const PLATFORM = { en: "For Windows, at", es: "Para Windows, en" };
 
+/** Where the logo starts, in frame px, and under that how far down the line and
+ *  the address are. `broken` puts the address on a line of its own. */
+export type EndCardLayout = {
+  top: number;
+  line: number;
+  address: number;
+  smallPrint: number;
+  broken: boolean;
+};
+
 /** The one centred frame: the logo, a line, the address, the small print. */
 export const EndCard: React.FC<{
   width: number;
   lang: "en" | "es";
   children: ReactNode;
   smallPrint: string[];
-  /** How far down the logo starts. */
-  top?: number;
+  at: EndCardLayout;
   /** Since the three closing notes started. */
   signatureMs?: number;
-}> = ({ width, lang, children, smallPrint, top = 112, signatureMs }) => {
+}> = ({ width, lang, children, smallPrint, at, signatureMs }) => {
   const middle = width / 2;
+  const { top } = at;
   return (
     <>
       <Lyre {...{ signatureMs }} x={middle - 432} y={top + 16} size={236} />
       <Wordmark x={middle - 128} y={top} width={560} />
-      <Centred y={top + 318} width={width}>
+      <Centred y={top + at.line} width={width}>
         {children}
       </Centred>
-      <Centred y={top + 468} width={width}>
+      <Centred y={top + at.address} width={width}>
         <span data-line style={{ fontSize: 54 }}>
-          {PLATFORM[lang]} <b style={{ fontWeight: 600 }}>{URL}</b>
+          {PLATFORM[lang]}
+          {at.broken ? <br /> : " "}
+          <b style={{ fontWeight: 600 }}>{URL}</b>
         </span>
       </Centred>
-      <Centred y={924} width={width}>
+      <Centred y={at.smallPrint} width={width}>
         <div data-small style={{ fontSize: 30, lineHeight: 1.55 }}>
           {smallPrint.map((line) => (
             <div key={line}>{line}</div>
