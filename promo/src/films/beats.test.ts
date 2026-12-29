@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { shot } from "../kit/timing";
+import { readMs, shot } from "../kit/timing";
 import { A } from "../takes/a";
 import { B } from "../takes/b";
 import { beatsA } from "./a/beats";
 import { timelineA } from "./a/timeline";
 import { beatsB } from "./b/beats";
-import { timelineB } from "./b/timeline";
+import { CARD_B, LINES_B, timelineB } from "./b/timeline";
 
 const within = (ms: number, s: { fromMs: number; toMs: number }) =>
   ms >= s.fromMs && ms <= s.toMs;
@@ -55,7 +55,71 @@ test("a word drops for each one Aedo left out, inside its shot", () => {
   expect(falls.every((ms) => within(ms, written))).toBe(true);
 });
 
-test("the signature waits for Aedo to finish", () => {
+test("the signature waits for Aedo to finish, and rings out", () => {
   const { closingVoice, signature } = beatsB(B);
   expect(signature).toBeGreaterThan(closingVoice + B.closingEndMs);
+  expect(timelineB(B).totalMs - signature).toBeGreaterThanOrEqual(2500);
+});
+
+test("keys are in place before a finger is on them", () => {
+  const beats = beatsB(B);
+  const talk = beats.talkKeysMove;
+  const closing = beats.closingKeysMove;
+  expect(beats.talkKeys[0] - talk.inMs).toBeGreaterThanOrEqual(300);
+  expect(beats.closingKeys[0] - closing.inMs).toBeGreaterThanOrEqual(300);
+  // And they leave only after they have come up.
+  expect(beats.readKeysMove.outMs).toBeGreaterThan(beats.readTap);
+  expect(talk.outMs).toBeGreaterThan(beats.release);
+});
+
+test("the big line is read, and gone, before the next keys come in", () => {
+  // Under "Select, and it's read." Ctrl and Win would look like its shortcut.
+  const { lineReadEnd, talkKeysMove } = beatsB(B);
+  const line = shot(timelineB(B), "lineRead");
+  expect(lineReadEnd - line.fromMs).toBeGreaterThanOrEqual(
+    readMs(LINES_B.lineRead),
+  );
+  expect(lineReadEnd).toBeLessThanOrEqual(talkKeysMove.fromMs);
+});
+
+test("B opens in the middle of something", () => {
+  const { selectFrom, selectTo, readKeys } = beatsB(B);
+  expect(selectFrom).toBeLessThan(0);
+  expect(selectTo).toBeGreaterThan(400);
+  expect(readKeys[0]).toBeGreaterThan(selectTo + 200);
+  expect(readKeys[0]).toBeLessThanOrEqual(1000);
+});
+
+test("the words fall as the clean reply lands, not long after", () => {
+  const { falls } = beatsB(B);
+  const written = shot(timelineB(B), "written");
+  expect(falls[0] - written.fromMs).toBeLessThanOrEqual(400);
+});
+
+test("the last picture is clean: no selection, no pointer", () => {
+  const { closingEnd, deselect, pointerGone } = beatsB(B);
+  expect(deselect).toBeGreaterThan(closingEnd);
+  expect(timelineB(B).totalMs - pointerGone).toBeGreaterThanOrEqual(1500);
+});
+
+test("the pill goes when the voice stops", () => {
+  const beats = beatsB(B);
+  expect(beats.readEnd).toBe(beats.readVoice + B.readEndMs);
+  expect(beats.closingEnd).toBe(beats.closingVoice + B.closingEndMs);
+  expect(beats.signature).toBeGreaterThan(beats.closingEnd);
+});
+
+test("the end card is read before the ground changes under it", () => {
+  const card = shot(timelineB(B), "card");
+  expect(beatsB(B).closingTap - card.fromMs).toBeGreaterThanOrEqual(
+    readMs(CARD_B),
+  );
+});
+
+test("the line closes up once the last word is gone", () => {
+  const { falls, closeUp } = beatsB(B);
+  const written = shot(timelineB(B), "written");
+  expect(closeUp.fromMs).toBeGreaterThanOrEqual(falls.at(-1)! + 400);
+  // What is left is what Aedo wrote: time to see that.
+  expect(written.toMs - closeUp.toMs).toBeGreaterThanOrEqual(1500);
 });

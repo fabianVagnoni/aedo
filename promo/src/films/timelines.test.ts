@@ -33,12 +33,12 @@ test("a wait over 6 s on screen stops the build", () => {
   );
 });
 
-test("B follows the storyboard", () => {
+test("B keeps the storyboard's order, tightened after its first review", () => {
   const t = timelineB(draftB);
   expect(t.shots.map((s) => s.fromMs)).toEqual([
-    0, 2000, 8000, 10500, 17500, 18500, 22500, 25000, 29000,
+    0, 1500, 7500, 10100, 17100, 18100, 21400, 23900, 25800,
   ]);
-  expect(t.totalMs).toBe(36000);
+  expect(t.totalMs).toBe(33800);
 });
 
 test("B's keys come up when they really did, and work takes what it took", () => {

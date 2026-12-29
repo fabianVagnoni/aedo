@@ -1,15 +1,18 @@
 // Draws one frame of every shot and checks its text: nothing leaves the frame,
 // nothing covers a line, nothing is too small, and Aedo's card ends on its true
-// last line however long the message was.
+// last line however long the message was. In film B, Sam's message must not
+// move by a pixel when the ground changes.
 //   node scripts/check-layout.mjs [shot ...]
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { bundle } from "@remotion/bundler";
 import {
   openBrowser,
   renderStill,
   selectComposition,
 } from "@remotion/renderer";
+import { PNG } from "pngjs";
 import { webpackOverride } from "../webpack-override.mjs";
+import { load } from "./load.mjs";
 import { SHOTS } from "./shots.mjs";
 
 const OUT = "out/stills";
@@ -18,6 +21,8 @@ const MIN_PX = 40;
 const ROUNDING = 0.1;
 /** Words in the message: as in the take, and two that change every line break. */
 const LENGTHS = [null, 120, 420];
+/** Sam's half of the email (MailWindow.tsx), between its round corners. */
+const SAM = { x: 120, y: 132, width: 1680, height: 180 };
 
 const only = process.argv.slice(2);
 const jobs = [
@@ -33,12 +38,13 @@ const [serveUrl, browser] = await Promise.all([
   openBrowser("chrome"),
 ]);
 const results = [];
+const extra = [];
 const queue = [...jobs];
-await Promise.all(Array.from({ length: 4 }, work));
+await Promise.all([...Array.from({ length: 4 }, work), groundChange()]);
 await browser.close({ silent: true });
 
 let failed = 0;
-for (const job of jobs) {
+for (const job of [...jobs, ...extra]) {
   const { name, problems } = results.find((r) => r.job === job);
   if (problems.length) failed++;
   console.log(`${problems.length ? "FAIL" : "ok  "} ${name}`);
@@ -92,4 +98,54 @@ async function check(film, id, words, name) {
     problems.push("the message's last line can't be read");
   }
   return problems;
+}
+
+/** The last frame before film B turns terracotta and the first one after. */
+async function groundChange() {
+  const job = "b-ground";
+  if (only.length && !only.includes(job)) return;
+  extra.push(job);
+  const problems = [];
+  try {
+    const composition = await selectComposition({
+      serveUrl,
+      id: "FilmB",
+      puppeteerInstance: browser,
+    });
+    const { changeMs } = await load(
+      "ground",
+      `import { beatsB } from "./src/films/b/beats";
+      import { B } from "./src/takes/b";
+      export const changeMs = beatsB(B).talkKeys[1];`,
+    );
+    const change = Math.ceil((changeMs / 1000) * composition.fps - 1e-6);
+    const [before, after] = await Promise.all(
+      [change - 1, change].map(async (frame) => {
+        const output = `${OUT}/b-ground-${frame === change ? "after" : "before"}.png`;
+        await renderStill({
+          serveUrl,
+          composition,
+          frame,
+          output,
+          puppeteerInstance: browser,
+        });
+        return PNG.sync.read(readFileSync(output));
+      }),
+    );
+    const at = (image, x, y) =>
+      image.data.readUInt32BE((y * image.width + x) * 4);
+    if (at(before, 5, 5) === at(after, 5, 5)) {
+      problems.push("the ground did not change");
+    }
+    let moved = 0;
+    for (let y = SAM.y; y < SAM.y + SAM.height; y++) {
+      for (let x = SAM.x; x < SAM.x + SAM.width; x++) {
+        if (at(before, x, y) !== at(after, x, y)) moved++;
+      }
+    }
+    if (moved) problems.push(`${moved} pixels of Sam's message changed`);
+  } catch (error) {
+    problems.push(error.message.split("\n")[0]);
+  }
+  results.push({ job, name: job, problems });
 }

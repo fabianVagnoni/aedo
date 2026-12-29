@@ -22,12 +22,12 @@ const BEST_A: Record<ShotIdA, number> = {
   card: 0,
 };
 const BEST_B: Record<ShotIdB, number> = {
-  select: -300,
-  read: 1000,
+  select: -250,
+  read: 2000,
   lineRead: 0,
   answer: -1000,
   working: 500,
-  written: 1230,
+  written: 680,
   lineWrite: 0,
   card: 0,
   closing: 3600,

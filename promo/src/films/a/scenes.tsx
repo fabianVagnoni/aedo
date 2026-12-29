@@ -187,9 +187,11 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
         return (
           <EndCard
             width={width}
+            lang="es"
             top={176}
+            signatureMs={ms - beats.signature}
             smallPrint={[
-              "Para Windows. Mensajes de WhatsApp Web, en Chrome y Edge.",
+              "Mensajes de WhatsApp Web, en Chrome y Edge.",
               "Basado en Handy (MIT). Sin relación con WhatsApp ni Meta.",
             ]}
           >

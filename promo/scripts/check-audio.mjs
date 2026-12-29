@@ -4,11 +4,10 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { bundle } from "@remotion/bundler";
 import { renderMedia, selectComposition } from "@remotion/renderer";
-import { build } from "esbuild";
 import { webpackOverride } from "../webpack-override.mjs";
+import { load } from "./load.mjs";
 import { readWav } from "./wav.mjs";
 
 const FFMPEG = "node_modules/@remotion/compositor-win32-x64-msvc/ffmpeg.exe";
@@ -29,24 +28,16 @@ if (film !== "a" && film !== "b") {
 const Film = film.toUpperCase();
 mkdirSync(OUT, { recursive: true });
 
-const cueFile = join(OUT, `cues-${film}.mjs`);
 const mixFile = join(OUT, `mix-${film}.wav`);
-await Promise.all([
-  build({
-    stdin: {
-      contents: `import { cues${Film} } from "./src/films/${film}/sound";
-        import { ${Film} } from "./src/takes/${film}";
-        export const cues = cues${Film}(${Film});`,
-      resolveDir: process.cwd(),
-    },
-    bundle: true,
-    format: "esm",
-    outfile: cueFile,
-    logLevel: "error",
-  }),
+const [{ cues }] = await Promise.all([
+  load(
+    `cues-${film}`,
+    `import { cues${Film} } from "./src/films/${film}/sound";
+    import { ${Film} } from "./src/takes/${film}";
+    export const cues = cues${Film}(${Film});`,
+  ),
   mix(),
 ]);
-const { cues } = await import(pathToFileURL(cueFile).href);
 const { mono, rate } = readWav(mixFile);
 
 // What the mix should be, hit by hit. Whatever Remotion's mix has besides that

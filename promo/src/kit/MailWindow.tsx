@@ -1,31 +1,45 @@
 import type { ReactNode } from "react";
-import { HAIRLINE, IVORY, SELECTION } from "./brand";
+import { HAIRLINE, IVORY, SANS, SELECTION } from "./brand";
+import { charsTo } from "./selection";
+import { textWidth } from "./text";
 
 export const MAIL = { left: 120, top: 110, width: 1680 };
 /** One message, from the window's top or from the line under the last one. */
 const PART = 224;
+/** The words of a message, inside its part. */
+const TEXT = { left: 184, top: 32, width: 1440, size: 57, lineHeight: 80 };
+
+/** How much of Sam's message a drag has selected when it gets to x, y. */
+export const samSelectedTo = (sam: string, x: number, y: number) =>
+  charsTo(sam, x - MAIL.left - TEXT.left, y - MAIL.top - TEXT.top, {
+    width: TEXT.width,
+    lineHeight: TEXT.lineHeight,
+    widthOf: (text) => textWidth(text, `${TEXT.size}px ${SANS}`),
+  });
 
 /** An email and, once you answer, your reply under it. Sam's half is the same
  *  pixels in every shot. */
 export const MailWindow: React.FC<{
   sam: string;
-  /** How much of it is selected, 0 to 1. */
+  /** How many of its characters are selected. */
   selected?: number;
   /** Undefined until the reply is open. */
   reply?: string;
-}> = ({ sam, selected = 0, reply }) => (
+  /** How far the reply has opened, 0 to 1. */
+  open?: number;
+}> = ({ sam, selected = 0, reply, open = 1 }) => (
   <div
     style={{
       position: "absolute",
       ...MAIL,
-      height: reply === undefined ? PART : PART * 2,
+      height: PART * (reply === undefined ? 1 : 1 + open),
       background: IVORY,
       borderRadius: 22,
       overflow: "hidden",
     }}
   >
     <Message from="Sam" initial="S" tint="#cfc6bb" y={0}>
-      <Selectable text={sam} part={selected} />
+      <Selectable text={sam} chars={selected} />
     </Message>
     {reply !== undefined && (
       <>
@@ -87,11 +101,11 @@ const Message: React.FC<{
       data-line
       style={{
         position: "absolute",
-        left: 184,
-        top: y + 32,
-        width: 1440,
-        fontSize: 57,
-        lineHeight: "80px",
+        left: TEXT.left,
+        top: y + TEXT.top,
+        width: TEXT.width,
+        fontSize: TEXT.size,
+        lineHeight: `${TEXT.lineHeight}px`,
       }}
     >
       {children}
@@ -99,18 +113,15 @@ const Message: React.FC<{
   </>
 );
 
-/** Text with its first part selected, as a browser draws it. */
-export const Selectable: React.FC<{ text: string; part: number }> = ({
+/** Text with its first characters selected, as a browser draws it. */
+const Selectable: React.FC<{ text: string; chars: number }> = ({
   text,
-  part,
-}) => {
-  const end = Math.round(text.length * part);
-  return (
-    <>
-      <span style={{ background: SELECTION, padding: "2px 0" }}>
-        {text.slice(0, end)}
-      </span>
-      {text.slice(end)}
-    </>
-  );
-};
+  chars,
+}) => (
+  <>
+    <span style={{ background: SELECTION, padding: "2px 0" }}>
+      {text.slice(0, chars)}
+    </span>
+    {text.slice(chars)}
+  </>
+);

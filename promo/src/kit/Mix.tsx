@@ -14,10 +14,12 @@ export type Cue = {
 
 const FADE_IN_MS = 180;
 const FADE_OUT_MS = 90;
+/** Whatever still rings at the end of the film goes out with it. */
+const END_MS = 500;
 
 /** Every sound of a film, each on its frame. */
 export const Mix: React.FC<{ cues: Cue[] }> = ({ cues }) => {
-  const { fps } = useVideoConfig();
+  const { fps, durationInFrames } = useVideoConfig();
   const frames = (ms: number) => Math.round((ms / 1000) * fps);
   return (
     <>
@@ -27,7 +29,16 @@ export const Mix: React.FC<{ cues: Cue[] }> = ({ cues }) => {
         if (cue.toMs === undefined) {
           return (
             <Sequence key={i} from={from} name={cue.why} layout="none">
-              <Html5Audio src={src} volume={cue.volume} />
+              <Html5Audio
+                src={src}
+                volume={(frame) =>
+                  cue.volume *
+                  Math.min(
+                    1,
+                    (durationInFrames - from - frame) / frames(END_MS),
+                  )
+                }
+              />
             </Sequence>
           );
         }

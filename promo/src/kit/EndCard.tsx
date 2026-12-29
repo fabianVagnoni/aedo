@@ -3,26 +3,31 @@ import { IVORY } from "./brand";
 import { Lyre, Wordmark } from "./Logo";
 
 const URL = "fabianvagnoni.github.io/aedo";
+/** The one thing to know before going there. */
+const PLATFORM = { en: "For Windows, at", es: "Para Windows, en" };
 
 /** The one centred frame: the logo, a line, the address, the small print. */
 export const EndCard: React.FC<{
   width: number;
+  lang: "en" | "es";
   children: ReactNode;
   smallPrint: string[];
   /** How far down the logo starts. */
   top?: number;
-}> = ({ width, children, smallPrint, top = 112 }) => {
+  /** Since the three closing notes started. */
+  signatureMs?: number;
+}> = ({ width, lang, children, smallPrint, top = 112, signatureMs }) => {
   const middle = width / 2;
   return (
     <>
-      <Lyre x={middle - 432} y={top + 16} size={236} />
+      <Lyre {...{ signatureMs }} x={middle - 432} y={top + 16} size={236} />
       <Wordmark x={middle - 128} y={top} width={560} />
       <Centred y={top + 318} width={width}>
         {children}
       </Centred>
       <Centred y={top + 468} width={width}>
-        <span data-line style={{ fontSize: 60, fontWeight: 600 }}>
-          {URL}
+        <span data-line style={{ fontSize: 54 }}>
+          {PLATFORM[lang]} <b style={{ fontWeight: 600 }}>{URL}</b>
         </span>
       </Centred>
       <Centred y={924} width={width}>

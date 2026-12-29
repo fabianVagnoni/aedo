@@ -52,6 +52,7 @@ export function cuesB(take: TakeB): Cue[] {
 
   tap(beats.closingKeys, beats.closingTap, "read the last line");
   voice(beats.closingVoice, take.audio.closing, "Aedo reads its own line");
+  cue(beats.deselect, "key-down", 0.12, "click, to let the line go");
   cue(beats.signature, "signature", 0.8, "signature");
   return cues;
 }

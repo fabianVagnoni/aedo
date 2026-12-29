@@ -1,5 +1,15 @@
 import type { CSSProperties, ReactNode } from "react";
 import { IVORY, SERIF } from "./brand";
+import { textWidth } from "./text";
+
+const TIGHTER_EM = -0.01;
+
+/** How wide a BigLine's text is, in px. */
+export function lineWidth(text: string, size: number): number {
+  return (
+    textWidth(text, `${size}px ${SERIF}`) + text.length * TIGHTER_EM * size
+  );
+}
 
 /** The film speaking: large, in Palatino. */
 export const BigLine: React.FC<{
@@ -18,7 +28,7 @@ export const BigLine: React.FC<{
       fontFamily: SERIF,
       fontSize: size,
       lineHeight: 1.06,
-      letterSpacing: "-0.01em",
+      letterSpacing: `${TIGHTER_EM}em`,
       whiteSpace: "nowrap",
       color: IVORY,
       ...style,
