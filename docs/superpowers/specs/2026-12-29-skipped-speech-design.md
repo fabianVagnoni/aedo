@@ -31,16 +31,17 @@ It would be a failure if noise or music turned into words, or if ordinary dictat
 
 New module `src-tauri/src/managers/transcription/skipped.rs`.
 
-1. A piece is decoded as today. Parakeet's words come with their times.
-2. **Gaps:** stretches of the piece at least 0.8 s long with no word within 0.3 s. A recording has its
-   silence cut out (at most 0.9 s is left between two words), so an ordinary dictation has none, and
-   the check ends here. No detector is loaded.
+1. A piece is decoded as today. Parakeet's tokens come with their times.
+2. **Gaps:** stretches of the piece at least 0.8 s long with no token within 0.3 s (tokens and not
+   words, because a word that ends late spans what was skipped inside it; found in review). With voice
+   detection on, a recording has its silence cut out (at most 0.9 s is left between two words), so a
+   dictation read without a stop has none, and the check ends here. No detector is loaded.
 3. **Speech in the gap:** the voice detector scores only the gaps, each from 1 s earlier so it has
    context. A hole is at least 0.8 s of speech, where silences of up to 0.5 s don't split it.
 4. Each hole, with 0.25 s on each side but never past the neighbouring words, is decoded alone.
 5. What comes back counts only if the model is sure of it: a mean token confidence of 0.95 or more
    (added while testing: without it, people talking in the background came out as invented
-   sentences). It is then checked for holes once more the same way, and no further.
+   sentences). It is then checked for holes the same way, three rounds in all.
 6. The recovered words go in between their neighbours, by time, and the text is rebuilt from the
    words. With nothing recovered the text is left exactly as the model wrote it.
 
@@ -48,7 +49,13 @@ Rules:
 
 - Only for a loaded model with `arch == "parakeet"` that doesn't stream.
 - If the words don't rebuild the text exactly, the check does nothing: it couldn't place what it finds.
-- A hole that covers the whole piece (over 98%) isn't decoded again: it would be the same run.
+- A hole that covers the whole piece (over 98%) would be the same run again, so it is decoded in two
+  halves, cut at the quietest moment of its middle third. This brings back a stretch that gives no word
+  at all, which happens to about one piece in fifty at any length (found after the review: one of 14 s
+  was lost whole).
+- A stretch of 6 s or more that the model isn't sure of is tried in halves too: in a long one it often
+  drifts into the wrong language, and the halves come out right. A shorter one isn't: that would mostly
+  give background talk more chances.
 - A cancel stops it like any run. Any other failure (detector or engine) keeps the first text and logs.
 - Logs carry counts and seconds, never text.
 
@@ -58,8 +65,8 @@ the whole-clip run call `run_checked` instead of `run_batch`. The preview keeps 
 ## Tests
 
 - Unit, with made-up words and a made-up detector and decoder: no gap means no detector and no second
-  run; a hole between, before and after words; silence in a gap; several holes; the second round stops;
-  a cancel; a failing detector; words that don't rebuild the text.
+  run; a hole between, before, after and inside words; silence in a gap; several holes; an empty answer
+  and a long unsure one tried in halves; the last round stops; a cancel; a failing detector; words that don't rebuild the text.
 - On the device, through the app itself (`--transcribe-file`), before and after: the 30 dictations of
   the measurement; the fixtures in one language must come out byte for byte the same.
 - Invented words: gaps filled with noise, music, clicks and breath, and with sound that the detector
