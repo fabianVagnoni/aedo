@@ -3,16 +3,17 @@
 //! Parakeet TDT 0.6B v3 sometimes leaves out whole sentences and gives no sign of it, mostly when
 //! the language changes inside a piece (`docs/benchmarks/skipped-speech.md`). Its words carry
 //! their times, so a hole shows: the voice detector hears speech where no word is. That stretch,
-//! decoded on its own, comes out.
+//! decoded on its own, comes out. Now and then it gives nothing either, or a long one comes out in
+//! the wrong language, and then its halves do: where a piece is cut decides it.
 //!
 //! The detector only hears the gaps between words, and only gaps of [`MIN_HOLE`] or more once
-//! [`WORD_MARGIN`] is taken off both sides. A recording has its long silences cut out, so an
-//! ordinary dictation has no such gap and pays nothing.
+//! [`WORD_MARGIN`] is taken off both sides. With voice detection on, a recording has its long
+//! silences cut out, so a dictation read without a stop has no such gap and pays nothing.
 
 use std::ops::Range;
 
 use log::{info, warn};
-use transcribe_cpp::{RunOptions, Transcript, Word};
+use transcribe_cpp::{RunOptions, Token, Transcript, Word};
 
 use super::TranscriptionManager;
 use crate::audio_toolkit::constants;
@@ -38,8 +39,11 @@ const SPEECH: f32 = 0.5;
 /// skipped mostly come back above it; what it makes of a crowd or of reversed speech stays below
 /// (measured in the benchmark above). A stretch refused stays skipped, as it was.
 const SURE: f32 = 0.95;
-/// A stretch decoded again is itself checked, this many times in all.
-const ROUNDS: usize = 2;
+/// An unsure stretch this long is tried in halves: the model often drifts into the wrong language in
+/// a long one, and not in its halves. In a short one that mostly gives background talk more chances.
+const LONG: usize = 6 * RATE;
+/// What a decode leaves out is decoded again, this many times over.
+const ROUNDS: usize = 3;
 
 /// Speech probabilities, one per frame of this many samples.
 struct Heard {
@@ -87,7 +91,7 @@ impl TranscriptionManager {
             samples += pcm.len();
             decode(pcm)
         };
-        let found = recover(&pcm, &transcript.words, 1, &mut hear, &mut decode_again)?;
+        let found = recover(&pcm, &transcript, 1, &mut hear, &mut decode_again)?;
         if pieces > 0 {
             info!(
                 "Speech without words: decoded {pieces} stretches ({:.1}s) again, {} words found",
@@ -105,17 +109,17 @@ fn skips_speech(info: &LoadedInfo) -> bool {
     info.arch == "parakeet" && !info.capabilities.supports_streaming
 }
 
-/// The words of the speech in `pcm` that `words` leaves out, in `pcm`'s time. Only a cancel is an
+/// The words of the speech in `pcm` that `first` leaves out, in `pcm`'s time. Only a cancel is an
 /// error: after any other failure, what was found until then counts.
 fn recover(
     pcm: &[f32],
-    words: &[Word],
+    first: &Transcript,
     round: usize,
     hear: &mut dyn FnMut(&[f32]) -> anyhow::Result<Heard>,
     decode: &mut dyn FnMut(Vec<f32>) -> Result<Transcript, EngineError>,
 ) -> Result<Vec<Word>, EngineError> {
     let mut found = Vec::new();
-    for gap in gaps(words, pcm.len()) {
+    for gap in gaps(&first.tokens, pcm.len()) {
         let from = gap.start.saturating_sub(LEAD_IN);
         let heard = match hear(&pcm[from..gap.end]) {
             Ok(heard) => heard,
@@ -125,49 +129,62 @@ fn recover(
             }
         };
         for hole in holes(&heard, from, &gap) {
-            let start = hole.start.saturating_sub(PAD);
-            let piece = &pcm[start..(hole.end + PAD).min(pcm.len())];
-            // The whole piece again would be the same run.
-            if piece.len() * 100 > pcm.len() * 98 {
-                continue;
-            }
-            let mut again = match decode(piece.to_vec()) {
-                Ok(transcript) if rebuilds(&transcript) && sure(&transcript) => transcript.words,
-                Ok(_) => continue,
-                Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
-                Err(e) => {
-                    warn!("Decoding skipped speech failed: {e}");
-                    return Ok(found);
-                }
+            let hole = hole.start.saturating_sub(PAD)..(hole.end + PAD).min(pcm.len());
+            // The whole piece again would be the same run, so its halves.
+            let cut = if hole.len() * 100 > pcm.len() * 98 {
+                quietest(&heard, from, &hole)
+            } else {
+                hole.end
             };
-            if round < ROUNDS {
-                let more = recover(piece, &again, round + 1, hear, decode)?;
-                again.extend(more);
-                again.sort_by_key(|word| word.t0_ms);
+            for part in [hole.start..cut, cut..hole.end] {
+                if part.len() < MIN_HOLE {
+                    continue;
+                }
+                let start_ms = (part.start * 1000 / RATE) as i64;
+                let piece = &pcm[part];
+                let mut again = match decode(piece.to_vec()) {
+                    Ok(again) if rebuilds(&again) && sure(&again) => again,
+                    // Its halves may still do.
+                    Ok(again)
+                        if rebuilds(&again) && (again.words.is_empty() || piece.len() >= LONG) =>
+                    {
+                        Transcript::default()
+                    }
+                    Ok(_) => continue,
+                    Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
+                    Err(e) => {
+                        warn!("Decoding skipped speech failed: {e}");
+                        return Ok(found);
+                    }
+                };
+                if round < ROUNDS {
+                    let more = recover(piece, &again, round + 1, hear, decode)?;
+                    again.words.extend(more);
+                    again.words.sort_by_key(|word| word.t0_ms);
+                }
+                found.extend(again.words.into_iter().map(|word| Word {
+                    t0_ms: word.t0_ms + start_ms,
+                    t1_ms: word.t1_ms + start_ms,
+                    ..word
+                }));
             }
-            let start_ms = (start * 1000 / RATE) as i64;
-            found.extend(again.into_iter().map(|word| Word {
-                t0_ms: word.t0_ms + start_ms,
-                t1_ms: word.t1_ms + start_ms,
-                ..word
-            }));
         }
     }
     Ok(found)
 }
 
-/// The stretches of a piece of `len` samples with no word within [`WORD_MARGIN`], from
-/// [`MIN_HOLE`] on.
-fn gaps(words: &[Word], len: usize) -> Vec<Range<usize>> {
+/// The stretches of a piece of `len` samples with no token within [`WORD_MARGIN`], from
+/// [`MIN_HOLE`] on. Tokens, because a word that ends late spans what was skipped inside it.
+fn gaps(tokens: &[Token], len: usize) -> Vec<Range<usize>> {
     let sample = |ms: i64| ms.max(0) as usize * RATE / 1000;
     let mut gaps = Vec::new();
     let mut from = 0;
-    for word in words {
-        let until = sample(word.t0_ms).saturating_sub(WORD_MARGIN).min(len);
+    for token in tokens {
+        let until = sample(token.t0_ms).saturating_sub(WORD_MARGIN).min(len);
         if until >= from + MIN_HOLE {
             gaps.push(from..until);
         }
-        from = from.max(sample(word.t1_ms) + WORD_MARGIN);
+        from = from.max(sample(token.t1_ms) + WORD_MARGIN);
     }
     if len >= from + MIN_HOLE {
         gaps.push(from..len);
@@ -200,18 +217,35 @@ fn holes(heard: &Heard, from: usize, gap: &Range<usize>) -> Vec<Range<usize>> {
         .collect()
 }
 
+/// Where to cut `piece` in two: the quietest moment of its middle third, over five frames, so
+/// between words if it can be. Its end if no frame is there.
+fn quietest(heard: &Heard, from: usize, piece: &Range<usize>) -> usize {
+    let third = piece.len() / 3;
+    let middle = piece.start + third..piece.end - third;
+    let loudness = |i: usize| {
+        let near = &heard.probs[i.saturating_sub(2)..(i + 3).min(heard.probs.len())];
+        near.iter().sum::<f32>() / near.len() as f32
+    };
+    (0..heard.probs.len())
+        .map(|i| (i, from + i * heard.frame + heard.frame / 2))
+        .filter(|(_, at)| middle.contains(at))
+        .min_by(|(a, _), (b, _)| loudness(*a).total_cmp(&loudness(*b)))
+        .map_or(piece.end, |(_, at)| at)
+}
+
 fn joined(words: &[Word]) -> String {
     let words: Vec<&str> = words.iter().map(|word| word.text.trim()).collect();
     words.join(" ")
 }
 
 /// Whether the words, joined, are the text: then a word added to them has its place in it. Not so
-/// for a model without word times, or a text that was dropped as an echo.
+/// for a model without word or token times, or a text that was dropped as an echo.
 fn rebuilds(transcript: &Transcript) -> bool {
-    transcript
-        .text
-        .split_whitespace()
-        .eq(joined(&transcript.words).split_whitespace())
+    transcript.words.is_empty() == transcript.tokens.is_empty()
+        && transcript
+            .text
+            .split_whitespace()
+            .eq(joined(&transcript.words).split_whitespace())
 }
 
 /// Whether the model is sure of what it wrote. Never so without confidences (NaN) or tokens.
@@ -235,7 +269,6 @@ fn insert(transcript: &mut Transcript, found: Vec<Word>) {
 mod tests {
     use super::*;
     use std::cell::RefCell;
-    use transcribe_cpp::Token;
 
     fn word(text: &str, t0_ms: i64, t1_ms: i64) -> Word {
         Word {
@@ -246,20 +279,25 @@ mod tests {
         }
     }
 
+    fn token(p: f32, t0_ms: i64, t1_ms: i64) -> Token {
+        Token {
+            p,
+            t0_ms,
+            t1_ms,
+            ..Token::default()
+        }
+    }
+
     /// What the model writes when it is sure.
     fn transcript(words: &[Word]) -> Transcript {
         written(words, 0.99)
     }
 
     fn written(words: &[Word], p: f32) -> Transcript {
-        let token = Token {
-            p,
-            ..Token::default()
-        };
         Transcript {
             text: joined(words),
             words: words.to_vec(),
-            tokens: vec![token; words.len()],
+            tokens: words.iter().map(|w| token(p, w.t0_ms, w.t1_ms)).collect(),
             ..Transcript::default()
         }
     }
@@ -289,7 +327,7 @@ mod tests {
     ) -> (Result<Vec<Word>, EngineError>, Vec<usize>) {
         let answers = RefCell::new(answers.into_iter());
         let pieces = RefCell::new(Vec::new());
-        let found = recover(pcm, words, 1, &mut hear, &mut |piece| {
+        let found = recover(pcm, &transcript(words), 1, &mut hear, &mut |piece| {
             pieces.borrow_mut().push(piece.len() * 1000 / RATE);
             answers.borrow_mut().next().expect("one decode too many")
         });
@@ -307,7 +345,7 @@ mod tests {
     fn without_a_gap_the_detector_is_not_asked() {
         let pcm = audio(4.0, &[0.0..4.0]);
         // 1.3 s between the words: 0.7 s once both margins are off.
-        let words = [word("one", 200, 1200), word("two", 2500, 3700)];
+        let words = transcript(&[word("one", 200, 1200), word("two", 2500, 3700)]);
         let mut deaf = |_: &[f32]| -> anyhow::Result<Heard> { panic!("the detector was asked") };
         let found = recover(&pcm, &words, 1, &mut deaf, &mut |_| panic!("decoded"));
         assert!(found.unwrap().is_empty());
@@ -377,28 +415,95 @@ mod tests {
     #[test]
     fn a_short_silence_does_not_split_a_hole_and_a_long_one_does() {
         let words = [word("one", 0, 1000), word("two", 11_000, 12_000)];
-        let blank = || Ok(Transcript::default());
+        let unsure = || Ok(written(&[word("maybe", 0, 1000)], 0.5));
         let short = audio(12.0, &[3.0..4.5, 4.9..6.5]);
-        let (_, pieces) = check(&short, &words, vec![blank()]);
+        let (_, pieces) = check(&short, &words, vec![unsure()]);
         assert_eq!(pieces.len(), 1);
         let long = audio(12.0, &[3.0..4.5, 5.5..7.0]);
-        let (_, pieces) = check(&long, &words, vec![blank(), blank()]);
+        let (_, pieces) = check(&long, &words, vec![unsure(), unsure()]);
         assert_eq!(pieces.len(), 2);
     }
 
-    /// What comes back is checked once, so a stretch the model can't hear is not tried for ever.
+    /// What comes back is checked too, but a stretch the model can't hear is not tried for ever.
     #[test]
-    fn a_hole_in_the_second_decode_is_tried_once_more_and_no_further() {
-        let pcm = audio(14.0, &[0.0..14.0]);
-        let words = [word("one", 0, 1000), word("two", 13_000, 14_000)];
+    fn a_hole_in_a_later_decode_is_tried_again_until_the_last_round() {
+        let pcm = audio(20.0, &[0.0..20.0]);
+        let words = [word("one", 0, 1000), word("two", 19_000, 20_000)];
         // Each decode writes only its first second.
         let some = |text: &str| Ok(transcript(&[word(text, 0, 1000)]));
-        let (found, pieces) = check(&pcm, &words, vec![some("three"), some("four")]);
+        let answers = vec![some("three"), some("four"), some("five")];
+        let (found, pieces) = check(&pcm, &words, answers);
         let found = found.unwrap();
-        assert_eq!(pieces.len(), 2);
-        assert!(pieces[1] < pieces[0]);
-        assert_eq!(joined(&found), "three four");
-        assert!(found[1].t0_ms > found[0].t1_ms, "{found:?}");
+        assert_eq!(pieces.len(), ROUNDS);
+        assert!(pieces.is_sorted_by(|a, b| a > b), "{pieces:?}");
+        assert_eq!(joined(&found), "three four five");
+        assert!(found.is_sorted_by(|a, b| a.t1_ms < b.t0_ms), "{found:?}");
+    }
+
+    /// Now and then the model writes nothing at all for clear speech, and all of it for the same
+    /// speech cut elsewhere.
+    #[test]
+    fn a_stretch_that_gives_no_word_is_decoded_in_halves() {
+        let mut pcm = audio(12.0, &[0.0..1.0, 3.0..9.0, 11.0..12.0]);
+        // Speech throughout, but softer for a moment at 5.6 s.
+        pcm[56 * RATE / 10..58 * RATE / 10].fill(0.6);
+        let words = [word("one", 0, 1000), word("two", 11_000, 12_000)];
+        let answers = vec![
+            Ok(Transcript::default()),
+            Ok(transcript(&[word("first", 300, 2900)])),
+            Ok(transcript(&[word("second", 100, 3300)])),
+        ];
+        let (found, pieces) = check(&pcm, &words, answers);
+        let found = found.unwrap();
+        assert_eq!(joined(&found), "first second");
+        assert_eq!(pieces.len(), 3);
+        assert!((2850..=3050).contains(&pieces[1]), "{pieces:?}");
+        assert!(pieces[1] + pieces[2] + 40 > pieces[0], "{pieces:?}");
+        assert!((5700..=5900).contains(&found[1].t0_ms), "{found:?}");
+    }
+
+    /// In a long stretch the model can drift into the wrong language; each half comes out right.
+    #[test]
+    fn a_long_stretch_the_model_is_not_sure_of_is_decoded_in_halves() {
+        let pcm = audio(12.0, &[0.0..1.0, 3.0..9.0, 11.0..12.0]);
+        let words = [word("one", 0, 1000), word("two", 11_000, 12_000)];
+        let answers = vec![
+            Ok(written(&[word("wrong", 0, 6000)], 0.9)),
+            Ok(transcript(&[word("first", 0, 2100)])),
+            Ok(transcript(&[word("second", 0, 4300)])),
+        ];
+        let (found, pieces) = check(&pcm, &words, answers);
+        assert_eq!(joined(&found.unwrap()), "first second");
+        assert_eq!(pieces.len(), 3);
+    }
+
+    /// Whatever fools the detector for good costs a few short decodes, and no word.
+    #[test]
+    fn halves_that_give_no_word_either_are_given_up() {
+        let pcm = audio(14.0, &[0.0..1.0, 3.0..11.0, 13.0..14.0]);
+        let words = [word("one", 0, 1000), word("two", 13_000, 14_000)];
+        let answers = (0..7).map(|_| Ok(Transcript::default())).collect();
+        let (found, pieces) = check(&pcm, &words, answers);
+        assert!(found.unwrap().is_empty());
+        assert_eq!(pieces.len(), 1 + 2 + 4);
+        // Half a short one can be too short to try.
+        let short = audio(10.0, &[0.0..1.0, 4.0..5.0, 9.0..10.0]);
+        let words = [word("one", 0, 1000), word("two", 9000, 10_000)];
+        let answers = (0..2).map(|_| Ok(Transcript::default())).collect();
+        let (_, pieces) = check(&short, &words, answers);
+        assert!(pieces.iter().all(|&ms| ms >= 800), "{pieces:?}");
+    }
+
+    /// A word that ends in a later piece of text ("equipped" ... "ra.") spans what was skipped.
+    #[test]
+    fn a_gap_inside_a_word_is_found() {
+        let pcm = audio(10.0, &[0.0..10.0]);
+        let mut first = transcript(&[word("equippedra.", 0, 10_000)]);
+        first.tokens = vec![token(0.9, 0, 1000), token(0.9, 9000, 10_000)];
+        let found = recover(&pcm, &first, 1, &mut hear, &mut |_| {
+            Ok(transcript(&[word("lost", 0, 7000)]))
+        });
+        assert_eq!(joined(&found.unwrap()), "lost");
     }
 
     /// People talking in the background, laughter: the detector hears speech, and the model
@@ -415,19 +520,29 @@ mod tests {
         let sure = written(&[word("lost", 300, 3000)], 0.96);
         let (found, pieces) = check(&pcm, &words, vec![Ok(unsure), Ok(sure)]);
         assert_eq!(joined(&found.unwrap()), "lost");
-        assert_eq!(pieces.len(), 2, "an unsure stretch isn't looked at again");
+        assert_eq!(
+            pieces.len(),
+            2,
+            "a short unsure stretch isn't looked at again"
+        );
         // A model that gives no confidence can't be sure.
         let silent = written(&[word("lost", 300, 3000)], f32::NAN);
-        let (found, _) = check(&pcm, &words, vec![Ok(silent), Ok(Transcript::default())]);
+        let unsure = written(&[word("second", 300, 900)], 0.92);
+        let (found, _) = check(&pcm, &words, vec![Ok(silent), Ok(unsure)]);
         assert!(found.unwrap().is_empty());
     }
 
     /// The same audio would only give the same answer.
     #[test]
-    fn a_piece_that_is_all_one_hole_is_not_decoded_again() {
-        let (found, pieces) = check(&audio(6.0, &[0.0..6.0]), &[], vec![]);
-        assert!(found.unwrap().is_empty());
-        assert!(pieces.is_empty());
+    fn a_piece_that_is_all_one_hole_is_decoded_in_halves() {
+        let halves = [word("hello", 0, 1900), word("there", 0, 3900)];
+        let answers = halves.map(|half| Ok(transcript(&[half]))).into();
+        let (found, pieces) = check(&audio(6.0, &[0.0..6.0]), &[], answers);
+        assert_eq!(joined(&found.unwrap()), "hello there");
+        assert!(
+            pieces.iter().all(|ms| (1900..=4100).contains(ms)),
+            "{pieces:?}"
+        );
         // With silence around the speech it is another run.
         let (found, pieces) = check(
             &audio(6.0, &[2.0..5.0]),
@@ -458,7 +573,9 @@ mod tests {
     fn without_a_detector_nothing_is_decoded_again() {
         let pcm = audio(10.0, &[0.0..10.0]);
         let mut broken = |_: &[f32]| -> anyhow::Result<Heard> { anyhow::bail!("no detector") };
-        let found = recover(&pcm, &[], 1, &mut broken, &mut |_| panic!("decoded"));
+        let found = recover(&pcm, &transcript(&[]), 1, &mut broken, &mut |_| {
+            panic!("decoded")
+        });
         assert!(found.unwrap().is_empty());
     }
 
@@ -497,6 +614,10 @@ mod tests {
         assert!(!rebuilds(&first));
         first.text.clear();
         first.words = vec![word("Qwen", 0, 500)];
+        assert!(!rebuilds(&first));
+        // Without token times every word would look like a gap.
+        first.text = "Qwen".to_string();
+        first.tokens.clear();
         assert!(!rebuilds(&first));
     }
 }
