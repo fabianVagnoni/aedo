@@ -53,9 +53,9 @@ Rules:
   halves, cut at the quietest moment of its middle third. This brings back a stretch that gives no word
   at all, which happens to about one piece in fifty at any length (found after the review: one of 14 s
   was lost whole).
-- A stretch of 6 s or more that the model isn't sure of is tried in halves too: in a long one it often
-  drifts into the wrong language, and the halves come out right. A shorter one isn't: that would mostly
-  give background talk more chances.
+- A stretch the model isn't sure of is not tried in halves. Built and taken out again: it brought back
+  one more stretch in ten meetings, and more than doubled what was written of a crowd talking in a
+  long pause.
 - A cancel stops it like any run. Any other failure (detector or engine) keeps the first text and logs.
 - Logs carry counts and seconds, never text.
 
@@ -66,7 +66,7 @@ the whole-clip run call `run_checked` instead of `run_batch`. The preview keeps 
 
 - Unit, with made-up words and a made-up detector and decoder: no gap means no detector and no second
   run; a hole between, before, after and inside words; silence in a gap; several holes; an empty answer
-  and a long unsure one tried in halves; the last round stops; a cancel; a failing detector; words that don't rebuild the text.
+  tried in halves; the last round stops; a cancel; a failing detector; words that don't rebuild the text.
 - On the device, through the app itself (`--transcribe-file`), before and after: the 30 dictations of
   the measurement; the fixtures in one language must come out byte for byte the same.
 - Invented words: gaps filled with noise, music, clicks and breath, and with sound that the detector

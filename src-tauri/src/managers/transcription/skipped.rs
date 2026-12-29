@@ -3,10 +3,10 @@
 //! Parakeet TDT 0.6B v3 sometimes leaves out whole sentences and gives no sign of it, mostly when
 //! the language changes inside a piece (`docs/benchmarks/skipped-speech.md`). Its words carry
 //! their times, so a hole shows: the voice detector hears speech where no word is. That stretch,
-//! decoded on its own, comes out. Now and then it gives nothing either, or a long one comes out in
-//! the wrong language, and then its halves do: where a piece is cut decides it.
+//! decoded on its own, comes out. Now and then it gives nothing either, whatever its length, and
+//! then its halves do: where a piece is cut decides it.
 //!
-//! The detector only hears the gaps between words, and only gaps of [`MIN_HOLE`] or more once
+//! The detector only hears the gaps between tokens, and only gaps of [`MIN_HOLE`] or more once
 //! [`WORD_MARGIN`] is taken off both sides. With voice detection on, a recording has its long
 //! silences cut out, so a dictation read without a stop has no such gap and pays nothing.
 
@@ -37,11 +37,9 @@ const LEAD_IN: usize = RATE;
 const SPEECH: f32 = 0.5;
 /// The mean confidence a stretch decoded again needs for its words to count. Sentences the model
 /// skipped mostly come back above it; what it makes of a crowd or of reversed speech stays below
-/// (measured in the benchmark above). A stretch refused stays skipped, as it was.
+/// (measured in the benchmark above). A stretch refused stays skipped, as it was: its halves would
+/// mostly give people talking in the background more chances.
 const SURE: f32 = 0.95;
-/// An unsure stretch this long is tried in halves: the model often drifts into the wrong language in
-/// a long one, and not in its halves. In a short one that mostly gives background talk more chances.
-const LONG: usize = 6 * RATE;
 /// What a decode leaves out is decoded again, this many times over.
 const ROUNDS: usize = 3;
 
@@ -143,12 +141,9 @@ fn recover(
                 let start_ms = (part.start * 1000 / RATE) as i64;
                 let piece = &pcm[part];
                 let mut again = match decode(piece.to_vec()) {
-                    Ok(again) if rebuilds(&again) && sure(&again) => again,
-                    // Its halves may still do.
-                    Ok(again)
-                        if rebuilds(&again) && (again.words.is_empty() || piece.len() >= LONG) =>
-                    {
-                        Transcript::default()
+                    // No words at all is speech skipped once more; unsure ones stay out.
+                    Ok(again) if rebuilds(&again) && (again.words.is_empty() || sure(&again)) => {
+                        again
                     }
                     Ok(_) => continue,
                     Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
@@ -462,21 +457,6 @@ mod tests {
         assert!((5700..=5900).contains(&found[1].t0_ms), "{found:?}");
     }
 
-    /// In a long stretch the model can drift into the wrong language; each half comes out right.
-    #[test]
-    fn a_long_stretch_the_model_is_not_sure_of_is_decoded_in_halves() {
-        let pcm = audio(12.0, &[0.0..1.0, 3.0..9.0, 11.0..12.0]);
-        let words = [word("one", 0, 1000), word("two", 11_000, 12_000)];
-        let answers = vec![
-            Ok(written(&[word("wrong", 0, 6000)], 0.9)),
-            Ok(transcript(&[word("first", 0, 2100)])),
-            Ok(transcript(&[word("second", 0, 4300)])),
-        ];
-        let (found, pieces) = check(&pcm, &words, answers);
-        assert_eq!(joined(&found.unwrap()), "first second");
-        assert_eq!(pieces.len(), 3);
-    }
-
     /// Whatever fools the detector for good costs a few short decodes, and no word.
     #[test]
     fn halves_that_give_no_word_either_are_given_up() {
@@ -520,11 +500,7 @@ mod tests {
         let sure = written(&[word("lost", 300, 3000)], 0.96);
         let (found, pieces) = check(&pcm, &words, vec![Ok(unsure), Ok(sure)]);
         assert_eq!(joined(&found.unwrap()), "lost");
-        assert_eq!(
-            pieces.len(),
-            2,
-            "a short unsure stretch isn't looked at again"
-        );
+        assert_eq!(pieces.len(), 2, "an unsure stretch isn't looked at again");
         // A model that gives no confidence can't be sure.
         let silent = written(&[word("lost", 300, 3000)], f32::NAN);
         let unsure = written(&[word("second", 300, 900)], 0.92);
