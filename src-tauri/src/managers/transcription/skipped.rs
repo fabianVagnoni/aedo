@@ -27,8 +27,9 @@ const RATE: usize = constants::WHISPER_SAMPLE_RATE as usize;
 const WORD_MARGIN: usize = 300 * RATE / 1000;
 /// The shortest speech worth decoding again.
 const MIN_HOLE: usize = 800 * RATE / 1000;
-/// A silence up to this long doesn't split a hole.
-const MAX_SILENCE: usize = 500 * RATE / 1000;
+/// A silence up to this long doesn't split a hole. People stop this long inside a sentence, and the
+/// model needs the whole of it to be sure of what it writes.
+const MAX_SILENCE: usize = 1500 * RATE / 1000;
 /// Decoded on each side of a hole. Less than [`WORD_MARGIN`], so never a neighbouring word.
 const PAD: usize = 250 * RATE / 1000;
 /// What the detector hears before a gap, to have some context when it starts.
@@ -407,14 +408,15 @@ mod tests {
         assert!(start + (pieces[0] as i64) < 7000, "{start} {pieces:?}");
     }
 
+    /// A real voice stops for a second inside a sentence, and half a sentence comes out worse.
     #[test]
-    fn a_short_silence_does_not_split_a_hole_and_a_long_one_does() {
+    fn a_pause_in_a_sentence_does_not_split_a_hole_and_a_long_silence_does() {
         let words = [word("one", 0, 1000), word("two", 11_000, 12_000)];
         let unsure = || Ok(written(&[word("maybe", 0, 1000)], 0.5));
-        let short = audio(12.0, &[3.0..4.5, 4.9..6.5]);
+        let short = audio(12.0, &[3.0..4.5, 5.8..7.0]);
         let (_, pieces) = check(&short, &words, vec![unsure()]);
         assert_eq!(pieces.len(), 1);
-        let long = audio(12.0, &[3.0..4.5, 5.5..7.0]);
+        let long = audio(12.0, &[3.0..4.5, 6.5..8.0]);
         let (_, pieces) = check(&long, &words, vec![unsure(), unsure()]);
         assert_eq!(pieces.len(), 2);
     }
