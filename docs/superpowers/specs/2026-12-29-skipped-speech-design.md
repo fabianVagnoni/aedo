@@ -37,7 +37,8 @@ New module `src-tauri/src/managers/transcription/skipped.rs`.
    detection on, a recording has its silence cut out (at most 0.9 s is left between two words), so a
    dictation read without a stop has none, and the check ends here. No detector is loaded.
 3. **Speech in the gap:** the voice detector scores only the gaps, each from 1 s earlier so it has
-   context. A hole is at least 0.8 s of speech, where silences of up to 0.5 s don't split it.
+   context. A hole is at least 0.8 s of speech, where silences of up to 1.5 s don't split it (0.5 s at
+   first: a real voice pauses longer inside a sentence, and its pieces alone came out worse).
 4. Each hole, with 0.25 s on each side but never past the neighbouring words, is decoded alone.
 5. What comes back counts only if the model is sure of it: a mean token confidence of 0.95 or more
    (added while testing: without it, people talking in the background came out as invented

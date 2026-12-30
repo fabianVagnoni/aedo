@@ -4,7 +4,7 @@ Problem: Parakeet TDT 0.6B v3 sometimes leaves out whole sentences and gives no 
 happens mostly when the language changes inside a piece of audio.
 
 **Result: decoding again, alone, the stretches where the voice detector hears speech and no word came
-out recovers nearly all of it.** Dictations that change language every sentence lose 1 word of 550
+out recovers nearly all of it, with synthetic voices.** Dictations that change language every sentence lose 1 word of 550
 instead of 45. Three recordings made once it was finished, and measured once, lose 27 of 2,445 instead
 of 469.
 Dictations in one language keep exactly the same text, and 96 clips with noise, music, a crowd or
@@ -69,6 +69,32 @@ without a hole takes 0.35 s before and after; with a sentence recovered, 0.32 s 
 a crowd in it, 0.15 s and 0.37 s. The worst case is a recording that is nothing but a crowd: 30 s of it
 take 0.3 s before and 1.3 s after.
 
+## Pauses inside a sentence
+
+The first version split a hole at every silence of more than 0.5 s. The first recording of a real voice
+showed the fault: one person with a laptop microphone, 38 s as dictation keeps it, starting in Spanish
+and going on in English. People stop for a second inside a sentence. Cut there, its pieces came out
+worse and less sure (0.76, 0.91 and 0.82), so all were refused and the whole sentence stayed lost. As
+one stretch it came out almost word for word, at 0.965.
+
+Since 2026-12-30 a silence of up to 1.5 s doesn't split a hole. In a dictation that is any pause, since
+at most 0.9 s of one is kept. Measured through the app on the clips above with a silence of 0.5 to 1.5 s
+added every 1.5 to 4 s, inside sentences too:
+
+| Audio                               | Words  | Lost, 0.5 s | Lost, 1.5 s |
+| ----------------------------------- | ------ | ----------- | ----------- |
+| 11 meetings with pauses             | 9,222  | 289         | 102         |
+| 30 dictations with pauses           | 2,728  | 0           | 0           |
+| The clips without added pauses (43) | 13,799 | 136         | 136         |
+
+Wrong words go from 879 to 909 in the meetings with pauses and extra ones from 264 to 281. The 96 clips
+with noise, music, a crowd or laughter keep their text, and so do the numbers and the hesitations. In the
+long crowds, 7 fewer words of other people are written.
+
+Also measured, and left out: splitting a refused hole at its longest pause and trying both sides. It
+brought back 3 more words in two meetings (1,808 words) and wrote 111 words of the long crowds instead
+of 62.
+
 ## Why halves
 
 A first version decoded each hole once and checked the answer once more. It still lost 44 words in the
@@ -100,7 +126,9 @@ the speaker's when it speaks the same language, so refusing one only here would 
 
 ## Limits
 
-- Synthetic voices only: no real microphone and no real laughter.
+- Synthetic voices, but for two short recordings of one person. In the first, as dictation keeps it, the
+  Spanish sentence now comes back; one short remark after it doesn't. Transcribed as a file, with its
+  pauses whole, the hole is 21 s in both languages, the model isn't sure of it, and it stays skipped.
 - People talking for about ten seconds while the user says nothing, with voice detection taking them
   for speech: in 7 of 24 clips a sentence of theirs was written, where before none was.
 - A long stretch the model drifts in stays skipped: one of 39 words did, in a meeting in two languages
