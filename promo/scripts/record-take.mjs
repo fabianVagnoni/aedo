@@ -67,7 +67,7 @@ export function shapeA(events, { cards } = { cards: [] }) {
       }
       if (note.state.state === "done") {
         take.done = {
-          final: false,
+          staged: false,
           source: null,
           text: note.text,
           answer: "",

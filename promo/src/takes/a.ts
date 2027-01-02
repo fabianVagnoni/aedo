@@ -1,8 +1,9 @@
 import type { TakeA } from "./types";
 
-/** A draft: written, not transcribed, and with made-up waits. */
+/** Written for the film. Its waits are what Aedo takes with a message this long:
+ *  33 seconds of audio took it 0.7 on an RTX 5070, and 1.3 to get there. */
 export const A: TakeA = {
-  final: false,
+  staged: true,
   source: null,
   text: [
     "Hola, perdona que te mande un audio, es que voy andando y se me congelan los dedos.",
@@ -19,14 +20,13 @@ export const A: TakeA = {
   answer: "Total, que la cena es a las nueve.",
   lengthSecs: 124,
   cardMs: 120,
-  waitMs: 5000,
+  waitMs: 4000,
   progress: [
     { atMs: 900, percent: 0 },
-    { atMs: 1500, percent: 14 },
-    { atMs: 2100, percent: 29 },
-    { atMs: 2700, percent: 45 },
-    { atMs: 3300, percent: 62 },
-    { atMs: 3900, percent: 78 },
-    { atMs: 4500, percent: 93 },
+    { atMs: 1400, percent: 17 },
+    { atMs: 1900, percent: 35 },
+    { atMs: 2400, percent: 52 },
+    { atMs: 2900, percent: 70 },
+    { atMs: 3400, percent: 87 },
   ],
 };

@@ -3,17 +3,17 @@ import { A } from "./a";
 import { B } from "./b";
 import { checkTakeA, checkTakeB } from "./types";
 
-test("the drafts are well formed", () => {
+test("the takes are well formed", () => {
   expect(checkTakeA(A)).toEqual([]);
   expect(checkTakeB(B)).toEqual([]);
 });
 
-test("a final take names its source", () => {
-  expect(checkTakeA({ ...A, final: true, source: null })).toContain(
-    "final take without a source",
+test("a recorded take names its source", () => {
+  expect(checkTakeA({ ...A, staged: false, source: null })).toContain(
+    "recorded take without a source",
   );
-  expect(checkTakeB({ ...B, final: true, source: null })).toContain(
-    "final take without a source",
+  expect(checkTakeB({ ...B, staged: false, source: null })).toContain(
+    "recorded take without a source",
   );
 });
 
@@ -63,10 +63,20 @@ test("the words read out are the words on screen", () => {
   );
 });
 
-test("a final take has its voices", () => {
-  expect(
-    checkTakeB({ ...B, final: true, audio: { ...B.audio, read: null } }),
-  ).toContain("final take without its read file");
+test("Aedo's own voice is always the real one", () => {
+  for (const name of ["read", "closing"] as const) {
+    expect(checkTakeB({ ...B, audio: { ...B.audio, [name]: null } })).toContain(
+      `no ${name} file: Aedo's voice is never made up`,
+    );
+  }
+});
+
+test("only a staged take may go without the person's voice", () => {
+  const audio = { ...B.audio, voice: null };
+  expect(checkTakeB({ ...B, staged: true, audio })).toEqual([]);
+  expect(checkTakeB({ ...B, staged: false, audio })).toContain(
+    "recorded take without its voice file",
+  );
 });
 
 test("a take with nothing to show is refused", () => {

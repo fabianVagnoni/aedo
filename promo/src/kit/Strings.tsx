@@ -21,7 +21,7 @@ export function swing(
   };
 }
 
-/** The lyre's strings, from above the frame down to `toY`. A plucked one shows
+/** The lyre's strings, from above the frame, or `fromY`, down to `toY`. A plucked one shows
  *  the space it sweeps, as a real string does to the eye. */
 export const Strings: React.FC<{
   xs: number[];
@@ -29,6 +29,7 @@ export const Strings: React.FC<{
   ms: number;
   width: number;
   height: number;
+  fromY?: number;
   toY?: number;
   /** How far a fresh pluck pulls a string, in px. */
   pull?: number;
@@ -41,6 +42,7 @@ export const Strings: React.FC<{
   ms,
   width,
   height,
+  fromY = -20,
   toY = height,
   pull = 40,
   hum = 0,
@@ -56,18 +58,19 @@ export const Strings: React.FC<{
       const last = plucks.findLast((p) => p.string === i && p.atMs <= ms);
       const { reach, now } = swing(last ? ms - last.atMs : -1, hum);
       const wide = pull * reach;
-      const bow = (w: number) => `Q${x + w * 2} ${toY / 2}`;
+      const bow = (w: number) =>
+        `Q${x + w * 2} ${(Math.max(0, fromY) + toY) / 2}`;
       return (
         <g key={x}>
           {wide > 0.5 && (
             <path
-              d={`M${x} -20${bow(-wide)} ${x} ${toY}${bow(wide)} ${x} -20`}
+              d={`M${x} ${fromY}${bow(-wide)} ${x} ${toY}${bow(wide)} ${x} ${fromY}`}
               fill={IVORY}
               fillOpacity={0.2}
             />
           )}
           <path
-            d={`M${x} -20${bow(now * pull)} ${x} ${toY}`}
+            d={`M${x} ${fromY}${bow(now * pull)} ${x} ${toY}`}
             stroke={IVORY}
             strokeWidth={LINE}
           />

@@ -1,7 +1,9 @@
+import { Img, staticFile } from "remotion";
 import { AppPill } from "../../app/AppPill";
 import type { PillState } from "../../app/backend";
 import { BigLine, Label, lineWidth } from "../../kit/BigLine";
 import { BLACK, CLAY, CLAY_ON_BLACK, SELECTION, SERIF } from "../../kit/brand";
+import { Clip, Marks, zoom, type View } from "../../kit/Clip";
 import { EndCard } from "../../kit/EndCard";
 import { Ground } from "../../kit/Ground";
 import { keyCentres, Keycaps } from "../../kit/Keycaps";
@@ -15,14 +17,22 @@ import {
   slideIn,
   type Move,
 } from "../../kit/motion";
+import { NoCloud } from "../../kit/NoCloud";
 import { Pointer } from "../../kit/Pointer";
 import { Strings, type Pluck } from "../../kit/Strings";
-import type { TakeB } from "../../takes/types";
+import { BOX_PAPER, DICTATION, HEADING } from "../../takes/footage";
+import type { TakeB, TimedWord } from "../../takes/types";
 import type { SceneProps } from "../a/scenes";
 import { beatsB, FALL_MS } from "./beats";
 import { dictationAt } from "./dictation";
 import { TALL_B, WIDE_B, type LayoutB } from "./layout";
-import { LINES_B, type ShotIdB } from "./timeline";
+import {
+  LINES_B,
+  NAMES_B,
+  REAL_LABEL_B,
+  SMALL_PRINT_B,
+  type ShotIdB,
+} from "./timeline";
 
 const READ_KEYS = ["Alt", "Win"];
 const TALK_KEYS = ["Ctrl", "Win"];
@@ -37,7 +47,15 @@ const REPLY_OPENS_MS = 260;
 
 /** The live pill's window (src-tauri/src/overlay.rs). */
 const LIVE_WIDTH = 400;
+/** The real sentence began before the film joined it: that part steps back. */
+const STEP_BACK = 0.9;
 const READING_WIDTH = 266;
+/** One after the other. */
+const LOCAL_LINES = LINES_B.local.split(/(?<=\.) /);
+/** The rest of what was said steps back from the name, as on the cards. */
+const NAME_STEP_BACK = 0.6;
+/** How far a string as short as the one between the names swings. */
+const SHORT_PULL = 14;
 
 export const SceneB: React.FC<SceneProps<ShotIdB, TakeB>> = ({
   id,
@@ -116,7 +134,13 @@ export const SceneB: React.FC<SceneProps<ShotIdB, TakeB>> = ({
         return (
           <>
             {readKeys}
-            <Caption {...at.caption} take={take} ms={ms - beats.readVoice} />
+            <Caption
+              {...at.caption}
+              words={take.readWords}
+              endMs={take.readEndMs}
+              ms={ms - beats.readVoice}
+              now={CLAY_ON_BLACK}
+            />
             <MailWindow
               at={at.mail}
               sam={take.samText}
@@ -191,13 +215,62 @@ export const SceneB: React.FC<SceneProps<ShotIdB, TakeB>> = ({
             <MailWindow at={at.mail} sam={take.samText} reply={take.reply} />
           </>
         );
+      case "real":
+        return (
+          at.real && (
+            <>
+              <Keys
+                {...frame}
+                {...at.keys}
+                ms={ms}
+                names={TALK_KEYS}
+                x={at.keys.talkX}
+                move={beats.realKeysMove}
+                downAt={beats.realKeys}
+                upAt={beats.realRelease}
+                hum={ms < beats.realRelease ? 0.25 : 0}
+                released={[
+                  { string: 0, atMs: beats.realRelease },
+                  { string: 1, atMs: beats.realRelease + 40 },
+                ]}
+              />
+              <Caption
+                {...at.real.caption}
+                words={REAL_WORDS}
+                endMs={DICTATION.voiceEndMs}
+                ms={ms - beats.realVoice}
+                now={BLACK}
+              />
+              <Label {...at.real.label}>{REAL_LABEL_B}</Label>
+              <RealBox at={at.real} beats={beats} ms={ms} />
+            </>
+          )
+        );
       case "lineWrite":
         return (
           <>
             <BigLine x={120} y={724} size={LINE_SIZE}>
               {LINES_B.lineWrite}
             </BigLine>
-            <MailWindow at={at.mail} sam={take.samText} reply={take.reply} />
+            {at.real && <RealBox at={at.real} beats={beats} ms={ms} />}
+          </>
+        );
+      case "names":
+        return (
+          at.real && <Names {...frame} at={at.real} beats={beats} ms={ms} />
+        );
+      case "local":
+        return (
+          <>
+            <NoCloud
+              {...at.local.cloud}
+              ground={CLAY}
+              sinceMs={ms - beats.cloudCut}
+            />
+            <BigLine {...at.local.first}>{LOCAL_LINES[0]}</BigLine>
+            {ms >= beats.localSecond && (
+              <BigLine {...at.local.second}>{LOCAL_LINES[1]}</BigLine>
+            )}
           </>
         );
       case "card":
@@ -224,9 +297,7 @@ export const SceneB: React.FC<SceneProps<ShotIdB, TakeB>> = ({
               lang="en"
               at={at.end}
               signatureMs={ms - beats.signature}
-              smallPrint={[
-                "Built on Handy (MIT). Shown on a laptop with an RTX 5070.",
-              ]}
+              smallPrint={SMALL_PRINT_B[cut === "tall" ? "tall" : "film"]}
             >
               {cut === "tall" ? (
                 <div data-line style={{ fontFamily: SERIF, fontSize: 70 }}>
@@ -256,7 +327,7 @@ export const SceneB: React.FC<SceneProps<ShotIdB, TakeB>> = ({
               <Reading
                 {...frame}
                 scale={at.reading.scale}
-                bottom={880}
+                bottom={862}
                 sinceMs={ms - beats.closingTap}
               />
             )}
@@ -371,31 +442,165 @@ const Reading: React.FC<{
   />
 );
 
-/** The film's own caption: the sentence being read, word by word. */
-const Caption: React.FC<LayoutB["caption"] & { take: TakeB; ms: number }> = ({
-  x,
-  y,
-  size,
-  width,
-  take,
-  ms,
-}) => {
-  const now = take.readWords.findLastIndex((w) => w.atMs <= ms);
-  const ends = take.readWords.flatMap((w, i) =>
-    /[.?!,]$/.test(w.text) ? i : [],
+/** The film joins it in the middle. */
+const REAL_WORDS = DICTATION.words.map((word, i) =>
+  i === 0 ? { ...word, text: `…${word.text}` } : word,
+);
+
+/** The real comment box, at the moment of the recording that `ms` is. */
+const RealBox: React.FC<{
+  at: {
+    window: NonNullable<LayoutB["real"]>["window"];
+    view: View;
+  };
+  beats: ReturnType<typeof beatsB>;
+  ms: number;
+}> = ({ at, beats, ms }) => {
+  const { name, others, ...marks } = DICTATION.marks;
+  const onName = easeInOut(
+    between(ms, beats.namesComment.fromMs, beats.namesComment.toMs),
   );
-  const last = ends.find((i) => i >= now) ?? take.readWords.length - 1;
+  const shared = { clip: DICTATION, paper: BOX_PAPER, color: CLAY_ON_BLACK };
+  return (
+    <Clip
+      clip={DICTATION}
+      ms={ms - beats.realFrom}
+      view={at.view}
+      style={{ ...at.window, borderRadius: 22 }}
+    >
+      {ms >= beats.realText && (
+        <Marks
+          {...shared}
+          {...marks}
+          part={
+            easeInOut(
+              between(ms, beats.realUnderlineFrom, beats.realUnderlineTo),
+            ) -
+            easeInOut(between(ms, beats.namesMove.fromMs, beats.namesMove.toMs))
+          }
+          back={STEP_BACK}
+        />
+      )}
+      {onName > 0 && (
+        <Marks
+          {...shared}
+          strokes={[name]}
+          rest={others}
+          part={onName}
+          back={NAME_STEP_BACK * onName}
+        />
+      )}
+    </Clip>
+  );
+};
+
+/** The name on the page, a string down from it, and the name in the comment. */
+const Names: React.FC<{
+  width: number;
+  height: number;
+  at: NonNullable<LayoutB["real"]>;
+  beats: ReturnType<typeof beatsB>;
+  ms: number;
+}> = ({ width, height, at, beats, ms }) => {
+  const { names } = at;
+  const { heading, string } = names;
+  const move = easeInOut(
+    between(ms, beats.namesMove.fromMs, beats.namesMove.toMs),
+  );
+  const onPage = easeInOut(
+    between(ms, beats.namesPage.fromMs, beats.namesPage.toMs),
+  );
+  const down = easeInOut(
+    between(ms, beats.namesString.fromMs, beats.namesString.toMs),
+  );
+  const window = {
+    left: along(at.window.left, names.window.left, move),
+    top: along(at.window.top, names.window.top, move),
+    width: along(at.window.width, names.window.width, move),
+    height: along(at.window.height, names.window.height, move),
+  };
+  const scaled = {
+    width: HEADING.width * heading.scale,
+    height: HEADING.height * heading.scale,
+  };
+  return (
+    <>
+      <RealBox
+        at={{ window, view: zoom(at.view, names.view, move) }}
+        beats={beats}
+        ms={ms}
+      />
+      <div
+        style={{
+          position: "absolute",
+          overflow: "hidden",
+          borderRadius: 22,
+          // From the right: the film's own name is above.
+          left: along(width, heading.left, move),
+          top: heading.top,
+          width: heading.width,
+          height: heading.height,
+        }}
+      >
+        <Img src={staticFile(HEADING.file)} style={scaled} />
+        <svg
+          {...scaled}
+          viewBox={`0 0 ${HEADING.width} ${HEADING.height}`}
+          style={{ position: "absolute", left: 0, top: 0 }}
+        >
+          {onPage > 0 && (
+            <path
+              d={`M${HEADING.name.x} ${HEADING.name.y}h${HEADING.name.width * onPage}`}
+              stroke={CLAY_ON_BLACK}
+              strokeWidth={2.4}
+              strokeLinecap="round"
+            />
+          )}
+        </svg>
+      </div>
+      {down > 0 && (
+        <Strings
+          {...{ width, height, ms }}
+          xs={[string.x]}
+          fromY={string.fromY}
+          toY={along(string.fromY, string.toY, down)}
+          pull={SHORT_PULL}
+          plucks={[{ string: 0, atMs: beats.namesString.toMs }]}
+        />
+      )}
+      <BigLine {...names.line}>{NAMES_B.line}</BigLine>
+      {ms >= beats.namesHeard && (
+        <BigLine {...names.heard}>{NAMES_B.heard}</BigLine>
+      )}
+    </>
+  );
+};
+
+/** The film's own caption: the sentence being heard, word by word. */
+const Caption: React.FC<
+  LayoutB["caption"] & {
+    words: TimedWord[];
+    /** The voice stops, and no word is being said any more. */
+    endMs: number;
+    ms: number;
+    /** The colour of the word being said. */
+    now: string;
+  }
+> = ({ x, y, size, width, words, endMs, ms, now: nowColor }) => {
+  const now = words.findLastIndex((w) => w.atMs <= ms);
+  const ends = words.flatMap((w, i) => (/[.?!,]$/.test(w.text) ? i : []));
+  const last = ends.find((i) => i >= now) ?? words.length - 1;
   const first = (ends.findLast((i) => i < now) ?? -1) + 1;
   return (
     <BigLine
       {...{ x, y, size }}
       style={width ? { width, whiteSpace: "normal" } : undefined}
     >
-      {take.readWords.slice(first, last + 1).map((word, i) => (
+      {words.slice(first, last + 1).map((word, i) => (
         <span
           key={first + i}
           style={{
-            color: first + i === now ? CLAY_ON_BLACK : undefined,
+            color: first + i === now && ms < endMs ? nowColor : undefined,
             opacity: first + i > now ? 0.45 : 1,
           }}
         >

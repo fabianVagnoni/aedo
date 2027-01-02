@@ -44,7 +44,8 @@ export const Label: React.FC<{
   y: number;
   size?: number;
   children: ReactNode;
-}> = ({ x, y, size = 40, children }) => (
+  style?: CSSProperties;
+}> = ({ x, y, size = 40, children, style }) => (
   <div
     data-line
     style={{
@@ -55,6 +56,7 @@ export const Label: React.FC<{
       lineHeight: 1.2,
       whiteSpace: "nowrap",
       color: IVORY,
+      ...style,
     }}
   >
     {children}

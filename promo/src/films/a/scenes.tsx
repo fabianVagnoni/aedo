@@ -1,21 +1,25 @@
+import type { CSSProperties } from "react";
 import type { VoiceNote } from "@/bindings";
 import { AppCard, type AppCardProps } from "../../app/AppCard";
 import { BigLine, Label } from "../../kit/BigLine";
 import { CLAY, SERIF } from "../../kit/brand";
 import { ChatWindow } from "../../kit/ChatWindow";
+import { Clip, Marks, zoom } from "../../kit/Clip";
 import { EndCard } from "../../kit/EndCard";
 import { Ground } from "../../kit/Ground";
 import { keyCentres, Keycaps } from "../../kit/Keycaps";
 import { Mark } from "../../kit/Logo";
 import { along, between, easeIn, easeInOut, easeOut } from "../../kit/motion";
+import { NoCloud } from "../../kit/NoCloud";
 import { Pointer } from "../../kit/Pointer";
 import { Reciter, WORD_LETTERS } from "../../kit/Reciter";
 import { Strings } from "../../kit/Strings";
 import type { Cut } from "../../kit/timing";
+import { CARD_PAPER, WHATSAPP } from "../../takes/footage";
 import type { TakeA } from "../../takes/types";
 import { beatsA } from "./beats";
-import { TALL_A, WIDE_A } from "./layout";
-import { LINES_A, type ShotIdA } from "./timeline";
+import { TALL_A, WIDE_A, type LayoutA } from "./layout";
+import { LINES_A, NEEDS_A, SMALL_PRINT_A, type ShotIdA } from "./timeline";
 
 export type SceneProps<Id, Take> = {
   id: Id;
@@ -28,8 +32,6 @@ export type SceneProps<Id, Take> = {
 };
 
 const KEYS = ["Alt", "Win", "V"];
-const NEEDS = "Mensajes de WhatsApp Web, en Chrome y Edge.";
-const LINE_STRINGS = [1620, 1716, 1812];
 
 /** The gap the app leaves beside the message (voice_notes/card.rs). */
 const CARD_GAP = 8;
@@ -38,6 +40,11 @@ const CARD_GAP = 8;
 const SETTLE_MS = 400;
 const STRINGS_GO_MS = 300;
 const INTRO_HELD_MS = 140;
+/** What the film says beside the real chat comes in this fast. */
+const SAY_MS = 180;
+/** On the real card, the rest of the words step as far back as on the drawn
+ *  one (AppCard.tsx). */
+const STEP_BACK = 0.6;
 
 export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
   id,
@@ -101,18 +108,14 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
               />
             </div>
             {id === "arrive" && cut !== "loop" && ms < beats.nowLeaves.toMs && (
-              <BigLine
-                {...at.now}
+              <Broken
+                at={at.now}
                 style={{
                   opacity:
                     1 -
                     between(ms, beats.nowLeaves.fromMs, beats.nowLeaves.toMs),
                 }}
-              >
-                {at.now.lines.map((line) => (
-                  <div key={line}>{line}</div>
-                ))}
-              </BigLine>
+              />
             )}
             <Keycaps
               names={KEYS}
@@ -141,14 +144,7 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
         );
       }
       case "wait":
-        return (
-          <>
-            <Card note={note} {...card} y={card.waitTop} />
-            <Label {...at.label}>
-              Sin acelerar, en un portátil con RTX 5070
-            </Label>
-          </>
-        );
+        return <Card note={note} {...card} y={card.waitTop} />;
       case "land":
         return (
           <Card
@@ -226,6 +222,73 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
           </>
         );
       }
+      case "real": {
+        const { real } = at;
+        const marked = easeInOut(
+          between(ms, beats.realUnderlineFrom, beats.realUnderlineTo),
+        );
+        const said = {
+          opacity: between(ms, beats.realHeard, beats.realHeard + SAY_MS),
+        };
+        return (
+          <>
+            <Strings
+              {...frame}
+              xs={keyStrings.filter((_, i) => ms >= beats.realKeys[i])}
+              toY={at.keys.y + 14}
+              ms={ms}
+              plucks={beats.realKeys.map((atMs, string) => ({ string, atMs }))}
+              opacity={
+                1 -
+                between(
+                  ms,
+                  beats.realStringsGone - STRINGS_GO_MS,
+                  beats.realStringsGone,
+                )
+              }
+            />
+            <Keycaps
+              names={KEYS}
+              {...at.keys}
+              ms={ms}
+              downAt={beats.realKeys}
+              upAt={beats.realKeysUp}
+            />
+            {ms >= beats.realHeard && (
+              <>
+                <Broken at={real.heard} style={said} />
+                <Label {...real.label} style={said}>
+                  {real.label.lines.map((line) => (
+                    <div key={line}>{line}</div>
+                  ))}
+                </Label>
+              </>
+            )}
+            {ms >= beats.realText && <Broken at={real.written} />}
+            <Clip
+              clip={WHATSAPP}
+              ms={ms - beats.realFrom}
+              view={zoom(
+                real.from,
+                real.to,
+                easeInOut(
+                  between(ms, beats.realCameraFrom, beats.realCameraTo),
+                ),
+              )}
+              style={real.window}
+            >
+              <Marks
+                {...WHATSAPP.marks}
+                clip={WHATSAPP}
+                part={marked}
+                back={STEP_BACK * marked}
+                paper={CARD_PAPER}
+                color={CLAY}
+              />
+            </Clip>
+          </>
+        );
+      }
       case "line": {
         const notes = beats.slowNotes.filter((atMs) => atMs <= ms).length;
         return (
@@ -246,20 +309,15 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
       case "safe":
         return (
           <>
-            <Strings
-              {...frame}
-              xs={LINE_STRINGS}
-              ms={ms}
-              pull={30}
-              plucks={[{ string: 2, atMs: beats.lastString }]}
+            <NoCloud
+              {...at.safe.cloud}
+              ground={CLAY}
+              sinceMs={ms - beats.cloudCut}
             />
-            <BigLine x={120} y={318} size={128} style={{ lineHeight: 1.16 }}>
-              Gratis. Sin cuenta.
-              <br />
-              Todo ocurre
-              <br />
-              en tu ordenador.
-            </BigLine>
+            <Broken at={at.safe.local} />
+            {at.safe.rest && ms >= beats.localSecond && (
+              <Broken at={at.safe.rest} />
+            )}
           </>
         );
       case "card":
@@ -270,11 +328,8 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
             at={at.end}
             signatureMs={ms - beats.signature}
             // The tall card's small print is big enough on a phone.
-            needs={cut === "tall" ? undefined : NEEDS}
-            smallPrint={[
-              ...(cut === "tall" ? [NEEDS] : []),
-              "Basado en Handy (MIT). Sin relación con WhatsApp ni Meta.",
-            ]}
+            needs={cut === "tall" ? undefined : NEEDS_A}
+            smallPrint={SMALL_PRINT_A[cut === "tall" ? "tall" : "film"]}
           >
             {cut === "tall" ? (
               <div data-line style={{ fontFamily: SERIF, fontSize: 70 }}>
@@ -298,6 +353,18 @@ export const SceneA: React.FC<SceneProps<ShotIdA, TakeA>> = ({
     </Ground>
   );
 };
+
+/** The film speaking, over as many lines as the layout gives it. */
+const Broken: React.FC<{ at: LayoutA["now"]; style?: CSSProperties }> = ({
+  at: { lines, ...place },
+  style,
+}) => (
+  <BigLine {...place} style={style}>
+    {lines.map((line) => (
+      <div key={line}>{line}</div>
+    ))}
+  </BigLine>
+);
 
 /** Aedo's card. `y` is its upper edge when `hang` is 0 and its lower edge when
  *  it is 1, however tall the message makes it. */

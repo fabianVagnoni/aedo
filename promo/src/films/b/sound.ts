@@ -1,13 +1,15 @@
 import type { Cue } from "../../kit/Mix";
-import type { Cut } from "../../kit/timing";
+import { startOf, type Cut } from "../../kit/timing";
+import { DICTATION } from "../../takes/footage";
 import type { TakeB } from "../../takes/types";
 import { beatsB } from "./beats";
 import { timelineB } from "./timeline";
 
-/** Every sound in film B. The voices are only there once they are recorded. */
+/** Every sound in film B. The answer to Sam has a voice only if it was recorded. */
 export function cuesB(take: TakeB, cut: Cut = "film"): Cue[] {
   const beats = beatsB(take, cut);
-  const { totalMs } = timelineB(take, cut);
+  const timeline = timelineB(take, cut);
+  const { totalMs } = timeline;
   const cues: Cue[] = [];
   const cue = (atMs: number, sound: string, volume: number, why: string) =>
     cues.push({ atMs, file: `sfx/${sound}.wav`, volume, sharp: true, why });
@@ -37,19 +39,28 @@ export function cuesB(take: TakeB, cut: Cut = "film"): Cue[] {
     cue(atMs, "key-down", 0.28, `talk, key ${i + 1}`);
     cue(atMs, `low-${i + 1}`, 0.5, `talk, string ${i + 1}`);
   });
-  cues.push({
-    atMs: beats.talkKeys[1],
-    toMs: beats.release,
-    file: "sfx/hum.wav",
-    volume: 0.035,
-    sharp: false,
-    why: "two strings hum while the keys are down",
-  });
+  const held = (atMs: number, toMs: number, which: string) => {
+    cues.push({
+      atMs,
+      toMs,
+      file: "sfx/hum.wav",
+      volume: 0.035,
+      sharp: false,
+      why: `two strings hum while the ${which}keys are down`,
+    });
+    cue(toMs, "key-up", 0.2, `${which}keys up`);
+    cue(toMs, "low-1", 0.4, `first ${which}string let go`);
+    cue(toMs + 40, "low-2", 0.4, `second ${which}string let go`);
+  };
+  held(beats.talkKeys[1], beats.release, "");
   voice(beats.talkKeys[1], take.audio.voice, "the answer, spoken");
-  cue(beats.release, "key-up", 0.2, "keys up");
-  cue(beats.release, "low-1", 0.4, "first string let go");
-  cue(beats.release + 40, "low-2", 0.4, "second string let go");
   beats.falls.forEach((atMs) => cue(atMs, "drop", 0.3, "a word falls"));
+
+  held(startOf(timeline, "real"), beats.realRelease, "real ");
+  voice(beats.realVoice, DICTATION.voice, "the real dictation, dubbed");
+
+  cue(beats.namesString.toMs, "pluck-2", 0.55, "a string reaches the name");
+  cue(beats.cloudCut, "pluck-3", 0.6, "a string strikes the cloud out");
 
   tap(beats.closingKeys, beats.closingTap, "read the last line");
   voice(beats.closingVoice, take.audio.closing, "Aedo reads its own line");

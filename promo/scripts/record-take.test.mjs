@@ -29,7 +29,7 @@ test("each press becomes a take, counted from its first change", () => {
   ]);
   expect(takes).toEqual([
     {
-      final: false,
+      staged: false,
       source: null,
       text: "Hola.",
       answer: "",
@@ -42,7 +42,7 @@ test("each press becomes a take, counted from its first change", () => {
       ],
     },
     {
-      final: false,
+      staged: false,
       source: null,
       text: "Adiós.",
       answer: "",

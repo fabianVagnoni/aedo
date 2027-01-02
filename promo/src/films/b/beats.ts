@@ -1,9 +1,12 @@
 import { startOf, type Cut } from "../../kit/timing";
 import type { Move } from "../../kit/motion";
+import { DICTATION, footageMs } from "../../takes/footage";
 import type { TakeB } from "../../takes/types";
+import { CLOUD_MS } from "../a/beats";
 import {
   AIR_MS,
   CLOSING_KEYS_MS,
+  REAL_FROM_FRAME,
   TALK_KEYS_COME_MS,
   timelineB,
   type ShotIdB,
@@ -30,6 +33,19 @@ const SELECT_MS = { from: -350, to: 650 };
 const CLICK_AWAY_MS = 150;
 const POINTER_GOES_MS = 550;
 const SIGNATURE_AFTER_MS = 350;
+/** The real dictation began long before the film joins it. */
+const REAL_HELD_MS = 5000;
+const KEYS_GO_AFTER_MS = 700;
+const REAL_UNDERLINE_MS = { after: 250, takes: 500 };
+/** The camera goes to the name in the comment as the page's heading comes in.
+ *  Then the name there, the string down from it, and the name in the comment. */
+const NAMES_MS = {
+  move: [0, 700],
+  page: [850, 1100],
+  string: [1150, 1350],
+  comment: [1350, 1650],
+  heard: 2500,
+} as const;
 
 const keysMove = (pressMs: number, outMs: number): Move => ({
   fromMs: pressMs - KEYS_WAIT_MS - KEYS_IN_MS,
@@ -57,8 +73,15 @@ export function beatsB(take: TakeB, cut: Cut = "film") {
   const closingKeys = TAP_DOWN_MS.map((ms) => closingTap - ms);
   // In the tall cut the strings stand where the caption comes in.
   const readRungMs = cut === "tall" ? take.readDelayMs + 50 : RUNG_MS;
-  const talkKeysMove = keysMove(talkKeys[0], at("working") + 700);
+  const talkKeysMove = keysMove(talkKeys[0], at("working") + KEYS_GO_AFTER_MS);
+  const real = (frame: number) =>
+    at("real") + footageMs(DICTATION, REAL_FROM_FRAME, frame);
+  const realRelease = real(DICTATION.release);
   const deselect = closingEnd + CLICK_AWAY_MS;
+  const names = ([from, to]: readonly [number, number]) => ({
+    fromMs: at("names") + from,
+    toMs: at("names") + to,
+  });
   return {
     selectFrom: SELECT_MS.from,
     selectTo: SELECT_MS.to,
@@ -74,6 +97,26 @@ export function beatsB(take: TakeB, cut: Cut = "film") {
     release: at("working"),
     falls,
     closeUp: { fromMs: allFallen, toMs: allFallen + CLOSE_UP_MS },
+    realFrom: real(0),
+    realKeys: [at("real") - REAL_HELD_MS, at("real") - REAL_HELD_MS],
+    realKeysMove: {
+      fromMs: at("real") - 1,
+      inMs: at("real"),
+      outMs: realRelease + KEYS_GO_AFTER_MS,
+    },
+    realVoice: real(DICTATION.voiceFrame),
+    realRelease,
+    realText: real(DICTATION.text),
+    realUnderlineFrom: real(DICTATION.text) + REAL_UNDERLINE_MS.after,
+    realUnderlineTo:
+      real(DICTATION.text) + REAL_UNDERLINE_MS.after + REAL_UNDERLINE_MS.takes,
+    namesMove: names(NAMES_MS.move),
+    namesPage: names(NAMES_MS.page),
+    namesString: names(NAMES_MS.string),
+    namesComment: names(NAMES_MS.comment),
+    namesHeard: at("names") + NAMES_MS.heard,
+    cloudCut: at("local") + CLOUD_MS.cut,
+    localSecond: at("local") + CLOUD_MS.second,
     pointerBack: at("closing"),
     dragFrom: at("closing") + DRAG_MS.from,
     dragTo: at("closing") + DRAG_MS.to,

@@ -1,6 +1,7 @@
-// Renders one film at full quality and sets how loud it is. Refuses while its
-// take is still a draft: nobody should publish words or times that Aedo never
-// produced.
+// Renders one film at full quality and sets how loud it is. Refuses when its
+// take is wrong or a rule of the films doesn't hold, and two of those rules are
+// that a staged conversation says so on the end card and that every figure
+// comes from a real recording.
 //   node scripts/master.mjs FilmA|FilmB|VerticalA|VerticalB|LoopA|LoopB
 //   node scripts/master.mjs FilmA --draft     to watch it, in out/drafts/
 import { spawnSync } from "node:child_process";
@@ -24,14 +25,16 @@ const NEAR = 1;
 /** The highest true peak, with room for what AAC adds. */
 const PEAK = -1.3;
 const LOOP_MAX_BYTES = 8e6;
+/** Browser pages drawing at once. More is faster, and each takes up to 1 GB. */
+const PAGES = 3;
+/** Decoded frames of the recordings kept at hand. Left alone, it takes half of
+ *  whatever memory is free. */
+const VIDEO_CACHE_BYTES = 512 * 1024 * 1024;
 
 /** Why this film can't be a master, none when it can. */
-export function refusals(film, { final, problems }, missingFonts) {
+export function refusals(film, problems, missingFonts) {
   return [
     ...missingFonts.map((font) => `the font ${font} is not installed`),
-    ...(final
-      ? []
-      : [`takes/${film}.ts is a draft: record the real app first`]),
     ...problems.map((problem) => `takes/${film}.ts: ${problem}`),
   ];
 }
@@ -80,22 +83,17 @@ async function main(args) {
   const film = id.slice(-1).toLowerCase();
   const { load } = await import("./load.mjs");
   const Film = film.toUpperCase();
-  const take = await load(
+  const { problems } = await load(
     `take-${id}`,
     `import { ${Film} as take } from "./src/takes/${film}";
     import { checkTake${Film} } from "./src/takes/types";
-    export const final = take.final;
     export const problems = checkTake${Film}(take);`,
   );
   const fonts = join(process.env.WINDIR ?? "C:/Windows", "Fonts");
   const missing = Object.entries(FONTS)
     .filter(([file]) => !existsSync(join(fonts, file)))
     .map(([, name]) => name);
-  const against = refusals(
-    film,
-    draft ? { ...take, final: true } : take,
-    missing,
-  );
+  const against = refusals(film, problems, missing);
   if (against.length) {
     for (const problem of against) console.error(problem);
     process.exit(1);
@@ -161,7 +159,8 @@ async function render(id, outputLocation, muted) {
     audioCodec: muted ? null : "aac",
     audioBitrate: muted ? null : "320k",
     muted,
-    concurrency: 9,
+    concurrency: PAGES,
+    offthreadVideoCacheSizeInBytes: VIDEO_CACHE_BYTES,
     outputLocation,
   });
 }

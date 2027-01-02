@@ -1,6 +1,7 @@
 import type { TakeB, TimedWord } from "./types";
 
-// A draft: every time here is made up, from the length of the words.
+// Sam and the answer were written for the film. Aedo's two readings are real:
+// 0.2.4 on an RTX 5070, on 2026-12-29, through the speakers.
 
 const SAM =
   "Are you still coming tonight? Tell me when your train gets in, and I’ll keep you a seat.";
@@ -10,6 +11,10 @@ const SAID =
 /** The "um," and the second "the". */
 const DROPPED = [2, 4];
 const RELEASE_MS = 7000;
+
+/** When each word is heard in a reading, in ms from its start. */
+const heard = (text: string, times: number[]): TimedWord[] =>
+  text.split(" ").map((word, i) => ({ text: word, atMs: times[i] }));
 
 /** Spreads the words over a time, longer words and stops taking longer. */
 function spread(text: string, fromMs: number, toMs: number): TimedWord[] {
@@ -53,12 +58,18 @@ const bars = Array.from({ length: RELEASE_MS / 50 }, (_, i) => {
 });
 
 export const B: TakeB = {
-  final: false,
+  staged: true,
   source: null,
   samText: SAM,
-  readDelayMs: 400,
-  readWords: spread(SAM, 0, 5300),
-  readEndMs: 5500,
+  readDelayMs: 992,
+  readWords: heard(
+    SAM,
+    [
+      0, 80, 200, 550, 840, 1950, 2130, 2280, 2370, 2490, 2800, 3040, 4050,
+      4130, 4370, 4570, 4680, 4740,
+    ],
+  ),
+  readEndMs: 5200,
   spoken: said.map((w, i) => ({ ...w, dropped: DROPPED.includes(i) })),
   live,
   bars,
@@ -67,7 +78,14 @@ export const B: TakeB = {
   workingKind: "transcribing",
   reply: "Hi Sam, the train gets in at six. Could you make it a window seat?",
   closingText: CLOSING,
-  closingWords: spread(CLOSING, 0, 3000),
-  closingEndMs: 3200,
-  audio: { voice: null, read: null, closing: null },
+  closingWords: heard(
+    CLOSING,
+    [0, 370, 600, 1880, 2020, 2460, 2820, 3080, 3220],
+  ),
+  closingEndMs: 3740,
+  audio: {
+    voice: null,
+    read: "takes/read.wav",
+    closing: "takes/closing.wav",
+  },
 };

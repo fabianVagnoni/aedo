@@ -1,10 +1,11 @@
-// A take is what Aedo really did in one recording: its words, its voice and its
-// waits. The films show takes and nothing else.
+// A take is one conversation in a film: its words, its voice and its waits. A
+// recorded one is what Aedo really did. A staged one was written for the film,
+// and its end card says so. What a film claims, it shows in footage.ts.
 export type Source = { appVersion: string; gpu: string; recordedOn: string };
 
 export type TakeA = {
-  /** False while the words or the times are still made up. */
-  final: boolean;
+  /** The words and the waits were written, not recorded. */
+  staged: boolean;
   source: Source | null;
   text: string;
   /** The sentence that matters, word for word as it is in `text`. */
@@ -21,7 +22,7 @@ export type TakeA = {
 export type TimedWord = { text: string; atMs: number };
 
 export type TakeB = {
-  final: boolean;
+  staged: boolean;
   source: Source | null;
   samText: string;
   /** From the tap of the keys to the voice. */
@@ -42,8 +43,9 @@ export type TakeB = {
   /** Zero is the start of the voice. */
   closingWords: TimedWord[];
   closingEndMs: number;
-  /** Files in public/, null until they are recorded. `voice` starts when the
-   *  keys go down, the other two with the voice. */
+  /** Files in public/. `voice` is the person, and starts when the keys go down:
+   *  nobody, in a staged take. The other two are Aedo reading, always real, and
+   *  start with its voice. */
   audio: { voice: string | null; read: string | null; closing: string | null };
 };
 
@@ -104,8 +106,13 @@ export function checkTakeB(t: TakeB): string[] {
   if (!(t.workingMs > 0)) {
     problems.push("no time between the keys and the text");
   }
-  for (const [name, file] of Object.entries(t.audio)) {
-    if (t.final && !file) problems.push(`final take without its ${name} file`);
+  for (const name of ["read", "closing"] as const) {
+    if (!t.audio[name]) {
+      problems.push(`no ${name} file: Aedo's voice is never made up`);
+    }
+  }
+  if (!t.staged && !t.audio.voice) {
+    problems.push("recorded take without its voice file");
   }
   if (!sameWords(textOf(t.readWords), t.samText)) {
     problems.push("readWords do not match samText");
@@ -143,8 +150,8 @@ export function checkTakeB(t: TakeB): string[] {
   return problems;
 }
 
-function checkSource(t: { final: boolean; source: Source | null }): string[] {
-  return t.final && !t.source ? ["final take without a source"] : [];
+function checkSource(t: { staged: boolean; source: Source | null }): string[] {
+  return !t.staged && !t.source ? ["recorded take without a source"] : [];
 }
 
 function checkOrder(name: string, list: { atMs: number }[]): string[] {

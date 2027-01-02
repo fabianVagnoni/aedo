@@ -36,11 +36,16 @@ export function cuesA(take: TakeA, cut: Cut = "film"): Cue[] {
     });
 
   hold(0, totalMs, "room", 0.012, "a quiet room");
-  beats.keys.forEach((atMs, i) => {
-    cue(atMs, "key-down", 0.28, `key ${i + 1}`);
-    cue(atMs, `pluck-${i + 1}`, 0.6, `string ${i + 1}`);
-  });
-  hold(beats.keys[2] + 500, beats.landMs, "hold", 0.07, "the wait");
+  for (const [keys, landMs, which] of [
+    [beats.keys, beats.landMs, ""],
+    [beats.realKeys, beats.realText, "real "],
+  ] as const) {
+    keys.forEach((atMs, i) => {
+      cue(atMs, "key-down", 0.28, `${which}key ${i + 1}`);
+      cue(atMs, `pluck-${i + 1}`, 0.6, `${which}string ${i + 1}`);
+    });
+    hold(keys[2] + 500, landMs, "hold", 0.07, `the ${which}wait`);
+  }
   scrollTicks(beats.scrollFrom, beats.scrollTo).forEach((atMs, i) =>
     cue(atMs, "tick", 0.16, `scroll ${i + 1}`),
   );
@@ -53,7 +58,7 @@ export function cuesA(take: TakeA, cut: Cut = "film"): Cue[] {
   beats.slowNotes.forEach((atMs, i) =>
     cue(atMs, `pluck-${i + 1}`, 0.62 + 0.06 * i, `slow note ${i + 1}`),
   );
-  cue(beats.lastString, "pluck-3", 0.34, "the last string rings");
+  cue(beats.cloudCut, "pluck-3", 0.6, "a string strikes the cloud out");
   cue(beats.signature, "signature", 0.8, "signature");
   return cues.filter((c) => c.atMs < totalMs);
 }

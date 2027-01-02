@@ -17,8 +17,9 @@ const BEST_A: Record<ShotIdA, number> = {
   land: 0,
   end: -1,
   reply: -1,
+  real: -1,
   line: 1000,
-  safe: 0,
+  safe: -1,
   card: 0,
 };
 const BEST_B: Record<ShotIdB, number> = {
@@ -28,7 +29,10 @@ const BEST_B: Record<ShotIdB, number> = {
   answer: -1000,
   working: 500,
   written: 680,
+  real: -1,
   lineWrite: 0,
+  names: -1,
+  local: -1,
   card: 0,
   closing: 3600,
 };

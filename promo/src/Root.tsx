@@ -16,6 +16,9 @@ import { B } from "./takes/b";
 const FPS = 60;
 const WIDE = { width: 1920, height: 1080 };
 const TALL = { width: 1080, height: 1920 };
+/** Only the first is ever drawn, but a recording in it can show no frame past
+ *  the last: the longest has 428 of these. */
+const STILL_FRAMES = 600;
 
 /** FilmA, FilmB, VerticalA, VerticalB, LoopA and LoopB. */
 const CUTS = [
@@ -127,7 +130,7 @@ export const Root = () => (
       component={WideStill}
       {...WIDE}
       fps={FPS}
-      durationInFrames={1}
+      durationInFrames={STILL_FRAMES}
       defaultProps={{
         film: "a" as const,
         cut: "film" as const,
@@ -141,7 +144,7 @@ export const Root = () => (
       component={TallStill}
       {...TALL}
       fps={FPS}
-      durationInFrames={1}
+      durationInFrames={STILL_FRAMES}
       defaultProps={{
         film: "a" as const,
         cut: "tall" as const,

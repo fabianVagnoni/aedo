@@ -1,4 +1,5 @@
 import { inOrder, type Cut, type Timeline } from "../../kit/timing";
+import { DICTATION, footageMs } from "../../takes/footage";
 import type { TakeB } from "../../takes/types";
 
 /** What the viewer has to read in each shot. */
@@ -7,12 +8,42 @@ export const LINES_B = {
   lineRead: "Select, and it’s read.",
   written: "Hi Sam, um, the the train gets in at six…",
   lineWrite: "Speak, and it’s written.",
+  local: "No cloud. It works offline.",
+};
+
+/** Under the comment, once its name is joined to the one on the page. */
+export const NAMES_B = {
+  line: "It checks your screen for names.",
+  heard: "By ear alone, it wrote “Aidle”.",
+};
+
+/** Under the real comment box. The film joins it in the middle of a sentence. */
+export const REAL_LABEL_B =
+  "Real recording, not sped up. Dubbed by an AI voice.";
+export const REAL_B = `…${DICTATION.says} ${REAL_LABEL_B}`;
+
+const STAGED = "The chat with Sam is a re-creation.";
+const MADE_WITH = "Built on Handy (MIT).";
+/** Under the end card. The tall cut has no comment box. */
+export const SMALL_PRINT_B = {
+  // Short enough to end before the keys of the last shot.
+  film: [
+    `${STAGED} ${MADE_WITH}`,
+    "The comment and Aedo’s voice are real, on a laptop with an RTX 5070.",
+    "Dictation dubbed by AI. Checking the screen is off until you turn it on.",
+  ],
+  tall: [
+    STAGED,
+    "Aedo’s voice is real, from a laptop with an RTX 5070.",
+    MADE_WITH,
+  ],
 };
 
 /** The same for the tall cut, which has no big lines. */
 export const LINES_B_TALL = {
   read: LINES_B.read,
   written: LINES_B.written,
+  local: LINES_B.local,
   card: "Free. Your voice never leaves your PC. For Windows, at fabianvagnoni.github.io/aedo",
 };
 
@@ -27,7 +58,10 @@ export type ShotIdB =
   | "answer"
   | "working"
   | "written"
+  | "real"
   | "lineWrite"
+  | "names"
+  | "local"
   | "card"
   | "closing";
 
@@ -42,6 +76,9 @@ export const AIR_MS = 400;
 export const TALK_KEYS_COME_MS = 770;
 /** In the last shot: the pointer selects the line, then the keys go down. */
 export const CLOSING_KEYS_MS = 1500;
+/** In the real box: the frame it opens on, and how long the text stays alone. */
+export const REAL_FROM_FRAME = 20;
+const REAL_HOLD_MS = 1400;
 /** The three notes at the very end, until the last has mostly rung out. */
 const SIGNATURE_MS = 2500;
 
@@ -64,7 +101,10 @@ export function timelineB(take: TakeB, cut: Cut = "film"): Timeline {
     // The keys go down on the first frame of `answer` and come up on its last.
     ...said,
     written: 3300,
+    real: footageMs(DICTATION, REAL_FROM_FRAME, DICTATION.text) + REAL_HOLD_MS,
     lineWrite: 2500,
+    names: 5300,
+    local: 3400,
     card: 1900,
     closing: Math.max(
       8000,
@@ -77,6 +117,7 @@ export function timelineB(take: TakeB, cut: Cut = "film"): Timeline {
     read: take.readEndMs + AIR_MS + TALK_KEYS_COME_MS,
     ...said,
     written: film.written,
+    local: 2800,
     card: 3600,
   };
   const loop: Partial<typeof film> = {

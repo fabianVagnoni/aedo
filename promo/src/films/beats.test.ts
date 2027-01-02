@@ -3,9 +3,11 @@ import { readMs, shot } from "../kit/timing";
 import { A } from "../takes/a";
 import { B } from "../takes/b";
 import { beatsA } from "./a/beats";
+import { cuesA } from "./a/sound";
 import { WIDE_A } from "./a/layout";
 import { LINES_A, timelineA } from "./a/timeline";
 import { beatsB } from "./b/beats";
+import { cuesB } from "./b/sound";
 import { CARD_B, LINES_B, timelineB } from "./b/timeline";
 
 const within = (ms: number, s: { fromMs: number; toMs: number }) =>
@@ -160,4 +162,24 @@ test("the line closes up once the last word is gone", () => {
   expect(closeUp.fromMs).toBeGreaterThanOrEqual(falls.at(-1)! + 400);
   // What is left is what Aedo wrote: time to see that.
   expect(written.toMs - closeUp.toMs).toBeGreaterThanOrEqual(1500);
+});
+
+test("both films say they are local, with the cloud struck out on a string", () => {
+  for (const cut of ["film", "tall"] as const) {
+    const a = shot(timelineA(A, cut), "safe");
+    const b = shot(timelineB(B, cut), "local");
+    for (const [{ fromMs, toMs }, { cloudCut, localSecond }, cues] of [
+      [a, beatsA(A, cut), cuesA(A, cut)],
+      [b, beatsB(B, cut), cuesB(B, cut)],
+    ] as const) {
+      expect(cloudCut).toBeGreaterThan(fromMs + 200);
+      expect(localSecond).toBeGreaterThan(cloudCut);
+      expect(toMs - localSecond).toBeGreaterThanOrEqual(2000);
+      expect(
+        cues.filter((c) => c.atMs === cloudCut && c.file.includes("pluck")),
+      ).toHaveLength(1);
+    }
+  }
+  expect(LINES_A.safe).toMatch(/no salen de tu ordenador.*Sin nube/);
+  expect(LINES_B.local).toBe("No cloud. It works offline.");
 });

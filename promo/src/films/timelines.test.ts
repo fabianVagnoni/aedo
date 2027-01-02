@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { readMs, shot } from "../kit/timing";
 import { A } from "../takes/a";
 import { B } from "../takes/b";
-import { linesA, timelineA } from "./a/timeline";
-import { LINES_B, timelineB } from "./b/timeline";
+import { linesA, SMALL_PRINT_A, timelineA } from "./a/timeline";
+import { LINES_B, SMALL_PRINT_B, timelineB } from "./b/timeline";
 
 // The storyboard's numbers belong to these waits, whatever the takes say later.
 const draftA = { ...A, cardMs: 120, waitMs: 5000, answer: "A las nueve." };
@@ -19,13 +19,13 @@ const draftB = {
 test("A keeps the storyboard's order, tightened after its first review", () => {
   const t = timelineA(draftA);
   expect(t.shots.map((s) => s.fromMs)).toEqual([
-    0, 2500, 3500, 7500, 10300, 14500, 18000, 20400, 23200,
+    0, 2500, 3500, 7500, 10300, 14500, 18000, 24800, 27200, 31100,
   ]);
-  expect(t.totalMs).toBe(29000);
+  expect(t.totalMs).toBe(36900);
 });
 
 test("a longer real wait makes A longer", () => {
-  expect(timelineA({ ...draftA, waitMs: 7000 }).totalMs).toBe(31000);
+  expect(timelineA({ ...draftA, waitMs: 7000 }).totalMs).toBe(38900);
 });
 
 test("a wait over 6 s on screen stops the build", () => {
@@ -37,9 +37,10 @@ test("a wait over 6 s on screen stops the build", () => {
 test("B keeps the storyboard's order, tightened after its first review", () => {
   const t = timelineB(draftB);
   expect(t.shots.map((s) => s.fromMs)).toEqual([
-    0, 1500, 7500, 10100, 17100, 18100, 21400, 23900, 25800,
+    0, 1500, 7500, 10100, 17100, 18100, 21400, 26900, 29400, 34700, 38100,
+    40000,
   ]);
-  expect(t.totalMs).toBe(33800);
+  expect(t.totalMs).toBe(48000);
 });
 
 test("B's keys come up when they really did, and work takes what it took", () => {
@@ -96,4 +97,17 @@ test("no gaps, and every line can be read", () => {
 
 test("a shot that isn't there is an error, not an empty frame", () => {
   expect(() => shot(timelineA(draftA), "nope")).toThrow(/nope/);
+});
+
+test("what is staged is called that on the end card", () => {
+  if (A.staged) {
+    for (const lines of Object.values(SMALL_PRINT_A)) {
+      expect(lines.join(" ")).toMatch(/Marta es una recreación/);
+    }
+  }
+  if (B.staged) {
+    for (const lines of Object.values(SMALL_PRINT_B)) {
+      expect(lines.join(" ")).toMatch(/Sam is a re-creation/);
+    }
+  }
 });

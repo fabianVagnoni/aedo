@@ -8,7 +8,7 @@ import "../../../src/voicenote/voiceNote.css";
 import { CLAY } from "../kit/brand";
 import "./app.css";
 import { cardHeight, driveCard, installBackend, primeCard } from "./backend";
-import { restOf, sentenceIn, type Box, type Stroke } from "./marks";
+import { drawn, restOf, sentenceIn, type Box, type Stroke } from "./marks";
 
 const CARD_WIDTH = 360;
 /** The least a scrollbar thumb measures, and its clear ends (App.css). */
@@ -187,14 +187,4 @@ function textBox(root: HTMLElement, drawnScale: number): Box {
     width: words.width / drawnScale,
     height: (Math.min(words.bottom, window.bottom) - top) / drawnScale,
   };
-}
-
-/** The first `part` of the strokes, as a pen would leave them. */
-function drawn(strokes: Stroke[], part: number): Stroke[] {
-  let left = part * strokes.reduce((sum, s) => sum + s.width, 0);
-  return strokes.flatMap((stroke) => {
-    const width = Math.min(stroke.width, left);
-    left -= width;
-    return width > 0 ? { ...stroke, width } : [];
-  });
 }

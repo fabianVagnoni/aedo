@@ -68,8 +68,10 @@ test("the voices start where the picture says they do", () => {
   expect(at("takes/c.wav")).toBe(beats.closingVoice);
 });
 
-test("a draft without voices still has its strings", () => {
+test("without its takes' voices, a film has its strings and the real one", () => {
   const draft = { ...B, audio: { voice: null, read: null, closing: null } };
-  expect(cuesB(draft).some((c) => c.file.startsWith("takes/"))).toBe(false);
+  expect(cuesB(draft).filter((c) => c.file.startsWith("takes/"))).toHaveLength(
+    1,
+  );
   expect(cuesB(draft).length).toBeGreaterThan(8);
 });

@@ -15,7 +15,7 @@ bun run review FilmB   # a whole film, 5 frames a second, on pages in out/review
                        # also VerticalA, VerticalB (9:16), LoopA and LoopB (silent)
 bun run sfx            # makes every sound again, into public/sfx/
 bun run check:audio a  # does every sound start on its frame, and how loud is it? (a or b, or a tall)
-bun run master FilmB   # the finished file, in out/masters/. Refuses while the take is a draft
+bun run master FilmB   # the finished file, in out/masters/. Refuses when a take or a rule of the films is broken
                        # --draft makes one to watch, in out/drafts/
 bun run typecheck
 bun run test
@@ -26,9 +26,36 @@ Rules:
 - Never use `Math.random`, `Date.now` or CSS transitions in a composition. Every frame must come out the same whatever was drawn before it (`bun run compare card --order` checks it).
 - Don't edit `../src` for a film.
 
+## What is real and what is staged
+
+- The exchanges with Marta (a) and Sam (b) are **staged**: written for the films, on the app's real interface. Their takes say `staged: true`, and then the end card has to say they are re-creations. A test checks it. The loops have no end card, so say it beside them.
+- Aedo's voice in b is always real, and `checkTakeB` refuses a take without it.
+- Every figure, and every "not sped up", belongs to the two **screen recordings** in `src/takes/footage.ts`. Each of their moments is a frame of the clip, and `src/films/real.test.ts` works the figures out from those frames.
+
+## The screen recordings
+
+The raw recordings stay out of the repository: they show private chats. `scripts/footage.py` turns each one into a clip in `public/takes/`, twice as large so the camera can come close:
+
+```powershell
+python scripts/footage.py whatsapp <raw.mp4> <work folder>
+python scripts/footage.py dictation <raw.mp4> <work folder>
+python scripts/footage.py voices <folder with read, closing and dub.wav>
+```
+
+- The WhatsApp clip starts from a painted-over chat. Only the voice message, WhatsApp's menu and Aedo's card are copied back from the recording, so whatever nobody thought of stays hidden. For another recording, measure those places again, and look at every state of the clip before using it.
+- The dictation clip is GitHub's comment box alone, without the browser's red spelling marks. The same command also takes the page's heading from the start of the recording (`page.png`).
+- The voice heard over the dictation is an AI voice saying the same words: the person who dictated asked not to be heard. The film says so while it plays and on the end card. `scripts/dub.py` makes it, with the engine Aedo reads aloud with. To use a person instead, cut their sentence to the same place, set `voiceFrame`, `words` and `voiceEndMs` in `src/takes/footage.ts`, and take both notes out.
+- Keep the work folder outside the repository too: it has the raw frames.
+
+## What film b says about the screen and the cloud
+
+- **"It checks your screen for names."** "Use words on screen" has to be on, and the end card says it is off until then. Aedo reads the window's title and the page's text. It leaves web addresses out (`src-tauri/src/vocabulary/extract.rs`), so the film shows the name in the page's heading, not in the browser's bar.
+- **"By ear alone, it wrote “Aidle”."** The voice of the person who dictated, transcribed again with `--transcribe-file` in a portable copy of Aedo 0.2.4, with and without "aedo" in My words and everything else the same. Without it: "Aidle" twice and "Aido" once, from three slightly different starts. With it: "aedo" all three times. The AI voice behaves the same: "IADO" without it and "aedo" with it. It doesn't always help, though: said so that it sounds like "Ido", the name comes out as "IDO" either way. For another recording, try it again and change `withoutScreen` in `src/takes/footage.ts`.
+- **"No cloud. It works offline."** On 2027-01-02, 606 looks at that copy's connections while it transcribed found none, and every request in Aedo's own log went to 127.0.0.1. Only the first download of the models needs the internet.
+
 ## Recording a take
 
-`src/takes/` holds what Aedo really did in one recording: its words, its voice and its waits. While `final` is `false` they are a draft, and `bun run master` refuses.
+`src/takes/a.ts` and `b.ts` hold the two exchanges: their words, voices and waits. To make one real instead of staged, record it as below.
 
 ### Before
 
@@ -86,10 +113,10 @@ Pick one take of each and copy it into `src/takes/a.ts` or `b.ts`.
 | `audio`                                                  | those three stretches as WAV files in `public/takes/`: `voice` starts when the keys go down, the others with the voice |
 | `source`                                                 | Aedo's version, the graphics card and the day                                                                          |
 
-Then set `final: true` and run `bun run test`, `bun run check:layout` and `bun run check:audio a` or `b`. They say what doesn't fit.
+Then set `staged: false`, take the line about the re-creation out of the small print (`SMALL_PRINT_A` or `SMALL_PRINT_B` in the film's `timeline.ts`), and run `bun run test`, `bun run check:layout` and `bun run check:audio a` or `b`. They say what doesn't fit.
 
 `cardMs` comes from Aedo's log, a few hundredths of a second short. Check it against the screen recording: from the frame where the last key goes down to the one where the card opens. If they are more than three frames apart, add the difference to `cardMs`, `waitMs` and every `progress` time.
 
-The films say "RTX 5070" in three places. On another computer, change them in `src/films/a/scenes.tsx` and `src/films/b/scenes.tsx`.
+The films say "RTX 5070" in four places. On another computer, change them in the small print of both `timeline.ts` and in the label of `src/films/b/scenes.tsx`.
 
 `out/` is not in git. Only the voice files chosen for a film go into `public/takes/`.

@@ -19,7 +19,7 @@ const long = (t: ReturnType<typeof timelineA>, id: string) => {
   return toMs - fromMs;
 };
 
-test("the tall cut of A: message, keys, card, last line, big line, address", () => {
+test("the tall cut of A: message, keys, card, last line, the real chat, big line, no cloud, address", () => {
   const t = timelineA(draftA, "tall");
   expect(ids(t)).toEqual([
     "arrive",
@@ -27,10 +27,12 @@ test("the tall cut of A: message, keys, card, last line, big line, address", () 
     "wait",
     "land",
     "end",
+    "real",
     "line",
+    "safe",
     "card",
   ]);
-  expect(Math.abs(t.totalMs - 18000)).toBeLessThanOrEqual(500);
+  expect(Math.abs(t.totalMs - 27800)).toBeLessThanOrEqual(500);
 });
 
 test("A's loop goes from the keys to the last line, in about 10 s", () => {
@@ -46,6 +48,7 @@ test("the tall cut of B is the whole exchange, without the big lines", () => {
     "answer",
     "working",
     "written",
+    "local",
     "card",
   ]);
 });

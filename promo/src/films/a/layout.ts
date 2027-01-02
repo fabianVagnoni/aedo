@@ -1,10 +1,14 @@
 import type { ChatLayout } from "../../kit/ChatWindow";
+import type { View } from "../../kit/Clip";
 import type { EndCardLayout } from "../../kit/EndCard";
+
+/** Words broken to fit. */
+type Lines = { x: number; y: number; size: number; lines: string[] };
 
 /** Where everything in film A goes, in frame px. */
 export type LayoutA = {
-  /** "Ahora no puedes escucharlo.", broken to fit. */
-  now: { x: number; y: number; size: number; lines: string[] };
+  /** "Ahora no puedes escucharlo." */
+  now: Lines;
   /** The film's name, where nothing else says it. */
   mark: { x: number; y: number; height: number };
   keys: { x: number; y: number; size: number };
@@ -26,9 +30,30 @@ export type LayoutA = {
     landTop: number;
     endBottom: number;
   };
-  label: { x: number; y: number; size: number };
+  /** The real recording in its window, what the film says beside it, and the
+   *  camera: on the whole chat, then on Aedo's card. */
+  real: {
+    window: {
+      left: number;
+      top: number;
+      width: number;
+      height: number;
+      borderRadius: string;
+    };
+    from: View;
+    to: View;
+    heard: Lines;
+    written: Lines;
+    label: Lines;
+  };
   reciterX: number;
   motto: { x: number; y: number; size: number };
+  /** The cloud, struck out, and what it means. */
+  safe: {
+    cloud: { x: number; y: number; width: number };
+    local: Lines;
+    rest: Lines | null;
+  };
   end: EndCardLayout;
 };
 
@@ -56,9 +81,43 @@ export const WIDE_A: LayoutA = {
   inBox: { x: 1330, y: 992 },
   smallCard: 1.8,
   card: { x: 168, scale: 4.4, waitTop: 250, landTop: 110, endBottom: 894 },
-  label: { x: 168, y: 850, size: 50 },
+  // Where the drawn chat was a moment ago.
+  real: {
+    window: {
+      left: 606,
+      top: 96,
+      width: 1340,
+      height: 1010,
+      borderRadius: "22px 0 0 0",
+    },
+    from: { x: 585, y: 433, scale: 1.15 },
+    to: { x: 1047, y: 616, scale: 1.93 },
+    heard: { x: 80, y: 150, size: 90, lines: ["33 segundos", "de audio,"] },
+    written: { x: 80, y: 341, size: 90, lines: ["escritos", "en 2."] },
+    label: {
+      x: 80,
+      y: 650,
+      size: 42,
+      lines: ["Grabación real,", "sin acelerar"],
+    },
+  },
   reciterX: 50,
   motto: { x: 780, y: 440, size: 148 },
+  safe: {
+    cloud: { x: 1330, y: 300, width: 470 },
+    local: {
+      x: 120,
+      y: 330,
+      size: 128,
+      lines: ["Tus audios no salen", "de tu ordenador."],
+    },
+    rest: {
+      x: 120,
+      y: 660,
+      size: 72,
+      lines: ["Sin nube. Sin cuenta. Gratis."],
+    },
+  },
   end: {
     top: 150,
     line: 318,
@@ -89,8 +148,36 @@ export const TALL_A: LayoutA = {
   inBox: null,
   smallCard: 1.5,
   card: { x: 50, scale: 2.72, waitTop: 620, landTop: 390, endBottom: 1369 },
-  label: { x: 50, y: 990, size: 44 },
+  real: {
+    window: {
+      left: 40,
+      top: 570,
+      width: 1060,
+      height: 630,
+      borderRadius: "22px 0 0 22px",
+    },
+    from: { x: 572, y: 573, scale: 0.9 },
+    to: { x: 1133, y: 757, scale: 1.75 },
+    heard: { x: 60, y: 326, size: 100, lines: ["33 segundos de audio,"] },
+    written: { x: 60, y: 432, size: 100, lines: ["escritos en 2."] },
+    label: {
+      x: 60,
+      y: 1222,
+      size: 42,
+      lines: ["Grabación real, sin acelerar"],
+    },
+  },
   reciterX: 110,
   motto: { x: 60, y: 360, size: 140 },
+  safe: {
+    cloud: { x: 60, y: 900, width: 620 },
+    local: {
+      x: 60,
+      y: 360,
+      size: 140,
+      lines: ["Tus audios", "no salen de", "tu ordenador."],
+    },
+    rest: null,
+  },
   end: { top: 430, line: 330, address: 590, smallPrint: 1330, broken: true },
 };

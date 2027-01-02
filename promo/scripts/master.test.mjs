@@ -11,16 +11,9 @@ const run = (args, env = {}) =>
     encoding: "utf8",
   });
 
-test("a draft take makes no master", () => {
-  expect(refusals("a", { final: false, problems: [] }, [])).toEqual([
-    "takes/a.ts is a draft: record the real app first",
-  ]);
-  expect(refusals("b", { final: true, problems: [] }, [])).toEqual([]);
-});
-
-test("neither does a final take with something wrong in it", () => {
-  const said = refusals("b", { final: true, problems: ["no text"] }, []);
-  expect(said).toEqual(["takes/b.ts: no text"]);
+test("a take with something wrong in it makes no master", () => {
+  expect(refusals("b", ["no text"], [])).toEqual(["takes/b.ts: no text"]);
+  expect(refusals("b", [], [])).toEqual([]);
 });
 
 test("a computer without the fonts is told which ones", () => {

@@ -40,3 +40,16 @@ export function restOf(text: Box, strokes: Stroke[]): Box[] {
     { ...text, y: last.y, height: bottom - last.y },
   ].filter(({ width, height }) => width > 0 && height > 0);
 }
+
+/** The first `part` of the strokes, as a pen would leave them. */
+export function drawn<S extends { width: number }>(
+  strokes: S[],
+  part: number,
+): S[] {
+  let left = part * strokes.reduce((sum, s) => sum + s.width, 0);
+  return strokes.flatMap((stroke) => {
+    const width = Math.min(stroke.width, left);
+    left -= width;
+    return width > 0 ? { ...stroke, width } : [];
+  });
+}
