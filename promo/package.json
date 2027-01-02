@@ -1,0 +1,36 @@
+{
+  "name": "aedo-promo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts",
+    "still": "remotion still src/index.ts",
+    "sfx": "node scripts/gen-sfx.mjs",
+    "review": "node scripts/review.mjs",
+    "master": "node scripts/master.mjs",
+    "check:audio": "node scripts/check-audio.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "check:layout": "node scripts/check-layout.mjs",
+    "sheet": "node scripts/sheet.mjs",
+    "compare": "node scripts/compare-app.mjs"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.551",
+    "@remotion/cli": "4.0.551",
+    "@remotion/renderer": "4.0.551",
+    "@remotion/tailwind-v4": "4.0.551",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.551"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.26",
+    "@types/react-dom": "18.3.7",
+    "esbuild": "0.28.2",
+    "pixelmatch": "8.0.0",
+    "pngjs": "7.0.0",
+    "typescript": "5.6.3"
+  }
+}
