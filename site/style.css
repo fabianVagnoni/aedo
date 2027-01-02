@@ -140,6 +140,42 @@ h1 {
   color: var(--muted);
 }
 
+/* The film, wider than the text. A phone gets the tall cut: the wide one is too small to
+   read there. Nothing of a film is fetched until someone presses play. */
+.film {
+  width: min(960px, 100vw - 48px);
+  margin: 20px 0 0 50%;
+  transform: translateX(-50%);
+}
+.film video {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 18px;
+  background: var(--accent);
+}
+.film .tall {
+  display: none;
+}
+.film figcaption {
+  margin: 12px 0 0;
+  text-align: center;
+  text-wrap: balance;
+  font-size: 14px;
+  color: var(--muted);
+}
+@media (max-width: 640px) {
+  .film {
+    max-width: 400px;
+  }
+  .film .wide {
+    display: none;
+  }
+  .film .tall {
+    display: block;
+  }
+}
+
 /* Three short facts. */
 .facts {
   display: grid;
