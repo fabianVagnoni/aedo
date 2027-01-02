@@ -17,6 +17,13 @@ writes it to `bundle/nsis/Aedo-Setup.exe`.
 
 To publish a version: build, then `gh release create v<version> <path>/Aedo-Setup.exe`.
 
+## Films
+
+`films/` has one film per language, `aedo-en` and `aedo-es`, each with a tall cut for phones
+(`-tall`) and a picture to show before it plays (`.jpg`, a frame of the film). They play in
+the browser's own player, and nothing of a film is fetched until someone presses play. Keep
+the files small: they stay in the repository's history for good.
+
 ## Stats
 
 - **Visits:** https://fvagnoni.goatcounter.com, the owner's GoatCounter account. Each page ends
